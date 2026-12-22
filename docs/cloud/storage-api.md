@@ -85,35 +85,55 @@ Person only. Revokes the connection's upload credentials at once (the app's next
 with `unauthorized`); the connection stays listed with `disconnected_at`. **Stored data stays**
 (design decision: removing a destination keeps cloud data). Returns the new overview. Unknown id: 404. The app's own "Disconnect" (`DELETE /v1/connection`) has the same effect.
 
-## Delete — design (next PR)
+## `POST /api/cloud/delete` — Built
 
-`POST /api/cloud/delete` (person only), body
-`{"selection": <selection>, "confirm": "delete"}`, where `selection` is the contract's
-`DeleteSelection` plus an app filter:
+Person only (agents get `handoff_required`). Body `{"selection": <selection>, "confirm": "delete"}`:
 
 - `{"type":"all"}` · `{"type":"dates","start_date","end_date"}` ·
-  `{"type":"metrics","metric_ids":[…]}` (contract, `core/data-share.js parseDeleteSelection`)
-- `{"type":"app","app":"whereday"}`, optionally with `start_date`/`end_date`.
+  `{"type":"metrics","metric_ids":[…]}`: the contract's `DeleteSelection`, parsed by
+  `core/data-share.js parseDeleteSelection`; a record is removed per `deleteRemoves`.
+- `{"type":"app","app":"health_md"|"whereday"|"screentime_md"}`, optionally with
+  `start_date`/`end_date` (both or neither).
 
-Effect, in one Durable Object transaction, so every reader sees the deletion at once:
+It covers every stored revision, not only the readable one (history is deleted too). Effect, in
+one Durable Object transaction, so every reader sees it at once:
 
-1. Records the selection removes (contract `deleteRemoves`) leave the index; `revision()` changes
-   in the same transaction, so cursors minted before are refused; `sharingCatalogChanged` runs.
-2. An artifact all of whose records are removed is deleted (revision rows, blob row) and its R2
-   object queued for deletion (alarm-driven, retried until gone).
-3. An artifact only some of whose records are removed is **redacted**: its JSON is rewritten
-   without the removed values, stored as a new blob under its new SHA-256, re-indexed, and the
-   partition's revision points to it. The original object is deleted. Remaining records get new
-   record ids (ids hash the artifact), so cursors and cited insights referring to old ids stop
-   resolving, which the contract allows after a delete.
-4. A tombstone keeps the SHA-256 of each deleted or redacted original (a hash, no values). When an
-   app later uploads exactly those bytes again (backfill, a re-sent day), the upload is accepted
-   but nothing is stored again, and `POST /v1/ingest/known` answers `true`, so deleted data stays
-   deleted. Changed bytes for the same day are stored normally.
+1. An artifact all of whose records go (and stored bytes with no records, for all/app/dates
+   selections on their day) is deleted: revisions, blob, records.
+2. An artifact only some of whose records go is **redacted**: each removed record's value is
+   replaced with `null` at its locator (JSON pointer, or the NDJSON line's `record`), so every
+   other record keeps its locator and its **record id** (a record id is minted when its bytes are
+   first indexed; a redaction keeps it). The redacted artifact gets a new id,
+   `sha256("myselfmd.redacted.v1\n" + old artifact id + "\n" + sha256(new bytes))`, so two
+   revisions that become identical once redacted stay separate. A kept record whose value would
+   change (its locator is inside a removed one) is removed too and counted. Its revisions point
+   at the new artifact, and partitions are promoted again.
+3. `revision()` changes, so cursors minted before are refused; then shares are re-materialized
+   (`sharingCatalogChanged`).
+4. Each deleted or redacted original's SHA-256 is kept (`deleted_blobs`, a hash, no values). The
+   same bytes uploaded again are accepted but not stored, and `POST /v1/ingest/known` answers
+   `true` for them, so re-sent history stays deleted. Different bytes for the day are stored.
+5. Old R2 objects are queued and removed by the store's alarm (a key a stored blob still uses is
+   never removed).
 
-Returns `{"job_id","status"}` (`accepted` → `running` → `completed`/`failed`), polled with
-`GET /api/cloud/jobs/:id`; the index change is complete when the response returns, and the job
-tracks R2 cleanup. MCP: no delete tool (handoff to `manage_url`).
+A delete is point-in-time: an upload committed after it is stored normally.
+
+Response (200), also readable later at `GET /api/cloud/jobs/:id` (person or agent):
+
+```json
+{
+  "job_id": "job_…",
+  "status": "completed",
+  "removed_records": 31,
+  "deleted_artifacts": 2,
+  "redacted_artifacts": 3,
+  "notes": ["may_resend", "undated_kept"]
+}
+```
+
+`notes`: `may_resend` while any connection is still connected ("Your apps may send this again…");
+`undated_kept` for date ranges (records without a date aren't removed by a date range). The web
+dialog shows both (web-app.md). MCP: no delete tool (handoff to `manage_url`).
 
 ## Export — design
 

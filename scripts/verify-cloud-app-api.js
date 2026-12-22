@@ -630,6 +630,180 @@ try {
   );
   await mcp.close();
 
+  // ------------------------------------------------------------ delete (storage-api.md)
+  const live = await connected201(healthToken, healthConnect());
+  const newerId = sha(newerCorpus);
+  const newerRecords = (await owner(live.upload_credential, 'recordsOfArtifact', [newerId])).result;
+  const stepsMetric = 'healthmd.health_data#/activity/steps';
+  const newerSteps = newerRecords.find((/** @type {any} */ r) =>
+    r.metric_ids.includes(stepsMetric),
+  );
+  const survivorIds = newerRecords
+    .filter((/** @type {any} */ r) => !r.metric_ids.includes(stepsMetric))
+    .map((/** @type {any} */ r) => r.record_id);
+  assert.ok(newerSteps && survivorIds.length > 0);
+  const survivorValues = await Promise.all(
+    survivorIds.map(
+      async (/** @type {string} */ id) =>
+        (await owner(live.upload_credential, 'readValue', [id])).result,
+    ),
+  );
+  const usedBefore = (await status(live.upload_credential)).value.storage.used_bytes;
+  const revisionBeforeDelete = (await owner(live.upload_credential, 'revision')).result;
+  /** @param {string} token @param {unknown} body */
+  const deleteAs = async (token, body) => {
+    const response = await fetch(`${origin}/api/cloud/delete`, {
+      method: 'POST',
+      headers: { Authorization: token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, value: /** @type {any} */ (await response.json()) };
+  };
+  const stepsSelection = { type: 'metrics', metric_ids: [stepsMetric] };
+  const agentDelete = await deleteAs(agentToken, { selection: stepsSelection, confirm: 'delete' });
+  assert.equal(agentDelete.status, 403);
+  assert.equal(agentDelete.value.error, 'handoff_required');
+  assert.equal((await deleteAs(web, { selection: stepsSelection })).status, 400, 'needs confirm');
+  assert.equal(
+    (
+      await deleteAs(web, {
+        selection: { type: 'dates', start_date: '2026-03-02', end_date: '2026-03-01' },
+        confirm: 'delete',
+      })
+    ).status,
+    400,
+    'start after end',
+  );
+  // Delete one metric: artifacts that also hold others are redacted, and those records keep ids.
+  const metricDelete = await deleteAs(web, { selection: stepsSelection, confirm: 'delete' });
+  assert.equal(metricDelete.status, 200, JSON.stringify(metricDelete.value));
+  assert.equal(metricDelete.value.status, 'completed');
+  assert.ok(metricDelete.value.redacted_artifacts >= 3, JSON.stringify(metricDelete.value));
+  assert.ok(metricDelete.value.removed_records >= 3);
+  assert.deepEqual(metricDelete.value.notes, ['may_resend']);
+  assert.notEqual(
+    (await owner(live.upload_credential, 'revision')).result,
+    revisionBeforeDelete,
+    'old cursors are refused',
+  );
+  assert.equal(
+    (await owner(live.upload_credential, 'getRecord', [newerSteps.record_id])).result,
+    null,
+  );
+  const survivorRows = await Promise.all(
+    survivorIds.map(
+      async (/** @type {string} */ id) =>
+        (await owner(live.upload_credential, 'getRecord', [id])).result,
+    ),
+  );
+  assert.ok(survivorRows.every(Boolean), 'other records keep their ids');
+  const redactedId = survivorRows[0].artifact_id;
+  assert.notEqual(redactedId, newerId);
+  assert.ok(survivorRows.every((/** @type {any} */ r) => r.artifact_id === redactedId));
+  assert.deepEqual(
+    await Promise.all(
+      survivorIds.map(
+        async (/** @type {string} */ id) =>
+          (await owner(live.upload_credential, 'readValue', [id])).result,
+      ),
+    ),
+    survivorValues,
+    'kept values read back unchanged',
+  );
+  const redactedChunk = (
+    await owner(live.upload_credential, 'readArtifactChunk', [redactedId, 0, 1_000_000])
+  ).result;
+  assert.ok(
+    !Buffer.from(redactedChunk.base64, 'base64').toString().includes('4321'),
+    'the deleted value is gone from the stored bytes',
+  );
+  const everything = (await owner(live.upload_credential, 'scanRecords', [null, null, 100000]))
+    .result;
+  assert.ok(
+    everything.records.every((/** @type {any} */ r) => !r.metric_ids.includes(stepsMetric)),
+    'no record of the metric remains, in any revision',
+  );
+  assert.ok(
+    (await owner(live.upload_credential, 'coverage')).result.every(
+      (/** @type {any} */ c) => c.metric_id !== stepsMetric,
+    ),
+  );
+  const job = await bearer(`/api/cloud/jobs/${metricDelete.value.job_id}`, web);
+  assert.equal(job.status, 200);
+  assert.equal(job.value.kind, 'delete');
+  assert.equal(job.value.removed_records, metricDelete.value.removed_records);
+  assert.equal((await bearer('/api/cloud/jobs/job_unknown', web)).status, 404);
+  // The same bytes sent again are accepted but stay deleted.
+  const resent = await upload(
+    live.upload_credential,
+    healthManifest(newerCorpus, '2026-04-01'),
+    newerCorpus,
+  );
+  assert.equal(resent.value.outcome, 'accepted', JSON.stringify(resent.value));
+  assert.equal(
+    (await owner(live.upload_credential, 'getRecord', [newerSteps.record_id])).result,
+    null,
+  );
+  assert.deepEqual(
+    (
+      await request('/v1/ingest/known', live.upload_credential, 'POST', {
+        items: [{ artifact_kind: 'health_data_daily', owner_date: '2026-04-01', sha256: newerId }],
+      })
+    ).value,
+    { known: [true] },
+    'the app is told not to resend',
+  );
+  // The replaced objects leave R2 (alarm); storage drops by what was removed.
+  /** @param {string} key */
+  const objectExists = async (key) =>
+    wrangler([
+      'r2',
+      'object',
+      'get',
+      `myself-md-cloud/${key}`,
+      '--local',
+      '--config',
+      configPath,
+      '--persist-to',
+      state,
+      '--file',
+      join(directory, 'probe.bin'),
+    ]).then(
+      () => true,
+      () => false,
+    );
+  const oldKey = `acct/${a?.account_id}/2026-04-01/${newerId}`;
+  let gone = false;
+  for (let attempt = 0; attempt < 20 && !gone; attempt++) {
+    // Polls the alarm's cleanup; each probe is one wrangler call.
+    // oxlint-disable-next-line no-await-in-loop
+    gone = !(await objectExists(oldKey));
+    // oxlint-disable-next-line no-await-in-loop
+    if (!gone) await new Promise((done) => setTimeout(done, 250));
+  }
+  assert.ok(gone, 'the original object is deleted from R2');
+  const usedAfter = (await status(live.upload_credential)).value.storage.used_bytes;
+  assert.ok(usedAfter < usedBefore, `${usedAfter} < ${usedBefore}`);
+  // Delete one app's data whole; the overview shows it gone.
+  const wheredayDelete = await deleteAs(web, {
+    selection: { type: 'app', app: 'whereday' },
+    confirm: 'delete',
+  });
+  assert.equal(wheredayDelete.status, 200, JSON.stringify(wheredayDelete.value));
+  assert.ok(wheredayDelete.value.deleted_artifacts >= 1);
+  const afterApps = (await bearer('/api/cloud/apps', web)).value;
+  assert.ok(
+    !afterApps.apps.some((/** @type {any} */ app) => app.app === 'whereday' && app.used_bytes > 0),
+  );
+  assert.equal(afterApps.plan.used_bytes, usedAfter - visitsBytes.length);
+  // A dates delete warns that undated records stay.
+  const datesDelete = await deleteAs(web, {
+    selection: { type: 'dates', start_date: '1990-01-01', end_date: '1990-01-02' },
+    confirm: 'delete',
+  });
+  assert.deepEqual(datesDelete.value.notes, ['may_resend', 'undated_kept']);
+  assert.equal(datesDelete.value.removed_records, 0);
+
   // ------------------------------------------------------------ timing sample (measure-first)
   // Sequential on purpose: each sample times one request on an otherwise idle Worker.
   await sample(0, 20);

@@ -5,11 +5,14 @@ import { DurableObject } from 'cloudflare:workers';
 import { citedVisible, manageShares, readAs, sharingCatalogChanged } from './sharing.js';
 import * as ownerIndex from './owner-index.js';
 import { sharingSchema } from './sharing-schema.js';
-import { newWrappedDataKey } from './crypto.js';
+import { encryptArtifact, newWrappedDataKey, sha256Hex, unwrapDataKey } from './crypto.js';
+import { redactArtifact } from '../../core/artifact-redaction.js';
 import { classifyUpload } from '../../core/data-share.js';
 import { partitionView, unauthorizedReason } from '../../core/cloud-ingest.js';
 
 const uploadIdleMs = 30 * 86_400_000;
+
+/** @typedef {{type:'all'}|{type:'dates',start:string,end:string}|{type:'metrics',metricIds:string[]}|{type:'app',app:string,start?:string,end?:string}} DeleteRequest */
 
 /** @param {SqlStorageValue|undefined} value */
 function date(value) {
@@ -86,6 +89,9 @@ const migrations = [
      detail_level TEXT NOT NULL, app TEXT NOT NULL, first_date TEXT, last_date TEXT,
      records INTEGER NOT NULL,
      PRIMARY KEY(artifact_id, metric_id, source_id, detail_level));`,
+  // Delete (docs/cloud/storage-api.md): hashes of deleted or redacted bytes. The same bytes sent
+  // again are accepted but not stored, so a deletion holds against re-sent history.
+  `CREATE TABLE deleted_blobs(sha256 TEXT PRIMARY KEY, deleted INTEGER NOT NULL);`,
 ];
 
 export class CloudStore extends DurableObject {
@@ -240,6 +246,7 @@ export class CloudStore extends DurableObject {
     const stored =
       input.sha256 !== null &&
       this.sql.exec('SELECT 1 FROM blobs WHERE sha256=?', input.sha256).toArray().length > 0;
+    const deleted = input.sha256 !== null && this.isDeleted(input.sha256);
     const tokens = credential
       ? [
           {
@@ -274,6 +281,7 @@ export class CloudStore extends DurableObject {
         outcome: /** @type {const} */ ('admit'),
         connectionId: credential.connectionId,
         stored,
+        deleted,
         wrappedKey: await this.wrappedKey(input.accountId),
       };
     }
@@ -515,8 +523,13 @@ export class CloudStore extends DurableObject {
             item.owner_date,
             item.sha256,
           )
-          .toArray().length > 0,
+          .toArray().length > 0 || this.isDeleted(item.sha256),
     );
+  }
+
+  /** @param {string} sha256 */
+  isDeleted(sha256) {
+    return this.sql.exec('SELECT 1 FROM deleted_blobs WHERE sha256=?', sha256).toArray().length > 0;
   }
 
   /** Health-free status for the app. Null when the credential isn't valid.
@@ -633,6 +646,317 @@ export class CloudStore extends DurableObject {
       );
       return hashes;
     });
+  }
+
+  // ---------------------------------------------------------------- delete (docs/cloud/storage-api.md)
+
+  /**
+   * Delete the owner's data matching a selection, everywhere at once: one transaction changes the
+   * index, bumps revision() (old cursors are refused) and records a job; shares are then
+   * re-materialized. Artifacts whose records all go are deleted; others are redacted (deleted
+   * values become null, other records keep their ids). The bytes are tombstoned, so the same
+   * bytes sent again stay deleted. R2 objects are removed by the alarm.
+   * @param {DeleteRequest} selection @param {string} accountId @param {number} now
+   */
+  async deleteData(selection, accountId, now) {
+    const plan = this.deletePlan(selection);
+    /** @type {Map<string,{sha256:string,bytes:Uint8Array,r2Key:string,survivors:string[]}>} */
+    const redacted = new Map();
+    for (const artifact of plan.partial) {
+      // Sequential on purpose: each redaction holds one decrypted artifact in memory.
+      // oxlint-disable-next-line no-await-in-loop
+      const result = await this.redact(artifact, accountId);
+      if (result) redacted.set(artifact.artifactId, result);
+      else plan.whole.push(artifact.artifactId);
+    }
+    const detail = this.ctx.storage.transactionSync(() => {
+      const affected = this.partitionsOf([...plan.whole, ...redacted.keys()]);
+      let removedRecords = 0;
+      let deletedArtifacts = 0;
+      for (const artifactId of plan.whole) {
+        const blob = this.sql
+          .exec('SELECT r2_key FROM blobs WHERE sha256=?', artifactId)
+          .toArray()[0];
+        if (!blob) continue;
+        removedRecords += Number(
+          this.sql.exec('SELECT COUNT(*) n FROM records WHERE artifact_id=?', artifactId).one().n,
+        );
+        this.sql.exec('DELETE FROM records WHERE artifact_id=?', artifactId);
+        this.sql.exec('DELETE FROM artifact_metrics WHERE artifact_id=?', artifactId);
+        this.sql.exec('DELETE FROM revisions WHERE sha256=?', artifactId);
+        this.sql.exec('DELETE FROM blobs WHERE sha256=?', artifactId);
+        this.queueGarbage(String(blob.r2_key), now);
+        this.tombstone(artifactId, now);
+        deletedArtifacts += 1;
+      }
+      for (const [artifactId, next] of redacted) {
+        const blob = this.sql
+          .exec('SELECT r2_key FROM blobs WHERE sha256=?', artifactId)
+          .toArray()[0];
+        if (
+          !blob ||
+          this.sql.exec('SELECT 1 FROM blobs WHERE sha256=?', next.sha256).toArray().length
+        ) {
+          this.queueGarbage(next.r2Key, now);
+          continue;
+        }
+        this.sql.exec(
+          'INSERT INTO blobs(sha256,byte_count,r2_key,created,index_state,record_count) VALUES(?,?,?,?,?,?)',
+          next.sha256,
+          next.bytes.length,
+          next.r2Key,
+          now,
+          'indexed',
+          next.survivors.length,
+        );
+        this.sql.exec(
+          'UPDATE records SET artifact_id=? WHERE artifact_id=? AND record_id IN (SELECT value FROM json_each(?))',
+          next.sha256,
+          artifactId,
+          JSON.stringify(next.survivors),
+        );
+        removedRecords += Number(
+          this.sql.exec('SELECT COUNT(*) n FROM records WHERE artifact_id=?', artifactId).one().n,
+        );
+        this.sql.exec('DELETE FROM records WHERE artifact_id=?', artifactId);
+        this.sql.exec('DELETE FROM artifact_metrics WHERE artifact_id=?', artifactId);
+        this.sql.exec(
+          `INSERT OR IGNORE INTO artifact_metrics(artifact_id,metric_id,source_id,detail_level,app,first_date,last_date,records)
+           SELECT r.artifact_id, m.value, r.source_id, r.detail_level, r.app, MIN(r.owner_date), MAX(r.owner_date), COUNT(*)
+           FROM records r, json_each(r.metric_ids) m WHERE r.artifact_id=?
+           GROUP BY r.artifact_id, m.value, r.source_id, r.detail_level, r.app`,
+          next.sha256,
+        );
+        this.sql.exec('UPDATE revisions SET sha256=? WHERE sha256=?', next.sha256, artifactId);
+        this.sql.exec('DELETE FROM blobs WHERE sha256=?', artifactId);
+        this.queueGarbage(String(blob.r2_key), now);
+        this.tombstone(artifactId, now);
+      }
+      for (const { connection_id, artifact_kind, owner_date } of affected) {
+        const view = this.partition(connection_id, artifact_kind, owner_date);
+        this.sql.exec(
+          'UPDATE revisions SET authoritative=(sha256 IS ?) WHERE connection_id=? AND artifact_kind=? AND owner_date=?',
+          view?.authoritative?.revision_id ?? null,
+          connection_id,
+          artifact_kind,
+          owner_date,
+        );
+      }
+      this.bumpRevision();
+      const connected = this.sql
+        .exec('SELECT 1 FROM connections WHERE disconnected_at IS NULL LIMIT 1')
+        .toArray().length;
+      const result = {
+        removed_records: removedRecords,
+        deleted_artifacts: deletedArtifacts,
+        redacted_artifacts: redacted.size,
+        notes: [
+          ...(connected ? ['may_resend'] : []),
+          ...(selection.type === 'dates' || (selection.type === 'app' && selection.start)
+            ? ['undated_kept']
+            : []),
+        ],
+      };
+      const jobId = `job_${randomId()}`;
+      this.sql.exec(
+        "INSERT INTO jobs(id,kind,status,created,updated,detail) VALUES(?,'delete','completed',?,?,?)",
+        jobId,
+        now,
+        now,
+        JSON.stringify(result),
+      );
+      return { job_id: jobId, status: 'completed', ...result };
+    });
+    this.reader().forget([...plan.whole, ...redacted.keys()]);
+    await this.catalogChanged(accountId);
+    await this.scheduleGarbage();
+    return detail;
+  }
+
+  /** Which artifacts a selection touches, split into whole deletes and partial (redactions).
+   * @param {DeleteRequest} selection */
+  deletePlan(selection) {
+    /** @type {[string, string[]]} */
+    const where =
+      selection.type === 'all'
+        ? ['1', []]
+        : selection.type === 'dates'
+          ? ['r.owner_date BETWEEN ? AND ?', [selection.start, selection.end]]
+          : selection.type === 'metrics'
+            ? [
+                'EXISTS (SELECT 1 FROM json_each(r.metric_ids) m WHERE m.value IN (SELECT value FROM json_each(?)))',
+                [JSON.stringify(selection.metricIds)],
+              ]
+            : selection.start
+              ? [
+                  'r.app = ? AND r.owner_date BETWEEN ? AND ?',
+                  [selection.app, selection.start, String(selection.end)],
+                ]
+              : ['r.app = ?', [selection.app]];
+    const rows = this.sql
+      .exec(
+        `SELECT r.artifact_id, r.record_id, b.record_count FROM records r
+         JOIN blobs b ON b.sha256 = r.artifact_id WHERE ${where[0]}`,
+        ...where[1],
+      )
+      .toArray();
+    /** @type {Map<string,{count:number,removed:string[]}>} */
+    const byArtifact = new Map();
+    for (const row of rows) {
+      const id = String(row.artifact_id);
+      const entry = byArtifact.get(id) ?? { count: Number(row.record_count), removed: [] };
+      entry.removed.push(String(row.record_id));
+      byArtifact.set(id, entry);
+    }
+    /** @type {string[]} */
+    const whole = [];
+    /** @type {{artifactId:string, removed:string[]}[]} */
+    const partial = [];
+    for (const [artifactId, entry] of byArtifact) {
+      if (entry.removed.length >= entry.count) whole.push(artifactId);
+      else partial.push({ artifactId, removed: entry.removed });
+    }
+    // Stored bytes with no records (not indexable) go when the selection covers their partition.
+    /** @type {[string, string[]]|null} */
+    const unindexed =
+      selection.type === 'all'
+        ? ['1', []]
+        : selection.type === 'dates'
+          ? ['v.owner_date BETWEEN ? AND ?', [selection.start, selection.end]]
+          : selection.type === 'app'
+            ? selection.start
+              ? [
+                  'c.app = ? AND v.owner_date BETWEEN ? AND ?',
+                  [selection.app, selection.start, String(selection.end)],
+                ]
+              : ['c.app = ?', [selection.app]]
+            : null;
+    if (unindexed)
+      for (const row of this.sql
+        .exec(
+          `SELECT DISTINCT b.sha256 FROM blobs b JOIN revisions v ON v.sha256 = b.sha256
+           JOIN connections c ON c.id = v.connection_id
+           WHERE b.record_count = 0 AND ${unindexed[0]}`,
+          ...unindexed[1],
+        )
+        .toArray())
+        whole.push(String(row.sha256));
+    return { whole, partial };
+  }
+
+  /** Rewrite one artifact without the deleted records and store the new bytes in R2. Returns
+   * null when nothing worth keeping remains (the caller deletes it whole).
+   * @param {{artifactId:string, removed:string[]}} artifact @param {string} accountId */
+  async redact(artifact, accountId) {
+    const rows = this.sql
+      .exec('SELECT record_id, locator FROM records WHERE artifact_id=?', artifact.artifactId)
+      .toArray()
+      .map((row) => ({ id: String(row.record_id), locator: JSON.parse(String(row.locator)) }));
+    const gone = new Set(artifact.removed);
+    const plain = await this.reader().bytes(artifact.artifactId);
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(plain);
+    const kept = rows.filter((row) => !gone.has(row.id));
+    const result = redactArtifact(
+      text,
+      rows.filter((row) => gone.has(row.id)).map((row) => row.locator),
+      kept,
+    );
+    const lost = new Set(result.lost);
+    const survivors = kept.filter((row) => !lost.has(row.id)).map((row) => row.id);
+    if (result.text === null || survivors.length === 0) return null;
+    const bytes = new TextEncoder().encode(result.text);
+    // A redacted artifact's id comes from its source and its new bytes, so two revisions that
+    // become identical once redacted stay separate artifacts (and their records keep their ids).
+    const sha256 = await sha256Hex(
+      new TextEncoder().encode(
+        `myselfmd.redacted.v1\n${artifact.artifactId}\n${await sha256Hex(bytes)}`,
+      ),
+    );
+    const ownerDate = String(
+      this.sql
+        .exec('SELECT MIN(owner_date) d FROM revisions WHERE sha256=?', artifact.artifactId)
+        .one().d ?? 'undated',
+    );
+    const r2Key = `acct/${accountId}/${ownerDate}/${sha256}`;
+    const key = await this.dataKey(accountId);
+    await this.bucket().put(r2Key, await encryptArtifact(key, accountId, sha256, bytes), {
+      httpMetadata: { contentType: 'application/octet-stream' },
+    });
+    return { sha256, bytes, r2Key, survivors };
+  }
+
+  /** @param {string} accountId */
+  async dataKey(accountId) {
+    const wrapped = await this.wrappedKey(accountId);
+    return unwrapDataKey(
+      this.env.CLOUD_MASTER_KEY,
+      accountId,
+      Uint8Array.from(atob(wrapped), (char) => char.charCodeAt(0)),
+    );
+  }
+
+  bucket() {
+    return this.meta('region') === 'eu' ? this.env.CLOUD_EU : this.env.CLOUD_US;
+  }
+
+  /** Partitions holding these artifacts, to re-promote after a delete. @param {string[]} artifactIds */
+  partitionsOf(artifactIds) {
+    return this.sql
+      .exec(
+        `SELECT DISTINCT connection_id, artifact_kind, owner_date FROM revisions
+         WHERE sha256 IN (SELECT value FROM json_each(?))`,
+        JSON.stringify(artifactIds),
+      )
+      .toArray()
+      .map((row) => ({
+        connection_id: String(row.connection_id),
+        artifact_kind: String(row.artifact_kind),
+        owner_date: String(row.owner_date),
+      }));
+  }
+
+  /** @param {string} sha256 @param {number} now */
+  tombstone(sha256, now) {
+    this.sql.exec('INSERT OR IGNORE INTO deleted_blobs(sha256,deleted) VALUES(?,?)', sha256, now);
+  }
+
+  /** @param {string} jobId */
+  job(jobId) {
+    const row = this.sql.exec('SELECT * FROM jobs WHERE id=?', jobId).toArray()[0];
+    if (!row) return null;
+    return {
+      job_id: String(row.id),
+      kind: String(row.kind),
+      status: String(row.status),
+      created_at: instant(row.created),
+      updated_at: instant(row.updated),
+      ...JSON.parse(String(row.detail ?? '{}')),
+    };
+  }
+
+  async scheduleGarbage() {
+    if (!this.sql.exec('SELECT 1 FROM object_garbage LIMIT 1').toArray().length) return;
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now());
+  }
+
+  /** Delete queued R2 objects, skipping any key a stored blob still uses. */
+  async alarm() {
+    const keys = this.sql
+      .exec(
+        `SELECT g.r2_key FROM object_garbage g
+         WHERE NOT EXISTS (SELECT 1 FROM blobs b WHERE b.r2_key = g.r2_key) ORDER BY g.queued LIMIT 500`,
+      )
+      .toArray()
+      .map((row) => String(row.r2_key));
+    this.sql.exec('DELETE FROM object_garbage WHERE r2_key IN (SELECT r2_key FROM blobs)');
+    if (keys.length) {
+      await this.bucket().delete(keys);
+      this.sql.exec(
+        'DELETE FROM object_garbage WHERE r2_key IN (SELECT value FROM json_each(?))',
+        JSON.stringify(keys),
+      );
+    }
+    await this.scheduleGarbage();
   }
 
   // ---------------------------------------------------------------- owner index (docs/cloud/read-api.md)

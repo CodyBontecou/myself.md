@@ -1,3 +1,18 @@
+## myself.md Cloud Apps and storage: delete — 22 December 2026 (cloud branch)
+
+| Web capability (`/cloud/apps`)            | MCP / handoff                              | Notes                                                                                                                                                           |
+| ----------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Delete data by all, dates, metrics or app | Handoff: `manage_url` (`/cloud/apps`)      | `POST /api/cloud/delete` needs the web client and `"confirm":"delete"`; agent tokens get `403 handoff_required`. By contract an agent credential may only read. |
+| See a delete's result                     | `GET /api/cloud/jobs/:id` (agent can read) | Counts and `notes` (`may_resend`, `undated_kept`); no values.                                                                                                   |
+
+Verified in local workerd by `npm run verify:cloud-app-api`:
+
+- agent refusal and input validation;
+- a metric delete redacts every revision, and the other records keep their ids and values;
+- the deleted value is gone from the stored bytes and the old R2 object is removed;
+- revision bump, job read and an app delete;
+- re-sent identical bytes stay deleted and `known` answers true.
+
 ## myself.md Cloud web app: Family and family invites — 22 December 2026 (cloud branch)
 
 `/cloud/family` and family invites on `/cloud/invite` use the family routes in `docs/cloud/sharing-api.md`. Agents read the family with `myselfmd_get_family` (with `manage_url`). Starting a family, invites, removing members, leaving and recording parental consent are human-only by contract and hand off to `/cloud/family`; joining is done by the person on the invite link. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
