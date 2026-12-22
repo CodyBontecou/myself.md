@@ -1,3 +1,11 @@
+## myself.md Cloud web app: guardian card check — 22 December 2026 (cloud branch)
+
+| Web capability (`/cloud/family`)                   | MCP / handoff                         | Notes                                                                                            |
+| -------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Verify parental consent with a refunded card check | Handoff: `manage_url` `/cloud/family` | Payment and consent are the guardian's on Stripe's page; `myselfmd_get_family` shows the result. |
+
+Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web` (a synthetic card check stands in for Stripe). Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
+
 ## myself.md Cloud web app: a ward's sharing — 22 December 2026 (cloud branch)
 
 | Web capability                                                          | MCP / handoff                            | Notes                                                                                                                                      |
