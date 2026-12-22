@@ -13,3 +13,5 @@ dashboard/dist/
 
 watch/.build/
 watch/.swiftpm/
+
+docs/cloud/vectors/*.json
