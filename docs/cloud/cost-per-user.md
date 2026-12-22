@@ -7,49 +7,62 @@ support, email and the $5 account base fee are not included.
 
 ## The short version
 
-| Kind of user                                                                   | Month 1 | Month 12 | Month 36 | One year of history sent at sign-up (once) |
-| ------------------------------------------------------------------------------ | ------: | -------: | -------: | -----------------------------------------: |
-| Light: phone-only Health.md, a few places, phone screen time                   |   $0.10 |    $0.13 |    $0.20 |                                      $1.17 |
-| Typical: Health.md with a Watch, Whereday with routes, phone + Mac screen time |   $0.70 |    $0.94 |    $1.46 |                                      $8.20 |
-| Heavy: workouts and high-rate heart rate, travel, "refresh today" on           |   $4.18 |    $5.64 |    $8.81 |                                     $49.25 |
+Updated 22 December 2026 with Health.md's measured days. The first version used a synthetic
+Health.md day that turned out about 6× heavier than the default.
+
+| Kind of user                                                                                        | Month 1 | Month 12 | Month 36 | One year of history sent at sign-up (once) |
+| --------------------------------------------------------------------------------------------------- | ------: | -------: | -------: | -----------------------------------------: |
+| Light: Health.md Summary (the default), a few places, phone screen time                             |   $0.03 |    $0.03 |    $0.05 |                                      $0.31 |
+| Typical: Health.md Detailed time-series with a Watch, Whereday with routes, phone + Mac screen time |   $0.28 |    $0.38 |    $0.59 |                                      $3.34 |
+| Heavy: Health.md **Lossless** with a Watch, travel days                                             |   $1.17 |    $1.64 |    $2.66 |                                     $13.74 |
+| Extreme: Lossless with a daily workout and route, screen time "refresh today" every 2 h             |   $2.57 |    $3.62 |    $5.92 |                                     $30.04 |
 
 - The cost is almost all one item: **writing the search index**. Every heart-rate sample, GPS point
-  or app-usage entry becomes an indexed record, and each record costs 4 database row writes
-  at $1 per million. That is about 99% of each month's cost. Requests, CPU, duration, file
-  storage and uploads together cost under a cent a month even for a heavy user.
-- Stored data grows the bill slowly. Each month of kept history adds about $0.003 (light), $0.02
-  (typical) or $0.13 (heavy) to every later month. The index takes about 4–5 times the space of the
-  uploaded files, and it is billed at $0.20/GB-month against R2's $0.0185.
-- **Sending history at sign-up is expensive.** A year of history indexes a year of records in one
-  go: about $8 for a typical user and $49 for a heavy one.
+  or app-usage entry becomes an indexed record, and each record costs 4 database row writes at
+  $1 per million. That is over 90% of each month's cost. Requests, CPU, duration and uploads
+  together cost under a cent a month even for an extreme user.
+- Stored data grows the bill slowly. Each month of kept history adds about $0.001 (light), $0.009
+  (typical), $0.04 (heavy) or $0.10 (extreme) to every later month.
+- **Sending history at sign-up** indexes a year of records in one go: about $3 for a typical user
+  and $14–30 for Lossless users.
+- **Health.md's detail level decides most of it.** Summary indexes 13–79 records a day, Detailed
+  time-series 666–1,387, and Lossless 5,800–10,800 records in 11–28 MB a day.
 
 ## What this means for the price
 
-- Today's design covers typical users at almost any Plus price (about $1 a month after a year). A
-  heavy user costs $4–9 a month, and sending a heavy user's full history costs $49 once.
-- **Recommended before launch:** make the index cheaper rather than pricing for it (see "Levers"
-  below). With per-series instead of per-sample indexing, every figure above falls by roughly
-  10–50×, and the Plus price can be set on other grounds.
-- If the index stays as it is, set limits, not only a price:
+- At Health.md's default (Summary) or Detailed level, a user costs well under $0.50 a month after
+  a year, and a year of history at sign-up costs $3 or less, so any likely Plus price covers it.
+- **Lossless is the outlier.** It costs $1–4 a month and $14–30 for a year of history, and it uses
+  up the storage quota (next section). The owner should decide, with Health.md, whether the
+  myself.md destination offers Lossless, offers it only at a higher tier, or offers it as is.
+  Health.md has raised the same question.
+- Making the index cheaper (see "Levers") cuts every figure by about 4× (slim id rows) to 10–50×
+  (per-series rows). It also lifts the index limit below.
+- Either way:
   - cap the history sent at sign-up (for example one year), or meter it;
-  - default "refresh today" off for the myself.md destination;
-  - the included storage quota (10 GB of uploaded files today) doesn't limit the index.
+  - keep "refresh today" off by default for the myself.md destination. Health.md already defaults
+    it off; screentime.md will support it.
 
-## A hard limit, not only a cost
+## Limits, not only cost
 
-Each person's data lives in one Durable Object, and Cloudflare caps that at **10 GB**. Past it,
-writes fail with "database or disk is full", although reading and deleting still work. The index
-grows about 640 bytes per record:
+Two 10 GB limits apply to each person:
 
-| User    | Index growth per month | Reaches 10 GB after |
-| ------- | ---------------------: | ------------------: |
-| Light   |                  15 MB |           ~55 years |
-| Typical |                 107 MB |          ~7.8 years |
-| Heavy   |                 645 MB |          ~15 months |
+1. **The included storage quota** (10 GB of uploaded bytes; `includedQuotaBytes`, not yet
+   announced). When it fills, uploads fail as "storage full".
+2. **Cloudflare's 10 GB cap per Durable Object**, which holds the person's index. Past it,
+   writes fail ("database or disk is full"), although reading and deleting still work. The index
+   grows about 640 bytes per record.
 
-A heavy user who sends several years of history at sign-up could reach it in the first month. This
-needs the index change, or a split across several objects, before launch. Until then, uploads that
-can't be indexed would show as failed runs.
+| User    | Uploaded per month |  Quota full after | Index per month | Index cap reached after |
+| ------- | -----------------: | ----------------: | --------------: | ----------------------: |
+| Light   |             1.7 MB | hundreds of years |          3.4 MB |       hundreds of years |
+| Typical |              14 MB |         ~60 years |           43 MB |               ~19 years |
+| Heavy   |             362 MB |        ~28 months |          180 MB |              ~56 months |
+| Extreme |             941 MB |        ~11 months |          392 MB |              ~26 months |
+
+A Lossless user who sends several years of history at sign-up fills the quota at once. Lossless
+needs a product decision before launch: a bigger quota, a separate tier, or not offered for this
+destination. The index change keeps the Durable Object cap out of reach.
 
 ## What was measured
 
@@ -70,14 +83,18 @@ logged the SQLite rows each call read and wrote, and the database size. Raw numb
 | Calls into the store per upload   | 4 + one per 2,000 records                                           |
 | Upload round trip (client, p50)   | 0.5 s (50 KB) · 1.8 s (500 KB) · 4.2 s (1.5 MB)                     |
 
-Bytes per record, from each app's own synthetic days: Health.md ~127 B, Whereday visits ~190 B,
-Whereday GPS points ~190 B, screentime.md ~380 B.
+Bytes per record, from each app's own synthetic days: Health.md 95–100 B (Summary, Detailed) and
+about 2 KB (Lossless, which also carries each HealthKit record's source and a query manifest),
+Whereday visits ~190 B, Whereday GPS points ~190 B, screentime.md ~380 B.
 
 Usage profiles, from the app sessions (22 December 2026):
 
-- Health.md: one day a day. Sizes are synthetic days at 600, 4,000 and 12,000 samples. _The
-  Health.md session hasn't yet confirmed its upload frequency or sizes. If it uploads a partial and
-  then a complete day, its share of the cost doubles._
+- Health.md (measured by the Health.md session with the app's real export path and synthetic
+  HealthKit data at estimated daily volumes): each finished day is uploaded once.
+  - Phone only: Summary 1.3 KB / 13 records; Lossless 1.5 MB / 638 records.
+  - Phone + Watch: Summary 5.4 KB / 78; Detailed 64 KB / 666; Lossless 11.3 MB / 5,781.
+  - With a 1-hour run and route: Detailed 135 KB / 1,387; Lossless 28.3 MB / 10,824.
+  - "Today refresh" is off by default. When it's on, today is re-sent every 3–12 hours.
 - Whereday: visits 2–7 KB a day and GPS points 60–1,500 a day (12–288 KB), each sent twice a day
   (partial, then complete). Measured with Whereday's real artifact builder.
 - screentime.md: one upload a day per device, 140–500 records. "Refresh today" adds up to 12
