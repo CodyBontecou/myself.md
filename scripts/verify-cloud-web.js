@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { assets } from '../server/dashboard-assets.js';
+import { assets, dashboardPolicy } from '../server/dashboard-assets.js';
 
 const origin = 'https://cloud.fixture';
 /** @type {[string, string][]} */
@@ -27,9 +27,17 @@ async function serve(page) {
     const body = readFileSync(`dashboard/dist/${asset[0]}`);
     return route.fulfill({
       contentType: asset[1],
+      // The served policy, so a blocked font or style fails here as it would in production.
+      headers:
+        asset[1] === 'text/html'
+          ? { 'Content-Security-Policy': dashboardPolicy('fixture', origin) }
+          : {},
       body:
         asset[1] === 'text/html'
-          ? body.toString('utf8').replace('__STYLE_NONCE__', '').replace('__PUBLIC_CONTENT__', '')
+          ? body
+              .toString('utf8')
+              .replace('__STYLE_NONCE__', 'fixture')
+              .replace('__PUBLIC_CONTENT__', '')
           : body,
     });
   });

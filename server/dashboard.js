@@ -7,7 +7,7 @@ import { refreshEntitlement } from './billing.js';
 import { cloud, history, cloudSubscriptions } from './cloud.js';
 import { devices } from './store.js';
 import { cancelAgent, revokeQueries } from './data.js';
-import { assets } from './dashboard-assets.js';
+import { assets, dashboardPolicy } from './dashboard-assets.js';
 /** @param {string} path @param {import('node:http').ServerResponse} res @param {string} issuer */
 export function dashboardAsset(path, res, issuer) {
   const asset = assets.get(path);
@@ -19,7 +19,7 @@ export function dashboardAsset(path, res, issuer) {
     Vary: 'Accept',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
-    'Content-Security-Policy': `default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; connect-src 'self' ${new URL(issuer).origin} https://cloudflareinsights.com; img-src 'self' https:; media-src 'self'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
+    'Content-Security-Policy': dashboardPolicy(nonce, new URL(issuer).origin),
   });
   const content = readFileSync(new URL(`../dashboard/dist/${asset[0]}`, import.meta.url));
   res.end(
