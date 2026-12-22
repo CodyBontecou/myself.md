@@ -49,7 +49,14 @@ async function visit(page, width, path, title) {
     .getByRole('link', { name: title, exact: true })
     .click();
   await page.waitForURL(`${origin}${path}`);
-  await page.getByRole('heading', { level: 1, name: title, exact: true }).waitFor();
+  // The Family page is titled with the family's name.
+  await page
+    .getByRole('heading', {
+      level: 1,
+      name: title === 'Family' ? 'Lee family' : title,
+      exact: true,
+    })
+    .waitFor();
   assert.equal(await page.locator('[aria-current="page"]').textContent(), title);
   if (width < 768) assert.equal(await page.locator('#cloud-menu').isVisible(), false);
   assert.ok((await overflow(page)) <= 0, `${path} overflows at ${width}px`);
@@ -236,6 +243,71 @@ async function verifyPeople(page, width) {
   await page.getByRole('heading', { level: 2, name: 'Morgan' }).waitFor();
 }
 
+/** Family: members, guardian consent, child invites, remove, leave rules, joining by link.
+ * @param {import('playwright').Page} page @param {number} width */
+async function verifyFamily(page, width) {
+  await page.goto(`${origin}/cloud/family`);
+  await page.getByRole('heading', { level: 1, name: 'Lee family' }).waitFor();
+  const members = page.getByRole('region', { name: 'Family members' });
+  assert.equal(await members.getByRole('row').count(), 6);
+  const ava = await members
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name: 'Ava' }) })
+    .getByRole('cell')
+    .allTextContents();
+  assert.deepEqual(ava.slice(0, 2), ['Child', 'You, as guardian']);
+  assert.ok((await overflow(page)) <= 0, `/cloud/family overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/family-${width}.png`, fullPage: true });
+
+  await page.getByText('No parental consent recorded yet.', { exact: false }).waitFor();
+  await page.getByRole('button', { name: 'Record parental consent' }).click();
+  const consent = page.getByRole('dialog', { name: 'Parental consent for Ava' });
+  assert.equal(await consent.getByRole('button', { name: 'Record consent' }).isDisabled(), true);
+  await consent.getByRole('checkbox').check();
+  await consent.getByRole('button', { name: 'Record consent' }).click();
+  await page.getByText('Parental consent recorded Dec 21 · notice version 1').waitFor();
+
+  await page.getByRole('radio', { name: /^A child/ }).check();
+  await page.getByLabel('Birth month').fill('2008-01');
+  await page.getByLabel('Country (2 letters)').fill('us');
+  await page.getByRole('button', { name: 'Create invite link' }).click();
+  await page.getByRole('alert').filter({ hasText: 'invite them as a member' }).waitFor();
+  await page.getByLabel('Birth month').fill('2017-04');
+  await page.getByRole('button', { name: 'Create invite link' }).click();
+  await page.getByText('/cloud/invite#', { exact: false }).waitFor();
+  await page.getByText('Child invite · expires Dec 28').waitFor();
+  await page.getByRole('button', { name: 'Withdraw child invite' }).click();
+  await page.getByText('Child invite · expires Dec 28').waitFor({ state: 'detached' });
+
+  await members.getByRole('button', { name: 'Remove Riley' }).click();
+  await page
+    .getByRole('dialog', { name: 'Remove Riley from the family?' })
+    .getByRole('button', { name: 'Remove' })
+    .click();
+  await page.getByText('Riley is no longer in the family.').waitFor();
+  assert.equal(await members.getByRole('row').count(), 5);
+
+  await page.getByRole('button', { name: 'Leave family' }).click();
+  const leave = page.getByRole('dialog', { name: 'Leave the Lee family?' });
+  await leave.getByRole('button', { name: 'Leave family' }).click();
+  await leave.getByText('A guardian stays while their children are in the family.').waitFor();
+  await leave.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.goto(`${origin}/cloud/invite#synthetic-child-invite`);
+  await page.getByRole('heading', { level: 1, name: 'Join the Park family' }).waitFor();
+  await page.getByText('Alex will be your guardian.', { exact: false }).waitFor();
+  const join = page.getByRole('button', { name: 'Join family' });
+  assert.equal(await join.isDisabled(), true, 'a child confirms the guardian first');
+  await page.getByRole('checkbox', { name: 'I understand Alex will be my guardian' }).check();
+  assert.ok((await overflow(page)) <= 0, `family invite overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/invite-family-${width}.png`, fullPage: true });
+  await join.click();
+  await page
+    .getByRole('alert')
+    .filter({ hasText: 'You’re already in a family. Leave it first.' })
+    .waitFor();
+}
+
 /** @param {import('playwright').Browser} browser @param {number} width */
 async function verifyWidth(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme: 'dark' });
@@ -297,6 +369,7 @@ async function verifyWidth(browser, width) {
   await verifyApps(page, width);
   await verifySharing(page, width);
   await verifyPeople(page, width);
+  await verifyFamily(page, width);
   assert.deepEqual(problems, [], `no console errors at ${width}px`);
   await page.close();
 }

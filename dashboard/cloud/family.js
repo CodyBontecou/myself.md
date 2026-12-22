@@ -1,0 +1,464 @@
+import { useEffect, useState } from 'react';
+import { Confirm, buttonClass, primaryClass } from './dialog.js';
+import { PageHeader, Panel, PrimaryLink, shortDay, takeFlash } from './ui.js';
+
+/** @typedef {import('./source.js').CloudSource} CloudSource */
+/** @typedef {import('./synthetic-family.js').FamilyState} FamilyState */
+/** @typedef {import('./synthetic-family.js').Member} Member */
+
+/** The consent notice a guardian confirms. Its text is the owner's to write. */
+const consentNotice = { version: '1', method: 'guardian_attestation_web' };
+const fieldClass =
+  'min-h-10 rounded-lg border border-[#454545] bg-[#080808] px-2.5 text-[#ededed] [color-scheme:dark]';
+
+/** @param {Member} member */
+const nameOf = (member) => member.name ?? 'Someone';
+
+/** @param {{source:CloudSource,state:FamilyState,onState:(state:FamilyState)=>void}} props */
+function InviteSomeone({ source, state, onState }) {
+  const [role, setRole] = useState(/** @type {'member'|'child'} */ ('member'));
+  const [birthMonth, setBirthMonth] = useState('');
+  const [country, setCountry] = useState('');
+  const [link, setLink] = useState(/** @type {{link:string,expires:string}|null} */ (null));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ready =
+    role === 'member' || (/^\d{4}-\d{2}$/.test(birthMonth) && /^[A-Za-z]{2}$/.test(country));
+  const create = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await source.createFamilyInvite(
+        role === 'child'
+          ? { role, birth_month: birthMonth, country: country.toUpperCase() }
+          : { role },
+      );
+      setLink({ link: result.invite.link, expires: result.invite.expires });
+      onState(result);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'The invite could not be created.');
+    }
+    setBusy(false);
+  };
+  const withdraw = async (/** @type {string} */ inviteId) =>
+    onState(await source.withdrawFamilyInvite(inviteId));
+  const open = state.family?.invites ?? [];
+  return (
+    <Panel id="invite" title="Invite someone">
+      {link ? (
+        <div className="flex flex-col gap-2">
+          <p className="m-0 text-[#bcbcbc]">
+            Send this link yourself. It works for one person and expires {shortDay(link.expires)}.
+          </p>
+          <code className="rounded-lg border border-border bg-[#080808] px-3 py-2 break-all">
+            {link.link}
+          </code>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() => void navigator.clipboard?.writeText(link.link)}
+            >
+              Copy link
+            </button>
+            <button type="button" className={buttonClass} onClick={() => setLink(null)}>
+              Invite someone else
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void create();
+          }}
+        >
+          <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
+            <legend className="mb-1.5 p-0 text-[#aaaaaa]">Invite as</legend>
+            {[
+              ['member', 'A member', 'An adult, or a teen past the age of digital consent.'],
+              ['child', 'A child', 'Under the age of digital consent. You become their guardian.'],
+            ].map(([value, label, help]) => (
+              <label key={value} className="flex min-h-10 items-start gap-2.5 py-1">
+                <input
+                  type="radio"
+                  name="role"
+                  className="mt-1 size-4 accent-[#ededed]"
+                  checked={role === value}
+                  onChange={() => setRole(value === 'child' ? 'child' : 'member')}
+                />
+                <span className="flex flex-col">
+                  <span>{label}</span>
+                  <span className="text-xs text-[#9a9a9a]">{help}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          {role === 'child' && (
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(150px,100%),1fr))] gap-3">
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[#aaaaaa]">Birth month</span>
+                <input
+                  type="month"
+                  className={fieldClass}
+                  value={birthMonth}
+                  onChange={(event) => setBirthMonth(event.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[#aaaaaa]">Country (2 letters)</span>
+                <input
+                  className={`${fieldClass} uppercase`}
+                  maxLength={2}
+                  autoComplete="country"
+                  placeholder="US"
+                  value={country}
+                  onChange={(event) => setCountry(event.target.value)}
+                />
+              </label>
+              <span className="col-span-full text-xs text-[#9a9a9a]">
+                Used only to work out when they reach the age of digital consent, then deleted.
+              </span>
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="m-0 text-[#f08484]">
+              {error}
+            </p>
+          )}
+          <button type="submit" disabled={!ready || busy} className={`${primaryClass} self-start`}>
+            {busy ? 'Creating…' : 'Create invite link'}
+          </button>
+        </form>
+      )}
+      {open.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-2 border-t border-border p-0 pt-3">
+          {open.map((invite) => (
+            <li
+              key={invite.invite_id}
+              className="flex flex-wrap items-center justify-between gap-2"
+            >
+              <span className="text-[#bcbcbc]">
+                {invite.role === 'child' ? 'Child' : 'Member'} invite · expires{' '}
+                {shortDay(invite.expires)}
+              </span>
+              <button
+                type="button"
+                className="underline underline-offset-3 hover:text-white"
+                onClick={() => void withdraw(invite.invite_id)}
+              >
+                Withdraw<span className="sr-only"> {invite.role} invite</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+/** @param {{source:CloudSource}} props */
+export function FamilyPage({ source }) {
+  const [state, setState] = useState(/** @type {FamilyState|null} */ (null));
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState(takeFlash);
+  const [name, setName] = useState('');
+  const [dialog, setDialog] = useState(
+    /** @type {{kind:'leave'}|{kind:'remove',member:Member}|{kind:'consent',member:Member}|null} */ (
+      null
+    ),
+  );
+  const [agreed, setAgreed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    source
+      .family()
+      .then((result) => {
+        if (active) setState(result);
+        return undefined;
+      })
+      .catch(() => {
+        if (active) setError('Your family could not be loaded. Reload the page to try again.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [source]);
+  const start = async () => {
+    try {
+      setState(await source.createFamily(name));
+      setNotice('Your family is ready. Invite the people in it.');
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : 'Try again.');
+    }
+  };
+  if (error || !state)
+    return (
+      <>
+        <PageHeader
+          title="Family"
+          description="Who is in your family, guardians and the Family plan."
+        />
+        <p
+          role={error ? 'alert' : 'status'}
+          className={`m-0 ${error ? 'text-[#f08484]' : 'text-[#aaaaaa]'}`}
+        >
+          {error || 'Loading your family…'}
+        </p>
+      </>
+    );
+  const family = state.family;
+  const noticeLine = notice && (
+    <p role="status" className="m-0 rounded-lg border border-border bg-card px-3.5 py-2.5">
+      {notice}
+    </p>
+  );
+  const plan = (
+    <Panel id="plan" title="Family plan">
+      <p className="m-0 text-[#bcbcbc]">
+        Everyone who bought one of the apps already has myself.md included. A Family plan adds
+        [FAMILY STORAGE] and agent use for up to 6 people.
+      </p>
+      <div className="flex justify-between border-t border-border py-2">
+        <span className="text-[#aaaaaa]">Price</span>
+        <span>[FAMILY PRICE]</span>
+      </div>
+      <PrimaryLink href="/pricing">See plans</PrimaryLink>
+    </Panel>
+  );
+  if (!family)
+    return (
+      <>
+        <PageHeader
+          title="Family"
+          description="A family lets you share with everyone in it at once, and lets a guardian look after a child’s data. Being in a family shares nothing by itself."
+        />
+        {noticeLine}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4">
+          <Panel id="start" title="Start a family">
+            <form
+              className="flex flex-col gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void start();
+              }}
+            >
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[#aaaaaa]">Family name</span>
+                <input
+                  className={fieldClass}
+                  maxLength={60}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={!name.trim()}
+                className={`${primaryClass} self-start`}
+              >
+                Start a family
+              </button>
+            </form>
+            <p className="m-0 text-xs text-[#9a9a9a]">
+              You can be in one family. To join someone else’s, open the invite link they send you.
+            </p>
+          </Panel>
+          {plan}
+        </div>
+      </>
+    );
+  const me = family.members.find((member) => member.you);
+  const organizer = state.you.role === 'organizer';
+  const wards = family.members.filter(
+    (member) => member.under_consent_age && member.guardian?.id === me?.id,
+  );
+  const canRemove = (/** @type {Member} */ member) =>
+    !member.you && (organizer || (member.under_consent_age && member.guardian?.id === me?.id));
+  return (
+    <>
+      <PageHeader
+        title={family.name}
+        description={`${family.members.length} ${family.members.length === 1 ? 'person' : 'people'}. Being in a family shares nothing by itself: everyone starts private and picks what to share.`}
+        action={
+          state.you.under_consent_age ? undefined : (
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() => setDialog({ kind: 'leave' })}
+            >
+              Leave family
+            </button>
+          )
+        }
+      />
+      {noticeLine}
+      <div
+        role="region"
+        aria-label="Family members"
+        tabIndex={0}
+        className="relative overflow-x-auto rounded-xl border border-border bg-card"
+      >
+        <table className="w-full min-w-[560px] border-collapse text-left">
+          <thead>
+            <tr className="border-b border-border text-[#aaaaaa]">
+              <th scope="col" className="px-4 py-3 font-medium">
+                Person
+              </th>
+              <th scope="col" className="px-4 py-3 font-medium">
+                Role
+              </th>
+              <th scope="col" className="px-4 py-3 font-medium">
+                Who controls their data
+              </th>
+              <th scope="col" className="px-4 py-3">
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {family.members.map((member) => (
+              <tr key={member.id} className="border-b border-border last:border-0">
+                <th scope="row" className="px-4 py-3 font-medium">
+                  {nameOf(member)}
+                  {member.you && ' (you)'}
+                </th>
+                <td className="px-4 py-3">
+                  {member.role === 'organizer'
+                    ? 'Organizer'
+                    : member.under_consent_age
+                      ? 'Child'
+                      : 'Member'}
+                </td>
+                <td className="px-4 py-3 text-[#bcbcbc]">
+                  {member.under_consent_age
+                    ? `${member.guardian?.id === me?.id ? 'You' : (member.guardian?.name ?? 'Someone')}, as guardian`
+                    : member.you
+                      ? 'You'
+                      : nameOf(member)}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  {canRemove(member) && (
+                    <button
+                      type="button"
+                      className="underline underline-offset-3 hover:text-white"
+                      onClick={() => setDialog({ kind: 'remove', member })}
+                    >
+                      Remove<span className="sr-only"> {nameOf(member)}</span>
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4">
+        {organizer && <InviteSomeone source={source} state={state} onState={setState} />}
+        {wards.map((ward) => (
+          <Panel
+            key={ward.id}
+            id={`guardian-${ward.id}`}
+            title={`You’re ${nameOf(ward)}’s guardian`}
+          >
+            <p className="m-0 text-[#bcbcbc]">
+              You decide what {nameOf(ward)}’s devices upload and who in the family sees it.{' '}
+              {nameOf(ward)} can only receive shares from this family, and no outside assistants can
+              connect to {nameOf(ward)}’s account. When {nameOf(ward)} reaches the age of digital
+              consent, they manage it themselves.
+            </p>
+            {ward.consent ? (
+              <span className="text-xs text-[#9a9a9a]">
+                Parental consent recorded {shortDay(ward.consent.at)} · notice version{' '}
+                {ward.consent.notice_version}
+              </span>
+            ) : (
+              <>
+                <span className="text-xs text-[#f0b36a]">
+                  No parental consent recorded yet. {nameOf(ward)}’s sharing can’t widen until you
+                  record it.
+                </span>
+                <button
+                  type="button"
+                  className={buttonClass}
+                  onClick={() => {
+                    setAgreed(false);
+                    setDialog({ kind: 'consent', member: ward });
+                  }}
+                >
+                  Record parental consent
+                </button>
+              </>
+            )}
+          </Panel>
+        ))}
+        {state.you.under_consent_age && state.you.guardian && (
+          <Panel
+            id="your-guardian"
+            title={`${state.you.guardian.name ?? 'Someone'} is your guardian`}
+          >
+            <p className="m-0 text-[#bcbcbc]">
+              Until you reach the age of digital consent, your guardian decides what your devices
+              upload and who in the family sees it. After that, you manage it yourself.
+            </p>
+          </Panel>
+        )}
+        {plan}
+      </div>
+      {dialog?.kind === 'leave' && (
+        <Confirm
+          title={`Leave the ${family.name}?`}
+          description="Your family shares end at once, and you stop seeing what the family shares with you. Shares with single people stay."
+          confirmLabel="Leave family"
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            setState(await source.leaveFamily());
+            setNotice('You left the family.');
+          }}
+        />
+      )}
+      {dialog?.kind === 'remove' && (
+        <Confirm
+          title={`Remove ${nameOf(dialog.member)} from the family?`}
+          description={`${nameOf(dialog.member)}’s family shares end at once, and they stop seeing what the family shares. Shares with single people stay.`}
+          confirmLabel="Remove"
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            setState(await source.removeMember(dialog.member.id));
+            setNotice(`${nameOf(dialog.member)} is no longer in the family.`);
+          }}
+        />
+      )}
+      {dialog?.kind === 'consent' && (
+        <Confirm
+          title={`Parental consent for ${nameOf(dialog.member)}`}
+          description="[PARENTAL CONSENT NOTICE]"
+          confirmLabel="Record consent"
+          ready={agreed}
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            setState(
+              await source.recordConsent({
+                child: dialog.member.id,
+                method: consentNotice.method,
+                notice_version: consentNotice.version,
+              }),
+            );
+            setNotice(`Consent recorded. You can now choose what ${nameOf(dialog.member)} shares.`);
+          }}
+        >
+          <label className="flex min-h-10 items-center gap-2.5">
+            <input
+              type="checkbox"
+              className="size-4 accent-[#ededed]"
+              checked={agreed}
+              onChange={(event) => setAgreed(event.target.checked)}
+            />
+            I’m {nameOf(dialog.member)}’s parent or legal guardian and I agree to this notice
+          </label>
+        </Confirm>
+      )}
+    </>
+  );
+}

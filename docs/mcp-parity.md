@@ -1,3 +1,7 @@
+## myself.md Cloud web app: Family and family invites — 22 December 2026 (cloud branch)
+
+`/cloud/family` and family invites on `/cloud/invite` use the family routes in `docs/cloud/sharing-api.md`. Agents read the family with `myselfmd_get_family` (with `manage_url`). Starting a family, invites, removing members, leaving and recording parental consent are human-only by contract and hand off to `/cloud/family`; joining is done by the person on the invite link. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
+
 ## myself.md Cloud sharing and family over MCP — 22 December 2026 (cloud branch)
 
 Agents reach every sharing read through `worker/cloud/sharing-mcp.js`. These tools call the same routes as the pages, so validation, per-viewer handles, the children's rules and the access log are one code path.
