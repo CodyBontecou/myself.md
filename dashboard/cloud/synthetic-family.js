@@ -6,8 +6,10 @@
 import { consentAgeReached, isBirthMonth, isCountry } from '../../core/consent-age.js';
 
 /** @typedef {import('./synthetic-sharing.js').Person} Person */
-/** @typedef {{at:string,method:string,notice_version:string}} Consent */
-/** @typedef {Person & {you:boolean,role:'organizer'|'member',guardian:Person|null,under_consent_age:boolean,storage_bytes:number|null,consent?:Consent|null}} Member */
+/** @typedef {'collection'|'disclosure'} ConsentPurpose */
+/** One guardian consent request; it counts only once `status` is `verified`. @typedef {{purpose:ConsentPurpose,status:'pending'|'verified'|string,notice_version:string,method:string|null,requested:string,verified:string|null}} ConsentRecord */
+/** Visible to the child and their guardian only (records: guardian only). @typedef {{required:boolean,collection:boolean,disclosure:boolean,records?:ConsentRecord[]}} GuardianConsent */
+/** @typedef {Person & {you:boolean,role:'organizer'|'member',guardian:Person|null,under_consent_age:boolean,storage_bytes:number|null,guardian_consent:GuardianConsent|null}} Member */
 /** @typedef {{invite_id:string,role:'member'|'child',created:string,expires:string}} FamilyInvite */
 /** GET /api/cloud/family. @typedef {{family:null|{id:string,name:string,members:Member[],invites:FamilyInvite[]},you:{role:'organizer'|'member'|null,under_consent_age:boolean,guardian:Person|null}}} FamilyState */
 /** GET /api/cloud/invites/:token for a family invite. @typedef {{kind:'family',family:{name:string},from:Person,role:'member'|'child',guardian:Person|null}} FamilyInvitePreview */
@@ -41,6 +43,7 @@ export function createSyntheticFamily({ now }) {
         guardian: null,
         under_consent_age: false,
         storage_bytes: null,
+        guardian_consent: null,
       }),
       ...[
         ['h_riley', 'Riley'],
@@ -53,6 +56,7 @@ export function createSyntheticFamily({ now }) {
           guardian: null,
           under_consent_age: false,
           storage_bytes: null,
+          guardian_consent: null,
         }),
       ),
       Object.assign(person('h_ava', 'Ava'), {
@@ -61,7 +65,22 @@ export function createSyntheticFamily({ now }) {
         guardian: jordan,
         under_consent_age: true,
         storage_bytes: null,
-        consent: null,
+        // Collection was verified with a signed form; sharing Ava's data has no consent yet.
+        guardian_consent: {
+          required: true,
+          collection: true,
+          disclosure: false,
+          records: [
+            {
+              purpose: /** @type {const} */ ('collection'),
+              status: 'verified',
+              notice_version: '1',
+              method: 'signed_form',
+              requested: '2026-12-01T18:00:00Z',
+              verified: '2026-12-02T09:12:00Z',
+            },
+          ],
+        },
       }),
     ],
     invites: [],
@@ -95,6 +114,7 @@ export function createSyntheticFamily({ now }) {
             guardian: null,
             under_consent_age: false,
             storage_bytes: null,
+            guardian_consent: null,
           }),
         ],
         invites: [],
@@ -156,8 +176,10 @@ export function createSyntheticFamily({ now }) {
       current.members = current.members.filter((member) => member.id !== handle);
       return state();
     },
-    /** @param {{child:string,method:string,notice_version:string}} input */
-    recordConsent: async (input) => {
+    /** Starts a guardian consent; it stays pending until a verification completes, and no
+     * verification provider is connected yet.
+     * @param {{child:string,purpose:ConsentPurpose,notice_version:string}} input */
+    requestConsent: async (input) => {
       const child = mine().members.find((member) => member.id === input.child);
       if (!child) throw new CloudError(404, 'Not found.');
       if (child.guardian?.id !== jordan.id || !child.under_consent_age)
@@ -165,12 +187,25 @@ export function createSyntheticFamily({ now }) {
           403,
           'Only the guardian of a child under the age of digital consent records consent.',
         );
-      child.consent = {
-        at: new Date(now).toISOString(),
-        method: input.method,
+      const consent = child.guardian_consent;
+      if (!consent?.required || consent[input.purpose])
+        throw new CloudError(409, 'No consent is needed for this.');
+      const record = {
+        purpose: input.purpose,
+        status: 'pending',
         notice_version: input.notice_version,
+        method: null,
+        requested: new Date(now).toISOString(),
+        verified: null,
       };
-      return state();
+      consent.records = [record, ...(consent.records ?? [])];
+      return Object.assign(state(), {
+        consent: {
+          consent_id: `consent_${consent.records.length}`,
+          status: /** @type {const} */ ('pending'),
+          verification: /** @type {const} */ ('unavailable'),
+        },
+      });
     },
     /** Family invite previews, for the invite page. @param {string} token @returns {FamilyInvitePreview|null} */
     familyInvitePreview: (token) =>
