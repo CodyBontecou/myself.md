@@ -357,12 +357,13 @@ const collectionRow = () =>
       if (path === '/v1/refunds' && init.method === 'POST') {
         if (fake.refund === 'error') return Response.json({ error: {} }, { status: 500 });
         if (fake.refund !== 'succeeded')
-          return Response.json({ id: 're_test', status: fake.refund, livemode: false });
+          return Response.json({ id: 're_test', status: fake.refund });
         refunds.push({
           payment_intent: form.get('payment_intent'),
           key: init.headers['Idempotency-Key'] ?? null,
         });
-        return Response.json({ id: 're_test', status: 'succeeded', livemode: false });
+        // Like Stripe's Refund object: no `livemode` field.
+        return Response.json({ id: 're_test', status: 'succeeded' });
       }
       throw new Error(`unexpected Stripe call ${init.method} ${path}`);
     }
