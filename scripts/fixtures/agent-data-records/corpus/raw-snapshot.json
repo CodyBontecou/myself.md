@@ -1,0 +1,30 @@
+{
+  "header": {
+    "schema": "healthmd.raw-snapshot",
+    "version": 1,
+    "snapshotId": "s1"
+  },
+  "manifest": {
+    "schema": "healthmd.raw-snapshot.manifest",
+    "version": 1,
+    "status": "COMPLETE",
+    "snapshotId": "s1",
+    "recordCount": 2
+  },
+  "records": [
+    {
+      "wireType": "steps",
+      "startTime": {
+        "epochSecondExact": "1773540000",
+        "nano": 0
+      },
+      "endTime": "2026-03-15T01:00:00Z",
+      "count": 12
+    },
+    {
+      "wireType": "heart_rate",
+      "startTimeISO": "2026-03-14T23:30:00-05:00",
+      "bpm": 70
+    }
+  ]
+}

@@ -347,6 +347,28 @@ People can also disconnect a device on myself.md; the app learns it from the nex
 - A disconnected device keeps its history; reconnecting the same device and automation continues
   the same partitions.
 
+## 8. Indexing: what becomes readable
+
+Every newly stored artifact is split into Agent Data v1 records when it is stored
+(`core/agent-data-records.js`). Record ids are SHA-256 of
+`healthmd.agent-data.record.v1\n` + artifact id + locator JSON + sorted metric ids JSON, exactly as
+the Health.md reference reader computes them. Records are readable (through the Read API,
+docs/cloud/read-api.md) only while a revision of their artifact is authoritative in its partition.
+Bytes that aren't valid UTF-8 JSON (or NDJSON) of a known shape are still stored and accepted; they
+produce no records.
+
+| Artifact                         | Records                                                              | Metric id                                           | Time                              |
+| -------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------- | --------------------------------- |
+| Health.md daily, API export, raw | As the Health.md reference directory reader (Agent Data v1 contract) | v1 ids, e.g. `healthmd.health_data#/activity/steps` | v1 rules                          |
+| `whereday.visits`                | each `/places/i` and each `/visits/i`                                | `whereday.visits#place`, `whereday.visits#visit`    | visit: `arrivedAt` → `departedAt` |
+| `whereday.points`                | each `/points/i`                                                     | `whereday.points#point`                             | `timestamp`                       |
+| `screentime.md.device-day`       | each `/records/i`                                                    | `screentime.md.device-day#<type>`                   | `start` → `end`                   |
+
+For the new apps, `source_id` is the artifact schema (as v1 does), `detail_level` is `lossless`,
+`owner_date` is the manifest's owner date, and day-level summary fields (for example `totalPoints`)
+are not records; they stay readable in the whole artifact. A screentime.md day with
+`"partial": true` gives records with `capture_status: "partial"`.
+
 ## For the web and sharing workstreams
 
 Apps and storage (web) and MCP use session routes documented separately in

@@ -135,6 +135,7 @@
     "billing:grant": "node --env-file-if-exists=.env scripts/grant-lifetime.js",
     "cloud:storage": "node --env-file-if-exists=.env.cloud scripts/cloud-storage.js",
     "verify:r2": "npm run dashboard:build && node scripts/verify-r2.js && node scripts/verify-cloud-http.js --r2",
+    "verify:agent-data-records": "node scripts/verify-agent-data-records.js",
     "verify:cloud-app-api": "npm run dashboard:build && node scripts/verify-cloud-app-api.js",
     "verify:cloud-ingest": "node scripts/verify-cloud-ingest.js",
     "verify:cloud-regions": "node scripts/verify-cloud-regions.js",

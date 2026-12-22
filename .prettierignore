@@ -15,3 +15,5 @@ watch/.build/
 watch/.swiftpm/
 
 docs/cloud/vectors/*.json
+# Exact bytes: record ids hash them (scripts/verify-agent-data-records.js).
+scripts/fixtures/agent-data-records/corpus/

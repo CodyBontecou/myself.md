@@ -193,7 +193,130 @@ try {
   );
   assert.equal(replaced.value.partition.authoritative.revision_id, sha(newer));
 
-  // ------------------------------------------------------------ receipts for bad uploads
+  // ------------------------------------------------------------ owner index (read-api.md)
+  // The reference corpus file goes through the real ingest path; its records must carry the
+  // record ids the Health.md reference reader produced for the same bytes.
+  const corpusDay = readFileSync('scripts/fixtures/agent-data-records/corpus/daily.json');
+  const reference = JSON.parse(
+    readFileSync('scripts/fixtures/agent-data-records/expected.json', 'utf8'),
+  )['daily.json'];
+  const revisionBefore = (await owner(health.upload_credential, 'revision')).result;
+  const corpusReceipt = await upload(
+    health.upload_credential,
+    healthManifest(corpusDay, '2026-04-01'),
+    corpusDay,
+  );
+  assert.equal(corpusReceipt.value.outcome, 'accepted', JSON.stringify(corpusReceipt.value));
+  assert.ok(corpusReceipt.timing.includes('index;dur='), 'indexing is timed');
+  assert.notEqual((await owner(health.upload_credential, 'revision')).result, revisionBefore);
+  const corpusRecords = (
+    await owner(health.upload_credential, 'recordsOfArtifact', [sha(corpusDay)])
+  ).result;
+  assert.deepEqual(
+    sortedCopy(corpusRecords.map((/** @type {any} */ r) => r.record_id)),
+    sortedCopy(reference.map((/** @type {any} */ r) => r.record_id)),
+    'stored record ids match the reference reader',
+  );
+  const steps = corpusRecords.find((/** @type {any} */ r) =>
+    r.metric_ids.includes('healthmd.health_data#/activity/steps'),
+  );
+  assert.equal(steps.app, 'health_md');
+  assert.equal(steps.owner_date, '2026-03-15');
+  assert.equal(
+    (await owner(health.upload_credential, 'readValue', [steps.record_id])).result,
+    1234,
+  );
+  const chunk = (
+    await owner(health.upload_credential, 'readArtifactChunk', [sha(corpusDay), 0, 64])
+  ).result;
+  assert.deepEqual(Buffer.from(chunk.base64, 'base64'), corpusDay.subarray(0, 64));
+  const artifact = (await owner(health.upload_credential, 'getArtifact', [sha(corpusDay)])).result;
+  assert.equal(artifact.kind, 'health_data_daily');
+  assert.equal(artifact.device_name, 'Fixture iPhone');
+  assert.equal(artifact.byte_count, corpusDay.length);
+  const catalog = (await owner(health.upload_credential, 'coverage')).result;
+  assert.ok(
+    catalog.some(
+      (/** @type {any} */ c) =>
+        c.metric_id === 'healthmd.healthkit_records#metric:heart_rate_avg' &&
+        c.detail_level === 'lossless',
+    ),
+  );
+  // Scans page by id with an exclusive cursor and cover every visible record.
+  const firstPage = (await owner(health.upload_credential, 'scanRecords', [null, null, 5])).result;
+  assert.equal(firstPage.records.length, 5);
+  const secondPage = (
+    await owner(health.upload_credential, 'scanRecords', [null, firstPage.next, 1000])
+  ).result;
+  assert.equal(secondPage.next, null);
+  const allIds = [...firstPage.records, ...secondPage.records].map(
+    (/** @type {any} */ r) => r.record_id,
+  );
+  assert.deepEqual(allIds, sortedCopy(allIds), 'ordered by id');
+  const allIdSet = new Set(allIds);
+  assert.ok(
+    corpusRecords.every((/** @type {any} */ r) => allIdSet.has(r.record_id)),
+    'scans include the artifact',
+  );
+  // A partial never hides the complete revision; a newer complete supersedes it.
+  const partialCorpus = Buffer.from(corpusDay.toString().replace('1234', '1235'));
+  await upload(
+    health.upload_credential,
+    healthManifest(partialCorpus, '2026-04-01', {
+      type: 'partial',
+      finalized: true,
+      covered_owner_dates: ['2026-04-01'],
+    }),
+    partialCorpus,
+  );
+  assert.ok((await owner(health.upload_credential, 'getRecord', [steps.record_id])).result);
+  assert.equal(
+    (await owner(health.upload_credential, 'recordsOfArtifact', [sha(partialCorpus)])).result
+      .length,
+    0,
+    'a non-authoritative partial is not readable',
+  );
+  const newerCorpus = Buffer.from(corpusDay.toString().replace('1234', '4321'));
+  await upload(health.upload_credential, healthManifest(newerCorpus, '2026-04-01'), newerCorpus);
+  assert.equal(
+    (await owner(health.upload_credential, 'getRecord', [steps.record_id])).result,
+    null,
+  );
+  assert.equal(
+    (await owner(health.upload_credential, 'getArtifact', [sha(corpusDay)])).result,
+    null,
+  );
+  const visibleNow = await owner(health.upload_credential, 'existing', [
+    [
+      steps.record_id,
+      ...(
+        await owner(health.upload_credential, 'recordsOfArtifact', [sha(newerCorpus)])
+      ).result.map((/** @type {any} */ r) => r.record_id),
+    ],
+  ]);
+  assert.ok(!visibleNow.result.includes(steps.record_id), 'superseded records are gone');
+  assert.equal(visibleNow.result.length, reference.length);
+  // The owner's own Read API query sees the newest value.
+  const owned = await owner(health.upload_credential, 'readAs', [
+    {
+      schema: 'healthmd.agent_data_query',
+      schema_version: 1,
+      operation: {
+        type: 'records',
+        metrics: { type: 'explicit', metric_ids: ['healthmd.health_data#/activity/steps'] },
+        sources: { type: 'all_available' },
+        dates: { type: 'exact', start_date: '2026-03-15', end_date: '2026-03-15' },
+        times: { type: 'all_available' },
+        detail_level: 'common',
+      },
+      page: { max_items: 50, max_bytes: 262144, cursor: null },
+    },
+  ]);
+  const ownedValues = new Set(
+    owned.result.response.items.map((/** @type {any} */ item) => item.value),
+  );
+  assert.ok(ownedValues.has(4321) && !ownedValues.has(1234), JSON.stringify(owned.result.response));
+
   const bad = syntheticHealthDay('2026-03-16', 1);
   const checksum = await upload(
     health.upload_credential,
@@ -281,6 +404,17 @@ try {
     visitsBytes,
   );
   assert.equal(visits.value.outcome, 'accepted', JSON.stringify(visits.value));
+  assert.deepEqual(
+    sortedCopy(
+      (await owner(whereday.upload_credential, 'recordsOfArtifact', [sha(visitsBytes)])).result.map(
+        (/** @type {any} */ r) => [r.app, r.metric_ids[0], r.start_time],
+      ),
+    ),
+    [
+      ['whereday', 'whereday.visits#place', null],
+      ['whereday', 'whereday.visits#visit', '2026-03-15T09:00:00Z'],
+    ],
+  );
 
   // Quota (fixture quota 600000 bytes): filling exactly is allowed, one byte more is not, and a
   // repeat of stored bytes is still accepted when full.
@@ -324,6 +458,22 @@ try {
     usage,
   );
   assert.equal(usageReceipt.value.outcome, 'accepted', JSON.stringify(usageReceipt.value));
+  const usageRecords = (await owner(personB.upload_credential, 'recordsOfArtifact', [sha(usage)]))
+    .result;
+  assert.deepEqual(
+    usageRecords.map((/** @type {any} */ r) => r.metric_ids),
+    [['screentime.md.device-day#applications']],
+  );
+  const otherScan = (await owner(personB.upload_credential, 'scanRecords', [null, null, 1000]))
+    .result;
+  assert.ok(
+    otherScan.records.every((/** @type {any} */ r) => r.app === 'screentime_md'),
+    "another account's index holds only its own records",
+  );
+  assert.equal(
+    (await owner(personB.upload_credential, 'getRecord', [steps.record_id])).result,
+    null,
+  );
   const isolation = await request('/v1/ingest/known', personB.upload_credential, 'POST', {
     items: [{ artifact_kind: 'health_data_daily', owner_date: '2026-03-15', sha256: sha(day) }],
   });
@@ -485,6 +635,19 @@ async function request(path, credential, method = 'GET', body) {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   return { status: response.status, value: /** @type {any} */ (await response.json()) };
+}
+
+/** A sorted copy (default order). @template T @param {T[]} list */
+function sortedCopy(list) {
+  // oxlint-disable-next-line no-array-sort -- Sorts a fresh copy; ES2022 types do not include toSorted.
+  return [...list].sort();
+}
+
+/** The fixture-only owner index route (ALLOW_HTTP_DEV=1). @param {string} credential @param {string} op @param {unknown[]} [args] */
+async function owner(credential, op, args = []) {
+  const result = await request('/v1/test/owner-index', credential, 'POST', { op, args });
+  assert.equal(result.status, 200, JSON.stringify(result.value));
+  return result.value;
 }
 
 /** @param {string} credential */

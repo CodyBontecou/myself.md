@@ -13,6 +13,7 @@ import {
   splitUpload,
   transportError,
 } from '../../core/cloud-ingest.js';
+import { indexArtifact, recordIdentity } from '../../core/agent-data-records.js';
 import { accountOf, bucketFor, storeIn } from './accounts.js';
 import { encryptArtifact, sha256Hex, unwrapDataKey } from './crypto.js';
 import {
@@ -29,6 +30,7 @@ import { readBytes } from '../request.js';
 /** @typedef {import('./accounts.js').Region} Region */
 
 const maxBody = 64 * 1024 * 1024 + 64 * 1024;
+const stageBatch = 2000;
 const credentialPattern = /^mup_[A-Za-z0-9_-]{43}$/;
 const ingestContentType = 'application/x-healthmd-agent-data-ingest';
 
@@ -80,6 +82,10 @@ export async function cloudAppRequest(request, env) {
     if (request.method !== 'POST') return apiError('method_not_allowed', 'Use POST.', 405);
     return connect(request, env);
   }
+  if (url.pathname === '/v1/test/owner-index')
+    return env.ALLOW_HTTP_DEV === '1' && request.method === 'POST'
+      ? ownerIndexFixture(request, env)
+      : null;
   const routes = {
     'POST /v1/ingest': ingest,
     'POST /v1/ingest/known': knownRoute,
@@ -276,6 +282,7 @@ async function connect(request, env) {
   const store = storeIn(env, account.accountId, account.region);
   const { connectionId, revoked } = await store.connectApp({
     accountId: account.accountId,
+    region: account.region,
     app: input.app,
     device: input.device,
     profile: input.profile,
@@ -378,7 +385,15 @@ async function ingest(request, env, timer) {
     );
   /** @type {string|null} */
   let r2Key = null;
+  /** @type {{state:'indexed'|'unindexable',records:number}|null} */
+  let index = null;
   if (!admitted.stored) {
+    try {
+      index = await stageIndex(store, manifest, parsed.app, framed.artifact);
+    } catch {
+      return json(rejectedReceipt('transient'), 200, timer);
+    }
+    timer.mark('index');
     r2Key = `acct/${route.accountId}/${manifest.owner_date}/${manifest.sha256}`;
     try {
       const key = await unwrapDataKey(
@@ -402,6 +417,7 @@ async function ingest(request, env, timer) {
     manifest,
     app: parsed.app,
     r2Key,
+    index,
     quotaBytes,
     now,
   });
@@ -411,7 +427,95 @@ async function ingest(request, env, timer) {
   if (committed.outcome === 'quota_exceeded')
     return transport(env, 'quota_exceeded', 'storage_full', timer);
   if (committed.outcome === 'retry') return json(rejectedReceipt('transient'), 200, timer);
+  if (committed.changed) {
+    await store.catalogChanged(route.accountId);
+    timer.mark('catalog');
+  }
   return json(acceptedReceipt(manifest, committed.partition), 200, timer);
+}
+
+/** Index a new blob and stage its records in the store before commit. Bytes that aren't valid
+ * UTF-8 or an indexable artifact are stored with no records (still readable whole).
+ * @param {ReturnType<typeof storeIn>} store @param {import('../../core/cloud-ingest.js').IngestManifest} manifest
+ * @param {string} app @param {Uint8Array} bytes */
+async function stageIndex(store, manifest, app, bytes) {
+  /** @type {string|null} */
+  let text = null;
+  try {
+    // Keep a BOM: the reference reader rejects it, so such bytes stay unindexed.
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    text = null;
+  }
+  const parsed = text === null ? null : indexArtifact(manifest, text);
+  if (!parsed) return { state: /** @type {const} */ ('unindexable'), records: 0 };
+  const staged = await Promise.all(
+    parsed.records.map(async (record) =>
+      Object.assign(record, {
+        record_id: await sha256Hex(
+          new TextEncoder().encode(
+            recordIdentity(manifest.sha256, record.locator, record.metric_ids),
+          ),
+        ),
+      }),
+    ),
+  );
+  const unique = new Set(staged.map((record) => record.record_id)).size;
+  for (let start = 0; start < staged.length; start += stageBatch)
+    // Sequential: one transaction per batch keeps each RPC small.
+    // oxlint-disable-next-line no-await-in-loop
+    await store.stageRecords(manifest.sha256, app, staged.slice(start, start + stageBatch));
+  return { state: /** @type {const} */ ('indexed'), records: unique };
+}
+
+const fixtureOperations = new Set([
+  'revision',
+  'scanRecords',
+  'getRecord',
+  'recordsOfArtifact',
+  'scanArtifacts',
+  'getArtifact',
+  'existing',
+  'coverage',
+  'readValue',
+  'readArtifactChunk',
+  'readAs',
+]);
+
+/** Local fixtures only (ALLOW_HTTP_DEV=1): the owner index and the owner's own readAs for the
+ * credential's account, so end-to-end checks run against the real store. Never routed in
+ * production. @param {Request} request @param {Env} env */
+async function ownerIndexFixture(request, env) {
+  const authorized = await credentialStore(request, env);
+  if (!authorized) return apiError('unauthorized', 'Unknown credential.', 401);
+  const body = /** @type {{op?:unknown,args?:unknown}} */ (
+    JSON.parse(new TextDecoder().decode(await readBytes(request, 1024 * 1024)))
+  );
+  const op = String(body.op);
+  const args = Array.isArray(body.args) ? body.args : [];
+  if (!fixtureOperations.has(op)) return apiError('invalid_request', 'Unknown operation.', 400);
+  const store = /** @type {Record<string, (...args: unknown[]) => unknown>} */ (
+    /** @type {unknown} */ (authorized.store)
+  );
+  const { accountId } = authorized.route;
+  const result =
+    op === 'readAs'
+      ? await store.readAs?.(
+          {
+            account: accountId,
+            principal: 'person',
+            client: { kind: 'web', id: 'fixture', name: 'Fixture' },
+          },
+          { owner: accountId, query: args[0] },
+        )
+      : await store[op]?.(...args);
+  const value =
+    result instanceof Uint8Array
+      ? { base64: btoa(String.fromCharCode(...result)) }
+      : result instanceof Set
+        ? [...result]
+        : result;
+  return json({ account_id: accountId, result: value ?? null }, 200);
 }
 
 /** @param {string} text */

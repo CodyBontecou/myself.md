@@ -1,0 +1,89 @@
+{
+  "schema": "healthmd.health_data",
+  "schema_version": 8,
+  "date": "2026-03-15",
+  "raw_capture_status": "complete",
+  "units": {
+    "distance": "km"
+  },
+  "metadata": {
+    "note": "synthetic"
+  },
+  "time_context": {
+    "tz": "Etc/UTC"
+  },
+  "activity": {
+    "steps": 1234,
+    "a/b~c": 1,
+    "café": 2,
+    "😀": 3,
+    "nested": {
+      "x": null,
+      "y": true,
+      "z": "text"
+    }
+  },
+  "sleep": {
+    "stages": [
+      {
+        "startDate": "2026-03-15T01:00:00+02:00",
+        "endDate": "2026-03-15T02:30:00.5+02:00",
+        "stage": "deep"
+      },
+      {
+        "start_time": {
+          "epochSecond": 1773540000,
+          "nano": 120000000
+        },
+        "stage": "rem"
+      },
+      {
+        "startTime": "not a time",
+        "endTime": "2026-03-15T06:00:00.000001Z"
+      }
+    ]
+  },
+  "heart": {
+    "samples": [
+      {
+        "timestamp": "2026-03-15t09:00:00.123456789z",
+        "v": 60
+      }
+    ],
+    "avg": 61.5,
+    "empty": [],
+    "none": null
+  },
+  "workouts": [],
+  "healthkit_record_archive": {
+    "schema": "healthmd.healthkit_records",
+    "schema_version": 2,
+    "capture_status": "partial",
+    "records": [
+      {
+        "metric_attribution": {
+          "direct_metric_ids": ["heart_rate_avg", "heart_rate_avg"],
+          "dependency_metric_ids": ["b_metric"]
+        },
+        "selected_metric_ids": ["a_metric"],
+        "startDate": "2026-03-15T09:00:00Z",
+        "endDate": "2026-03-15T09:01:00Z",
+        "value": 60
+      },
+      {
+        "kind": "unattributed",
+        "scheduledDate": "2026-03-15T12:00:00-07:00"
+      }
+    ],
+    "external_records": [
+      {
+        "provider": "synthetic"
+      }
+    ],
+    "medication_inventory": [
+      {
+        "name": "Fixture tablet"
+      }
+    ]
+  }
+}
