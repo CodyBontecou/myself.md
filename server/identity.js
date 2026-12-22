@@ -264,7 +264,14 @@ export function identityOptions(database, config) {
                 page: `${new URL(config.issuer).origin}/login`,
                 shouldRedirect: () => false,
               },
-              scopes: ['openid', 'profile', 'email', 'offline_access', 'myselfmd'],
+              scopes: [
+                'openid',
+                'profile',
+                'email',
+                'offline_access',
+                'myselfmd',
+                'myselfmd.connect',
+              ],
               resources: config.resources ?? [config.resource],
               clientRegistrationDefaultResources: config.resources ?? [config.resource],
               grantTypes: ['authorization_code', 'refresh_token'],
@@ -275,7 +282,15 @@ export function identityOptions(database, config) {
               codeExpiresIn: signInTimeoutSeconds,
               allowDynamicClientRegistration: true,
               allowUnauthenticatedClientRegistration: true,
-              cachedTrustedClients: new Set(['myselfmd-phone', 'myselfmd-dashboard']),
+              cachedTrustedClients: new Set([
+                'myselfmd-phone',
+                'myselfmd-dashboard',
+                // myself.md Cloud app clients (docs/cloud/app-api.md).
+                'healthmd-phone',
+                'whereday-phone',
+                'screentime-phone',
+                'screentime-desktop',
+              ]),
               clientPrivileges: () => false,
               resourcePrivileges: () => false,
             })

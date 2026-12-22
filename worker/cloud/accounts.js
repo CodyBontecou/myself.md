@@ -58,8 +58,11 @@ export async function ownerStore(env, accountId) {
 
 /** @param {Env} env @param {string} accountId @param {Region} region */
 export function storeIn(env, accountId, region) {
-  const namespace = region === 'eu' ? env.CLOUD_STORES.jurisdiction('eu') : env.CLOUD_STORES;
-  return namespace.getByName(accountId);
+  if (region !== 'eu') return env.CLOUD_STORES.getByName(accountId);
+  // Local workerd doesn't implement jurisdictions; local fixtures (ALLOW_HTTP_DEV=1 only) keep
+  // EU stores apart by name instead. Production always uses the EU jurisdiction.
+  if (env.ALLOW_HTTP_DEV === '1') return env.CLOUD_STORES.getByName(`eu/${accountId}`);
+  return env.CLOUD_STORES.jurisdiction('eu').getByName(accountId);
 }
 
 /** The account's R2 bucket for its region. @param {Env} env @param {Region} region */

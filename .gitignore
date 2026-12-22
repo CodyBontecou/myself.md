@@ -133,3 +133,6 @@ modules/*/android/build/
 /docs/mcp-directory-research.md
 /docs/startup-launch-channel-research.md
 /docs/reviewer-auth-research.md
+
+# Local timing measurements (measure-first); numbers go in PR descriptions.
+.perf/

@@ -308,7 +308,7 @@ export function artifactRejection(manifest, byteLength, sha256) {
   return null;
 }
 
-/** @typedef {'signed_out'|'disconnected'|'wrong_app'|'storage_full'|'plan_inactive'} TransportReason */
+/** @typedef {'signed_out'|'disconnected'|'wrong_app'|'storage_full'|'plan_inactive'|'app_plan_inactive'} TransportReason */
 
 /** Health-free body of the two transport errors; neither is a receipt.
  * @param {'unauthorized'|'quota_exceeded'} error @param {TransportReason} reason @param {string} origin */

@@ -20,7 +20,11 @@ async function identity(env) {
     issuer: env.OAUTH_ISSUER,
     secret: env.IDENTITY_SECRET,
     resource: `${env.PUBLIC_URL}/mcp`,
-    resources: [`${env.PUBLIC_URL}/mcp`, `${env.PUBLIC_URL}${chatgptMcpPath}`],
+    resources: [
+      `${env.PUBLIC_URL}/mcp`,
+      `${env.PUBLIC_URL}${chatgptMcpPath}`,
+      `${env.PUBLIC_URL}/v1`,
+    ],
     googleId: env.GOOGLE_AUTH_CLIENT_ID,
     googleSecret: env.GOOGLE_AUTH_CLIENT_SECRET,
     githubId: env.GITHUB_AUTH_CLIENT_ID,
