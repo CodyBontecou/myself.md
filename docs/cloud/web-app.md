@@ -77,7 +77,10 @@ Rules the pages keep, whatever the source:
   connections with "What it sent stays here", and the storage bar per app. `quota_bytes: null`
   renders `[INCLUDED STORAGE]`; agent use renders `[AGENT ALLOWANCE]` until the agents work exists.
   Delete offers all data, one app, or either limited to a date range (metric deletion stays on MCP
-  and the API; the page has no metric picker). Export and delete poll the job until it finishes.
+  and the API; the page has no metric picker). Export and delete poll the job until it finishes. The delete dialog shows the owner-approved warnings for a
+  date range ("Your apps may send this again…" and "Records without a date… aren't removed by a
+  date range…"), and the notice after a delete repeats the job's `notes` (`may_resend`,
+  `undated_kept`), so MCP clients and the page say the same thing.
 - **Sharing:** `GET /api/cloud/shares` as documented: the grid shows every share-screen category
   (sensitive ones marked) from each share's `grid`, open invites, and `effective` for "What each
   person ends up seeing". Stop all sharing asks for confirmation first.

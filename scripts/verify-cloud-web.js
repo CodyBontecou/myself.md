@@ -88,13 +88,24 @@ async function verifyApps(page, width) {
   await dialog.getByLabel('From').selectOption('whereday');
   await dialog.getByLabel('First day').fill('2026-12-01');
   assert.equal(await dialog.getByRole('button', { name: 'Delete' }).isDisabled(), true);
-  await dialog.getByLabel('First day').fill('');
-  assert.ok((await overflow(page)) <= 0, `delete dialog overflows at ${width}px`);
+  // A date range carries both approved warnings; a whole-app delete carries none.
+  await dialog.getByText('Your apps may send this again.', { exact: false }).waitFor();
+  await dialog.getByText('Records without a date', { exact: false }).waitFor();
   await page.screenshot({ path: `.local/cloud-web/apps-delete-${width}.png` });
+  await dialog.getByLabel('First day').fill('');
+  assert.equal(await dialog.getByRole('note').count(), 0);
+  assert.ok((await overflow(page)) <= 0, `delete dialog overflows at ${width}px`);
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await page.getByText(/^Deleted\./).waitFor();
   const whereday = page.getByRole('region', { name: 'Whereday' });
   await whereday.getByText('0 MB').waitFor();
+  await page.getByRole('button', { name: 'By app or dates' }).click();
+  await dialog.getByLabel('First day').fill('2026-12-01');
+  await dialog.getByLabel('Last day').fill('2026-12-07');
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await page
+    .getByText(/^Deleted\..*Your apps may send this again\..*Records without a date/)
+    .waitFor();
 
   await page.getByRole('button', { name: 'Delete my account' }).click();
   const account = page.getByRole('dialog', { name: 'Delete my account' });
