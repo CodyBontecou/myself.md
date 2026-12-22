@@ -137,8 +137,46 @@ guardian's pending consents for that child (collection, disclosure or both).
   transaction" that "provides notification of each discrete transaction to the primary account
   holder". We charge and then refund. Two things need confirming: that a refunded charge still
   counts, and that card issuers notify the holder of it (question 11).
-- **Placeholder:** the parental consent notice text. The page sends a `notice_version`; the final
-  notice (what we collect, why, who sees it, the guardian's rights, contact) needs the lawyer.
+- **The notice** is drafted below (_draft, pending legal review_).
+
+**Withdrawing consent and deleting the child's data** (COPPA 312.6; GDPR Art. 7(3) and 17).
+
+- The guardian withdraws either consent on the Family page:
+  `POST /api/cloud/family/consents/withdraw {child, purpose}`. The consent stops counting at once.
+  - Withdrawing `disclosure` also stops every share of the child's data.
+  - Withdrawing `collection` stops uploads through ingest's gate.
+- The guardian deletes the child's data (all, by dates, by metrics or by app) while the child is
+  under the age of digital consent: `POST /api/cloud/family/children/:handle/delete`. It uses the
+  same deletion as the owner's own.
+- Review (312.6(a)(3)): the guardian asks support@myself.md for a copy. That is a manual process
+  for now; see question 12.
+
+**Notice: _draft, pending legal review._** Source: `core/parental-notice.js`. The server records the
+notice version with each consent, refuses any other version, and serves the text at
+`GET /api/cloud/family/consent-notice`; `myselfmd_get_family` returns it too. The owner still has
+to add the operator's legal name, postal address and phone number (312.4(d)(1)).
+
+#### Your consent for your child’s data (version `2026-12-22-draft`)
+
+**Why we’re asking.** The law asks us to get a parent or guardian’s consent before we store or share data from a child under the age of digital consent where they live (13 in the US and UK, 13 to 16 in the EU). Until you consent, we don’t store anything [child]’s apps send, and nothing of theirs is shared.
+
+**Two separate choices.** Storing: [child]’s apps (Health.md, Whereday, screentime.md) can upload to myself.md Cloud. Sharing: [child]’s data can be shared with people you choose. You can agree to storing without sharing. Without storing, their apps can’t upload. Without sharing, nothing is shared, not even by you.
+
+**What we collect.** Only what [child]’s connected apps upload: health records from their phone or watch (for example steps, sleep, heart rate and workouts, and any other health category their device holds, including sensitive ones), places and visits if they use Whereday, and screen time if they use screentime.md. We also keep the name they choose, and the birth month and country you gave us, to know when they reach the age of digital consent. We delete the birth month and country at that age.
+
+**Why we collect it.** To keep [child]’s data safe in one place so they can see it, and so it can be shared only as you choose. We don’t use it for advertising, we don’t sell it, and we don’t use it to build profiles for anyone else.
+
+**Who can see it.** [child] can see their own data. Other people see only what is shared with them: you choose who, which categories and which dates, and you can stop any share at any time. A child can only receive shares from their own family. AI assistants that someone connects to their own myself.md account can read what is shared with that person. [child]’s own AI assistants can’t read anything until [child] reaches the age of digital consent. Our providers process the data only to run the service: Cloudflare hosts and stores it (data of children in the EU is stored in the EU), and Stripe handles the card check below.
+
+**How we check it’s you: a refunded card check.** To confirm that an adult is consenting, we charge 0.50 (US dollars, or euros in the EU) to your card on Stripe’s secure page and refund it right away. Your bank may show both the charge and the refund. We never see your card number: we keep only that the check succeeded, when, and a Stripe reference.
+
+**Changing your mind.** On the Family page you can withdraw either consent at any time. Withdrawing storing stops all further uploads. Withdrawing sharing stops every share of [child]’s data at once. Withdrawing doesn’t delete what is already stored: you can do that separately.
+
+**Seeing and deleting [child]’s data.** On the Family page you can delete [child]’s data: all of it, by dates, or by app. A deletion is permanent and also removes it from every share. To get a copy of what we hold about [child], email support@myself.md from your account’s email address.
+
+**How long we keep it.** Until you or [child] delete it, or the account is deleted. When [child] reaches the age of digital consent, they take over their own data and sharing, and your consent is no longer needed.
+
+**Contact.** myself.md, support@myself.md. [Owner: add the operator’s legal name, postal address and phone number.] Our full privacy policy is at myself.md/privacy.
 
 **Not built.** These were recommended by the research but go beyond what we found to be required:
 
@@ -177,6 +215,9 @@ or keep it until consent is verified) is open question 9.
 11. Does a confirmation charge that we refund at once satisfy 312.5(b)(2)(ii)? Is it also an
     acceptable verification of parental responsibility under GDPR Art. 8(2) for an EU guardian?
     (Question 1 still covers App Store and Play purchases.)
+12. Is the draft notice complete for 312.4(c)(1) and (d), and for GDPR Art. 12–13? Is answering a
+    guardian's request for a copy by email enough for review (312.6(a)(3)), or do we need it in
+    the product?
 
 ## Sources
 

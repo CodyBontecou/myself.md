@@ -11,7 +11,19 @@ import { shareCategories } from '../../core/metric-registry.js';
 import { accountOf, existingAccount, regionOf, storeIn } from './accounts.js';
 import { readDirectory, SharingError, tokenHash } from './sharing-store.js';
 import { consentAgeReached, isBirthMonth, isCountry } from '../../core/consent-age.js';
-import { consentRecords, guardianConsentState, requestConsent } from './guardian-consent.js';
+import {
+  consentRecords,
+  guardianConsentState,
+  requestConsent,
+  withdrawConsent,
+} from './guardian-consent.js';
+import {
+  noticeSections,
+  noticeStatus,
+  noticeTitle,
+  noticeVersion,
+} from '../../core/parental-notice.js';
+import { deleteRequest } from './storage.js';
 import {
   CardCheckRefused,
   CardCheckUnavailable,
@@ -478,6 +490,14 @@ export async function cloudSharingRequest(request, env, caller) {
     // -------------------------------------------------------------- family
     if (path === '/api/cloud/family' || path.startsWith('/api/cloud/family/')) {
       if (path === '/api/cloud/family' && method === 'GET') return json(await familyState(env, me));
+      // The parental consent notice: the same text for the page and for agents.
+      if (path === '/api/cloud/family/consent-notice' && method === 'GET')
+        return json({
+          version: noticeVersion,
+          status: noticeStatus,
+          title: noticeTitle,
+          sections: noticeSections,
+        });
       const blocked = personOnly('/cloud/family', 'Family changes need you on the web.');
       if (blocked) return blocked;
       return await familyChange(request, env, await ensureMe(), path, method);
@@ -1177,6 +1197,16 @@ async function familyChange(request, env, me, path, method) {
       return invalid(
         'Give the child, the purpose (collection or disclosure) and the notice version.',
       );
+    // A consent names the notice that was shown: only the current one (core/parental-notice.js).
+    if (input.data.notice_version !== noticeVersion)
+      return json(
+        {
+          error: 'invalid_request',
+          message: 'The consent notice has changed: show the current one.',
+          notice_version: noticeVersion,
+        },
+        400,
+      );
     const family = (
       await db
         .prepare('SELECT account_id FROM family_members WHERE family_id=?')
@@ -1270,6 +1300,77 @@ async function familyChange(request, env, me, path, method) {
     } catch (error) {
       return cardCheckRefusal(error);
     }
+  }
+  /** The caller's ward named by `handle` (per viewer), or a refusal. @param {string} handle */
+  const wardOf = async (handle) => {
+    if (!mine) return { refused: notFound() };
+    const family = (
+      await db
+        .prepare('SELECT account_id FROM family_members WHERE family_id=?')
+        .bind(mine.familyId)
+        .all()
+    ).results.map((row) => String(row.account_id));
+    const child = await (await people(env, me.accountId)).resolve(handle, family);
+    if (!child) return { refused: notFound() };
+    const theirs = await membershipOf(env, child);
+    if (theirs?.guardian !== me.accountId)
+      return { refused: notAllowed('Only the child’s guardian can do this.') };
+    return { child };
+  };
+
+  if (path === '/api/cloud/family/consents/withdraw' && method === 'POST') {
+    const input = z
+      .object({
+        child: z.string().length(handleLength),
+        purpose: z.enum(['collection', 'disclosure']),
+      })
+      .strict()
+      .safeParse(await readJson(request));
+    if (!input.success)
+      return invalid('Give the child and the purpose (collection or disclosure).');
+    const ward = await wardOf(input.data.child);
+    if (ward.refused) return ward.refused;
+    const child = /** @type {string} */ (ward.child);
+    const withdrawn = await withdrawConsent(db, {
+      child,
+      guardian: me.accountId,
+      purpose: input.data.purpose,
+    });
+    // Withdrawing consent to sharing stops every share of the child's data at once. Withdrawing
+    // consent to storing stops uploads (ingest's gate); deleting is a separate choice.
+    if (input.data.purpose === 'disclosure') {
+      const region = await regionOf(env, child);
+      if (region)
+        await storeIn(env, child, region).manageShares(
+          { account: me.accountId, principal: 'person' },
+          { owner: child, type: 'stop_all' },
+        );
+    }
+    return json(
+      Object.assign(await familyState(env, me), {
+        withdrawn: { purpose: input.data.purpose, consents: withdrawn },
+      }),
+    );
+  }
+
+  const childDelete = /^\/api\/cloud\/family\/children\/([A-Za-z0-9_-]{22})\/delete$/.exec(path);
+  if (childDelete && method === 'POST') {
+    const ward = await wardOf(String(childDelete[1]));
+    if (ward.refused) return ward.refused;
+    const child = /** @type {string} */ (ward.child);
+    // Only while the guardian manages the child (under the age of digital consent).
+    if ((await readDirectory(db, child, [])).get(child)?.consentAgeReached !== false)
+      return notAllowed('They manage their own data now.');
+    const selection = deleteRequest(await readJson(request));
+    if (!selection)
+      return invalid(
+        'Send {"selection": {...}, "confirm": "delete"}; selection type all, dates, metrics or app.',
+      );
+    const region = await regionOf(env, child);
+    if (!region) return json({ error: 'Nothing is stored.' }, 404);
+    return json(
+      await /** @type {any} */ (storeIn(env, child, region)).deleteData(selection, child, now),
+    );
   }
   return json({ error: 'Unknown family request.' }, 404);
 }

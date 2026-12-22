@@ -8,6 +8,7 @@ import {
   consentAgeReached,
   guardianConsentRequired,
 } from '../core/consent-age.js';
+import { noticeVersion } from '../core/parental-notice.js';
 import { directoryDb, env, workerModule } from './cloud-world.js';
 
 // ---------------------------------------------------------------- the age of digital consent
@@ -200,8 +201,32 @@ assert.equal(
 );
 /** @param {string} who @param {string} child @param {string} purpose */
 const consent = (who, child, purpose) =>
-  call(who, 'POST', '/api/cloud/family/consents', { child, purpose, notice_version: 'v1' });
+  call(who, 'POST', '/api/cloud/family/consents', {
+    child,
+    purpose,
+    notice_version: noticeVersion,
+  });
 assert.equal((await consent('blair', kit, 'disclosure')).status, 404, 'handles are per viewer');
+{
+  // Only the current notice: a consent always names the text that was shown.
+  const stale = await call('alex', 'POST', '/api/cloud/family/consents', {
+    child: kit,
+    purpose: 'disclosure',
+    notice_version: '1',
+  });
+  assert.deepEqual([stale.status, stale.body.notice_version], [400, noticeVersion]);
+  // The notice itself, for the page and for agents alike.
+  for (const client of ['myselfmd-dashboard', 'some-agent']) {
+    // oxlint-disable-next-line no-await-in-loop -- two clients, in order
+    const notice = await call('kid', 'GET', '/api/cloud/family/consent-notice', undefined, client);
+    assert.equal(notice.status, 200);
+    assert.deepEqual(
+      [notice.body.version, notice.body.status],
+      [noticeVersion, 'draft_pending_legal_review'],
+    );
+    assert.ok(notice.body.sections.some((/** @type {any} */ x) => /refund/.test(x.body)));
+  }
+}
 assert.equal((await consent('blair', blairKit, 'disclosure')).status, 403, 'guardian only');
 assert.equal(
   (
@@ -209,7 +234,7 @@ assert.equal(
       child: kit,
       purpose: 'disclosure',
       method: 'payment_transaction',
-      notice_version: 'v1',
+      notice_version: noticeVersion,
     })
   ).status,
   400,
@@ -247,7 +272,7 @@ assert.equal((await consent('alex', kit, 'disclosure')).status, 409, 'already ve
     .guardian_consent.records;
   assert.deepEqual(
     [record.purpose, record.status, record.method, record.notice_version],
-    ['disclosure', 'verified', 'payment_transaction', 'v1'],
+    ['disclosure', 'verified', 'payment_transaction', noticeVersion],
   );
   assert.ok(record.verified && record.requested);
 }
@@ -461,6 +486,57 @@ const collectionRow = () =>
   globalThis.fetch = realFetch;
 }
 
+// ---------------------------------------------------------------- withdrawing consent
+
+{
+  /** @param {string} who @param {string} child @param {string} purpose @param {string} [client] */
+  const withdraw = (who, child, purpose, client) =>
+    call(who, 'POST', '/api/cloud/family/consents/withdraw', { child, purpose }, client);
+  const kitSharing = async () =>
+    (await call('alex', 'GET', `/api/cloud/shares?owner=${kit}`)).body.shares.length;
+  assert.equal(await kitSharing(), 1, 'Kit shares with the family');
+  assert.equal((await withdraw('blair', blairKit, 'disclosure')).status, 403, 'guardian only');
+  assert.equal((await withdraw('blair', blairKit, 'collection')).status, 403, 'guardian only');
+  assert.equal(
+    (await withdraw('alex', kit, 'disclosure', 'some-agent')).status,
+    403,
+    'an agent hands off',
+  );
+  assert.equal((await withdraw('alex', kit, 'everything')).status, 400);
+  assert.equal(await kitSharing(), 1, 'a refused withdrawal changes nothing');
+  const out = await withdraw('alex', kit, 'disclosure');
+  assert.equal(out.status, 200, JSON.stringify(out.body));
+  assert.deepEqual(out.body.withdrawn, { purpose: 'disclosure', consents: 1 });
+  assert.equal(await kitSharing(), 0, 'withdrawing sharing stops every share at once');
+  assert.deepEqual(
+    [
+      member(out.body, 'Kit').guardian_consent.collection,
+      member(out.body, 'Kit').guardian_consent.disclosure,
+    ],
+    [true, false],
+  );
+  assert.equal(
+    (await call('alex', 'PUT', `/api/cloud/shares?owner=${kit}`, kidShare)).status,
+    403,
+    'no new share without consent',
+  );
+  assert.equal((await withdraw('alex', kit, 'collection')).body.withdrawn.consents, 1);
+  assert.equal(
+    member((await call('kid', 'GET', '/api/cloud/family')).body, 'Kit').guardian_consent.collection,
+    false,
+    'uploads stop (ingest checks guardianConsentState)',
+  );
+  assert.deepEqual(
+    member((await call('alex', 'GET', '/api/cloud/family')).body, 'Kit')
+      .guardian_consent.records.filter((/** @type {any} */ r) => r.status === 'withdrawn')
+      .map((/** @type {any} */ r) => r.purpose),
+    ['collection', 'disclosure'],
+    'newest first: collection was withdrawn last',
+  );
+  // Consent can be given again with the current notice.
+  assert.equal((await consent('alex', kit, 'disclosure')).status, 202);
+}
+
 // ---------------------------------------------------------------- the age of digital consent arrives
 
 // Time passes: Kit's birth month now puts them past the German age of 16.
@@ -533,7 +609,7 @@ assert.equal(
       await call('alex', 'POST', '/api/cloud/family/consents', {
         child: jun.id,
         purpose: 'collection',
-        notice_version: 'v1',
+        notice_version: noticeVersion,
       })
     ).status,
     409,
@@ -600,7 +676,7 @@ for (const [method, path, body] of /** @type {Array<[string, string, unknown]>} 
   [
     'POST',
     '/api/cloud/family/consents',
-    { child: kit, purpose: 'collection', notice_version: 'v1' },
+    { child: kit, purpose: 'collection', notice_version: noticeVersion },
   ],
 ])) {
   // oxlint-disable-next-line eslint/no-await-in-loop -- ordered checks

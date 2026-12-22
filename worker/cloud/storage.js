@@ -154,7 +154,7 @@ const appSelection = z
 
 /** The contract's DeleteSelection (all, dates, metrics) plus by app, with explicit confirmation.
  * @param {unknown} body @returns {import('./store.js').DeleteRequest|null} */
-function deleteRequest(body) {
+export function deleteRequest(body) {
   const outer = z
     .object({ selection: z.unknown(), confirm: z.literal('delete') })
     .strict()
