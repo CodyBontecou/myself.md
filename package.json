@@ -81,7 +81,7 @@
     "verify:screen-time-review": "node scripts/build-screen-time-review.js && node scripts/verify-screen-time-review.js",
     "verify:usage-sessions": "node --experimental-vm-modules scripts/verify-usage-sessions.js",
     "verify:time-series": "node --experimental-vm-modules scripts/verify-time-series.js",
-    "verify:data-share": "node scripts/verify-data-share.js",
+    "verify:data-share": "node scripts/verify-data-share.js && node scripts/verify-share-intent.js",
     "start": "expo start",
     "ios": "expo run:ios",
     "android": "expo run:android",
