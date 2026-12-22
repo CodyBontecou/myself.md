@@ -1,0 +1,579 @@
+// The per-viewer Read API, inside the owner's CloudStore (docs/cloud/read-api.md).
+//
+// Every reader goes through `readAs`: web pages, the in-app chat, outside assistants over MCP
+// and scheduled jobs. It answers one Agent Data v1 query (`healthmd.agent_data_query`) for one
+// viewer over one owner's store, deciding access with core/data-share.js on every page:
+// owner's index ∩ covering shares ∩ request. A viewer with no covering share gets exactly what
+// an empty store returns. Reads by anyone but the owner go to the owner's access log.
+import { sorted } from '../../core/collections.js';
+import {
+  activeShares,
+  grantAllows,
+  operationAllowed,
+  parseRecordRequest,
+  requestMatches,
+  sensitivityAllows,
+  visibleArtifacts,
+} from '../../core/data-share.js';
+import { metricCategory, recordSensitivity } from '../../core/metric-registry.js';
+import { bindOwner, logAccess, ownerShares, readDirectory, SharingError } from './sharing-store.js';
+
+/** @typedef {import('./sharing-store.js').SharingHost} SharingHost */
+/** @typedef {import('../../core/data-share.js').ShareRecord} ShareRecord */
+/** @typedef {import('../../core/data-share.js').DataShare} DataShare */
+/** @typedef {import('../../core/data-share.js').RecordRequest} RecordRequest */
+/**
+ * One indexed record, as the owner index returns it (docs/cloud/read-api.md, Owner index).
+ * @typedef {{record_id:string, artifact_id:string, app:string, metric_ids:string[], source_id:string,
+ *   detail_level:'common'|'lossless', owner_date:string|null, start_time:string|null, end_time:string|null,
+ *   capture_status:string, artifact:{artifact_id:string, schema:string, schema_version:number|null},
+ *   locator:Record<string, unknown>, byte_length:number}} IndexedRecord
+ * @typedef {{artifact_id:string, app:string, kind:string, schema:string, schema_version:number|null,
+ *   owner_date:string, byte_count:number, completeness:string, media_type:string,
+ *   physical_format:'json'|'ndjson', connection_id:string, device_name:string}} IndexedArtifact
+ * @typedef {{
+ *   revision():string,
+ *   scanRecords(filter:RecordRequest|null, after:string|null, limit:number):{records:IndexedRecord[], next:string|null},
+ *   getRecord(recordId:string):IndexedRecord|null,
+ *   recordsOfArtifact(artifactId:string):IndexedRecord[],
+ *   scanArtifacts(after:string|null, limit:number):{artifacts:IndexedArtifact[], next:string|null},
+ *   getArtifact(artifactId:string):IndexedArtifact|null,
+ *   readValue(recordId:string):Promise<unknown>,
+ *   readArtifactChunk(artifactId:string, offset:number, maxBytes:number):Promise<Uint8Array>,
+ * }} OwnerIndex
+ * Scans are ordered by id (record_id, artifact_id); `after` is the last id already seen
+ * (exclusive) and `next` is null when nothing follows. A null filter means every promoted record.
+ */
+/** The reader, resolved by the Worker from a session or OAuth token, never from a request body.
+ * @typedef {{account:string, principal:'person'|'agent', client:{kind:'web'|'mcp'|'in_app_agent'|'scheduled', id:string, name:string}}} Viewer */
+/** @typedef {{share_ms:number, index_ms:number, r2_ms:number}} Timing */
+/** @typedef {Awaited<ReturnType<typeof crypto.subtle.importKey>>} HmacKey */
+
+const scanBatch = 256;
+const maxScan = 50_000;
+const inlineLimit = 65_536;
+const itemOverhead = 512;
+const encoder = new TextEncoder();
+
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+function isObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+/** @param {unknown} value @returns {Viewer} */
+function parseViewer(value) {
+  if (
+    !isObject(value) ||
+    typeof value.account !== 'string' ||
+    (value.principal !== 'person' && value.principal !== 'agent') ||
+    !isObject(value.client) ||
+    !['web', 'mcp', 'in_app_agent', 'scheduled'].includes(String(value.client.kind)) ||
+    typeof value.client.id !== 'string' ||
+    typeof value.client.name !== 'string'
+  )
+    throw new SharingError(403, 'Only a signed-in person or their agent can read.');
+  return /** @type {Viewer} */ (value);
+}
+/** @param {IndexedRecord} record @returns {ShareRecord} */
+function shareRecord(record) {
+  return {
+    recordId: record.record_id,
+    artifactId: record.artifact_id,
+    metricIds: record.metric_ids,
+    sourceId: record.source_id,
+    detailLevel: record.detail_level,
+    ownerDate: record.owner_date,
+    startTime: record.start_time === null ? null : Date.parse(record.start_time) * 1000,
+    endTime: record.end_time === null ? null : Date.parse(record.end_time) * 1000,
+    // Resolved at read time from the registry, so registry changes apply to stored data.
+    sensitivity: recordSensitivity(record.metric_ids),
+  };
+}
+
+// ---------------------------------------------------------------- digests and cursors
+
+/** @param {string} secret */
+async function cursorKey(secret) {
+  const base = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const derived = await crypto.subtle.sign('HMAC', base, encoder.encode('myself.md cloud read v1'));
+  return crypto.subtle.importKey('raw', derived, { name: 'HMAC', hash: 'SHA-256' }, false, [
+    'sign',
+    'verify',
+  ]);
+}
+/** @param {Uint8Array} bytes */
+function hex(bytes) {
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+/** @param {Uint8Array} bytes */
+function base64url(bytes) {
+  let text = '';
+  for (const byte of bytes) text += String.fromCharCode(byte);
+  return btoa(text).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+/** @param {string} text */
+function fromBase64url(text) {
+  const binary = atob(text.replaceAll('-', '+').replaceAll('_', '/'));
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+/** @param {HmacKey} key @param {string} text */
+async function mac(key, text) {
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(text)));
+}
+/** @param {Uint8Array} bytes */
+async function sha256(bytes) {
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+}
+
+/**
+ * Cursors are bound to owner, viewer, the exact operation and page limits, and the view
+ * revision (index revision plus the covering shares' revisions). Anything else is rejected.
+ * @param {HmacKey} key @param {string} binding @param {string} position
+ */
+async function makeCursor(key, binding, position) {
+  const body = base64url(encoder.encode(JSON.stringify({ p: position })));
+  const signature = base64url(await mac(key, `${binding}\n${body}`));
+  return `${body}.${signature}`;
+}
+/** @param {HmacKey} key @param {string} binding @param {unknown} cursor @returns {Promise<string|null>} */
+async function openCursor(key, binding, cursor) {
+  if (cursor === null || cursor === undefined) return null;
+  const parts = typeof cursor === 'string' ? cursor.split('.') : [];
+  const [body, signature] = parts;
+  if (parts.length !== 2 || !body || !signature)
+    throw new SharingError(400, 'This cursor is not valid for this request.');
+  let valid = false;
+  try {
+    valid = await crypto.subtle.verify(
+      'HMAC',
+      key,
+      fromBase64url(signature),
+      encoder.encode(`${binding}\n${body}`),
+    );
+  } catch {
+    valid = false;
+  }
+  if (!valid) throw new SharingError(400, 'This cursor is not valid for this request.');
+  const parsed = JSON.parse(new TextDecoder().decode(fromBase64url(body)));
+  return typeof parsed?.p === 'string' ? parsed.p : null;
+}
+
+// ---------------------------------------------------------------- query parsing
+
+/** @param {unknown} value */
+function parsePage(value) {
+  if (!isObject(value)) throw new SharingError(400, 'Invalid page.');
+  const maxItems = Number(value.max_items);
+  const maxBytes = Number(value.max_bytes);
+  if (
+    !Number.isSafeInteger(maxItems) ||
+    maxItems < 1 ||
+    maxItems > 1000 ||
+    !Number.isSafeInteger(maxBytes) ||
+    maxBytes < 1 ||
+    maxBytes > 1_048_576
+  )
+    throw new SharingError(400, 'Invalid page.');
+  return { maxItems, maxBytes, cursor: value.cursor ?? null };
+}
+/** @param {unknown} value */
+function parseQuery(value) {
+  if (
+    !isObject(value) ||
+    value.schema !== 'healthmd.agent_data_query' ||
+    value.schema_version !== 1 ||
+    !isObject(value.operation)
+  )
+    throw new SharingError(400, 'Invalid query.');
+  const operation = value.operation;
+  const page = parsePage(value.page);
+  /** @type {RecordRequest|null} */
+  let request = null;
+  if (operation.type === 'records') {
+    const filter = Object.fromEntries(Object.entries(operation).filter(([k]) => k !== 'type'));
+    try {
+      request = parseRecordRequest(filter);
+    } catch (error) {
+      throw new SharingError(400, error instanceof Error ? error.message : 'Invalid query.');
+    }
+  } else if (!(
+    (operation.type === 'catalog' && Object.keys(operation).length === 1) ||
+    (operation.type === 'artifacts' && Object.keys(operation).length === 1) ||
+    (operation.type === 'record_read' && typeof operation.record_id === 'string') ||
+    (operation.type === 'artifact_read' && typeof operation.artifact_id === 'string')
+  ))
+    throw new SharingError(400, 'Invalid query.');
+  return {
+    type: /** @type {'catalog'|'records'|'record_read'|'artifacts'|'artifact_read'} */ (
+      operation.type
+    ),
+    operation,
+    request,
+    page,
+  };
+}
+
+// ---------------------------------------------------------------- the read
+
+/**
+ * Answer one Agent Data v1 query for `viewer` over this store's owner.
+ * @param {unknown} store CloudStore: SharingHost plus OwnerIndex
+ * @param {unknown} viewerInput
+ * @param {unknown} input `{owner, query}`
+ * @returns {Promise<{response:Record<string, unknown>, timing:Timing}>}
+ */
+export async function readAs(store, viewerInput, input) {
+  const host =
+    /** @type {SharingHost & OwnerIndex & {env:{DIRECTORY:any, CLOUD_READ_SECRET?:string, IDENTITY_SECRET?:string}}} */ (
+      store
+    );
+  const viewer = parseViewer(viewerInput);
+  if (!operationAllowed(viewer.principal, 'read'))
+    throw new SharingError(403, 'This credential cannot read.');
+  if (!isObject(input) || typeof input.owner !== 'string')
+    throw new SharingError(400, 'Invalid read.');
+  const owner = input.owner;
+  const query = parseQuery(input.query);
+  const secret = host.env.CLOUD_READ_SECRET ?? host.env.IDENTITY_SECRET;
+  if (!secret) throw new SharingError(500, 'Reads are not configured.');
+  const key = await cursorKey(secret);
+  /** @type {Timing} */
+  const timing = { share_ms: 0, index_ms: 0, r2_ms: 0 };
+  const nowMs = Date.now();
+
+  // 1. Who covers this viewer, decided here from the owner's own shares and D1 directory.
+  let started = performance.now();
+  bindOwner(host.sql, owner);
+  const isOwner = viewer.account === owner;
+  const directory = await readDirectory(host.env.DIRECTORY, owner, [viewer.account]);
+  const viewerEntry = directory.get(viewer.account);
+  // Below the age of digital consent: no outside assistants, not even on the child's own data.
+  const childAssistant = viewer.client.kind === 'mcp' && viewerEntry?.consentAgeReached === false;
+  /** @type {DataShare[]} */
+  const covering =
+    isOwner || childAssistant
+      ? []
+      : activeShares(ownerShares(host.sql), directory, owner, viewer.account, nowMs * 1000);
+  const sees = isOwner ? !childAssistant : covering.length > 0;
+  timing.share_ms = performance.now() - started;
+
+  const indexRevision = sees ? host.revision() : '0';
+  const viewRevision = `${indexRevision}|${covering.map((s) => `${s.shareId}:${s.revision}`).join(',')}`;
+  const binding = JSON.stringify([
+    owner,
+    viewer.account,
+    query.operation,
+    query.page.maxItems,
+    query.page.maxBytes,
+    sees ? viewRevision : '0',
+  ]);
+  const position = await openCursor(key, binding, query.page.cursor);
+  /** @param {ShareRecord} record */
+  const visible = (record) =>
+    isOwner ||
+    covering.some((share) => grantAllows(share.grant, record) && sensitivityAllows(share, record));
+  /** @type {Array<Record<string, unknown>>} */
+  const items = [];
+  /** @type {string|null} */
+  let nextPosition = null;
+  /** @type {IndexedRecord[]} */
+  const returnedRecords = [];
+  let returnedArtifacts = 0;
+
+  if (sees) {
+    started = performance.now();
+    switch (query.type) {
+      case 'records': {
+        const request = /** @type {RecordRequest} */ (query.request);
+        let after = position;
+        let bytes = 0;
+        let scanned = 0;
+        /** @type {IndexedRecord[]} */
+        const chosen = [];
+        scan: for (;;) {
+          const batch = host.scanRecords(request, after, scanBatch);
+          for (const record of batch.records) {
+            after = record.record_id;
+            scanned += 1;
+            const parsed = shareRecord(record);
+            if (!requestMatches(request, parsed) || !visible(parsed)) continue;
+            const size =
+              itemOverhead + (record.byte_length <= inlineLimit ? record.byte_length : 0);
+            if (
+              chosen.length > 0 &&
+              (chosen.length >= query.page.maxItems || bytes + size > query.page.maxBytes)
+            ) {
+              nextPosition = /** @type {string} */ (chosen.at(-1)?.record_id);
+              break scan;
+            }
+            chosen.push(record);
+            bytes += size;
+          }
+          if (batch.next === null || scanned >= maxScan) {
+            if (batch.next !== null) nextPosition = after;
+            break;
+          }
+        }
+        timing.index_ms = performance.now() - started;
+        started = performance.now();
+        const values = await Promise.all(
+          chosen.map((record) =>
+            record.byte_length <= inlineLimit ? host.readValue(record.record_id) : null,
+          ),
+        );
+        for (const [index, record] of chosen.entries()) {
+          const inline = record.byte_length <= inlineLimit;
+          items.push({
+            type: 'record',
+            record_id: record.record_id,
+            metric_ids: record.metric_ids,
+            source_id: record.source_id,
+            detail_level: record.detail_level,
+            owner_date: record.owner_date,
+            start_time: record.start_time,
+            end_time: record.end_time,
+            capture_status: record.capture_status,
+            artifact: record.artifact,
+            locator: record.locator,
+            inline,
+            ...(inline ? { value: values[index] } : { read_with: 'healthmd_data_record_read' }),
+          });
+          returnedRecords.push(record);
+        }
+        timing.r2_ms = performance.now() - started;
+        break;
+      }
+      case 'catalog': {
+        /** @type {Map<string, {metric_id:string, source_id:string, detail_level:string, count:number, dates:string[], times:string[]}>} */
+        const groups = new Map();
+        let after = null;
+        let scanned = 0;
+        for (;;) {
+          const batch = host.scanRecords(null, after, scanBatch);
+          for (const record of batch.records) {
+            scanned += 1;
+            if (!visible(shareRecord(record))) continue;
+            for (const metric of record.metric_ids) {
+              const id = `${metric}\n${record.source_id}\n${record.detail_level}`;
+              const group = groups.get(id) ?? {
+                metric_id: metric,
+                source_id: record.source_id,
+                detail_level: record.detail_level,
+                count: 0,
+                dates: [],
+                times: [],
+              };
+              group.count += 1;
+              if (record.owner_date) group.dates.push(record.owner_date);
+              for (const time of [record.start_time, record.end_time])
+                if (time) group.times.push(time);
+              groups.set(id, group);
+            }
+          }
+          after = batch.next;
+          if (after === null || scanned >= maxScan) break;
+        }
+        for (const group of sorted([...groups.values()], (a, b) =>
+          `${a.metric_id}\n${a.source_id}\n${a.detail_level}` <
+          `${b.metric_id}\n${b.source_id}\n${b.detail_level}`
+            ? -1
+            : 1,
+        )) {
+          const dates = sorted(group.dates);
+          const times = sorted(group.times, (a, b) => Date.parse(a) - Date.parse(b));
+          items.push({
+            type: 'metric',
+            metric_id: group.metric_id,
+            source_id: group.source_id,
+            detail_level: group.detail_level,
+            record_count: group.count,
+            coverage: {
+              first_owner_date: dates[0] ?? null,
+              last_owner_date: dates.at(-1) ?? null,
+              first_time: times[0] ?? null,
+              last_time: times.at(-1) ?? null,
+            },
+          });
+        }
+        // Catalog paging: one page holds up to max_items groups.
+        const start = position === null ? 0 : Number(position);
+        const page = items.splice(0, items.length).slice(start, start + query.page.maxItems);
+        if (start + query.page.maxItems < groups.size)
+          nextPosition = String(start + query.page.maxItems);
+        items.push(...page);
+        timing.index_ms = performance.now() - started;
+        break;
+      }
+      case 'artifacts': {
+        let after = position;
+        for (;;) {
+          const batch = host.scanArtifacts(after, scanBatch);
+          for (const artifact of batch.artifacts) {
+            after = artifact.artifact_id;
+            const records = host.recordsOfArtifact(artifact.artifact_id).map(shareRecord);
+            const allowed =
+              isOwner ||
+              visibleArtifacts(records, owner, viewer.account, covering, directory, nowMs * 1000)
+                .length > 0;
+            if (!allowed) continue;
+            if (items.length >= query.page.maxItems) {
+              nextPosition = /** @type {string} */ (items.at(-1)?.artifact_id);
+              break;
+            }
+            items.push({
+              type: 'artifact',
+              artifact_id: artifact.artifact_id,
+              byte_count: artifact.byte_count,
+              media_type: artifact.media_type,
+              physical_format: artifact.physical_format,
+              schemas: [{ schema: artifact.schema, schema_version: artifact.schema_version }],
+              capture_status: artifact.completeness,
+              detail_levels: sorted([...new Set(records.map((r) => r.detailLevel))]),
+              record_count: records.length,
+            });
+          }
+          if (nextPosition !== null || batch.next === null) break;
+        }
+        returnedArtifacts = items.length;
+        timing.index_ms = performance.now() - started;
+        break;
+      }
+      case 'record_read': {
+        const record = host.getRecord(String(query.operation.record_id));
+        if (record && visible(shareRecord(record))) {
+          timing.index_ms = performance.now() - started;
+          started = performance.now();
+          const bytes = encoder.encode(JSON.stringify(await host.readValue(record.record_id)));
+          const chunk = await chunkItem(
+            'record_chunk',
+            'record_id',
+            record.record_id,
+            bytes,
+            position,
+            query.page.maxBytes,
+            'application/json',
+          );
+          items.push(chunk.item);
+          nextPosition = chunk.next;
+          if (position === null) returnedRecords.push(record);
+          timing.r2_ms = performance.now() - started;
+        }
+        break;
+      }
+      case 'artifact_read': {
+        const artifactId = String(query.operation.artifact_id);
+        const artifact = host.getArtifact(artifactId);
+        const records = artifact ? host.recordsOfArtifact(artifactId).map(shareRecord) : [];
+        const allowed =
+          artifact !== null &&
+          (isOwner ||
+            visibleArtifacts(records, owner, viewer.account, covering, directory, nowMs * 1000)
+              .length > 0);
+        if (artifact && allowed) {
+          timing.index_ms = performance.now() - started;
+          started = performance.now();
+          const offset = position === null ? 0 : Number(position);
+          const bytes = await host.readArtifactChunk(artifactId, offset, query.page.maxBytes);
+          const end = offset + bytes.length;
+          items.push({
+            type: 'artifact_chunk',
+            artifact_id: artifactId,
+            offset,
+            byte_count: bytes.length,
+            total_byte_count: artifact.byte_count,
+            media_type: artifact.media_type,
+            encoding: 'base64',
+            data: base64url(bytes),
+            complete: end >= artifact.byte_count,
+            sha256: await sha256(bytes),
+          });
+          if (end < artifact.byte_count) nextPosition = String(end);
+          if (offset === 0) returnedArtifacts = 1;
+          timing.r2_ms = performance.now() - started;
+        }
+        break;
+      }
+    }
+  }
+
+  // 2. Log what someone other than the owner read: categories, dates, counts. Never values.
+  if (
+    !isOwner &&
+    (returnedRecords.length > 0 ||
+      returnedArtifacts > 0 ||
+      (query.type === 'catalog' && items.length > 0))
+  ) {
+    const dates = sorted(returnedRecords.flatMap((r) => (r.owner_date ? [r.owner_date] : [])));
+    const categories = new Set(
+      (query.type === 'catalog'
+        ? items.map((i) => String(i.metric_id))
+        : returnedRecords.flatMap((r) => r.metric_ids)
+      ).map((m) => metricCategory(m) ?? 'other'),
+    );
+    logAccess(
+      host.sql,
+      {
+        viewer: viewer.account,
+        principal: viewer.principal,
+        clientKind: viewer.client.kind,
+        clientName: viewer.client.name,
+        operation: query.type,
+        categories: [...categories],
+        firstDate: dates[0] ?? null,
+        lastDate: dates.at(-1) ?? null,
+        records: returnedRecords.length,
+        artifacts: returnedArtifacts,
+        shareIds: covering.map((s) => s.shareId),
+      },
+      nowMs,
+    );
+  }
+
+  const response = {
+    schema: 'healthmd.agent_query_response',
+    schema_version: 1,
+    operation: query.type,
+    items,
+    next_cursor: nextPosition === null ? null : await makeCursor(key, binding, nextPosition),
+    receipt: {
+      // A viewer who sees nothing gets the empty store's revision, so it reveals no activity.
+      index_revision: hex(
+        await mac(key, `${owner}|${viewer.account}|${sees ? viewRevision : '0'}`),
+      ),
+      returned_items: items.length,
+      source_kind: 'object_store',
+      policy_enforced: true,
+    },
+  };
+  return { response, timing };
+}
+
+/**
+ * @param {'record_chunk'} type @param {'record_id'} idField @param {string} id @param {Uint8Array} bytes
+ * @param {string|null} position @param {number} maxBytes @param {string} mediaType
+ */
+async function chunkItem(type, idField, id, bytes, position, maxBytes, mediaType) {
+  const offset = position === null ? 0 : Number(position);
+  const slice = bytes.slice(offset, offset + maxBytes);
+  const end = offset + slice.length;
+  return {
+    item: {
+      type,
+      [idField]: id,
+      offset,
+      byte_count: slice.length,
+      total_byte_count: bytes.length,
+      media_type: mediaType,
+      encoding: 'base64',
+      data: base64url(slice),
+      complete: end >= bytes.length,
+      sha256: await sha256(slice),
+    },
+    next: end < bytes.length ? String(end) : null,
+  };
+}

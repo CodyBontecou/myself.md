@@ -195,27 +195,48 @@ limit keeps its previous, narrower document.
 `sharingSummary(env, accountId, app)` returns `{people, family}` for the app's "what's shared"
 line, from `share_edges` (unexpired, and family edges only while the owner is in that family).
 
-## Read API (sharing-owned, `worker/cloud/read-api.js`)
+## Read API (built: `worker/cloud/read.js`)
 
-| Function                                      | Agent Data v1 / MCP tool      | Notes                                                                       |
-| --------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------- |
-| `sharedWithMe(viewer)`                        | `myselfmd_shared_with_me`     | Owners with at least one share that covers the viewer now; categories only. |
-| `catalog(viewer, {owner})`                    | `healthmd_data_catalog`       | Coverage limited to what the viewer may read.                               |
-| `records(viewer, {owner, query, page})`       | `healthmd_data_records`       | `agent_data_query` v1 `records`; response is `agent_query_response` v1.     |
-| `recordRead(viewer, {owner, record_id, ...})` | `healthmd_data_record_read`   | Rechecks visibility of that record.                                         |
-| `artifacts(viewer, {owner, page})`            | `healthmd_data_artifacts`     | Contract bulk rule: one share allows the whole artifact on its own.         |
-| `artifactRead(viewer, {owner, artifact_id})`  | `healthmd_data_artifact_read` | Rechecks the bulk rule on every chunk.                                      |
-| `insightVisible(viewer, insight)`             | (scheduled insights, web)     | Contract: every cited record readable now.                                  |
+One entry point: `CloudStore.readAs(viewer, {owner, query})`. `query` is an Agent Data v1
+`healthmd.agent_data_query`; the answer is `{response, timing}`, where `response` is a
+`healthmd.agent_query_response` v1. Web pages, the in-app chat, outside assistants (MCP) and
+scheduled jobs all call it, through the owner's store (`ownerStore(env, owner)`).
 
-`owner` defaults to the viewer. Results for an owner with no covering share are identical to an
-empty store (no "forbidden" that would reveal the owner exists or shares with someone else).
+`viewer` is `{account, principal: 'person'|'agent', client: {kind: 'web'|'mcp'|'in_app_agent'|'scheduled', id, name}}`,
+resolved by the Worker from the session or OAuth token, never from a request body. Upload
+credentials can't read (403).
 
-Cursors are opaque, HMAC-signed, and bound to owner, viewer, the canonical request, the page
-limits and `OwnerIndex.revision()`. A cursor from another viewer, request or index revision is
-rejected. Share checks run again on every page, so revoking stops the next page.
+| Operation       | MCP tool                      | Rule                                                                     |
+| --------------- | ----------------------------- | ------------------------------------------------------------------------ |
+| `catalog`       | `healthmd_data_catalog`       | Coverage over the records the viewer may read.                           |
+| `records`       | `healthmd_data_records`       | Request ∩ covering shares; values inline up to 64 KiB, else `read_with`. |
+| `record_read`   | `healthmd_data_record_read`   | Rechecks that record; base64url chunks with sha256.                      |
+| `artifacts`     | `healthmd_data_artifacts`     | Contract bulk rule: one share allows the whole artifact on its own.      |
+| `artifact_read` | `healthmd_data_artifact_read` | Rechecks the bulk rule; chunks from R2.                                  |
 
-Below the age of digital consent, a viewer's outside assistants (`client.kind === 'mcp'`) get no
-data, even their own (design: "no outside assistants on the child's account").
+Still to build on top: `sharedWithMe(viewer)` (`myselfmd_shared_with_me`, from `share_edges`
+then confirmed by each owner store) and `insightVisible` for scheduled insights.
+
+Rules, all checked by `scripts/verify-read-api.js`:
+
+- A viewer no share covers gets **byte-for-byte the empty store's response**, receipt included:
+  no "forbidden" that reveals the owner exists or shares with someone.
+- Shares are read and judged on every page, so revoking, expiry and leaving the family take
+  effect on the next page.
+- Below the age of digital consent, a viewer's outside assistants (`client.kind === 'mcp'`) get
+  nothing, not even the child's own data.
+- Cursors are HMAC-signed (`CLOUD_READ_SECRET`, falling back to `IDENTITY_SECRET`) and bound to
+  owner, viewer, the exact operation, the page limits and the view revision (index revision
+  plus the covering shares' revisions). Any change makes the reader start over (400).
+- `receipt.index_revision` is an HMAC of the view revision for that viewer, so it doesn't leak
+  the owner's raw index revision or activity outside the viewer's view.
+- Reads by anyone but the owner go to the owner's access log: categories, first and last owner
+  date, counts, share ids, client name. Never values.
+
+The owner index needs, beyond the list above: `getRecord(recordId)` and `getArtifact(artifactId)`
+(null when absent or not authoritative). Scans are ordered by id; `after` is exclusive and
+`next` is null at the end. `readAs` re-applies the request filter, so `scanRecords` may treat
+the filter as a hint.
 
 ## Timing (measure-first)
 

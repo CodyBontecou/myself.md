@@ -9,7 +9,7 @@ import {
   manageShares,
   sharingCatalogChanged,
   sharingSummary,
-} from '../worker/cloud/sharing.js';
+} from '../worker/cloud/sharing-store.js';
 import { sharingSchema } from '../worker/cloud/sharing-schema.js';
 
 /** @param {DatabaseSync} db @returns {import('../worker/cloud/sharing-schema.js').SqlLike} */
@@ -25,7 +25,7 @@ function sqlOf(db) {
     },
   };
 }
-/** @param {DatabaseSync} db @returns {import('../worker/cloud/sharing.js').D1Like} */
+/** @param {DatabaseSync} db @returns {import('../worker/cloud/sharing-store.js').D1Like} */
 function d1Of(db) {
   return {
     prepare(query) {
@@ -328,7 +328,7 @@ await refused(manageShares(teen, person('parent_a'), { owner: 'teen_c', type: 'l
 
 const day = 86_400_000;
 const now = Date.now();
-/** @param {Partial<import('../worker/cloud/sharing.js').AccessEntry>} overrides */
+/** @param {Partial<import('../worker/cloud/sharing-store.js').AccessEntry>} overrides */
 const entry = (overrides) => ({
   viewer: 'parent_b',
   principal: /** @type {const} */ ('person'),
