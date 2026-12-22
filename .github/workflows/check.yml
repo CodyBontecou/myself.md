@@ -15,3 +15,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - name: Sharing contract and isolation checks
+        run: npm run verify:data-share
