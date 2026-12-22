@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { addDays, strandMetrics } from './source.js';
+import { addDays, fillDays, strandMetrics } from './source.js';
 import {
   AppPill,
   Avatar,
@@ -22,7 +22,7 @@ import {
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./source.js').RangeId} RangeId */
 /** @typedef {import('./source.js').Series} Series */
-/** @typedef {{series:Series[],cloud:import('./source.js').CloudApps,shares:import('./source.js').Shares,sharedWithMe:import('./source.js').IncomingShare[],insights:import('./source.js').Insight[]}} MeData */
+/** @typedef {{series:Series[],cloud:import('./source.js').CloudApps,shares:import('./source.js').Shares,sharedWithMe:import('./synthetic-sharing.js').Incoming[],insights:import('./source.js').Insight[]}} MeData */
 
 const ranges = /** @type {const} */ ([
   { id: '7d', label: '7 days', days: 7, heading: 'Your last 7 days' },
@@ -68,9 +68,18 @@ export function MePage({ source, viewer }) {
     const start = selected.days ? addDays(source.today, 1 - selected.days) : viewer.since;
     Promise.all([
       Promise.all(
-        strandMetrics.map((item) =>
-          source.series({ owner: viewer.id, metric: item.metric, start, end: source.today }),
-        ),
+        strandMetrics.map(async (item) => {
+          const response = await source.series({
+            metric: item.metric,
+            owners: [null],
+            start,
+            end: source.today,
+          });
+          return Object.assign(
+            { owner: null, days: fillDays(response.series[0]?.days ?? [], start, source.today) },
+            item,
+          );
+        }),
       ),
       source.apps(),
       source.shares(),
@@ -78,7 +87,14 @@ export function MePage({ source, viewer }) {
       source.insights({ limit: 2 }),
     ])
       .then(([series, cloud, shares, sharedWithMe, insights]) => {
-        if (active) setData({ series, cloud, shares, sharedWithMe, insights });
+        if (active)
+          setData({
+            series,
+            cloud,
+            shares,
+            sharedWithMe: sharedWithMe.owners.filter((owner) => !owner.hidden),
+            insights,
+          });
         return undefined;
       })
       .catch(() => {

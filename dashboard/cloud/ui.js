@@ -129,6 +129,11 @@ export function formatMinutes(minutes) {
   return hours ? `${hours} h ${rest} min` : `${rounded % 60} min`;
 }
 
+/** A daily value in its unit: minutes as "7 h 05 min", counts as "8,940". @param {number} value @param {'minutes'|'count'} unit */
+export function formatValue(value, unit) {
+  return unit === 'minutes' ? formatMinutes(value) : Math.round(value).toLocaleString('en');
+}
+
 /** @param {number} bytes */
 export function formatBytes(bytes) {
   return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
@@ -243,14 +248,14 @@ export function StorageMeter({ overview, className = '' }) {
   );
 }
 
-/** @param {{initial:string,size?:'sm'|'md'}} props */
+/** @param {{initial:string|null,size?:'sm'|'md'}} props */
 export function Avatar({ initial, size = 'sm' }) {
   return (
     <span
       aria-hidden="true"
       className={`flex shrink-0 items-center justify-center rounded-full bg-[#242424] text-[#fafafa] ${size === 'sm' ? 'size-[22px] text-[11px]' : 'size-8 text-xs font-semibold'}`}
     >
-      {initial}
+      {initial ?? '·'}
     </span>
   );
 }

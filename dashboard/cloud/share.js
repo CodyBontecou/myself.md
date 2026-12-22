@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Confirm, buttonClass, dangerClass } from './dialog.js';
+import { Confirm, buttonClass, dangerClass, primaryClass } from './dialog.js';
 import { addDays } from './source.js';
 import { CloudLink, navigate, setFlash, shortDay } from './ui.js';
 
@@ -10,6 +10,16 @@ import { CloudLink, navigate, setFlash, shortDay } from './ui.js';
 /** @typedef {import('./synthetic-sharing.js').ShareCategory} ShareCategory */
 /** @typedef {import('./synthetic-sharing.js').SensitiveClass} SensitiveClass */
 /** @typedef {{kind:'person',id:string}|{kind:'family'}|{kind:'invite'}|null} Choice */
+
+const relations = {
+  none: '',
+  you_share: 'You share with them',
+  shares_with_you: 'Shares with you',
+  both: 'You share with each other',
+};
+/** @param {Contacts['people'][number]} person */
+const relation = (person) =>
+  [person.family ? 'In your family' : '', relations[person.sharing]].filter(Boolean).join(' · ');
 
 const fieldClass =
   'min-h-10 rounded-lg border border-[#454545] bg-[#080808] px-2.5 text-[#ededed] [color-scheme:dark]';
@@ -118,7 +128,7 @@ export function SharePage({ source, family, today }) {
     try {
       if (choice?.kind === 'invite') {
         const created = await source.createShareInvite(intent);
-        setInvite({ link: created.link, expires: created.expires });
+        setInvite({ link: created.invite.link, expires: created.invite.expires });
         setSaving(false);
         return;
       }
@@ -203,9 +213,7 @@ export function SharePage({ source, family, today }) {
                     onClick={() => setChoice({ kind: 'person', id: item.id })}
                   >
                     <span className="font-medium">{item.name ?? 'Someone'}</span>
-                    <span className="text-xs text-[#9a9a9a]">
-                      {item.family ? 'In your family' : 'Shares with you or you share with them'}
-                    </span>
+                    <span className="text-xs text-[#9a9a9a]">{relation(item)}</span>
                   </button>
                 ))}
                 <button
@@ -370,7 +378,7 @@ export function SharePage({ source, family, today }) {
             <button
               type="submit"
               disabled={!choice || nothing || !datesOk || saving}
-              className="inline-flex min-h-10 items-center rounded-lg bg-[#ededed] px-3.5 font-medium text-[#111111] hover:bg-white disabled:opacity-40"
+              className={primaryClass}
             >
               {saving
                 ? 'Saving…'

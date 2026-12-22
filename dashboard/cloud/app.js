@@ -4,6 +4,9 @@ import { MePage } from './me.js';
 import { AppsPage } from './apps.js';
 import { SharingPage } from './sharing.js';
 import { SharePage } from './share.js';
+import { SharedPage } from './shared.js';
+import { ComparePage } from './compare.js';
+import { InvitePage } from './invite.js';
 import { CloudLink, PageHeader } from './ui.js';
 
 /** @typedef {import('./source.js').Viewer} Viewer */
@@ -88,10 +91,18 @@ const newShare = {
   description: 'Share your data with a person or your whole family.',
 };
 
+const invite = {
+  id: 'shared',
+  label: 'Share invite',
+  path: '/cloud/invite',
+  description: 'Accept what someone wants to share with you.',
+};
+
 /** @param {string} pathname */
 function pageFor(pathname) {
   const path = pathname.replace(/\/+$/, '') || '/cloud';
   if (path === newShare.path) return newShare;
+  if (path === invite.path) return invite;
   return groups.flatMap((group) => group.pages).find((page) => page.path === path) ?? null;
 }
 
@@ -225,7 +236,7 @@ export function CloudApp({ pathname }) {
         ) : page?.path === '/cloud/apps' ? (
           <AppsPage source={source} />
         ) : page?.path === '/cloud/sharing' ? (
-          <SharingPage source={source} family={viewer.family} />
+          <SharingPage source={source} />
         ) : page?.path === '/cloud/sharing/new' ? (
           <SharePage
             key={pathname + location.search}
@@ -233,6 +244,12 @@ export function CloudApp({ pathname }) {
             family={viewer.family}
             today={source.today}
           />
+        ) : page?.path === '/cloud/shared' ? (
+          <SharedPage key={location.search} source={source} today={source.today} />
+        ) : page?.path === '/cloud/compare' ? (
+          <ComparePage key={location.search} source={source} today={source.today} />
+        ) : page?.path === '/cloud/invite' ? (
+          <InvitePage source={source} />
         ) : page ? (
           <PageHeader title={page.label} description={`${page.description} This page is next.`} />
         ) : (

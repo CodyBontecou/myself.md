@@ -167,6 +167,64 @@ async function verifySharing(page, width) {
   await page.getByRole('heading', { name: 'You don’t share anything' }).waitFor();
 }
 
+/** Shared with me, Compare and accepting an invite.
+ * @param {import('playwright').Page} page @param {number} width */
+async function verifyPeople(page, width) {
+  await page.goto(`${origin}/cloud/shared`);
+  const people = page.getByRole('navigation', { name: 'People' });
+  await people.getByRole('button', { name: /^Riley/ }).waitFor();
+  assert.equal(await people.getByRole('button').count(), 4);
+  await page.getByText('Shares with you directly and through the family').waitFor();
+  await page.getByRole('img', { name: /^Riley’s sleep for 14 nights/ }).waitFor();
+  assert.ok(await page.getByRole('img', { name: /^Riley’s screen time/ }).isVisible());
+  assert.ok((await overflow(page)) <= 0, `/cloud/shared overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/shared-${width}.png`, fullPage: true });
+  await people.getByRole('button', { name: /^Morgan/ }).click();
+  await page.getByText('Shares with you directly · until Jan 31').waitFor();
+  await page.getByRole('button', { name: 'Hide from my view' }).click();
+  await page.getByText('Morgan is hidden from your view.', { exact: false }).waitFor();
+  assert.equal(await people.getByRole('button', { name: /^Morgan/ }).count(), 0);
+  await page.getByRole('button', { name: 'Show 1 hidden' }).click();
+  await people.getByRole('button', { name: /^Morgan/ }).click();
+  await page.getByRole('button', { name: 'Show in my view' }).click();
+  await page.getByText('Morgan is back in your view.').waitFor();
+
+  await people.getByRole('button', { name: /^Sam/ }).click();
+  await page.getByRole('link', { name: 'Compare with me' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Compare' }).waitFor();
+  const chart = page.getByRole('img', {
+    name: /^Sleep for You, Sam over 30 nights\. .*Sam.* no data, shown as gaps/,
+  });
+  await chart.waitFor();
+  // Sam's five missing nights split the line: two segments, never a drop to zero.
+  const samPath = await chart.locator('path').nth(1).getAttribute('d');
+  assert.ok((samPath?.match(/M/g) ?? []).length >= 2, 'a gap splits the line');
+  await page.getByRole('button', { name: 'Add person' }).click();
+  await page.getByRole('button', { name: 'Riley', exact: true }).click();
+  await page.getByRole('img', { name: /^Sleep for You, Sam, Riley/ }).waitFor();
+  assert.equal(await page.getByRole('row').count(), 4);
+  await page.getByRole('button', { name: 'Remove Sam' }).click();
+  await page.getByRole('img', { name: /^Sleep for You, Riley over/ }).waitFor();
+  await page
+    .getByRole('combobox', { name: 'Measure' })
+    .selectOption({ label: 'Screen time (screentime.md)' });
+  // Only Riley shares screen time; Casey and Sam can't be added.
+  await page.getByRole('img', { name: /^Screen time for You, Riley over 30 days/ }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Add person' }).count(), 0);
+  assert.ok((await overflow(page)) <= 0, `/cloud/compare overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/compare-${width}.png`, fullPage: true });
+
+  await page.goto(`${origin}/cloud/invite#expired-token`);
+  await page.getByRole('alert').filter({ hasText: 'expired or was already used' }).waitFor();
+  await page.goto(`${origin}/cloud/invite#synthetic-share-invite`);
+  await page.getByRole('heading', { level: 1, name: 'Morgan wants to share with you' }).waitFor();
+  assert.ok((await overflow(page)) <= 0, `/cloud/invite overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/invite-${width}.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Accept' }).click();
+  await page.getByText('Morgan now shares activity, sleep with you.').waitFor();
+  await page.getByRole('heading', { level: 2, name: 'Morgan' }).waitFor();
+}
+
 /** @param {import('playwright').Browser} browser @param {number} width */
 async function verifyWidth(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme: 'dark' });
@@ -219,6 +277,7 @@ async function verifyWidth(browser, width) {
   await page.getByRole('heading', { level: 1, name: 'Page not found' }).waitFor();
   await verifyApps(page, width);
   await verifySharing(page, width);
+  await verifyPeople(page, width);
   assert.deepEqual(problems, [], `no console errors at ${width}px`);
   await page.close();
 }

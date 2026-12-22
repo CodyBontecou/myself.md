@@ -1,3 +1,7 @@
+## myself.md Cloud web app: Shared with me, Compare, invite links — 22 December 2026 (cloud branch)
+
+`/cloud/shared`, `/cloud/compare` and `/cloud/invite` use the step-1 sharing routes (`shared-with-me`, `series` with repeated `owner`, invite preview and accept). Agents read the same data through `myselfmd_shared_with_me` and Agent Data reads with an `owner` (sharing, step 3). Accepting an invite is a consent step: the person does it on the page. "Hide from my view" changes only the viewer's own view; an MCP tool for it is requested from sharing. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
+
 ## myself.md Cloud web app: Sharing and New share — 22 December 2026 (cloud branch)
 
 `/cloud/sharing` and `/cloud/sharing/new` use the sharing routes in `docs/cloud/sharing-api.md` (contacts, shares, invites, stop all). Agents get a read-only share view; creating, changing or stopping a share and invite links are owner-only by contract and hand off to these pages (`handoff_required` with `manage_url`). Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).

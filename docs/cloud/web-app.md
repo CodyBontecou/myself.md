@@ -15,8 +15,9 @@ The web app is part of the existing dashboard single-page app (`dashboard/cloud/
 | `/cloud`             | Me                    | Built       |
 | `/cloud/across`      | Across apps           | Placeholder |
 | `/cloud/agents`      | Agents and insights   | Placeholder |
-| `/cloud/shared`      | Shared with me        | Placeholder |
-| `/cloud/compare`     | Compare               | Placeholder |
+| `/cloud/shared`      | Shared with me        | Built       |
+| `/cloud/compare`     | Compare               | Built       |
+| `/cloud/invite`      | Share invite (link)   | Built       |
 | `/cloud/sharing`     | Sharing               | Built       |
 | `/cloud/sharing/new` | New share             | Built       |
 | `/cloud/family`      | Family                | Placeholder |
@@ -38,7 +39,7 @@ don't change.
 | `CloudSource` method                              | Real backend (owner)                                                         |
 | ------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `viewer()`                                        | Signed-in account, plan, family (ingest: account; sharing: family directory) |
-| `series({owner, metric, start, end})`             | Read API, per viewer, daily values (sharing: `docs/cloud/read-api.md`)       |
+| `series({metric, owners, start, end})`            | `GET /api/cloud/series`, repeated `owner` (null = you), up to 6 (sharing)    |
 | `apps()`                                          | `GET /api/cloud/apps` (ingest, built; same shape, `storage-api.md`)          |
 | `disconnect(id)`                                  | `POST /api/cloud/connections/:id/disconnect` (ingest, built)                 |
 | `exportData()`, `job(id)`                         | `POST /api/cloud/export`, `GET /api/cloud/jobs/:id` (ingest, designed)       |
@@ -49,7 +50,8 @@ don't change.
 | `saveShare(audience, intent)`                     | `PUT /api/cloud/shares` (sharing)                                            |
 | `revokeShare(id)`, `stopAllSharing()`             | `DELETE /api/cloud/shares/:id`, `POST /api/cloud/shares/stop-all` (sharing)  |
 | `createShareInvite(intent)`, `withdrawInvite(id)` | `POST`/`DELETE /api/cloud/shares/invites` (sharing)                          |
-| `sharedWithMe()`                                  | Owners who share with this viewer, categories only (sharing)                 |
+| `sharedWithMe()`, `setHidden(handle, hidden)`     | `GET /api/cloud/shared-with-me`, `PUT …/:handle/hidden` (sharing)            |
+| `invitePreview(token)`, `acceptInvite(token)`     | `GET /api/cloud/invites/:token`, `POST …/accept` (sharing)                   |
 | `insights({limit})`                               | Weekly insights store (agents backend, not started)                          |
 
 The synthetic sharing source (`dashboard/cloud/synthetic-sharing.js`) returns the same JSON as
@@ -84,7 +86,22 @@ Rules the pages keep, whatever the source:
   minor). People with no sharing name show as "Someone". The form builds the wire intent; "Edit"
   prefills it from the share's `intent`, and an empty selection can only be saved as "Stop
   sharing". The notice names the audience and says their assistants can read it too.
-- **Shared with me, Compare, Family, Who looked at my data:** next, from `sharing-api.md`.
+- **Shared with me:** `shared-with-me` for the list (how each person shares: directly, through the
+  family, until when), then `series` for the last 14 days of every chartable metric in a shared
+  category. Missing days are gaps. "Not shared with you" lists the categories that stay off.
+  "Hide from my view" changes only the viewer's view; the owner isn't told. Hidden people sit
+  behind "Show n hidden".
+- **Compare:** one `series` call with you plus up to 5 people. Only people who share the measure's
+  category can be added. Days with no record break the line instead of dropping to zero. The
+  canvas's "Source" column (Apple Watch, Pixel Watch) is left out: `series` doesn't return the
+  device. If we want it, `series` would need a per-owner `source` label.
+- **Share invite:** `/cloud/invite#<token>`. The token stays in the fragment (out of server logs).
+  The page shows who is sharing and which categories, says their assistants can read it too, and
+  accepts with `POST …/accept`. A refused or expired invite shows the server's message.
+- **Family, Who looked at my data:** next, from `sharing-api.md`.
+- **Daily metric ids:** Health.md sleep and steps use registry ids
+  (`healthmd.healthkit_records#metric:sleep_total`, `…#metric:steps`). Whereday's time away and
+  screentime.md's daily total are placeholders until those apps name daily numeric metrics.
 
 ### Agents and insights backend (not started)
 
@@ -106,17 +123,22 @@ Every web capability maps to an MCP operation or a documented handoff. Share cha
 family membership and account actions are human-only by contract (an agent credential may only
 `read`), so MCP links to the web page for those instead of performing them.
 
-| Web capability                  | MCP                                                         | Status            |
-| ------------------------------- | ----------------------------------------------------------- | ----------------- |
-| Me: series by range             | Agent-data record/catalog tools with owner filter (sharing) | Planned (sharing) |
-| Me, Apps: uploads and storage   | `get_cloud_apps` (ingest)                                   | Built             |
-| Me: sharing summary             | `myselfmd_shared_with_me` and owner share list (sharing)    | Planned (sharing) |
-| Me: insights                    | Insights read tool (agents)                                 | Not started       |
-| Create, change or stop a share  | Handoff: link to `/cloud/sharing`; owner signs in           | By contract       |
-| Export all my data              | `export_cloud_data`, `get_cloud_job` (ingest)               | Planned (ingest)  |
-| Disconnect a device             | Handoff: `403 handoff_required` with `manage_url` (ingest)  | Built             |
-| Delete data, delete account     | Handoff: link to `/cloud/apps`; owner signs in              | By contract       |
-| Leave family, invites, guardian | Handoff: link to `/cloud/family`; owner signs in            | By contract       |
+| Web capability                  | MCP                                                            | Status            |
+| ------------------------------- | -------------------------------------------------------------- | ----------------- |
+| Me: series by range             | Agent-data record/catalog tools with owner filter (sharing)    | Planned (sharing) |
+| Me, Apps: uploads and storage   | `get_cloud_apps` (ingest)                                      | Built             |
+| Me: sharing summary             | `myselfmd_shared_with_me` and owner share list (sharing)       | Planned (sharing) |
+| Shared with me, Compare         | `myselfmd_shared_with_me`; Agent Data reads with `owner`       | Planned (sharing) |
+| Hide someone from my view       | Viewer-only setting: MCP tool requested from sharing           | Requested         |
+| Accept a share invite           | Handoff: the person opens the link and accepts while signed in | By contract       |
+| Me: insights                    | Insights read tool (agents)                                    | Not started       |
+| Sharing grid, contacts          | Read-only share view (sharing)                                 | Planned (sharing) |
+| Create, change or stop a share  | Handoff: `handoff_required`, `manage_url` `/cloud/sharing`     | By contract       |
+| Create or withdraw invite links | Handoff: link to `/cloud/sharing/new`                          | By contract       |
+| Export all my data              | `export_cloud_data`, `get_cloud_job` (ingest)                  | Planned (ingest)  |
+| Disconnect a device             | Handoff: `403 handoff_required` with `manage_url` (ingest)     | Built             |
+| Delete data, delete account     | Handoff: link to `/cloud/apps`; owner signs in                 | By contract       |
+| Leave family, invites, guardian | Handoff: link to `/cloud/family`; owner signs in               | By contract       |
 
 ## Verification
 
