@@ -702,6 +702,79 @@ await refused(readAs(a, asB, { owner: 'parent_b', query: query(everything()) }),
   assert.ok(!raw.includes('placeholder'), 'no read values in the log');
 }
 
+/** @param {string} id @param {string} metric @param {'common'|'lossless'} detail */
+const newApp = (id, metric, detail) => ({
+  record_id: id,
+  artifact_id: metric.startsWith('screentime') ? 'art_st' : 'art_wd',
+  metric_ids: [metric],
+  source_id: metric.split('#')[0],
+  detail_level: detail,
+  owner_date: '2026-03-15',
+  start_time: null,
+  end_time: null,
+});
+
+// Detail levels for the new apps (docs/cloud/app-api.md §8): Whereday places and visits and
+// screentime.md records are `common`; Whereday's raw points are `lossless`. A Summary share of
+// places shows visits, never the GPS trail; Full detail adds the points.
+{
+  const appRecords = [
+    newApp('r_place', 'whereday.visits#place', 'common'),
+    newApp('r_visit', 'whereday.visits#visit', 'common'),
+    newApp('r_point', 'whereday.points#point', 'lossless'),
+    newApp('r_screen', 'screentime.md.device-day#app_usage', 'common'),
+  ];
+  const owner = { account: 'parent_a', principal: /** @type {const} */ ('person') };
+  /** @param {Record<string, unknown>} change */
+  const share = async (change) => {
+    const host = store('parent_a', appRecords, d1);
+    await manageShares(host, owner, {
+      owner: 'parent_a',
+      type: 'save',
+      intent: {
+        audience: { type: 'person', account: 'parent_b' },
+        // Sensitive categories come with their class switch; Places is not listed by name.
+        what: { type: 'some', categories: ['screen_time'], metricIds: [] },
+        sensitive: ['location'],
+        from: null,
+        until: null,
+        detail: 'summary',
+        bulkDownload: false,
+        ...change,
+      },
+    });
+    /** @param {'common'|'lossless'} detail */
+    const ids = async (detail) =>
+      (await readAll(host, asB, 'parent_a', everything(detail), 1000)).map((i) => i.record_id);
+    return { common: await ids('common'), lossless: await ids('lossless') };
+  };
+  freeze('2026-03-19T12:00:00Z');
+  assert.deepEqual(
+    await share({}),
+    {
+      common: ['r_place', 'r_screen', 'r_visit'],
+      lossless: [],
+    },
+    'Summary: places, visits and screen time; no GPS points',
+  );
+  assert.deepEqual(
+    await share({ detail: 'full' }),
+    {
+      common: ['r_place', 'r_screen', 'r_visit'],
+      lossless: ['r_point'],
+    },
+    'Full detail adds the points',
+  );
+  assert.deepEqual(
+    await share({ sensitive: [] }),
+    {
+      common: ['r_screen'],
+      lossless: [],
+    },
+    'location stays out until it is opted in',
+  );
+}
+
 // ---------------------------------------------------------------- 3. randomized worlds
 
 /** @param {number} seed */
