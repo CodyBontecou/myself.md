@@ -1,3 +1,11 @@
+## myself.md Cloud web app: Who looked at my data — 22 December 2026 (cloud branch)
+
+| Web capability (`/cloud/access`)             | MCP                                              | Notes                                           |
+| -------------------------------------------- | ------------------------------------------------ | ----------------------------------------------- |
+| Read the log, filter by person or assistants | `myselfmd_access_log {person?, limit?, before?}` | Same route and body; the caller's own log only. |
+
+The page's "assistants only" filter is `assistants_only=1` on the route; the MCP tool has no such argument yet, so an agent filters the returned `client.kind` itself. Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
+
 ## myself.md Cloud web app: guardian card check — 22 December 2026 (cloud branch)
 
 | Web capability (`/cloud/family`)                   | MCP / handoff                         | Notes                                                                                            |

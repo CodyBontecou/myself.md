@@ -373,6 +373,31 @@ async function verifyGuardian(page, width) {
     .waitFor();
 }
 
+/** Who looked at my data: reads by people and assistants, filters.
+ * @param {import('playwright').Page} page @param {number} width */
+async function verifyAccess(page, width) {
+  await page.goto(`${origin}/cloud/access`);
+  await page.getByRole('heading', { level: 1, name: 'Who looked at my data' }).waitFor();
+  const reads = page.getByRole('region', { name: 'Reads' }).getByRole('listitem');
+  await reads.first().waitFor();
+  assert.equal(await reads.count(), 12);
+  await reads.first().getByText('Riley’s assistant').waitFor();
+  await reads.first().getByText('Through Claude').waitFor();
+  await reads.first().getByText('Read 14 records · Sleep · Dec 7 – Dec 20').waitFor();
+  assert.ok((await overflow(page)) <= 0, `/cloud/access overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/access-${width}.png`, fullPage: true });
+
+  await page.getByRole('checkbox', { name: 'Assistants and agents only' }).check();
+  await page.getByText('On the web').first().waitFor({ state: 'detached' });
+  assert.equal(await reads.count(), 7);
+  await page.getByLabel('Person').selectOption({ label: 'Morgan' });
+  await page.getByText('Riley’s assistant').first().waitFor({ state: 'detached' });
+  assert.equal(await reads.count(), 2);
+  await page.getByText('Looked at what you share · Activity').waitFor();
+  await page.getByLabel('Person').selectOption({ label: 'Sam' });
+  await page.getByRole('heading', { name: 'Nobody has read anything' }).waitFor();
+}
+
 /** Coming back from the card check: cancelled, or a session that wasn't paid.
  * @param {import('playwright').Page} page */
 async function verifyCardReturn(page) {
@@ -455,6 +480,7 @@ async function verifyWidth(browser, width) {
   await verifyGuardian(page, width);
   await verifyFamily(page, width);
   await verifyCardReturn(page);
+  await verifyAccess(page, width);
   assert.deepEqual(problems, [], `no console errors at ${width}px`);
   await page.close();
 }
