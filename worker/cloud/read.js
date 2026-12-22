@@ -277,6 +277,37 @@ export async function readAs(store, viewerInput, input) {
   const visible = (record) =>
     isOwner ||
     covering.some((share) => grantAllows(share.grant, record) && sensitivityAllows(share, record));
+  /**
+   * Judges again after waiting on R2: a delete or a share change may have committed meanwhile.
+   * Only what is still in the index and still covered now is returned.
+   */
+  const recheck = () => {
+    const fresh = isOwner
+      ? []
+      : activeShares(ownerShares(host.sql), directory, owner, viewer.account, Date.now() * 1000);
+    return {
+      /** @param {IndexedRecord} record */
+      record: (record) =>
+        host.getRecord(record.record_id) !== null &&
+        (isOwner ||
+          fresh.some((share) => {
+            const parsed = shareRecord(record);
+            return grantAllows(share.grant, parsed) && sensitivityAllows(share, parsed);
+          })),
+      /** @param {string} artifactId */
+      artifact: (artifactId) =>
+        host.getArtifact(artifactId) !== null &&
+        (isOwner ||
+          visibleArtifacts(
+            host.recordsOfArtifact(artifactId).map(shareRecord),
+            owner,
+            viewer.account,
+            fresh,
+            directory,
+            Date.now() * 1000,
+          ).length > 0),
+    };
+  };
   /** @type {Array<Record<string, unknown>>} */
   const items = [];
   /** @type {string|null} */
@@ -326,7 +357,9 @@ export async function readAs(store, viewerInput, input) {
             record.byte_length <= inlineLimit ? host.readValue(record.record_id) : null,
           ),
         );
+        const check = recheck();
         for (const [index, record] of chosen.entries()) {
+          if (!check.record(record)) continue;
           const inline = record.byte_length <= inlineLimit;
           items.push({
             type: 'record',
@@ -458,6 +491,7 @@ export async function readAs(store, viewerInput, input) {
             query.page.maxBytes,
             'application/json',
           );
+          if (!recheck().record(record)) break;
           items.push(chunk.item);
           nextPosition = chunk.next;
           if (position === null) returnedRecords.push(record);
@@ -479,6 +513,7 @@ export async function readAs(store, viewerInput, input) {
           started = performance.now();
           const offset = position === null ? 0 : Number(position);
           const bytes = await host.readArtifactChunk(artifactId, offset, query.page.maxBytes);
+          if (!recheck().artifact(artifactId)) break;
           const end = offset + bytes.length;
           items.push({
             type: 'artifact_chunk',

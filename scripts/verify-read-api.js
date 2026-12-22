@@ -714,6 +714,62 @@ const newApp = (id, metric, detail) => ({
   end_time: null,
 });
 
+// A delete or revoke that commits while values load from R2 is honored: nothing removed or
+// no longer covered is returned, even though it passed the first check.
+{
+  const host = store('parent_a', records, d1);
+  putShare(host, sleepShare);
+  const getRecord = host.getRecord;
+  const readValue = host.readValue;
+  let deleted = false;
+  host.getRecord = (id) => (deleted && id === 'r_sleep_15' ? null : getRecord(id));
+  host.readValue = async (id) => {
+    deleted = true;
+    return readValue(id);
+  };
+  assert.deepEqual(
+    (await readAll(host, asB, 'parent_a', everything(), 1000)).map((i) => i.record_id),
+    sleepIds.filter((id) => id !== 'r_sleep_15'),
+  );
+  deleted = false;
+  assert.deepEqual(
+    await readAll(host, asB, 'parent_a', { type: 'record_read', record_id: 'r_sleep_15' }, 1),
+    [],
+  );
+  host.getRecord = getRecord;
+  host.readValue = async (id) => {
+    host.sql.exec('DELETE FROM sharing_shares');
+    return readValue(id);
+  };
+  assert.deepEqual(await readAll(host, asB, 'parent_a', everything(), 1000), []);
+  putShare(host, {
+    ...sleepShare,
+    grant: {
+      ...sleepShare.grant,
+      metrics: all,
+      detail_levels: ['common', 'lossless'],
+      bulk_download: true,
+    },
+    sensitive_classes: [
+      'reproductive_health',
+      'mental_health',
+      'location',
+      'symptoms',
+      'clinical',
+      'medications',
+    ],
+  });
+  const readChunk = host.readArtifactChunk;
+  host.readArtifactChunk = async (id, offset, max) => {
+    host.sql.exec('DELETE FROM sharing_shares');
+    return readChunk(id, offset, max);
+  };
+  assert.deepEqual(
+    await readAll(host, asB, 'parent_a', { type: 'artifact_read', artifact_id: 'art1' }, 1),
+    [],
+  );
+}
+
 // Detail levels for the new apps (docs/cloud/app-api.md §8): Whereday places and visits and
 // screentime.md records are `common`; Whereday's raw points are `lossless`. A Summary share of
 // places shows visits, never the GPS trail; Full detail adds the points.
