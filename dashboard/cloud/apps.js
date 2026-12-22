@@ -10,7 +10,7 @@ import { deleteNotes } from './source.js';
 /** @typedef {import('./source.js').AppId} AppId */
 /** @typedef {{kind:'disconnect',connection:Connection}|{kind:'delete'}|{kind:'account'}} Pending */
 
-const appIds = /** @type {AppId[]} */ (['health_md', 'whereday', 'screentime_md']);
+export const appIds = /** @type {AppId[]} */ (['health_md', 'whereday', 'screentime_md']);
 const what = {
   health_md: 'Health exports from Apple Health or Health Connect',
   whereday: 'Visits, saved places and outings',
@@ -26,7 +26,7 @@ function shortDate(instant) {
 }
 
 /** The delete warnings the owner approved, keyed like the delete job's `notes`. */
-const deleteNoteText = {
+export const deleteNoteText = {
   may_resend:
     'Your apps may send this again. To stop it, change what the app sends in its myself.md automation.',
   undated_kept:
@@ -47,20 +47,29 @@ function DeleteNotes({ notes }) {
   ) : null;
 }
 
-/** @param {{source:CloudSource,overview:CloudApps,onDone:(job:CloudJob)=>void,onClose:()=>void}} props */
-function DeleteData({ source, overview, onDone, onClose }) {
+/**
+ * Delete by app and dates: your own data, or (on Family) a guardian's delete of their child's.
+ * @param {{choices:AppId[],title?:string,description?:string,onDelete:(selection:import('./source.js').DeleteSelection)=>Promise<CloudJob>,onDone:(job:CloudJob)=>void,onClose:()=>void}} props
+ */
+export function DeleteData({
+  choices,
+  title = 'Delete data',
+  description = 'Removes it everywhere at once: from your store, from everyone you shared with, and from any insight that cited it. This can’t be undone.',
+  onDelete,
+  onDone,
+  onClose,
+}) {
   const [app, setApp] = useState(/** @type {AppId|'all'} */ ('all'));
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
   const dated = Boolean(start || end);
   const ready = !dated || (Boolean(start) && Boolean(end) && start <= end);
-  const stored = overview.apps.filter((entry) => entry.used_bytes > 0);
   const fieldClass =
     'min-h-10 rounded-lg border border-[#454545] bg-[#080808] px-2.5 text-[#ededed] [color-scheme:dark]';
   return (
     <Confirm
-      title="Delete data"
-      description="Removes it everywhere at once: from your store, from everyone you shared with, and from any insight that cited it. This can’t be undone."
+      title={title}
+      description={description}
       confirmLabel="Delete"
       ready={ready}
       onClose={onClose}
@@ -73,7 +82,7 @@ function DeleteData({ source, overview, onDone, onClose }) {
             : dated
               ? /** @type {const} */ ({ type: 'app', app, start_date: start, end_date: end })
               : /** @type {const} */ ({ type: 'app', app });
-        onDone(await source.deleteData(selection));
+        onDone(await onDelete(selection));
       }}
     >
       <label className="flex flex-col gap-1.5">
@@ -84,9 +93,9 @@ function DeleteData({ source, overview, onDone, onClose }) {
           onChange={(event) => setApp(/** @type {AppId|'all'} */ (event.target.value))}
         >
           <option value="all">All apps</option>
-          {stored.map((entry) => (
-            <option key={entry.app} value={entry.app}>
-              {apps[entry.app].name}
+          {choices.map((id) => (
+            <option key={id} value={id}>
+              {apps[id].name}
             </option>
           ))}
         </select>
@@ -397,8 +406,8 @@ export function AppsPage({ source }) {
       )}
       {pending?.kind === 'delete' && (
         <DeleteData
-          source={source}
-          overview={overview}
+          choices={overview.apps.filter((entry) => entry.used_bytes > 0).map((entry) => entry.app)}
+          onDelete={(selection) => source.deleteData(selection)}
           onClose={() => setPending(null)}
           onDone={(job) => {
             setNotice(

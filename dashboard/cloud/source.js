@@ -22,6 +22,8 @@
 /** @typedef {import('./synthetic-family.js').FamilyState} FamilyState */
 /** @typedef {import('./synthetic-sharing.js').WireIntent} WireIntent */
 /** @typedef {import('./synthetic-agents.js').Insight} Insight */
+/** GET /api/cloud/family/consent-notice; `{child}` stands for the child's name.
+ * @typedef {{version:string,status:string,title:string,sections:{heading:string,body:string}[]}} ConsentNotice */
 /**
  * @typedef {{
  *   synthetic:boolean,
@@ -56,6 +58,9 @@
  *   accessLog:(query:import('./synthetic-access.js').AccessQuery)=>Promise<import('./synthetic-access.js').AccessLog>,
  *   startCardCheck:(child:string)=>Promise<import('./synthetic-family.js').CardCheckStart>,
  *   completeCardCheck:(sessionId:string)=>Promise<FamilyState&import('./synthetic-family.js').CardCheckDone>,
+ *   consentNotice:()=>Promise<ConsentNotice>,
+ *   withdrawConsent:(input:{child:string,purpose:import('./synthetic-family.js').ConsentPurpose})=>Promise<FamilyState&{withdrawn:{purpose:string,consents:number}}>,
+ *   deleteChildData:(child:string,selection:DeleteSelection)=>Promise<CloudJob>,
  *   insights:(input:{limit:number})=>Promise<Insight[]>,
  *   askAgent:(input:{question:string})=>Promise<import('./synthetic-agents.js').AgentAnswer>,
  *   assistants:()=>Promise<import('./synthetic-agents.js').Assistant[]|null>,
@@ -66,6 +71,12 @@ import { createSyntheticFamily } from './synthetic-family.js';
 import { createSyntheticSharing, sharesWithViewer } from './synthetic-sharing.js';
 import { createSyntheticAccess } from './synthetic-access.js';
 import { createSyntheticAgents } from './synthetic-agents.js';
+import {
+  noticeSections,
+  noticeStatus,
+  noticeTitle,
+  noticeVersion,
+} from '../../core/parental-notice.js';
 
 /** Daily numeric metrics the pages chart. Health.md ids come from the metric registry; the Whereday
    and screentime.md ids are placeholders until those apps name their daily metrics. `unit` and
@@ -335,6 +346,12 @@ export function createSyntheticSource(options = {}) {
       return startJob('delete', ranged ? deleteNotes({ dates: true }) : []);
     },
     deleteAccount: async () => startJob('account'),
+    consentNotice: async () => ({
+      version: noticeVersion,
+      status: noticeStatus,
+      title: noticeTitle,
+      sections: structuredClone([...noticeSections]),
+    }),
     job: async (jobId) => {
       const job = jobs.get(jobId);
       if (!job) throw new Error('No such job.');
@@ -345,6 +362,18 @@ export function createSyntheticSource(options = {}) {
     ...familyRoutes,
     ...createSyntheticAccess({ now, today }),
     ...createSyntheticAgents({ now }),
+    withdrawConsent: async (input) => {
+      const result = await familyRoutes.withdrawConsent(input);
+      // Withdrawing consent to sharing stops every share of the child's data at once.
+      if (input.purpose === 'disclosure') await sharing.stopAllSharing(input.child);
+      return result;
+    },
+    deleteChildData: async (child, selection) => {
+      familyRoutes.mayDeleteChild(child);
+      const ranged =
+        selection.type === 'dates' || Boolean(selection.type === 'app' && selection.start_date);
+      return startJob('delete', ranged ? deleteNotes({ dates: true }) : []);
+    },
     invitePreview: async (token) =>
       familyRoutes.familyInvitePreview(token) ?? sharing.invitePreview(token),
     acceptInvite: async (token, body) =>

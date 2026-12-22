@@ -1,3 +1,13 @@
+## myself.md Cloud web app: guardian notice, withdraw, delete a child's data — 22 December 2026 (cloud branch)
+
+| Web capability (`/cloud/family`) | MCP / handoff                                     | Notes                                            |
+| -------------------------------- | ------------------------------------------------- | ------------------------------------------------ |
+| Read the parental consent notice | `myselfmd_get_family` (notice included) (sharing) | Same text and version as `GET …/consent-notice`. |
+| Withdraw a consent               | Handoff: `manage_url` `/cloud/family`             | Human-only by contract (family actions).         |
+| Delete a child's data (guardian) | Handoff: `manage_url` `/cloud/family`             | Human-only by contract (deletion).               |
+
+Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`.
+
 ## myself.md Cloud web app: Agents and insights (stub) — 22 December 2026 (cloud branch)
 
 | Web capability (`/cloud/agents`) | MCP                                               | Notes                                                                |
