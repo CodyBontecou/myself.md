@@ -344,7 +344,11 @@ and the first-run backfill offer.
 
 ## 5. Refresh purchase: `PUT /v1/connection/purchase`
 
-Same `purchase` object as connect. Apps call it after a renewal, restore or upgrade. The server
+Body `{"purchase": {...}}`, the same `purchase` object as connect (the bare object is accepted
+too). Apps call it after a renewal, restore or upgrade. The stored purchase takes the new product,
+kind and expiry, so an upgrade or a change from lifetime to subscription is recorded as sent.
+Returns `200` with the connection status; `402 purchase_required` if the proof isn't an active
+paid plan of this app. The server
 also re-checks stored purchases with Apple and Google itself (store notifications where it gets
 them, otherwise at most daily), so a lapse is noticed without the app.
 
