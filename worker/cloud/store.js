@@ -11,6 +11,15 @@ import { partitionView, unauthorizedReason } from '../../core/cloud-ingest.js';
 
 const uploadIdleMs = 30 * 86_400_000;
 
+/** @param {SqlStorageValue|undefined} value */
+function date(value) {
+  return value === null || value === undefined ? null : String(value);
+}
+/** @param {SqlStorageValue|undefined} value */
+function instant(value) {
+  return value === null || value === undefined ? null : new Date(Number(value)).toISOString();
+}
+
 /** @param {{revoked:boolean,deviceConnected:boolean,lastUsedAt:number}|null} credential @param {number} now */
 function credentialUsable(credential, now) {
   return Boolean(
@@ -546,6 +555,83 @@ export class CloudStore extends DurableObject {
         credential.connectionId,
       );
       return credential.connectionId;
+    });
+  }
+
+  // ---------------------------------------------------------------- Apps and storage (docs/cloud/storage-api.md)
+
+  /** Per-app storage and connections for the owner. Health-free: names, dates, counts, bytes.
+   * A blob counts once, under the app that first stored it. */
+  appsSummary() {
+    const apps = this.sql
+      .exec(
+        `SELECT c.app, COUNT(*) artifacts, COALESCE(SUM(b.byte_count),0) used_bytes,
+           MIN(v.owner_date) first_date, MAX(v.owner_date) last_date
+         FROM blobs b
+         JOIN revisions v ON v.seq = (SELECT MIN(seq) FROM revisions WHERE sha256 = b.sha256)
+         JOIN connections c ON c.id = v.connection_id
+         GROUP BY c.app ORDER BY c.app`,
+      )
+      .toArray();
+    const connections = this.sql
+      .exec(
+        `SELECT c.*, (SELECT COUNT(*) FROM revisions v WHERE v.connection_id = c.id AND v.authoritative = 1) days,
+           (SELECT MIN(owner_date) FROM revisions v WHERE v.connection_id = c.id AND v.authoritative = 1) first_date,
+           (SELECT MAX(owner_date) FROM revisions v WHERE v.connection_id = c.id AND v.authoritative = 1) last_date
+         FROM connections c ORDER BY c.app, c.created`,
+      )
+      .toArray();
+    return {
+      used_bytes: this.usedBytes(),
+      earliest_owner_date: date(
+        this.sql.exec('SELECT MIN(owner_date) d FROM revisions WHERE authoritative = 1').one().d,
+      ),
+      apps: apps.map((row) => ({
+        app: String(row.app),
+        used_bytes: Number(row.used_bytes),
+        artifacts: Number(row.artifacts),
+        first_date: date(row.first_date),
+        last_date: date(row.last_date),
+      })),
+      connections: connections.map((row) => ({
+        connection_id: String(row.id),
+        app: String(row.app),
+        device_name: String(row.device_name),
+        platform: String(row.platform),
+        profile_name: String(row.profile_name),
+        schedule: String(row.schedule),
+        connected_at: instant(row.created),
+        disconnected_at: instant(row.disconnected_at),
+        last_upload_at: instant(row.last_upload_at),
+        last_failure:
+          row.last_failure_reason === null
+            ? null
+            : { reason: String(row.last_failure_reason), at: instant(row.last_failure_at) },
+        days: Number(row.days),
+        first_date: date(row.first_date),
+        last_date: date(row.last_date),
+      })),
+    };
+  }
+
+  /** Disconnect one connection from the web: its credentials stop working at once; stored data
+   * stays. Returns the revoked credential hashes (for the directory), or null if unknown.
+   * @param {string} connectionId @param {number} now */
+  disconnectConnection(connectionId, now) {
+    return this.ctx.storage.transactionSync(() => {
+      if (!this.sql.exec('SELECT 1 FROM connections WHERE id=?', connectionId).toArray().length)
+        return null;
+      const hashes = this.sql
+        .exec('SELECT hash FROM credentials WHERE connection_id=?', connectionId)
+        .toArray()
+        .map((row) => String(row.hash));
+      this.sql.exec('UPDATE credentials SET revoked=1 WHERE connection_id=?', connectionId);
+      this.sql.exec(
+        'UPDATE connections SET disconnected_at=COALESCE(disconnected_at,?) WHERE id=?',
+        now,
+        connectionId,
+      );
+      return hashes;
     });
   }
 

@@ -1,5 +1,6 @@
 // myself.md Cloud accounts: an opaque account id per signed-in person and the region that
 // holds their data. The directory (D1) stores only this routing; data stays in CloudStore.
+import { includedQuotaBytes } from '../../core/cloud-apps.js';
 import { regionForCountry } from '../../core/cloud-regions.js';
 
 /** @typedef {import('../../core/cloud-regions.js').Region} Region */
@@ -74,4 +75,49 @@ export function bucketFor(env, region) {
 function asRegion(value) {
   if (value === 'us' || value === 'eu') return value;
   throw new Error('Invalid cloud region.');
+}
+
+const forever = 9007199254740991;
+
+/** The account's plan from its verified app purchases. Any active paid app purchase gives the
+ * included tier (Plus comes later). Local fixtures (ALLOW_HTTP_DEV=1 only) may lower the quota
+ * with CLOUD_TEST_QUOTA_BYTES.
+ * @param {Env} env @param {string} accountId @param {number} now */
+export async function planOf(env, accountId, now) {
+  const { results } = await env.DIRECTORY.withSession('first-primary')
+    .prepare(
+      `SELECT app, MAX(CASE WHEN expires_at IS NULL THEN ${forever} ELSE expires_at END) until
+       FROM cloud_purchases WHERE account_id=? AND revoked=0 GROUP BY app ORDER BY until DESC, app`,
+    )
+    .bind(accountId)
+    .all();
+  const apps = results.map((row) => ({
+    app: String(row.app),
+    active: Number(row.until) > now,
+    expires_at: Number(row.until) >= forever ? null : new Date(Number(row.until)).toISOString(),
+  }));
+  const active = apps.filter((app) => app.active);
+  return {
+    tier: active.length ? /** @type {const} */ ('included') : /** @type {const} */ ('none'),
+    source_app: active[0]?.app ?? null,
+    active: active.length > 0,
+    quota_bytes: quotaFor(env, active.length > 0),
+    apps,
+  };
+}
+
+/** @param {Env} env @param {boolean} planActive */
+export function quotaFor(env, planActive) {
+  if (!planActive) return 0;
+  const test = /** @type {{CLOUD_TEST_QUOTA_BYTES?:string}} */ (env).CLOUD_TEST_QUOTA_BYTES;
+  return env.ALLOW_HTTP_DEV === '1' && test ? Number(test) : includedQuotaBytes;
+}
+
+/** The account for a subject, without creating one. @param {Env} env @param {string} subject */
+export async function existingAccount(env, subject) {
+  const row = await env.DIRECTORY.withSession('first-primary')
+    .prepare('SELECT account_id,region FROM cloud_accounts WHERE subject=?')
+    .bind(subject)
+    .first();
+  return row ? { accountId: String(row.account_id), region: asRegion(row.region) } : null;
 }

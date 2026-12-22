@@ -318,7 +318,7 @@ export function transportError(error, reason, origin) {
     schema_version: 1,
     error,
     reason,
-    fix_url: `${origin}/apps`,
+    fix_url: `${origin}/cloud/apps`,
   };
 }
 

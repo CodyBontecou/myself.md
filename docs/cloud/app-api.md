@@ -231,7 +231,7 @@ Transport error body (health-free, no account identity, not a receipt):
   "schema_version": 1,
   "error": "quota_exceeded",
   "reason": "storage_full",
-  "fix_url": "https://myself.md/apps"
+  "fix_url": "https://myself.md/cloud/apps"
 }
 ```
 
@@ -313,7 +313,7 @@ and the first-run backfill offer.
   "storage": { "used_bytes": 1288490188, "quota_bytes": 5000000000, "available_bytes": 3711509812 },
   "backfill": { "earliest_date": null },
   "sharing": { "people": 1, "family": true },
-  "open_url": "https://myself.md/apps"
+  "open_url": "https://myself.md/cloud/apps"
 }
 ```
 

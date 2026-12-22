@@ -31,6 +31,7 @@ import {
 } from './identity.js';
 import { reviewerUserId } from '../server/reviewer.js';
 import { cloudAppRequest } from './cloud/routes.js';
+import { cloudStorageRequest } from './cloud/storage.js';
 export { Account as MyselfAccount } from './account.js';
 export { Purchase as MyselfPurchase } from './claims.js';
 export { CloudStore } from './cloud/store.js';
@@ -374,6 +375,13 @@ export default {
       )
         return json({ error: 'Reviewer access is revoked.' }, 401);
       const subject = `${env.ACCOUNT_NAMESPACE}|${payload.sub}`;
+      if (url.pathname.startsWith('/api/cloud/')) {
+        const storage = await cloudStorageRequest(request, env, {
+          subject,
+          client: typeof payload.azp === 'string' ? payload.azp : null,
+        });
+        if (storage) return storage;
+      }
       if (url.pathname === '/api/claim' && request.method === 'POST') {
         const input = z
           .object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/) })

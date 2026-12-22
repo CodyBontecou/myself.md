@@ -1,3 +1,12 @@
+## myself.md Cloud Apps and storage: overview and disconnect — 22 December 2026 (cloud branch)
+
+| Web capability (`/cloud/apps`)                          | MCP / handoff                         | Notes                                                                                                                                 |
+| ------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Per-app storage, connections, last upload/failure, plan | `get_cloud_apps` (read-only)          | Same `appsOverview` body as `GET /api/cloud/apps`; health-free.                                                                       |
+| Disconnect a device                                     | Handoff: `manage_url` (`/cloud/apps`) | `POST /api/cloud/connections/:id/disconnect` needs the web client; agent tokens get `403 handoff_required` with the link. Data stays. |
+
+Authorization: the same verified OAuth token as other `/api/*` routes; only `myselfmd-dashboard` tokens act as the person. Verified at runtime in local workerd by `npm run verify:cloud-app-api` (agent refusal, person disconnect stopping uploads, data kept, MCP and web bodies equal). Delete, export and account deletion follow in [storage-api.md](cloud/storage-api.md).
+
 ## myself.md Cloud web app: shell and Me — 22 December 2026 (cloud branch)
 
 The `/cloud` web app adds a side menu and the Me page, reading through one `CloudSource` that is synthetic until the Read API and app API land. Me is read-only: range switching and navigation. Its reads map to the sharing workstream's per-viewer agent-data tools and the ingest workstream's apps/storage tool; share changes, deletion and family actions stay human-only by contract and MCP hands off to the page. The full inventory lives in [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity) and is updated with each page.
