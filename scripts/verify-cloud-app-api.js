@@ -1077,6 +1077,62 @@ try {
   // Repeating is harmless.
   assert.equal((await deleteAccount(leaverWeb, { confirm: 'delete my account' })).status, 202);
 
+  // ------------------------------------------------------------ refresh purchase (app-api.md §5)
+  // Wrapped as in connect, or bare; the stored purchase takes the new product, kind and expiry.
+  const renewer = await connected201(await accessToken('person-renewing', 'healthmd-phone'), {
+    ...healthConnect(),
+    purchase: testPurchase('com.codybontecou.obsidianhealth.unlock', 'renew-1'),
+  });
+  // Another app's active plan keeps the account's plan on, so only this app's plan lapses.
+  await connected201(await accessToken('person-renewing', 'whereday-phone'), {
+    app: 'whereday',
+    device: { id: 'fixture-device-a', name: 'Fixture iPhone', platform: 'apple' },
+    profile: { id: 'visits', name: 'Daily to myself.md', schedule: 'Every day' },
+    purchase: testPurchase(
+      'com.bontecou.isome.individual.yearly',
+      'renew-w',
+      Date.now() + 86400000,
+    ),
+  });
+  const weekly = 'com.codybontecou.obsidianhealth.pro.weekly';
+  assert.equal(
+    (
+      await request('/v1/connection/purchase', renewer.upload_credential, 'PUT', {
+        purchase: testPurchase(weekly, 'renew-1', Date.now() + 1500),
+      })
+    ).status,
+    200,
+    'wrapped proof',
+  );
+  assert.equal(
+    (
+      await request(
+        '/v1/connection/purchase',
+        renewer.upload_credential,
+        'PUT',
+        testPurchase(weekly, 'renew-1', Date.now() + 1500),
+      )
+    ).status,
+    200,
+    'bare proof',
+  );
+  assert.equal(
+    (
+      await request('/v1/connection/purchase', renewer.upload_credential, 'PUT', {
+        purchase: testPurchase(weekly, 'renew-1', Date.now() - 1),
+      })
+    ).status,
+    402,
+  );
+  await new Promise((done) => setTimeout(done, 1600));
+  const lapsedDay = syntheticHealthDay('2026-05-01', 3);
+  const lapsed = await upload(
+    renewer.upload_credential,
+    healthManifest(lapsedDay, '2026-05-01'),
+    lapsedDay,
+  );
+  assert.equal(lapsed.value.reason, 'app_plan_inactive', JSON.stringify(lapsed.value));
+
   // ------------------------------------------------------------ timing sample (measure-first)
   // Sequential on purpose: each sample times one request on an otherwise idle Worker.
   await sample(0, 20);

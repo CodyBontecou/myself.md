@@ -261,7 +261,7 @@ async function connect(request, env) {
   await db
     .prepare(
       `INSERT INTO cloud_purchases(store,reference,account_id,app,product_id,kind,expires_at,revoked,verified_at) VALUES(?,?,?,?,?,?,?,0,?)
-       ON CONFLICT(store,reference) DO UPDATE SET expires_at=excluded.expires_at,revoked=0,verified_at=excluded.verified_at,product_id=excluded.product_id
+       ON CONFLICT(store,reference) DO UPDATE SET expires_at=excluded.expires_at,revoked=0,verified_at=excluded.verified_at,product_id=excluded.product_id,kind=excluded.kind
        WHERE cloud_purchases.account_id=excluded.account_id`,
     )
     .bind(
@@ -703,8 +703,10 @@ async function refreshPurchase(request, env, timer) {
   if (!authorized) return transport(env, 'unauthorized', 'signed_out', timer);
   let proof;
   try {
+    // `{"purchase": {...}}` as in connect; the bare proof is accepted too.
+    const sent = JSON.parse(new TextDecoder().decode(await readBytes(request, 64 * 1024)));
     proof = purchaseSchema.parse(
-      JSON.parse(new TextDecoder().decode(await readBytes(request, 64 * 1024))),
+      sent && typeof sent === 'object' && 'purchase' in sent ? sent.purchase : sent,
     );
   } catch {
     return apiError('invalid_request', 'The purchase proof is invalid.', 400);
@@ -733,7 +735,7 @@ async function refreshPurchase(request, env, timer) {
   await db
     .prepare(
       `INSERT INTO cloud_purchases(store,reference,account_id,app,product_id,kind,expires_at,revoked,verified_at) VALUES(?,?,?,?,?,?,?,0,?)
-       ON CONFLICT(store,reference) DO UPDATE SET expires_at=excluded.expires_at,revoked=0,verified_at=excluded.verified_at
+       ON CONFLICT(store,reference) DO UPDATE SET expires_at=excluded.expires_at,revoked=0,verified_at=excluded.verified_at,product_id=excluded.product_id,kind=excluded.kind
        WHERE cloud_purchases.account_id=excluded.account_id`,
     )
     .bind(
