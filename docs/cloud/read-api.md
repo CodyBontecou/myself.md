@@ -239,6 +239,8 @@ Rules, all checked by `scripts/verify-read-api.js`:
   plus the covering shares' revisions). Any change makes the reader start over (400).
 - `receipt.index_revision` is an HMAC of the view revision for that viewer, so it doesn't leak
   the owner's raw index revision or activity outside the viewer's view.
+- After values or bytes load from R2, each item is judged again against the index and the
+  shares as they are now, so a delete or revoke that commits mid-read is honored.
 - Reads by anyone but the owner go to the owner's access log: categories, first and last owner
   date, counts, share ids, client name. Never values.
 
