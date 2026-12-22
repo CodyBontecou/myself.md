@@ -996,6 +996,42 @@ try {
     });
     return { status: response.status, value: /** @type {any} */ (await response.json()) };
   };
+  // Sharing and family (sharing workstream): the leaver organizes a family that another person
+  // joined, and shares with it. After the deletion the family passes to them, and nothing the
+  // leaver shared reaches them any more.
+  /** @param {string} path @param {string} authorization @param {'POST'|'PUT'} method @param {unknown} body */
+  const sharingCall = async (path, authorization, method, body) => {
+    const response = await fetch(`${origin}${path}`, {
+      method: method === 'PUT' ? 'PUT' : 'POST',
+      headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, value: /** @type {any} */ (await response.json()) };
+  };
+  const stayer = await dashboardToken('person-staying', 'myselfmd-dashboard');
+  assert.equal(
+    (await sharingCall('/api/cloud/family', leaverWeb, 'POST', { name: 'Leavers' })).status,
+    200,
+  );
+  const familyInvite = await sharingCall('/api/cloud/family/invites', leaverWeb, 'POST', {
+    role: 'member',
+  });
+  const familyToken = String(familyInvite.value.invite.link).split('#')[1];
+  const joined = await sharingCall(`/api/cloud/invites/${familyToken}/accept`, stayer, 'POST', {});
+  assert.equal(joined.status, 200, JSON.stringify(joined.value));
+  const familyShare = await sharingCall('/api/cloud/shares', leaverWeb, 'PUT', {
+    intent: {
+      audience: { type: 'family' },
+      what: { type: 'all' },
+      sensitive: [],
+      from: null,
+      until: null,
+      detail: 'summary',
+      bulk_download: false,
+    },
+  });
+  assert.equal(familyShare.status, 200, JSON.stringify(familyShare.value));
+  assert.equal((await bearer('/api/cloud/shared-with-me', stayer)).value.owners.length, 1);
   const agentAccountDelete = await deleteAccount(
     await dashboardToken('person-leaving', 'fixture-assistant'),
     { confirm: 'delete my account' },
@@ -1011,6 +1047,13 @@ try {
   const afterDelete = await status(leaver.upload_credential);
   assert.equal(afterDelete.status, 401);
   assert.equal(afterDelete.value.reason, 'signed_out', JSON.stringify(afterDelete.value));
+  const stayerFamily = (await bearer('/api/cloud/family', stayer)).value;
+  assert.deepEqual(
+    [stayerFamily.you.role, stayerFamily.family.members.length],
+    ['organizer', 1],
+    'the family passes to the member who stays',
+  );
+  assert.equal((await bearer('/api/cloud/shared-with-me', stayer)).value.owners.length, 0);
   // The stored objects follow in the background: the export link stops working.
   let linkStatus = 200;
   for (let attempt = 0; attempt < 80 && linkStatus === 200; attempt++) {
