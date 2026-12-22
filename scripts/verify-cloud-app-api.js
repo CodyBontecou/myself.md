@@ -18,6 +18,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, resolve as absolutePath } from 'node:path';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
 mkdirSync('.local', { recursive: true });
@@ -99,6 +100,25 @@ try {
     '--file',
     absolutePath('worker/directory.sql'),
   ]);
+  // The account Durable Object (MCP) also reads the analytics and identity databases.
+  for (const [database, file] of [
+    ['myself-md-analytics', 'worker/analytics-migrations/0001_events.sql'],
+    ['myself-md-identity', 'worker/identity.sql'],
+  ])
+    // Sequential: wrangler's local D1 doesn't take concurrent writers to one state folder.
+    // oxlint-disable-next-line no-await-in-loop
+    await wrangler([
+      'd1',
+      'execute',
+      /** @type {string} */ (database),
+      '--config',
+      configPath,
+      '--local',
+      '--persist-to',
+      state,
+      '--file',
+      absolutePath(/** @type {string} */ (file)),
+    ]);
   worker = spawn(
     absolutePath('node_modules/.bin/wrangler'),
     ['dev', '--config', configPath, '--port', String(port), '--persist-to', state],
@@ -379,7 +399,7 @@ try {
     schema_version: 1,
     error: 'unauthorized',
     reason: 'wrong_app',
-    fix_url: `${origin}/apps`,
+    fix_url: `${origin}/cloud/apps`,
   });
   const unknown = await upload(`mup_${'A'.repeat(43)}`, healthManifest(bad, '2026-03-16'), bad);
   assert.equal(unknown.status, 401);
@@ -524,6 +544,92 @@ try {
   const afterRemove = await status(whereday.upload_credential);
   assert.equal(afterRemove.value.storage.used_bytes, 600000, 'data stays');
 
+  // ------------------------------------------------------------ Apps and storage (storage-api.md)
+  const web = await dashboardToken('person-a', 'myselfmd-dashboard');
+  const agentToken = await dashboardToken('person-a', 'fixture-assistant');
+  const overview = await bearer('/api/cloud/apps', web);
+  assert.equal(overview.status, 200, JSON.stringify(overview.value));
+  assert.equal(overview.value.plan.active, true);
+  assert.equal(
+    overview.value.plan.source_app,
+    'health_md',
+    'a lifetime purchase outranks a subscription',
+  );
+  assert.equal(overview.value.plan.quota_bytes, 600000);
+  assert.equal(overview.value.plan.used_bytes, 600000);
+  assert.equal(overview.value.account.region, 'us');
+  assert.equal(overview.value.manage_url, `${origin}/cloud/apps`);
+  const byApp = Object.fromEntries(
+    overview.value.apps.map((/** @type {any} */ app) => [app.app, app]),
+  );
+  assert.equal(byApp.whereday.used_bytes, visitsBytes.length);
+  assert.equal(
+    byApp.health_md.used_bytes + byApp.whereday.used_bytes,
+    overview.value.plan.used_bytes,
+    'per-app bytes add up to the account total',
+  );
+  const healthConnection = byApp.health_md.connections[0];
+  assert.equal(healthConnection.device_name, 'Fixture iPhone');
+  assert.equal(healthConnection.profile_name, 'Daily to myself.md');
+  assert.ok(healthConnection.disconnected_at, 'the app disconnected itself above');
+  const wheredayConnection = byApp.whereday.connections[0];
+  assert.equal(wheredayConnection.disconnected_at, null);
+  assert.equal(wheredayConnection.days, 1);
+  assert.ok(!JSON.stringify(overview.value).includes('Fixture Cafe'), 'no data values');
+  // Agents read the same overview but can't change anything.
+  assert.deepEqual((await bearer('/api/cloud/apps', agentToken)).value, overview.value);
+  const refused = await bearer(
+    `/api/cloud/connections/${wheredayConnection.connection_id}/disconnect`,
+    agentToken,
+    'POST',
+  );
+  assert.equal(refused.status, 403);
+  assert.equal(refused.value.error, 'handoff_required');
+  assert.equal(refused.value.manage_url, `${origin}/cloud/apps`);
+  assert.equal(
+    (await bearer('/api/cloud/connections/c_unknown/disconnect', web, 'POST')).status,
+    404,
+  );
+  // The person disconnects Whereday on the web: uploads stop, data stays.
+  const webDisconnect = await bearer(
+    `/api/cloud/connections/${wheredayConnection.connection_id}/disconnect`,
+    web,
+    'POST',
+  );
+  assert.equal(webDisconnect.status, 200);
+  const afterWeb = webDisconnect.value.apps.find(
+    (/** @type {any} */ app) => app.app === 'whereday',
+  );
+  assert.ok(afterWeb.connections[0].disconnected_at);
+  assert.equal(afterWeb.used_bytes, visitsBytes.length, 'disconnecting keeps the data');
+  const blocked = await upload(
+    whereday.upload_credential,
+    visitsManifest(syntheticVisits('2026-03-16'), '2026-03-16'),
+    syntheticVisits('2026-03-16'),
+  );
+  assert.equal(blocked.status, 401);
+  assert.equal(blocked.value.reason, 'signed_out', 'its credential is gone from the directory');
+  // Someone without a Cloud account gets an empty overview, not an account.
+  const stranger = (
+    await bearer('/api/cloud/apps', await dashboardToken('person-q', 'myselfmd-dashboard'))
+  ).value;
+  assert.equal(stranger.account, null);
+  assert.deepEqual(stranger.apps, []);
+  // MCP: the same overview through get_cloud_apps.
+  const mcp = new Client({ name: 'cloud-apps-fixture', version: '1' });
+  await mcp.connect(
+    new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
+      requestInit: { headers: { Authorization: agentToken } },
+    }),
+  );
+  const tool = await mcp.callTool({ name: 'get_cloud_apps', arguments: {} });
+  assert.deepEqual(
+    tool.structuredContent,
+    (await bearer('/api/cloud/apps', web)).value,
+    'MCP and web read the same overview',
+  );
+  await mcp.close();
+
   // ------------------------------------------------------------ timing sample (measure-first)
   // Sequential on purpose: each sample times one request on an otherwise idle Worker.
   await sample(0, 20);
@@ -642,6 +748,28 @@ async function request(path, credential, method = 'GET', body) {
 function sortedCopy(list) {
   // oxlint-disable-next-line no-array-sort -- Sorts a fresh copy; ES2022 types do not include toSorted.
   return [...list].sort();
+}
+
+/** A dashboard or assistant OAuth token (audience /mcp, scope myselfmd).
+ * @param {string} subject @param {string} client */
+async function dashboardToken(subject, client) {
+  const jwt = await new SignJWT({ scope: 'myselfmd', azp: client })
+    .setProtectedHeader({ alg: 'RS256', kid: 'fixture' })
+    .setIssuer(issuer)
+    .setAudience(`${origin}/mcp`)
+    .setSubject(subject)
+    .setExpirationTime('10m')
+    .sign(privateKey);
+  return `Bearer ${jwt}`;
+}
+
+/** @param {string} path @param {string} authorization @param {string} [method] */
+async function bearer(path, authorization, method = 'GET') {
+  const response = await fetch(`${origin}${path}`, {
+    method,
+    headers: { Authorization: authorization },
+  });
+  return { status: response.status, value: /** @type {any} */ (await response.json()) };
 }
 
 /** The fixture-only owner index route (ALLOW_HTTP_DEV=1). @param {string} credential @param {string} op @param {unknown[]} [args] */

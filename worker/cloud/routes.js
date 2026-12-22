@@ -3,7 +3,7 @@
 // upload-only credential, and upload one artifact per request with it.
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
 import { z } from 'zod';
-import { appOfClient, includedQuotaBytes, purchaseEligibility } from '../../core/cloud-apps.js';
+import { appOfClient, purchaseEligibility } from '../../core/cloud-apps.js';
 import {
   acceptedReceipt,
   artifactRejection,
@@ -14,7 +14,7 @@ import {
   transportError,
 } from '../../core/cloud-ingest.js';
 import { indexArtifact, recordIdentity } from '../../core/agent-data-records.js';
-import { accountOf, bucketFor, storeIn } from './accounts.js';
+import { accountOf, bucketFor, planOf, quotaFor, storeIn } from './accounts.js';
 import { encryptArtifact, sha256Hex, unwrapDataKey } from './crypto.js';
 import {
   PurchaseRejected,
@@ -142,15 +142,6 @@ async function credentialRoute(env, hash, now) {
     planActive: Boolean(row.plan_active),
     appPlanActive: Boolean(row.app_active),
   };
-}
-
-/** The included tier's quota while any paid app purchase is active (Plus comes later).
- * Local fixtures (ALLOW_HTTP_DEV=1 only) may lower it with CLOUD_TEST_QUOTA_BYTES.
- * @param {Env} env @param {boolean} planActive */
-function quotaFor(env, planActive) {
-  if (!planActive) return 0;
-  const test = /** @type {{CLOUD_TEST_QUOTA_BYTES?:string}} */ (env).CLOUD_TEST_QUOTA_BYTES;
-  return env.ALLOW_HTTP_DEV === '1' && test ? Number(test) : includedQuotaBytes;
 }
 
 // ---------------------------------------------------------------- connect
@@ -595,20 +586,13 @@ async function statusRoute(request, env, timer) {
 async function statusBody(env, store, hash, now, route) {
   const connection = await store.connectionStatus(hash, now);
   if (!connection) return null;
-  const quota = quotaFor(env, route.planActive);
   const [account, plan, sharing] = await Promise.all([
     accountLabel(env, route.accountId),
-    env.DIRECTORY.withSession('first-primary')
-      .prepare(
-        `SELECT app, MAX(CASE WHEN expires_at IS NULL THEN 9007199254740991 ELSE expires_at END) until
-         FROM cloud_purchases WHERE account_id=? AND revoked=0 GROUP BY app ORDER BY until DESC`,
-      )
-      .bind(route.accountId)
-      .all(),
+    planOf(env, route.accountId, now),
     sharingSummary(env, route.accountId, route.app),
   ]);
-  const active = plan.results.filter((row) => Number(row.until) > now);
-  const appUntil = plan.results.find((row) => row.app === route.app)?.until;
+  const quota = plan.quota_bytes;
+  const appPlan = plan.apps.find((item) => item.app === route.app);
   return {
     connection: {
       id: connection.id,
@@ -622,17 +606,10 @@ async function statusBody(env, store, hash, now, route) {
       idle_expires_at: new Date(connection.idle_expires_at).toISOString(),
     },
     account,
-    plan: {
-      tier: active.length ? 'included' : 'none',
-      source_app: active[0]?.app ?? null,
-      active: active.length > 0,
-    },
+    plan: { tier: plan.tier, source_app: plan.source_app, active: plan.active },
     app_purchase: {
-      verified: appUntil !== undefined && Number(appUntil) > now,
-      expires_at:
-        appUntil === undefined || Number(appUntil) >= 9007199254740991
-          ? null
-          : new Date(Number(appUntil)).toISOString(),
+      verified: Boolean(appPlan?.active),
+      expires_at: appPlan?.expires_at ?? null,
     },
     storage: {
       used_bytes: connection.used_bytes,
@@ -641,7 +618,7 @@ async function statusBody(env, store, hash, now, route) {
     },
     backfill: { earliest_date: null },
     sharing,
-    open_url: `${env.PUBLIC_URL}/apps`,
+    open_url: `${env.PUBLIC_URL}/cloud/apps`,
   };
 }
 
