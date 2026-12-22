@@ -1,0 +1,234 @@
+import { useEffect, useMemo, useState } from 'react';
+import { createSyntheticSource } from './source.js';
+import { MePage } from './me.js';
+import { CloudLink, PageHeader } from './ui.js';
+
+/** @typedef {import('./source.js').Viewer} Viewer */
+/** @typedef {{id:string,label:string,path:string,description:string}} CloudPage */
+
+/** The side menu, grouped as in the web canvas. Paths stay under /cloud. */
+const groups = /** @type {{label:string,pages:CloudPage[]}[]} */ ([
+  {
+    label: 'Your data',
+    pages: [
+      {
+        id: 'me',
+        label: 'Me',
+        path: '/cloud',
+        description: 'Everything your apps uploaded, in one place.',
+      },
+      {
+        id: 'across',
+        label: 'Across apps',
+        path: '/cloud/across',
+        description: 'Line up your health, places and screen time on one timeline.',
+      },
+      {
+        id: 'agents',
+        label: 'Agents and insights',
+        path: '/cloud/agents',
+        description: 'Your agents read your own data, plus what people have shared with you.',
+      },
+    ],
+  },
+  {
+    label: 'People',
+    pages: [
+      {
+        id: 'shared',
+        label: 'Shared with me',
+        path: '/cloud/shared',
+        description: 'People who chose to share some of their data with you.',
+      },
+      {
+        id: 'compare',
+        label: 'Compare',
+        path: '/cloud/compare',
+        description: 'One measure, up to six people, on one chart.',
+      },
+      {
+        id: 'sharing',
+        label: 'Sharing',
+        path: '/cloud/sharing',
+        description: 'What each person can see of your data.',
+      },
+      {
+        id: 'family',
+        label: 'Family',
+        path: '/cloud/family',
+        description: 'Who is in your family, guardians and the Family plan.',
+      },
+    ],
+  },
+  {
+    label: 'Account',
+    pages: [
+      {
+        id: 'access',
+        label: 'Who looked at my data',
+        path: '/cloud/access',
+        description: 'Every read of something you share, by a person, their assistant or an agent.',
+      },
+      {
+        id: 'apps',
+        label: 'Apps and storage',
+        path: '/cloud/apps',
+        description: 'Connected apps and devices, your plan, export and deletion.',
+      },
+    ],
+  },
+]);
+const newShare = {
+  id: 'sharing',
+  label: 'New share',
+  path: '/cloud/sharing/new',
+  description: 'Share your data with a person or your whole family.',
+};
+
+/** @param {string} pathname */
+function pageFor(pathname) {
+  const path = pathname.replace(/\/+$/, '') || '/cloud';
+  if (path === newShare.path) return newShare;
+  return groups.flatMap((group) => group.pages).find((page) => page.path === path) ?? null;
+}
+
+function StrandsMark() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+      {[
+        ['M3 15c3-6 6-6 8 0s5 6 8 0', '#FF7A45'],
+        ['M3 11c3-6 6-6 8 0s5 6 8 0', '#C8E36A'],
+        ['M3 7c3-6 6-6 8 0s5 6 8 0', '#7B93FF'],
+      ].map(([d, color]) => (
+        <path key={color} d={d} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" />
+      ))}
+    </svg>
+  );
+}
+
+/** @param {{active:string|null,viewer:Viewer|null,open:boolean,onToggle:()=>void,onNavigate:()=>void}} props */
+function CloudNav({ active, viewer, open, onToggle, onNavigate }) {
+  return (
+    <nav
+      aria-label="myself.md"
+      className="cloud-nav flex flex-col gap-[22px] border-b border-[#262626] bg-[#080808] px-3.5 py-4 text-[#bcbcbc] md:sticky md:top-0 md:h-svh md:w-[232px] md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 md:py-5"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <CloudLink
+          href="/cloud"
+          className="flex items-center gap-2.5 px-2 py-1 text-[#fafafa] no-underline"
+        >
+          <StrandsMark />
+          <span className="text-[15px] font-semibold tracking-[-0.01em]">myself.md</span>
+        </CloudLink>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="cloud-menu"
+          onClick={onToggle}
+          className="min-h-9 rounded-md border border-border px-3 text-[#ededed] md:hidden"
+        >
+          {open ? 'Close' : 'Menu'}
+        </button>
+      </div>
+      <div
+        id="cloud-menu"
+        className={`${open ? 'flex' : 'hidden'} flex-1 flex-col gap-[22px] md:flex`}
+      >
+        {groups.map((group) => (
+          <div key={group.label} className="flex flex-col gap-0.5">
+            <div className="px-2 pb-1.5 font-mono text-[11px] tracking-[0.06em] text-[#8a8a8a] uppercase">
+              {group.label}
+            </div>
+            {group.pages.map((page) => (
+              <CloudLink
+                key={page.id}
+                href={page.path}
+                aria-current={page.id === active ? 'page' : undefined}
+                onClick={onNavigate}
+                className={`flex min-h-[34px] items-center rounded-md px-2 no-underline ${
+                  page.id === active
+                    ? 'bg-[#242424] font-medium text-[#fafafa]'
+                    : 'text-[#bcbcbc] hover:bg-[#1d1d1d] hover:text-[#fafafa]'
+                }`}
+              >
+                {page.label}
+              </CloudLink>
+            ))}
+          </div>
+        ))}
+        {viewer && (
+          <div className="mt-auto flex items-center gap-2.5 border-t border-[#262626] px-2 pt-3">
+            <span
+              aria-hidden="true"
+              className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#242424] text-xs font-semibold text-[#fafafa]"
+            >
+              {viewer.name.slice(0, 1)}
+            </span>
+            <div className="flex min-w-0 flex-col">
+              <span className="truncate font-medium text-[#fafafa]">{viewer.name}</span>
+              <span className="truncate text-xs text-[#9a9a9a]">{viewer.plan}</span>
+            </div>
+          </div>
+        )}
+      </div>
+    </nav>
+  );
+}
+
+/** The myself.md Cloud web app, mounted at /cloud. @param {{pathname:string}} props */
+export function CloudApp({ pathname }) {
+  const source = useMemo(() => createSyntheticSource(), []);
+  const [viewer, setViewer] = useState(/** @type {Viewer|null} */ (null));
+  const [menuOpen, setMenuOpen] = useState(false);
+  const page = pageFor(pathname);
+  useEffect(() => {
+    let active = true;
+    void source.viewer().then((result) => {
+      if (active) setViewer(result);
+      return undefined;
+    });
+    return () => {
+      active = false;
+    };
+  }, [source]);
+  useEffect(() => {
+    document.title = page ? `${page.label} · myself.md` : 'Not found · myself.md';
+  }, [page]);
+  return (
+    <div className="dashboard-layout cloud-app flex min-h-svh flex-col text-[#ededed] md:flex-row">
+      <CloudNav
+        active={page?.id ?? null}
+        viewer={viewer}
+        open={menuOpen}
+        onToggle={() => setMenuOpen((open) => !open)}
+        onNavigate={() => setMenuOpen(false)}
+      />
+      <main className="cloud-main flex min-w-0 flex-1 flex-col gap-6 px-[clamp(16px,3vw,40px)] pt-7 pb-12">
+        {source.synthetic && (
+          <p
+            role="note"
+            className="m-0 self-start rounded-md border border-[#3a3a3a] bg-[#111111] px-3 py-1.5 text-xs text-[#bcbcbc]"
+          >
+            Preview with synthetic data. Nothing here belongs to a real person.
+          </p>
+        )}
+        {!viewer ? (
+          <p role="status" className="m-0 text-[#aaaaaa]">
+            Loading…
+          </p>
+        ) : page?.path === '/cloud' ? (
+          <MePage source={source} viewer={viewer} />
+        ) : page ? (
+          <PageHeader title={page.label} description={`${page.description} This page is next.`} />
+        ) : (
+          <PageHeader
+            title="Page not found"
+            description="This page doesn't exist in myself.md."
+            action={<CloudLink href="/cloud">Go to Me</CloudLink>}
+          />
+        )}
+      </main>
+    </div>
+  );
+}

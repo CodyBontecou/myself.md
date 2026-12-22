@@ -2,6 +2,7 @@
 @import './landing.css';
 @import './getting-started.css';
 @import './dashboard-theme.css';
+@import './cloud.css';
 @source "./**/*.js";
 @source "../packages/support-chat/support-web.js";
 @custom-variant dark (@media (prefers-color-scheme: dark));

@@ -1,0 +1,27 @@
+/* myself.md Cloud web app (/cloud): Geist on the dashboard's dark palette and dot grid. */
+@font-face {
+  font-family: Geist;
+  src: url('/dashboard/geist-regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: Geist;
+  src: url('/dashboard/geist-medium.ttf') format('truetype');
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: Geist;
+  src: url('/dashboard/geist-semibold.ttf') format('truetype');
+  font-weight: 600;
+  font-display: swap;
+}
+.cloud-app {
+  font-family: Geist, system-ui, sans-serif;
+}
+.cloud-main {
+  background-color: var(--background);
+  background-image: radial-gradient(circle, #ffffff0b 0.6px, transparent 0.9px);
+  background-size: 7px 7px;
+}
