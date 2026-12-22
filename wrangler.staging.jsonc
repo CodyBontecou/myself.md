@@ -79,6 +79,8 @@
     "AUTH_ORIGIN": "https://myself-md-staging.costream.workers.dev",
     "IOS_APP_ID": "",
     "ALLOW_HTTP_DEV": "0",
+    // Staging only: log SQLite rows per request for the cost measurement (cost-per-user.md).
+    "COST_TRACE": "1",
     "MIGRATION_ENABLED": "0",
     // Sign-in is the password login of the fictional reviewer account only (no Apple/Google/GitHub).
     "REVIEWER_LOGIN_ENABLED": "1",
