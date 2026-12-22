@@ -32,6 +32,19 @@ export function cloudAppClientsSql(origin) {
   const now = '2026-12-22T00:00:00.000Z';
   return [
     '-- myself.md Cloud app OAuth clients (server/cloud-app-clients.js). Apply to the identity database.',
+    // The /v1 resource row: the sign-in server creates it on its first request, but the client links
+    // below need it first (D1 enforces foreign keys).
+    `INSERT OR IGNORE INTO "oauthResource" ("id","identifier","name","customClaims","dpopBoundAccessTokensRequired","disabled","createdAt","updatedAt","policyVersion") VALUES (${[
+      quote('cloud-resource-v1'),
+      quote(`${origin}/v1`),
+      quote(`${origin}/v1`),
+      quote('null'),
+      '0',
+      '0',
+      quote(now),
+      quote(now),
+      '1',
+    ].join(',')});`,
     ...cloudAppClients.flatMap((client) => [
       `INSERT OR IGNORE INTO "oauthClient" ("id","clientId","name","disabled","skipConsent","subjectType","scopes","clientCredentialsScopes","redirectUris","tokenEndpointAuthMethod","applicationType","grantTypes","responseTypes","requirePKCE","dpopBoundAccessTokens","createdAt","updatedAt") VALUES (${[
         quote(`cloud-${client.clientId}`),
