@@ -9,7 +9,8 @@ import { z } from 'zod';
 import { sorted } from '../../core/collections.js';
 import { shareCategories } from '../../core/metric-registry.js';
 import { accountOf, existingAccount, regionOf, storeIn } from './accounts.js';
-import { SharingError, tokenHash } from './sharing-store.js';
+import { readDirectory, SharingError, tokenHash } from './sharing-store.js';
+import { consentAgeReached, isBirthMonth, isCountry } from '../../core/consent-age.js';
 
 /** Clients whose tokens act for the person at the web page; every other OAuth client is an agent. */
 const personClients = new Set(['myselfmd-dashboard']);
@@ -154,6 +155,30 @@ async function people(env, me) {
   };
 }
 
+/**
+ * The account a guardian acts for: `owner=<handle>` names one of the caller's own wards (children
+ * under the age of digital consent whose guardian they are). The store's rules still decide what
+ * the guardian may do. Without the parameter, the caller's own account.
+ * @param {Env} env @param {Account} me @param {string|null} handle @returns {Promise<Account|null>}
+ */
+async function actingFor(env, me, handle) {
+  if (!handle) return me;
+  const wards = await env.DIRECTORY.prepare(
+    'SELECT account_id FROM family_members WHERE guardian=?',
+  )
+    .bind(me.accountId)
+    .all();
+  const ward = await (
+    await people(env, me.accountId)
+  ).resolve(
+    handle,
+    wards.results.map((row) => String(row.account_id)),
+  );
+  if (!ward) return null;
+  const region = await regionOf(env, ward);
+  return region ? { accountId: ward, region } : null;
+}
+
 // ---------------------------------------------------------------- intents (snake_case on the wire)
 
 /** @param {any} input @param {{type:'person', account:string}|{type:'family', familyId:string}|null} audience */
@@ -244,11 +269,14 @@ export async function cloudSharingRequest(request, env, caller) {
     if (path === '/api/cloud/contacts') {
       if (method !== 'GET') return json({ error: 'Use GET.' }, 405);
       if (!me) return json({ account: null, people: [] });
-      const related = [...(await relatedAccounts(env, me.accountId))];
+      // A guardian choosing for their child sees the child's contacts.
+      const target = await actingFor(env, me, url.searchParams.get('owner'));
+      if (!target) return notFound();
+      const related = [...(await relatedAccounts(env, target.accountId))];
       const family = await env.DIRECTORY.prepare(
         'SELECT account_id FROM family_members WHERE family_id=(SELECT family_id FROM family_members WHERE account_id=?)',
       )
-        .bind(me.accountId)
+        .bind(target.accountId)
         .all();
       const inFamily = new Set(family.results.map((row) => String(row.account_id)));
       const edges = await env.DIRECTORY.prepare(
@@ -257,7 +285,7 @@ export async function cloudSharingRequest(request, env, caller) {
          UNION SELECT owner, 'in' FROM share_edges WHERE audience_type='family'
            AND audience_id=(SELECT family_id FROM family_members WHERE account_id=?1)`,
       )
-        .bind(me.accountId)
+        .bind(target.accountId)
         .all();
       /** @param {string} way */
       const direction = (way) =>
@@ -298,19 +326,26 @@ export async function cloudSharingRequest(request, env, caller) {
             effective: [],
             categories: shareCategories,
           });
+        const target = await actingFor(env, me, url.searchParams.get('owner'));
+        if (!target) return notFound();
         return json(
           await sharesOut(
             env,
             me,
-            await ownStore(me).manageShares(actor(me), { owner: me.accountId, type: 'list' }),
+            await ownStore(target).manageShares(actor(me), {
+              owner: target.accountId,
+              type: 'list',
+            }),
           ),
         );
       }
       const blocked = personOnly('/cloud/sharing', 'Changing what you share needs you on the web.');
       if (blocked) return blocked;
       const account = await ensureMe();
-      const store = ownStore(account);
-      const owner = account.accountId;
+      const target = await actingFor(env, account, url.searchParams.get('owner'));
+      if (!target) return notFound();
+      const store = ownStore(target);
+      const owner = target.accountId;
       /** @param {Record<string, unknown>} action */
       const manage = async (action) =>
         json(
@@ -331,14 +366,15 @@ export async function cloudSharingRequest(request, env, caller) {
           )
             .bind(owner)
             .first();
-          if (!row) return invalid('You are not in a family yet.');
+          if (!row) return invalid('Not in a family yet.');
           resolved = { type: 'family', familyId: String(row.family_id) };
         } else if (audience?.type === 'person') {
-          const target = await (
-            await people(env, owner)
+          // Handles are the caller's; the candidates are the owner's contacts.
+          const person = await (
+            await people(env, account.accountId)
           ).resolve(audience.person, await relatedAccounts(env, owner));
-          if (!target) return invalid('Choose someone from your contacts, or invite them.');
-          resolved = { type: 'person', account: target };
+          if (!person) return invalid('Choose someone from your contacts, or invite them.');
+          resolved = { type: 'person', account: person };
         } else return invalid('Choose who to share with.');
         return await manage({ type: 'save', intent: intentIn(input.intent, resolved) });
       }
@@ -384,8 +420,12 @@ export async function cloudSharingRequest(request, env, caller) {
       )
         .bind(hash, Date.now())
         .first();
-      if (!route || route.kind !== 'share')
-        return json({ error: 'not_found', message: 'This invite link is no longer valid.' }, 404);
+      if (!route || route.kind !== 'share') {
+        const family = await familyInvite(env, hash);
+        if (!family)
+          return json({ error: 'not_found', message: 'This invite link is no longer valid.' }, 404);
+        return await familyInviteRequest(request, env, family, await ensureMe());
+      }
       const ownerId = String(route.owner);
       const region = await regionOf(env, ownerId);
       if (!region) return notFound();
@@ -401,7 +441,13 @@ export async function cloudSharingRequest(request, env, caller) {
           })
         );
         const from = (await (await people(env, viewer.accountId)).describe([ownerId])).get(ownerId);
-        return json({ kind: 'share', from, categories: view.grid, expires: view.expires });
+        return json({
+          kind: 'share',
+          from,
+          categories: view.grid,
+          labels: shareCategories,
+          expires: view.expires,
+        });
       }
       if (method !== 'POST') return json({ error: 'Use POST.' }, 405);
       const viewer = await ensureMe();
@@ -411,6 +457,14 @@ export async function cloudSharingRequest(request, env, caller) {
         tokenHash: hash,
       });
       return json({ status: 'accepted' });
+    }
+
+    // -------------------------------------------------------------- family
+    if (path === '/api/cloud/family' || path.startsWith('/api/cloud/family/')) {
+      if (path === '/api/cloud/family' && method === 'GET') return json(await familyState(env, me));
+      const blocked = personOnly('/cloud/family', 'Family changes need you on the web.');
+      if (blocked) return blocked;
+      return await familyChange(request, env, await ensureMe(), path, method);
     }
 
     // -------------------------------------------------------------- shared with me
@@ -697,4 +751,396 @@ async function dailySeries(store, viewer, owner, metric, start, end) {
     date,
     value,
   }));
+}
+
+// ---------------------------------------------------------------- family
+
+const familyInviteDays = 7;
+/** @param {number} size */
+function randomId(size) {
+  const bytes = crypto.getRandomValues(new Uint8Array(size));
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '');
+}
+/** @param {Env} env @param {string} account */
+async function membershipOf(env, account) {
+  const row = await env.DIRECTORY.prepare(
+    'SELECT family_id, role, guardian FROM family_members WHERE account_id=?',
+  )
+    .bind(account)
+    .first();
+  return row
+    ? {
+        familyId: String(row.family_id),
+        role: String(row.role),
+        guardian: row.guardian === null ? null : String(row.guardian),
+      }
+    : null;
+}
+/** End an account's own family shares after it left or was removed. @param {Env} env @param {string} account */
+async function familySharesEnd(env, account) {
+  const region = await regionOf(env, account);
+  if (!region) return;
+  await storeIn(env, account, region).manageShares(
+    { account, principal: 'system' },
+    { owner: account, type: 'family_left' },
+  );
+}
+
+/**
+ * The caller's family as the Family page shows it. Birth months of children who have reached
+ * the age of digital consent are dropped here, so they are kept only while needed.
+ * @param {Env} env @param {Account|null} me
+ */
+async function familyState(env, me) {
+  if (!me) return { account: null, family: null, you: null };
+  const db = env.DIRECTORY;
+  const mine = await membershipOf(env, me.accountId);
+  if (!mine) return { family: null, you: { role: null, under_consent_age: false, guardian: null } };
+  const ages = await db
+    .prepare(
+      `SELECT y.account_id, y.birth_month, y.country FROM minor_ages y
+       JOIN family_members m ON m.account_id=y.account_id WHERE m.family_id=?`,
+    )
+    .bind(mine.familyId)
+    .all();
+  const now = Date.now();
+  await Promise.all(
+    ages.results
+      .filter((row) => consentAgeReached(String(row.birth_month), String(row.country), now))
+      .map((row) =>
+        db.batch([
+          db
+            .prepare('UPDATE family_members SET consent_age_reached=1 WHERE account_id=?')
+            .bind(String(row.account_id)),
+          db.prepare('DELETE FROM minor_ages WHERE account_id=?').bind(String(row.account_id)),
+        ]),
+      ),
+  );
+  const directory = await readDirectory(db, me.accountId, []);
+  const rows = (
+    await db
+      .prepare(
+        'SELECT account_id, role, guardian, joined FROM family_members WHERE family_id=? ORDER BY joined',
+      )
+      .bind(mine.familyId)
+      .all()
+  ).results;
+  const named = await (
+    await people(env, me.accountId)
+  ).describe(
+    rows.flatMap((row) => [
+      String(row.account_id),
+      ...(row.guardian ? [String(row.guardian)] : []),
+    ]),
+  );
+  /** @param {unknown} account */
+  const who = (account) =>
+    account === null || account === undefined ? null : (named.get(String(account)) ?? null);
+  const name = await db
+    .prepare('SELECT name FROM family_names WHERE family_id=?')
+    .bind(mine.familyId)
+    .first();
+  const organizer = mine.role === 'organizer';
+  const invites = organizer
+    ? (
+        await db
+          .prepare(
+            "SELECT invite_id, role, birth_month, country, created, expires, status FROM family_invites WHERE family_id=? AND status='open' AND expires>? ORDER BY created",
+          )
+          .bind(mine.familyId, now)
+          .all()
+      ).results.map((row) => ({
+        invite_id: String(row.invite_id),
+        role: String(row.role),
+        created: new Date(Number(row.created)).toISOString(),
+        expires: new Date(Number(row.expires)).toISOString(),
+      }))
+    : [];
+  return {
+    family: {
+      id: mine.familyId,
+      name: name ? String(name.name) : null,
+      members: rows.map((row) =>
+        Object.assign({}, who(row.account_id), {
+          you: row.account_id === me.accountId,
+          role: String(row.role),
+          guardian: who(row.guardian),
+          under_consent_age: directory.get(String(row.account_id))?.consentAgeReached === false,
+          // Storage per member arrives with family plans; never another member's data.
+          storage_bytes: null,
+        }),
+      ),
+      invites,
+    },
+    you: {
+      role: mine.role,
+      under_consent_age: directory.get(me.accountId)?.consentAgeReached === false,
+      guardian: who(mine.guardian),
+    },
+  };
+}
+
+/** @param {Env} env @param {string} hash */
+async function familyInvite(env, hash) {
+  const row = await env.DIRECTORY.prepare(
+    "SELECT * FROM family_invites WHERE token_hash=? AND status='open' AND expires>?",
+  )
+    .bind(hash, Date.now())
+    .first();
+  return row
+    ? {
+        inviteId: String(row.invite_id),
+        familyId: String(row.family_id),
+        createdBy: String(row.created_by),
+        role: /** @type {'member'|'child'} */ (String(row.role)),
+        birthMonth: row.birth_month === null ? null : String(row.birth_month),
+        country: row.country === null ? null : String(row.country),
+      }
+    : null;
+}
+
+/**
+ * Preview or accept a family invite. Joining as a child gives the inviter guardian rights over
+ * the joiner's sharing, so the joiner confirms that role explicitly.
+ * @param {Request} request @param {Env} env @param {NonNullable<Awaited<ReturnType<typeof familyInvite>>>} invite @param {Account} me
+ */
+async function familyInviteRequest(request, env, invite, me) {
+  const db = env.DIRECTORY;
+  const accept = new URL(request.url).pathname.endsWith('/accept');
+  if (!accept) {
+    if (request.method !== 'GET') return json({ error: 'Use GET.' }, 405);
+    const name = await db
+      .prepare('SELECT name FROM family_names WHERE family_id=?')
+      .bind(invite.familyId)
+      .first();
+    const from = (await (await people(env, me.accountId)).describe([invite.createdBy])).get(
+      invite.createdBy,
+    );
+    return json({
+      kind: 'family',
+      family: { name: name ? String(name.name) : null },
+      from,
+      role: invite.role,
+      // Joining as a child: the inviter becomes your guardian and manages your sharing.
+      guardian: invite.role === 'child' ? from : null,
+    });
+  }
+  if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405);
+  const input = /** @type {any} */ (await readJson(request).catch(() => ({})));
+  if (invite.role === 'child' && input?.confirm_role !== 'child')
+    return invalid('Joining as a child gives the inviter guardian rights. Confirm with "child".');
+  if (await membershipOf(env, me.accountId))
+    return json({ error: 'conflict', message: 'You’re already in a family. Leave it first.' }, 409);
+  const now = Date.now();
+  const child = invite.role === 'child';
+  await db.batch([
+    db
+      .prepare(
+        'INSERT INTO family_members(account_id,family_id,role,guardian,consent_age_reached,joined) VALUES(?,?,?,?,?,?)',
+      )
+      .bind(
+        me.accountId,
+        invite.familyId,
+        'member',
+        child ? invite.createdBy : null,
+        child ? 0 : 1,
+        now,
+      ),
+    ...(child
+      ? [
+          db
+            .prepare(
+              'INSERT OR REPLACE INTO minor_ages(account_id,birth_month,country) VALUES(?,?,?)',
+            )
+            .bind(me.accountId, String(invite.birthMonth), String(invite.country)),
+        ]
+      : []),
+    db
+      .prepare("UPDATE family_invites SET status='accepted' WHERE invite_id=?")
+      .bind(invite.inviteId),
+  ]);
+  return json({ status: 'joined' });
+}
+
+/**
+ * Family changes by a signed-in person.
+ * @param {Request} request @param {Env} env @param {Account} me @param {string} path @param {string} method
+ */
+async function familyChange(request, env, me, path, method) {
+  const db = env.DIRECTORY;
+  const mine = await membershipOf(env, me.accountId);
+  const directory = await readDirectory(db, me.accountId, []);
+  const minor = directory.get(me.accountId)?.consentAgeReached === false;
+  const conflict = (/** @type {string} */ message) => json({ error: 'conflict', message }, 409);
+  const notAllowed = (/** @type {string} */ message) =>
+    json({ error: 'not_allowed', message }, 403);
+  const now = Date.now();
+
+  if (path === '/api/cloud/family' && method === 'POST') {
+    const input = z
+      .object({ name: z.string().trim().min(1).max(60) })
+      .strict()
+      .safeParse(await readJson(request));
+    if (!input.success) return invalid('A family name is 1 to 60 characters.');
+    if (mine) return conflict('You’re already in a family.');
+    const familyId = randomId(16);
+    await db.batch([
+      db
+        .prepare('INSERT INTO families(family_id,organizer,created) VALUES(?,?,?)')
+        .bind(familyId, me.accountId, now),
+      db
+        .prepare('INSERT INTO family_names(family_id,name) VALUES(?,?)')
+        .bind(familyId, input.data.name),
+      db
+        .prepare(
+          'INSERT INTO family_members(account_id,family_id,role,guardian,consent_age_reached,joined) VALUES(?,?,?,?,?,?)',
+        )
+        .bind(me.accountId, familyId, 'organizer', null, 1, now),
+    ]);
+    return json(await familyState(env, me));
+  }
+  if (!mine) return notFound();
+  const organizer = mine.role === 'organizer';
+
+  if (path === '/api/cloud/family/invites' && method === 'POST') {
+    if (!organizer) return notAllowed('Only the organizer invites people.');
+    const input = /** @type {any} */ (await readJson(request));
+    const role = input?.role;
+    if (role !== 'member' && role !== 'child') return invalid('Invite a member or a child.');
+    if (role === 'child') {
+      if (!isBirthMonth(input.birth_month) || !isCountry(input.country))
+        return invalid('Give the child’s birth month (YYYY-MM) and country.');
+      if (consentAgeReached(input.birth_month, input.country, now))
+        return invalid('They’ve reached the age of digital consent: invite them as a member.');
+    }
+    const token = randomId(32);
+    const inviteId = randomId(16);
+    const expires = now + familyInviteDays * 86_400_000;
+    await db
+      .prepare(
+        "INSERT INTO family_invites(invite_id,token_hash,family_id,created_by,role,birth_month,country,created,expires,status) VALUES(?,?,?,?,?,?,?,?,?,'open')",
+      )
+      .bind(
+        inviteId,
+        await tokenHash(token),
+        mine.familyId,
+        me.accountId,
+        role,
+        role === 'child' ? input.birth_month : null,
+        role === 'child' ? String(input.country).toUpperCase() : null,
+        now,
+        expires,
+      )
+      .run();
+    return json({
+      ...(await familyState(env, me)),
+      invite: {
+        invite_id: inviteId,
+        link: `${env.PUBLIC_URL}/cloud/invite#${token}`,
+        expires: new Date(expires).toISOString(),
+      },
+    });
+  }
+  const withdraw = /^\/api\/cloud\/family\/invites\/([A-Za-z0-9_-]{1,40})$/.exec(path);
+  if (withdraw && method === 'DELETE') {
+    if (!organizer) return notAllowed('Only the organizer manages invites.');
+    await db
+      .prepare("UPDATE family_invites SET status='withdrawn' WHERE invite_id=? AND family_id=?")
+      .bind(withdraw[1], mine.familyId)
+      .run();
+    return json(await familyState(env, me));
+  }
+
+  /** Remove `account` from the family, ending its family shares. @param {string} account */
+  const removeMember = async (account) => {
+    const wards = await db
+      .prepare('SELECT 1 AS ward FROM family_members WHERE guardian=? LIMIT 1')
+      .bind(account)
+      .first();
+    if (wards) return conflict('A guardian stays while their children are in the family.');
+    await db.batch([
+      db.prepare('DELETE FROM family_members WHERE account_id=?').bind(account),
+      db.prepare('DELETE FROM minor_ages WHERE account_id=?').bind(account),
+    ]);
+    await familySharesEnd(env, account);
+    return null;
+  };
+
+  if (path === '/api/cloud/family/leave' && method === 'POST') {
+    const input = /** @type {any} */ (await readJson(request));
+    if (input?.confirm !== 'leave') return invalid('Confirm with "leave".');
+    if (minor) return notAllowed('Your guardian can remove you from the family.');
+    const others = await db
+      .prepare('SELECT COUNT(*) AS n FROM family_members WHERE family_id=? AND account_id<>?')
+      .bind(mine.familyId, me.accountId)
+      .first();
+    if (organizer && Number(others?.n) > 0)
+      return conflict('Remove the other members first, or ask one of them to organize.');
+    const refused = await removeMember(me.accountId);
+    if (refused) return refused;
+    if (organizer)
+      await db.batch([
+        db.prepare('DELETE FROM families WHERE family_id=?').bind(mine.familyId),
+        db.prepare('DELETE FROM family_names WHERE family_id=?').bind(mine.familyId),
+        db
+          .prepare("UPDATE family_invites SET status='withdrawn' WHERE family_id=?")
+          .bind(mine.familyId),
+      ]);
+    return json(await familyState(env, me));
+  }
+
+  const member = /^\/api\/cloud\/family\/members\/([A-Za-z0-9_-]{22})$/.exec(path);
+  if (member && method === 'DELETE') {
+    const family = (
+      await db
+        .prepare('SELECT account_id FROM family_members WHERE family_id=?')
+        .bind(mine.familyId)
+        .all()
+    ).results.map((row) => String(row.account_id));
+    const target = await (await people(env, me.accountId)).resolve(member[1], family);
+    if (!target || target === me.accountId) return notFound();
+    const theirs = await membershipOf(env, target);
+    if (!organizer && theirs?.guardian !== me.accountId)
+      return notAllowed('Only the organizer, or a child’s guardian, removes members.');
+    const refused = await removeMember(target);
+    if (refused) return refused;
+    return json(await familyState(env, me));
+  }
+
+  if (path === '/api/cloud/family/consents' && method === 'POST') {
+    const input = z
+      .object({
+        child: z.string().length(handleLength),
+        method: z.string().trim().min(1).max(60),
+        notice_version: z.string().trim().min(1).max(60),
+      })
+      .strict()
+      .safeParse(await readJson(request));
+    if (!input.success)
+      return invalid('Give the child, the consent method and the notice version.');
+    const family = (
+      await db
+        .prepare('SELECT account_id FROM family_members WHERE family_id=?')
+        .bind(mine.familyId)
+        .all()
+    ).results.map((row) => String(row.account_id));
+    const child = await (await people(env, me.accountId)).resolve(input.data.child, family);
+    if (!child) return notFound();
+    const theirs = await membershipOf(env, child);
+    if (theirs?.guardian !== me.accountId || directory.get(child)?.consentAgeReached !== false)
+      return notAllowed(
+        'Only the guardian of a child under the age of digital consent records consent.',
+      );
+    await db
+      .prepare(
+        'INSERT INTO guardian_consents(child,guardian,method,notice_version,at) VALUES(?,?,?,?,?)',
+      )
+      .bind(child, me.accountId, input.data.method, input.data.notice_version, now)
+      .run();
+    return json(await familyState(env, me));
+  }
+  return json({ error: 'Unknown family request.' }, 404);
 }

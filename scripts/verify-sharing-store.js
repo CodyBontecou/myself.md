@@ -307,6 +307,14 @@ await refused(
   manageShares(child, person('parent_b'), { owner: 'child_d', type: 'save', intent: childShare }),
   403,
 );
+// Not even the guardian, until the guardian has recorded consent.
+await refused(
+  manageShares(child, person('parent_a'), { owner: 'child_d', type: 'save', intent: childShare }),
+  403,
+);
+directoryDb
+  .prepare('INSERT INTO guardian_consents VALUES(?,?,?,?,?)')
+  .run('child_d', 'parent_a', 'synthetic-test', 'notice-v1', 0);
 await manageShares(child, person('parent_a'), {
   owner: 'child_d',
   type: 'save',
