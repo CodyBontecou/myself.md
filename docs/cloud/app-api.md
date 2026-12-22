@@ -106,11 +106,15 @@ Purchase proof, one of:
 - `{"store":"app_store","signed_transaction":"<JWS>"}`: a StoreKit 2 `Transaction.jwsRepresentation`
   for the app's Pro subscription or lifetime unlock.
 - `{"store":"google_play","product_id":"…","purchase_token":"…"}`.
+- `{"store":"app_store","app_transaction":"<AppTransaction JWS>"}`: a paid download from before
+  the app went freemium (Health.md, Whereday), as the existing myself.md claim flow already accepts.
+  Send it only when there is no current in-app purchase transaction.
 - `{"store":"license","key":"…"}`: desktop licenses (screentime.md desktop).
 
 The server verifies the proof with Apple, Google or the license service, checks that it's a paid
 plan of **this** app (the product list per app is in `core/cloud-apps.js`; each app's PR confirms
-its product ids there), and records it on the account. A verified purchase of any of the three
+its product ids there), and records it on the account. Family purchases shared through Apple Family Sharing
+(`inAppOwnershipType: FAMILY_SHARED`) and Play family plans count for each covered member. A verified purchase of any of the three
 apps also gives the account its included myself.md tier. Sending from an app still needs that
 app's own paid plan, so a Whereday upload needs a Whereday purchase even if the person has
 myself.md through Health.md.
@@ -136,7 +140,7 @@ Response `201`:
   `unauthorized` and the person signs in again.
 
 Errors: `400 invalid_request`, `401` (access token missing/expired), `402 purchase_required` (proof
-missing, invalid, not this app's paid plan, refunded or expired), `409 app_mismatch` (`app`
+missing, invalid, not this app's paid plan, refunded or expired; a free trial counts as an active subscription), `409 app_mismatch` (`app`
 doesn't match the OAuth client). Bodies are `{"error":"<code>","message":"<English text>"}`.
 
 ## 3. Upload: `POST /v1/ingest`
