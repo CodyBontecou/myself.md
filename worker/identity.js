@@ -9,6 +9,7 @@ import { createIdentity } from '../server/identity.js';
 import { recordPhoneTokenExchange } from '../server/auth-diagnostics.js';
 import { readBytes } from './request.js';
 import { z } from 'zod';
+import { cloudAppClientIds } from '../server/cloud-app-clients.js';
 import { reviewerLoginPage, reviewerUserId } from '../server/reviewer.js';
 import { identityPageStyles } from '../server/identity-page-style.js';
 import { providerLogos } from '../server/provider-logos.js';
@@ -187,7 +188,10 @@ export async function continueProviderLogin(request, env) {
   const query = url.searchParams;
   const provider = query.get('kc_idp_hint');
   if (
-    !['myselfmd-phone', 'myselfmd-dashboard'].includes(query.get('client_id') ?? '') ||
+    !(
+      ['myselfmd-phone', 'myselfmd-dashboard'].includes(query.get('client_id') ?? '') ||
+      cloudAppClientIds.has(query.get('client_id') ?? '')
+    ) ||
     !query.has('sig') ||
     !query.has('exp') ||
     !['apple', 'github', 'google'].includes(provider ?? '') ||
@@ -519,6 +523,9 @@ export async function identityRequest(request, env) {
       const scopes = new Set((url.searchParams.get('scope') ?? '').split(' ').filter(Boolean));
       scopes.add('offline_access');
       url.searchParams.set('scope', [...scopes].join(' '));
+    } else if (client && cloudAppClientIds.has(client) && !url.searchParams.has('resource')) {
+      // App clients only reach the Cloud app API (docs/cloud/app-api.md); no refresh token.
+      url.searchParams.set('resource', `${env.PUBLIC_URL}/v1`);
     }
   }
   url.pathname = base + targetPath;
