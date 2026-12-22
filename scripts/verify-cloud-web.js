@@ -445,6 +445,26 @@ async function verifyAccess(page, width) {
   await page.getByRole('heading', { name: 'Nobody has read anything' }).waitFor();
 }
 
+/** The sharing name, on Sharing: saved, shown in the menu, and refused when empty.
+ * @param {import('playwright').Page} page @param {number} width */
+async function verifySharingName(page, width) {
+  await page.goto(`${origin}/cloud/sharing`);
+  const panel = page.getByRole('region', { name: 'Your sharing name' });
+  const field = panel.getByRole('textbox', { name: 'Name' });
+  await panel.getByText('your sign-in name and email are never shown', { exact: false }).waitFor();
+  assert.equal(await field.inputValue(), 'Jordan');
+  const save = panel.getByRole('button', { name: 'Save name' });
+  assert.equal(await save.isDisabled(), true, 'nothing changed yet');
+  await field.fill('   ');
+  assert.equal(await save.isDisabled(), true, 'an empty name');
+  await field.fill('Jordan L.');
+  await save.click();
+  await panel.getByText('People now see you as Jordan L.').waitFor();
+  if (width < 768) await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('navigation', { name: 'myself.md' }).getByText('Jordan L.').waitFor();
+  assert.ok((await overflow(page)) <= 0, `/cloud/sharing overflows at ${width}px`);
+}
+
 /** Agents and insights, against the stub: ask, the answer with what it read, insights, assistants.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifyAgents(page, width) {
@@ -607,6 +627,7 @@ async function verifyWidth(browser, width) {
   await verifyAccess(page, width);
   await verifyAcross(page, width);
   await verifyAgents(page, width);
+  await verifySharingName(page, width);
   assert.deepEqual(problems, [], `no console errors at ${width}px`);
   await page.close();
 }

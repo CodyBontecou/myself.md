@@ -140,6 +140,8 @@ export function createLiveSource() {
     },
     // The agents and insights backend hasn't started (docs/cloud/web-app.md, "Agents and
     // insights"): no insights, no agent, and the connected assistants aren't listed yet.
+    profile: () => call('/api/cloud/profile'),
+    setProfileName: (name) => call('/api/cloud/profile', 'PUT', { name }),
     insights: async () => [],
     askAgent: async () => {
       throw Object.assign(new Error('Your agent isn’t available yet.'), { status: 501 });

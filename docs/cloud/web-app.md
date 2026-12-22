@@ -46,7 +46,8 @@ Gaps in the live source, for the owning sessions:
 - Whereday and screentime.md have no daily numeric metric yet, so "Away from home" and "Screen
   time" (placeholder ids without `#`) show no data and aren't requested.
 - Insights: no backend yet, so the live source returns none.
-- The sharing name (`PUT /api/cloud/profile`) has no page yet; without one the menu shows "You".
+- Without a sharing name (`GET /api/cloud/profile` returns `null`) the menu shows "You"; it's set
+  on Sharing.
 
 | `CloudSource` method                                    | Real backend (owner)                                                                                     |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -166,6 +167,9 @@ Rules the pages keep, whatever the source:
   - Not built yet: the canvas's per-member storage column (`storage_bytes` is null until family
     plans exist) and the invite QR code.
   - "Manage Ava's sharing" in the guardian panel opens the ward's sharing (below).
+- **Your sharing name:** a panel on Sharing (your own, not a ward's) reads `GET /api/cloud/profile`
+  and saves with `PUT {name}` (1–40 characters, trimmed). It says who sees the name and that the
+  sign-in name and email never show. The menu re-reads the viewer after a save.
 - **A ward's sharing (guardian):** `/cloud/sharing?owner=<handle>` and `/cloud/sharing/new?owner=`
   call the same routes with `?owner=` (`sharing-api.md`, "Acting for a child"). The page reads
   the family to name the ward and check that you're their guardian; any other handle shows an

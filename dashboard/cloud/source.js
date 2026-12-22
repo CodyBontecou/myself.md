@@ -35,6 +35,8 @@
  *   today:string,
  *   now:number,
  *   viewer:()=>Promise<Viewer>,
+ *   profile:()=>Promise<{name:string|null}>,
+ *   setProfileName:(name:string)=>Promise<{name:string}>,
  *   series:(input:{metric:string,owners:(string|null)[],start:string,end:string})=>Promise<SeriesResponse>,
  *   apps:()=>Promise<CloudApps>,
  *   disconnect:(connectionId:string)=>Promise<CloudApps>,
@@ -275,6 +277,8 @@ export function createSyntheticSource(options = {}) {
     return { ...job };
   };
 
+  /** Jordan's sharing name, which the Sharing page can change. */
+  let sharingName = /** @type {string} */ (people.jordan.name);
   const familyRoutes = createSyntheticFamily({ now });
   const sharing = createSyntheticSharing({
     now,
@@ -286,11 +290,19 @@ export function createSyntheticSource(options = {}) {
     now,
     viewer: async () => ({
       id: people.jordan.id,
-      name: people.jordan.name,
+      name: sharingName,
       plan: 'Included with Health.md',
       since: historyStart,
       family: { id: 'fam_lee', name: 'Lee family', size: 5 },
     }),
+    profile: async () => ({ name: sharingName }),
+    setProfileName: async (name) => {
+      const trimmed = name.trim();
+      if (trimmed.length < 1 || trimmed.length > 40)
+        throw new Error('A sharing name is 1 to 40 characters.');
+      sharingName = trimmed;
+      return { name: trimmed };
+    },
     series: async ({ metric, owners, start, end }) => {
       const info = metrics.find((item) => item.metric === metric);
       const shape = shapes[metric];
