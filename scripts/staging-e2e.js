@@ -1,0 +1,268 @@
+// End to end against the deployed staging Worker (docs/cloud/staging.md), over HTTPS, the way an app
+// and the web page use it: the fictional reviewer signs in through the real OAuth flow, Health.md
+// connects with a test purchase and uploads a synthetic day, the web reads Apps and storage, deletes
+// the app's data and disconnects it. Synthetic values only; the run leaves the account without
+// Health.md data. Timings per step go to stdout (measure-first); no values are printed.
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+
+/** @param {Uint8Array|string} value */
+const sha = (value) => createHash('sha256').update(value).digest('hex');
+const b64url = (/** @type {Buffer} */ value) => value.toString('base64url');
+
+/** @type {Record<string, number>} */
+const timings = {};
+/** @template T @param {string} name @param {() => Promise<T>} step @returns {Promise<T>} */
+async function timed(name, step) {
+  const start = performance.now();
+  try {
+    return await step();
+  } finally {
+    timings[name] = Math.round(performance.now() - start);
+  }
+}
+
+/** @param {Response} response */
+function cookiesOf(response) {
+  return response.headers.getSetCookie().map((value) => value.split(';')[0] ?? '');
+}
+
+/** Sign in as the reviewer for one OAuth client; returns its access token.
+ * @param {{origin:string,issuer:string,password:string}} target
+ * @param {{client:string,redirect:string,scope:string}} client */
+async function signIn(target, client) {
+  const verifier = b64url(randomBytes(32));
+  const state = b64url(randomBytes(16));
+  const authorize = new URL(`${target.issuer}/protocol/openid-connect/auth`);
+  authorize.search = new URLSearchParams({
+    client_id: client.client,
+    response_type: 'code',
+    scope: client.scope,
+    redirect_uri: client.redirect,
+    code_challenge: b64url(createHash('sha256').update(verifier).digest()),
+    code_challenge_method: 'S256',
+    state,
+  }).toString();
+  const start = await fetch(authorize, { redirect: 'manual' });
+  assert.ok(start.status >= 300 && start.status < 400, `authorize ${start.status}`);
+  const login = new URL(start.headers.get('location') ?? '', target.origin);
+  /** @type {string[]} */
+  const cookies = cookiesOf(start);
+  const response = await fetch(`${target.issuer}/reviewer-login`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: {
+      Origin: target.origin,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      ...(cookies.length ? { Cookie: cookies.join('; ') } : {}),
+    },
+    body: new URLSearchParams({
+      username: 'reviewer',
+      password: target.password,
+      oauth_query: login.search.slice(1),
+    }),
+  });
+  const callback = client.redirect.split('?')[0] ?? client.redirect;
+  // Follow the provider's own redirects (consent for first-party clients) until the callback.
+  /** @param {Response} current @param {number} hops @returns {Promise<string>} */
+  const follow = async (current, hops) => {
+    assert.ok(hops < 5, 'sign-in did not reach the callback');
+    assert.ok(
+      current.status >= 300 && current.status < 400,
+      `${client.client} sign-in hop ${hops} ${current.status}: ${(await current.text()).slice(0, 200)}`,
+    );
+    cookies.push(...cookiesOf(current));
+    const next = new URL(current.headers.get('location') ?? '', target.origin);
+    if (`${next.protocol}//${next.host}${next.pathname}`.startsWith(callback)) {
+      assert.equal(next.searchParams.get('state'), state);
+      const code = next.searchParams.get('code');
+      assert.ok(code, `no code: ${next.searchParams.get('error') ?? ''}`);
+      const token = await fetch(`${target.issuer}/protocol/openid-connect/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          client_id: client.client,
+          code,
+          redirect_uri: client.redirect,
+          code_verifier: verifier,
+        }),
+      });
+      const body = /** @type {{access_token?:string}} */ (await token.json());
+      assert.equal(token.status, 200, JSON.stringify(body));
+      assert.ok(body.access_token);
+      return body.access_token;
+    }
+    const consent = next.pathname.endsWith('/consent');
+    return follow(
+      await fetch(consent ? `${target.issuer}/consent` : next, {
+        method: consent ? 'POST' : 'GET',
+        redirect: 'manual',
+        headers: {
+          ...(cookies.length ? { Cookie: cookies.join('; ') } : {}),
+          ...(consent
+            ? { Origin: target.origin, 'Content-Type': 'application/x-www-form-urlencoded' }
+            : {}),
+        },
+        ...(consent
+          ? { body: new URLSearchParams({ accept: 'true', oauth_query: next.search.slice(1) }) }
+          : {}),
+      }),
+      hops + 1,
+    );
+  };
+  return follow(response, 0);
+}
+
+/** @param {{origin:string,issuer:string,password:string}} target */
+export async function stagingEndToEnd(target) {
+  const { origin } = target;
+  const run = `e2e-${Date.now().toString(36)}`;
+  const appToken = await timed('sign_in_app', () =>
+    signIn(target, {
+      client: 'healthmd-phone',
+      redirect: 'healthmd://myself-md/oauth',
+      scope: 'myselfmd.connect',
+    }),
+  );
+  const web = await timed('sign_in_web', () =>
+    signIn(target, {
+      client: 'myselfmd-dashboard',
+      redirect: `${origin}/dashboard/callback`,
+      scope: 'openid profile email myselfmd offline_access',
+    }),
+  );
+
+  const connectResponse = await timed('connect', () =>
+    fetch(`${origin}/v1/connections`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${appToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        app: 'health_md',
+        device: { id: 'staging-e2e', name: 'Staging e2e', platform: 'apple' },
+        profile: { id: 'daily', name: 'Daily to myself.md', schedule: 'Every day at 07:00' },
+        purchase: {
+          store: 'test',
+          product_id: 'com.codybontecou.obsidianhealth.unlock',
+          reference: `staging-${run}`,
+          expires_at: null,
+        },
+      }),
+    }),
+  );
+  const connected = /** @type {any} */ (await connectResponse.json());
+  assert.equal(connectResponse.status, 201, JSON.stringify(connected));
+  const credential = String(connected.upload_credential);
+
+  const date = '2026-03-15';
+  const bytes = new TextEncoder().encode(
+    JSON.stringify({
+      schema: 'healthmd.health_data',
+      schema_version: 8,
+      date,
+      // Unique per run: bytes deleted by an earlier run stay deleted (tombstones).
+      activity: { steps: 1234, note: `synthetic ${run}` },
+      samples: Array.from({ length: 200 }, (_, index) => ({ i: index, v: (index * 7) % 97 })),
+    }),
+  );
+  const manifest = {
+    schema: 'healthmd.agent_data_ingest',
+    schema_version: 1,
+    artifact_kind: 'health_data_daily',
+    platform: 'apple',
+    artifact_schema: 'healthmd.health_data',
+    artifact_schema_version: 8,
+    owner_date: date,
+    physical_format: 'json',
+    media_type: 'application/json',
+    byte_count: bytes.length,
+    sha256: sha(bytes),
+    completeness: { type: 'complete' },
+  };
+  const upload = async () => {
+    const line = new TextEncoder().encode(`${JSON.stringify(manifest)}\n`);
+    const body = new Uint8Array(line.length + bytes.length);
+    body.set(line);
+    body.set(bytes, line.length);
+    const response = await fetch(`${origin}/v1/ingest`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${credential}`,
+        'Content-Type': 'application/x-healthmd-agent-data-ingest',
+      },
+      body,
+    });
+    return {
+      status: response.status,
+      timing: response.headers.get('server-timing'),
+      value: /** @type {any} */ (await response.json()),
+    };
+  };
+  const first = await timed('ingest_first', upload);
+  assert.equal(first.value.outcome, 'accepted', JSON.stringify(first.value));
+  const repeat = await timed('ingest_repeat', upload);
+  assert.equal(repeat.value.outcome, 'accepted');
+  const known = await fetch(`${origin}/v1/ingest/known`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      items: [{ artifact_kind: 'health_data_daily', owner_date: date, sha256: sha(bytes) }],
+    }),
+  }).then((response) => response.json());
+  assert.deepEqual(known, { known: [true] });
+  const status = /** @type {any} */ (
+    await fetch(`${origin}/v1/connection`, {
+      headers: { Authorization: `Bearer ${credential}` },
+    }).then((response) => response.json())
+  );
+  assert.ok(status.storage.used_bytes >= bytes.length, 'stored');
+
+  /** @param {string} path @param {string} [method] @param {unknown} [body] */
+  const webCall = async (path, method = 'GET', body) => {
+    const response = await fetch(`${origin}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${web}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: response.status, value: /** @type {any} */ (await response.json()) };
+  };
+  const overview = await timed('apps_overview', () => webCall('/api/cloud/apps'));
+  assert.equal(overview.status, 200, JSON.stringify(overview.value));
+  const health = overview.value.apps.find((/** @type {any} */ app) => app.app === 'health_md');
+  assert.ok(health?.artifacts >= 1, 'Health.md data shows on Apps and storage');
+  const connection = health.connections.find(
+    (/** @type {any} */ item) => item.connection_id === connected.connection_id,
+  );
+  assert.ok(connection, 'the new connection is listed');
+  assert.equal(overview.value.manage_url, `${origin}/cloud/apps`);
+
+  const deleted = await timed('delete_app', () =>
+    webCall('/api/cloud/delete', 'POST', {
+      selection: { type: 'app', app: 'health_md' },
+      confirm: 'delete',
+    }),
+  );
+  assert.equal(deleted.status, 200, JSON.stringify(deleted.value));
+  assert.equal(deleted.value.status, 'completed');
+  const job = await webCall(`/api/cloud/jobs/${deleted.value.job_id}`);
+  assert.equal(job.value.job_id, deleted.value.job_id);
+  const after = await webCall('/api/cloud/apps');
+  const healthAfter = after.value.apps.find((/** @type {any} */ app) => app.app === 'health_md');
+  assert.ok(!healthAfter || healthAfter.artifacts === 0, 'Health.md data is gone');
+
+  const disconnect = await timed('disconnect', () =>
+    webCall(`/api/cloud/connections/${connected.connection_id}/disconnect`, 'POST'),
+  );
+  assert.equal(disconnect.status, 200, JSON.stringify(disconnect.value));
+  const refused = await upload();
+  assert.equal(refused.status, 401);
+  assert.equal(refused.value.reason, 'disconnected');
+
+  console.log(
+    JSON.stringify({ origin, run, timings_ms: timings, first_ingest_server_timing: first.timing }),
+  );
+  console.log(`staging end-to-end passed: ${origin}`);
+}
