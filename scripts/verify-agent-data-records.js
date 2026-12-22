@@ -128,7 +128,7 @@ assert.deepEqual(
   ],
 );
 assert.ok(
-  indexed.records.every((r) => r.owner_date === '2026-03-15' && r.detail_level === 'lossless'),
+  indexed.records.every((r) => r.owner_date === '2026-03-15' && r.detail_level === 'common'),
 );
 assert.deepEqual(recordValue(visits, { type: 'json_pointer', pointer: '/visits/1' }), {
   id: 'v2',
@@ -146,8 +146,8 @@ const points = indexArtifact(
   }),
 );
 assert.deepEqual(
-  points?.records.map((r) => [r.metric_ids, r.start_time]),
-  [[['whereday.points#point'], '2026-03-15T08:00:00Z']],
+  points?.records.map((r) => [r.metric_ids, r.start_time, r.detail_level]),
+  [[['whereday.points#point'], '2026-03-15T08:00:00Z', 'lossless']],
 );
 
 const usage = indexArtifact(
@@ -163,10 +163,10 @@ const usage = indexArtifact(
   }),
 );
 assert.deepEqual(
-  usage?.records.map((r) => [r.metric_ids, r.capture_status, r.source_id]),
+  usage?.records.map((r) => [r.metric_ids, r.capture_status, r.source_id, r.detail_level]),
   [
-    [['screentime.md.device-day#applications'], 'partial', 'screentime.md.device-day'],
-    [['screentime.md.device-day#web'], 'partial', 'screentime.md.device-day'],
+    [['screentime.md.device-day#applications'], 'partial', 'screentime.md.device-day', 'common'],
+    [['screentime.md.device-day#web'], 'partial', 'screentime.md.device-day', 'common'],
   ],
 );
 

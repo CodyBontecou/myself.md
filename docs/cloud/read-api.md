@@ -58,8 +58,8 @@ blob is first stored (record model: [app-api.md §8](app-api.md#8-indexing-what-
 a record is visible while a revision of its artifact is authoritative. `coverage()` aggregates
 per-artifact metric rows computed at index time. `readValue` and `readArtifactChunk` decrypt the
 whole R2 object (AES-GCM has no ranged reads) and keep up to 16 MiB of recent artifacts in memory.
-After an upload changes the view, ingest calls `sharingCatalogChanged`. With `ALLOW_HTTP_DEV=1`
-only, `POST /v1/test/owner-index` (upload credential; `{op, args}`) calls these methods and the
+After an upload changes the view, ingest calls `sharingCatalogChanged`. With `ALLOW_HTTP_DEV=1` and
+`CLOUD_TEST_ROUTES=1` only, `POST /v1/test/owner-index` (upload credential; `{op, args}`) calls these methods and the
 owner's own `readAs` on the real store, for local end-to-end suites.
 
 ```ts

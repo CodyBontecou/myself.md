@@ -63,6 +63,7 @@ Object.assign(config.vars, {
   ALLOW_HTTP_DEV: '1',
   IDENTITY_ENABLED: '0',
   CLOUD_TEST_QUOTA_BYTES: '600000',
+  CLOUD_TEST_ROUTES: '1',
 });
 writeFileSync(configPath, JSON.stringify(config));
 writeFileSync(

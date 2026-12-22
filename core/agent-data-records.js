@@ -684,18 +684,22 @@ function parseNdjsonArtifact(text) {
 
 /** @param {Record<string, unknown>} value @param {string} schema @param {number} version @param {string} ownerDate */
 function parseWhereday(value, schema, version, ownerDate) {
+  // Places and visits are the day's summary (common, shown by Summary shares); the GPS trail
+  // is full detail only (lossless).
+  /** @type {DetailLevel} */
+  const level = schema === 'whereday.points' ? 'lossless' : 'common';
   /** @type {ParsedArtifact} */
   const parsed = {
     schemas: [{ schema, schema_version: version }],
     capture_status: 'complete',
-    detail_levels: ['lossless'],
+    detail_levels: [level],
     records: [],
   };
   const base = {
     source_id: schema,
     schema,
     schema_version: version,
-    detail_level: /** @type {const} */ ('lossless'),
+    detail_level: level,
     owner_date: ownerDate,
     capture_status: 'complete',
   };
@@ -736,7 +740,7 @@ function parseScreentime(value, version, ownerDate) {
   const parsed = {
     schemas: [{ schema, schema_version: version }],
     capture_status: value.partial === true ? 'partial' : 'complete',
-    detail_levels: ['lossless'],
+    detail_levels: ['common'],
     records: [],
   };
   if (value.records === undefined) return parsed;
@@ -752,7 +756,7 @@ function parseScreentime(value, version, ownerDate) {
           source_id: schema,
           schema,
           schema_version: version,
-          detail_level: 'lossless',
+          detail_level: 'common',
           owner_date: ownerDate,
           capture_status: parsed.capture_status,
         },

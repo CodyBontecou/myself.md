@@ -364,7 +364,9 @@ produce no records.
 | `whereday.points`                | each `/points/i`                                                     | `whereday.points#point`                             | `timestamp`                       |
 | `screentime.md.device-day`       | each `/records/i`                                                    | `screentime.md.device-day#<type>`                   | `start` → `end`                   |
 
-For the new apps, `source_id` is the artifact schema (as v1 does), `detail_level` is `lossless`,
+For the new apps, `source_id` is the artifact schema (as v1 does), `detail_level` is `common` for
+places, visits and screen-time records (so Summary shares include them) and `lossless` for
+Whereday points (the raw GPS trail, shared only with full detail),
 `owner_date` is the manifest's owner date, and day-level summary fields (for example `totalPoints`)
 are not records; they stay readable in the whole artifact. A screentime.md day with
 `"partial": true` gives records with `capture_status: "partial"`.

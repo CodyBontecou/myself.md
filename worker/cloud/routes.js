@@ -83,7 +83,9 @@ export async function cloudAppRequest(request, env) {
     return connect(request, env);
   }
   if (url.pathname === '/v1/test/owner-index')
-    return env.ALLOW_HTTP_DEV === '1' && request.method === 'POST'
+    return env.ALLOW_HTTP_DEV === '1' &&
+      /** @type {{CLOUD_TEST_ROUTES?:string}} */ (env).CLOUD_TEST_ROUTES === '1' &&
+      request.method === 'POST'
       ? ownerIndexFixture(request, env)
       : null;
   const routes = {
