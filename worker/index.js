@@ -32,6 +32,7 @@ import {
 import { reviewerUserId } from '../server/reviewer.js';
 export { Account as MyselfAccount } from './account.js';
 export { Purchase as MyselfPurchase } from './claims.js';
+export { CloudStore } from './cloud/store.js';
 /** @param {unknown} data @param {number} [status] */
 function json(data, status = 200) {
   return Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
