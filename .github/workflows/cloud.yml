@@ -1,0 +1,20 @@
+name: Cloud contracts
+on:
+  pull_request:
+    branches: [cloud]
+  push:
+    branches: [cloud]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Cloud ingest wire rules and Agent Data v1 fixtures
+        run: npm run verify:cloud-ingest
