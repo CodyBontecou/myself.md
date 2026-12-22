@@ -158,3 +158,71 @@ export function Bars({ values, color, label }) {
     </div>
   );
 }
+
+/** What a failed run means and how to fix it, per transport reason (storage-api.md).
+ * @param {import('./source.js').FailureReason} reason @param {AppId} app */
+export function failure(reason, app) {
+  const name = apps[app].name;
+  return {
+    signed_out: {
+      short: 'Signed out',
+      long: `Last run failed: signed out. Open ${name} to sign in.`,
+    },
+    disconnected: {
+      short: 'Disconnected',
+      long: `Last run failed: this device was disconnected. Connect to myself.md again in ${name}.`,
+    },
+    wrong_app: {
+      short: 'Connect again',
+      long: `Last run failed: the device's key belongs to another app. Connect to myself.md again in ${name}.`,
+    },
+    storage_full: {
+      short: 'Storage full',
+      long: 'Last run failed: storage is full. Delete some data below, or see myself.md Plus.',
+    },
+    plan_inactive: {
+      short: 'Plan ended',
+      long: 'Last run failed: your myself.md access has ended. Your data stays readable and exportable for 60 days.',
+    },
+    app_plan_inactive: {
+      short: `${name} plan needed`,
+      long: `Last run failed: sending from ${name} needs its paid plan. Open ${name} to restore it.`,
+    },
+  }[reason];
+}
+
+/** Storage used of the plan's quota, with one bar segment per app. The quota stays a
+ * placeholder while it is null (pricing not set).
+ * @param {{overview:import('./source.js').CloudApps,className?:string}} props */
+export function StorageMeter({ overview, className = '' }) {
+  const { plan } = overview;
+  const total = plan.quota_bytes ?? Math.max(plan.used_bytes, 1);
+  return (
+    <div className={`flex flex-col gap-1.5 ${className}`}>
+      <div className="flex justify-between gap-3">
+        <span className="text-[#aaaaaa]">Storage</span>
+        <span className="font-mono text-xs">
+          {formatBytes(plan.used_bytes)} of{' '}
+          {plan.quota_bytes === null ? '[INCLUDED STORAGE]' : formatBytes(plan.quota_bytes)}
+        </span>
+      </div>
+      <div
+        aria-hidden="true"
+        className="flex h-1.5 gap-0.5 overflow-hidden rounded-sm bg-[#242424]"
+      >
+        {overview.apps.map((entry) =>
+          entry.used_bytes > 0 ? (
+            <span
+              key={entry.app}
+              className="h-1.5"
+              style={{
+                width: `${Math.min(100, (entry.used_bytes / total) * 100)}%`,
+                background: apps[entry.app].color,
+              }}
+            />
+          ) : null,
+        )}
+      </div>
+    </div>
+  );
+}

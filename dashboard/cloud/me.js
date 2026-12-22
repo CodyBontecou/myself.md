@@ -8,16 +8,17 @@ import {
   PageHeader,
   Panel,
   PrimaryLink,
+  StorageMeter,
   ago,
   apps,
-  formatBytes,
+  failure,
   formatMinutes,
 } from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./source.js').RangeId} RangeId */
 /** @typedef {import('./source.js').Series} Series */
-/** @typedef {{series:Series[],uploads:import('./source.js').Uploads,sharesOut:import('./source.js').OutgoingShare[],sharedWithMe:import('./source.js').IncomingShare[],insights:import('./source.js').Insight[]}} MeData */
+/** @typedef {{series:Series[],cloud:import('./source.js').CloudApps,sharesOut:import('./source.js').OutgoingShare[],sharedWithMe:import('./source.js').IncomingShare[],insights:import('./source.js').Insight[]}} MeData */
 
 const ranges = /** @type {const} */ ([
   { id: '7d', label: '7 days', days: 7, heading: 'Your last 7 days' },
@@ -67,13 +68,13 @@ export function MePage({ source, viewer }) {
           source.series({ owner: viewer.id, metric: item.metric, start, end: source.today }),
         ),
       ),
-      source.uploads(),
+      source.apps(),
       source.sharesOut(),
       source.sharedWithMe(),
       source.insights({ limit: 2 }),
     ])
-      .then(([series, uploads, sharesOut, sharedWithMe, insights]) => {
-        if (active) setData({ series, uploads, sharesOut, sharedWithMe, insights });
+      .then(([series, cloud, sharesOut, sharedWithMe, insights]) => {
+        if (active) setData({ series, cloud, sharesOut, sharedWithMe, insights });
         return undefined;
       })
       .catch(() => {
@@ -191,28 +192,32 @@ export function MePage({ source, viewer }) {
               title="Uploading from"
               action={<CloudLink href="/cloud/apps">Apps and storage</CloudLink>}
             >
-              {data.uploads.apps.map((entry) => {
-                const latest = entry.devices.reduce(
-                  (newest, device) => (device.lastUploadAt > newest ? device.lastUploadAt : newest),
+              {data.cloud.apps.map((entry) => {
+                const live = entry.connections.filter((item) => !item.disconnected_at);
+                const latest = live.reduce(
+                  (newest, item) =>
+                    item.last_upload_at && item.last_upload_at > newest
+                      ? item.last_upload_at
+                      : newest,
                   '',
                 );
-                const failing = entry.devices.find((device) => device.status !== 'ok');
+                const failing = live.find((item) => item.last_failure);
                 return (
                   <div key={entry.app} className="flex min-h-11 items-center gap-3">
                     <Dot color={apps[entry.app].color} />
                     <div className="flex min-w-0 flex-1 flex-col">
                       <span className="font-medium">{apps[entry.app].name}</span>
                       <span className="text-xs text-[#9a9a9a]">
-                        {entry.devices.map((device) => device.name).join(' · ')}
+                        {live.length
+                          ? live.map((item) => item.device_name).join(' · ')
+                          : 'Not sending'}
                       </span>
                     </div>
                     <span
                       className={`font-mono text-xs ${failing ? 'text-[#f0b36a]' : 'text-[#bcbcbc]'}`}
                     >
-                      {failing
-                        ? failing.status === 'signed_out'
-                          ? 'Signed out'
-                          : 'Storage full'
+                      {failing?.last_failure
+                        ? failure(failing.last_failure.reason, entry.app).short
                         : latest
                           ? ago(latest, source.now)
                           : 'Never'}
@@ -220,27 +225,7 @@ export function MePage({ source, viewer }) {
                   </div>
                 );
               })}
-              <div className="flex flex-col gap-1.5 border-t border-border pt-2">
-                <div className="flex justify-between gap-3">
-                  <span className="text-[#aaaaaa]">Storage</span>
-                  <span className="font-mono text-xs">
-                    {formatBytes(data.uploads.usedBytes)} of{' '}
-                    {data.uploads.includedBytes === null
-                      ? '[INCLUDED STORAGE]'
-                      : formatBytes(data.uploads.includedBytes)}
-                  </span>
-                </div>
-                {data.uploads.includedBytes !== null && (
-                  <div aria-hidden="true" className="h-1.5 rounded-sm bg-[#242424]">
-                    <div
-                      className="h-1.5 rounded-sm bg-[#ededed]"
-                      style={{
-                        width: `${Math.min(100, (data.uploads.usedBytes / data.uploads.includedBytes) * 100)}%`,
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
+              <StorageMeter overview={data.cloud} className="border-t border-border pt-2" />
             </Panel>
             <Panel
               id="sharing"
