@@ -357,9 +357,10 @@ async function ingest(request, env, timer) {
       /** @type {import('../../core/cloud-ingest.js').TransportReason} */ (admission.reason),
       timer,
     );
-  const admitted = /** @type {{connectionId:string,stored:boolean,wrappedKey:string}} */ (
-    /** @type {unknown} */ (admission)
-  );
+  const admitted =
+    /** @type {{connectionId:string,stored:boolean,deleted:boolean,wrappedKey:string}} */ (
+      /** @type {unknown} */ (admission)
+    );
   if (!framed) return json(rejectedReceipt('manifest_incomplete'), 200, timer);
   const parsed = parseManifest(line);
   if (!parsed.ok) return json(rejectedReceipt(parsed.code), 200, timer);
@@ -372,6 +373,26 @@ async function ingest(request, env, timer) {
       rejectedReceipt(
         rejection,
         await store.partition(admitted.connectionId, manifest.artifact_kind, manifest.owner_date),
+      ),
+      200,
+      timer,
+    );
+  // The owner deleted these exact bytes: accept them so the app stops resending, store nothing.
+  // With nothing left for that day, the receipt echoes the upload (docs/cloud/app-api.md §8).
+  if (admitted.deleted)
+    return json(
+      acceptedReceipt(
+        manifest,
+        (await store.partition(
+          admitted.connectionId,
+          manifest.artifact_kind,
+          manifest.owner_date,
+        )) ?? {
+          owner_date: manifest.owner_date,
+          authoritative: { revision_id: manifest.sha256, completeness: manifest.completeness },
+          complete_revision_present: manifest.completeness.type === 'complete',
+          partial_revision_present: manifest.completeness.type === 'partial',
+        },
       ),
       200,
       timer,

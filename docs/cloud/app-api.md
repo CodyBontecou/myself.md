@@ -265,6 +265,14 @@ Transport error body (health-free, no account identity, not a receipt):
 - Older revisions stay in history (full history is the product); they count toward storage until
   the person deletes them.
 
+### Deleted by the owner
+
+If the owner deleted data on the web ([storage-api.md](storage-api.md)) and an app sends the exact
+same bytes again, the upload is **accepted** but nothing is stored, and `known` answers `true` for
+them, so the app stops resending. The receipt's `partition` is the day's current partition, or
+echoes the upload when nothing remains for that day. Changed bytes for the same day are stored as
+usual.
+
 ### Only changed days: `POST /v1/ingest/known`
 
 Before sending a range, an app can ask which artifacts are already stored for its own connection:

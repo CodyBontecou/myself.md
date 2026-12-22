@@ -142,6 +142,7 @@
     "staging:deploy": "node scripts/staging.js deploy",
     "staging:smoke": "node scripts/staging.js smoke",
     "verify:cloud-staging": "node scripts/verify-cloud-staging.js",
+    "verify:artifact-redaction": "node scripts/verify-artifact-redaction.js",
     "verify:cloud-app-clients": "node scripts/verify-cloud-app-clients.js",
     "verify:cloud-crypto": "node scripts/verify-cloud-crypto.js",
     "worker:types": "wrangler types worker/worker-configuration.d.ts --strict-vars=false",

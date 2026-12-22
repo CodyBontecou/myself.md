@@ -184,6 +184,16 @@ export class ArtifactReader {
     this.cacheBytes = 0;
   }
 
+  /** Drop deleted or replaced artifacts from the cache. @param {Iterable<string>} artifactIds */
+  forget(artifactIds) {
+    for (const id of artifactIds) {
+      const bytes = this.cache.get(id);
+      if (!bytes) continue;
+      this.cache.delete(id);
+      this.cacheBytes -= bytes.length;
+    }
+  }
+
   /** @param {string} artifactId @returns {Promise<Uint8Array>} */
   async bytes(artifactId) {
     const cached = this.cache.get(artifactId);

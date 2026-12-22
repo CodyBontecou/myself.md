@@ -3,6 +3,7 @@
 // Changes (disconnect, delete) need a signed-in person on the web; agents get a handoff link.
 import { z } from 'zod';
 import { includedQuotaAnnounced, includedQuotaBytes } from '../../core/cloud-apps.js';
+import { parseDeleteSelection } from '../../core/data-share.js';
 import { existingAccount, planOf, storeIn } from './accounts.js';
 
 /** Clients whose tokens act for the person at the web page; every other OAuth client is an agent. */
@@ -62,7 +63,8 @@ function json(body, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
-/** Route `/api/cloud/apps` and `/api/cloud/connections/:id/disconnect` for a verified caller.
+/** Route `/api/cloud/apps`, `/api/cloud/connections/:id/disconnect`, `/api/cloud/delete` and
+ * `/api/cloud/jobs/:id` for a verified caller.
  * Returns null for other paths. @param {Request} request @param {Env} env @param {Caller} caller */
 export async function cloudStorageRequest(request, env, caller) {
   const { pathname } = new URL(request.url);
@@ -98,7 +100,88 @@ export async function cloudStorageRequest(request, env, caller) {
     }
     return json(await appsOverview(env, caller.subject));
   }
+  if (pathname === '/api/cloud/delete') {
+    if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405);
+    if (!caller.client || !personClients.has(caller.client))
+      return json(
+        {
+          error: 'handoff_required',
+          message: 'Deleting data needs the owner on the web.',
+          manage_url: `${env.PUBLIC_URL}/cloud/apps`,
+        },
+        403,
+      );
+    const selection = deleteRequest(await request.json().catch(() => null));
+    if (!selection)
+      return json(
+        {
+          error: 'invalid_request',
+          message:
+            'Send {"selection": {...}, "confirm": "delete"}; selection type all, dates, metrics or app.',
+        },
+        400,
+      );
+    const account = await existingAccount(env, caller.subject);
+    if (!account) return json({ error: 'Nothing is stored.' }, 404);
+    const store = storeIn(env, account.accountId, account.region);
+    return json(await store.deleteData(selection, account.accountId, Date.now()));
+  }
+  const job = /^\/api\/cloud\/jobs\/(job_[A-Za-z0-9_-]{1,40})$/.exec(pathname);
+  if (job) {
+    if (request.method !== 'GET') return json({ error: 'Use GET.' }, 405);
+    const account = await existingAccount(env, caller.subject);
+    const store = account
+      ? /** @type {{job:(id:string)=>Promise<Record<string,unknown>|null>}} */ (
+          /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
+        )
+      : null;
+    const found = store ? await store.job(/** @type {string} */ (job[1])) : null;
+    return found ? json(found) : json({ error: 'Job not found.' }, 404);
+  }
   return null;
+}
+
+const day = z.iso.date();
+const appSelection = z
+  .object({
+    type: z.literal('app'),
+    app: z.enum(['health_md', 'whereday', 'screentime_md']),
+    start_date: day.optional(),
+    end_date: day.optional(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      (value.start_date === undefined) === (value.end_date === undefined) &&
+      (value.start_date === undefined || value.start_date <= String(value.end_date)),
+  );
+
+/** The contract's DeleteSelection (all, dates, metrics) plus by app, with explicit confirmation.
+ * @param {unknown} body @returns {import('./store.js').DeleteRequest|null} */
+function deleteRequest(body) {
+  const outer = z
+    .object({ selection: z.unknown(), confirm: z.literal('delete') })
+    .strict()
+    .safeParse(body);
+  if (!outer.success) return null;
+  const app = appSelection.safeParse(outer.data.selection);
+  if (app.success)
+    return app.data.start_date
+      ? {
+          type: 'app',
+          app: app.data.app,
+          start: app.data.start_date,
+          end: String(app.data.end_date),
+        }
+      : { type: 'app', app: app.data.app };
+  try {
+    const selection = parseDeleteSelection(outer.data.selection);
+    if (selection.type === 'metrics')
+      return { type: 'metrics', metricIds: [...selection.metricIds] };
+    return selection;
+  } catch {
+    return null;
+  }
 }
 
 /** MCP: the read side of Apps and storage. Changes are handoffs to the web page.

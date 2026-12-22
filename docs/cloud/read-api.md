@@ -62,6 +62,11 @@ After an upload changes the view, ingest calls `sharingCatalogChanged`. With `AL
 `CLOUD_TEST_ROUTES=1` only, `POST /v1/test/owner-index` (upload credential; `{op, args}`) calls these methods and the
 owner's own `readAs` on the real store, for local end-to-end suites.
 
+After an owner delete ([storage-api.md](storage-api.md#post-apicloud-delete--built)), records
+outside the selection keep their `record_id`: a record id is minted when its bytes are first
+indexed, and a redaction keeps it. Their `artifact_id` becomes the redacted artifact's id (no
+longer the plain sha256 of its bytes), and `revision()` changes in the same transaction.
+
 ```ts
 /**
  * @typedef {{
