@@ -612,3 +612,45 @@ async function chunkItem(type, idField, id, bytes, position, maxBytes, mediaType
     next: end < bytes.length ? String(end) : null,
   };
 }
+
+// ---------------------------------------------------------------- insights
+
+/** Most record ids one insight may cite from one owner. */
+const maxCited = 2_000;
+
+/**
+ * Whether `viewer` may read every record in `recordIds` of this owner now: each must still exist
+ * and be covered by an active share (or be the viewer's own). The owner-store half of
+ * `insightVisible` (core/data-share.js); `insightVisibleTo` (sharing.js) asks every cited owner.
+ * The answer is one boolean, the same for "not shared" and "no such record", and isn't logged:
+ * no data leaves the store.
+ * @param {unknown} store CloudStore: SharingHost plus OwnerIndex @param {unknown} viewerInput
+ * @param {{owner:string, recordIds:readonly string[]}} input
+ */
+export async function citedVisible(store, viewerInput, input) {
+  const host = /** @type {SharingHost & OwnerIndex & {env:{DIRECTORY:any}}} */ (store);
+  const viewer = parseViewer(viewerInput);
+  if (!operationAllowed(viewer.principal, 'read'))
+    throw new SharingError(403, 'This credential cannot read.');
+  const ids = [...new Set(input.recordIds)];
+  if (ids.length === 0 || ids.length > maxCited) throw new SharingError(400, 'Invalid citation.');
+  const owner = input.owner;
+  bindOwner(host.sql, owner);
+  const directory = await readDirectory(host.env.DIRECTORY, owner, [viewer.account]);
+  if (viewer.client.kind === 'mcp' && directory.get(viewer.account)?.consentAgeReached === false)
+    return false;
+  const isOwner = viewer.account === owner;
+  const covering = isOwner
+    ? []
+    : activeShares(ownerShares(host.sql), directory, owner, viewer.account, Date.now() * 1000);
+  if (!isOwner && covering.length === 0) return false;
+  return ids.every((id) => {
+    const record = host.getRecord(id);
+    if (record === null) return false;
+    if (isOwner) return true;
+    const parsed = shareRecord(record);
+    return covering.some(
+      (share) => grantAllows(share.grant, parsed) && sensitivityAllows(share, parsed),
+    );
+  });
+}

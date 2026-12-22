@@ -223,8 +223,21 @@ credentials can't read (403).
 | `artifacts`     | `healthmd_data_artifacts`     | Contract bulk rule: one share allows the whole artifact on its own.      |
 | `artifact_read` | `healthmd_data_artifact_read` | Rechecks the bulk rule; chunks from R2.                                  |
 
-Still to build on top: `sharedWithMe(viewer)` (`myselfmd_shared_with_me`, from `share_edges`
-then confirmed by each owner store) and `insightVisible` for scheduled insights.
+Built on top:
+
+- `myselfmd_shared_with_me` and the other sharing tools ([sharing-api.md](sharing-api.md#mcp)).
+- **Insight visibility**, for the agents/insights backend: `insightVisibleTo(env, viewer, insight)`
+  (`worker/cloud/insights.js`, exported from `sharing.js`). The stored insight is
+  `{insight_id, inputs:[{owner, record_ids}]}` (contract `parseInsight`).
+  - It asks each cited owner's store `citedVisible(viewer, {owner, recordIds})`.
+  - The insight is visible only if every cited record still exists and the viewer may read it
+    now. One uncovered or deleted citation hides the whole finding.
+  - Revoking, expiry and leaving a family apply at once. A child's assistant sees none.
+  - The owner always sees findings from their own records.
+  - The answer is one boolean, the same for "not shared" and "no such record", and isn't
+    logged: no data leaves the store.
+  - Call it before showing or returning any stored insight, on every view. Up to 2,000 cited
+    records per owner.
 
 Rules, all checked by `scripts/verify-read-api.js`:
 

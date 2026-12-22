@@ -6,4 +6,5 @@ export {
   sharingSummary,
   SharingError,
 } from './sharing-store.js';
-export { readAs } from './read.js';
+export { citedVisible, readAs } from './read.js';
+export { insightVisibleTo } from './insights.js';
