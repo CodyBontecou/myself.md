@@ -135,8 +135,11 @@ Rules the pages keep, whatever the source:
     storing their data (`collection`: without it their apps can't upload) and sharing it
     (`disclosure`: without it nobody, not even the guardian, can widen their sharing). Each shows
     the verified record (date, method, notice version), a pending request, or "Give consent".
-    That opens the notice, still the placeholder `[PARENTAL CONSENT NOTICE]` for the owner to
-    write, and sends `{child, purpose, notice_version: "1"}`. The page never records consent
+    That opens the notice from `GET /api/cloud/family/consent-notice` (the drafted text in
+    `core/parental-notice.js`, sharing #53), with `{child}` replaced by the child's name and
+    "Draft, pending legal review · version …" under it while its status is
+    `draft_pending_legal_review`. It sends `{child, purpose, notice_version}` with the version it
+    showed. The page never records consent
     itself: it counts only once the server records a completed verification.
   - Verification is a card check (sharing #44; owner decision): a 0.50 charge (USD, or EUR for an
     EU/EEA child) refunded at once, on Stripe's hosted page. When the guardian's
@@ -149,6 +152,12 @@ Rules the pages keep, whatever the source:
     query: "Verified. The 0.50 charge was refunded." A 409 says nothing was verified and offers to
     try again; a 503 keeps the query so a reload retries. `?card_check=cancelled` says nothing was
     charged.
+  - "Withdraw consent" shows for a verified or pending purpose and says what happens before it
+    runs (`POST …/consents/withdraw {child, purpose}`): withdrawing sharing stops every share of
+    the child's data at once; withdrawing storing stops uploads; nothing is deleted.
+  - "Delete Ava's data" (while the child is under the age) opens the same app-and-dates picker
+    as Apps and storage and sends `POST /api/cloud/family/children/<handle>/delete
+{selection, confirm:'delete'}`; the answer and its notes are those of `/api/cloud/delete`.
   - A child under the consent age sees who their guardian is, and that their apps can't upload
     while collection consent is missing.
   - Not built yet: the canvas's per-member storage column (`storage_bytes` is null until family

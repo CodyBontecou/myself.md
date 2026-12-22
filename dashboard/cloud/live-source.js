@@ -119,6 +119,13 @@ export function createLiveSource() {
     removeMember: (handle) =>
       call(`/api/cloud/family/members/${encodeURIComponent(handle)}`, 'DELETE'),
     requestConsent: (input) => call('/api/cloud/family/consents', 'POST', input),
+    consentNotice: () => call('/api/cloud/family/consent-notice'),
+    withdrawConsent: (input) => call('/api/cloud/family/consents/withdraw', 'POST', input),
+    deleteChildData: (child, selection) =>
+      call(`/api/cloud/family/children/${encodeURIComponent(child)}/delete`, 'POST', {
+        selection,
+        confirm: 'delete',
+      }),
     startCardCheck: (child) => call('/api/cloud/family/consents/card-check', 'POST', { child }),
     completeCardCheck: (sessionId) =>
       call('/api/cloud/family/consents/card-check/complete', 'POST', { session_id: sessionId }),

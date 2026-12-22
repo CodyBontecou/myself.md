@@ -79,7 +79,7 @@ export function createSyntheticFamily({ now }) {
             {
               purpose: /** @type {const} */ ('collection'),
               status: 'verified',
-              notice_version: '1',
+              notice_version: '2026-12-22-draft',
               method: 'signed_form',
               requested: '2026-12-01T18:00:00Z',
               verified: '2026-12-02T09:12:00Z',
@@ -262,6 +262,36 @@ export function createSyntheticFamily({ now }) {
           purposes: verified,
         },
       });
+    },
+    /** Withdraws a consent: its pending and verified records become `withdrawn`. Nothing is deleted.
+     * @param {{child:string,purpose:ConsentPurpose}} input */
+    withdrawConsent: async (input) => {
+      const child = mine().members.find((member) => member.id === input.child);
+      if (!child || child.guardian?.id !== jordan.id || !child.under_consent_age)
+        throw new CloudError(403, 'Only the child’s guardian can withdraw consent.');
+      const consent = child.guardian_consent;
+      const open = (consent?.records ?? []).filter(
+        (record) =>
+          record.purpose === input.purpose &&
+          (record.status === 'pending' || record.status === 'verified'),
+      );
+      if (!consent || !open.length) throw new CloudError(409, 'There’s no consent to withdraw.');
+      for (const record of open) record.status = 'withdrawn';
+      consent[input.purpose] = false;
+      return Object.assign(state(), {
+        withdrawn: { purpose: input.purpose, consents: open.length },
+      });
+    },
+    /** A guardian's delete of their child's data, under the age of digital consent only.
+     * @param {string} handle */
+    mayDeleteChild: (handle) => {
+      const child = mine().members.find((member) => member.id === handle);
+      if (!child) throw new CloudError(404, 'Not found.');
+      if (child.guardian?.id !== jordan.id || !child.under_consent_age)
+        throw new CloudError(
+          403,
+          'Only the guardian of a child under the age of digital consent can delete their data.',
+        );
     },
     /** Whether a ward's guardian consent to sharing is verified, for the synthetic sharing routes.
      * @param {string} handle */

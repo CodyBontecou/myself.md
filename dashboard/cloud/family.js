@@ -1,28 +1,34 @@
 import { useEffect, useState } from 'react';
-import { Confirm, buttonClass, primaryClass } from './dialog.js';
+import { DeleteData, appIds, deleteNoteText } from './apps.js';
+import { Confirm, buttonClass, dangerClass, primaryClass } from './dialog.js';
 import { CloudLink, PageHeader, Panel, PrimaryLink, navigate, shortDay, takeFlash } from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./synthetic-family.js').FamilyState} FamilyState */
 /** @typedef {import('./synthetic-family.js').Member} Member */
 
-/** The consent notice version a guardian is shown. Its text is the owner's to write. */
-const noticeVersion = '1';
 /** What each guardian consent covers (docs/cloud/child-data-law.md). */
 const purposes = /** @type {const} */ ([
   {
     id: 'collection',
     title: 'Storing their data',
     without: 'their apps can’t upload to myself.md',
+    withdraw: (/** @type {string} */ child) =>
+      `${child}’s apps stop uploading to myself.md at once. What’s already stored stays until you delete it.`,
   },
   {
     id: 'disclosure',
     title: 'Sharing their data',
     without: 'nobody, not even you, can widen what they share',
+    withdraw: (/** @type {string} */ child) =>
+      `Every share of ${child}’s data stops at once, and nothing of theirs can be shared until you consent again. Nothing is deleted.`,
   },
 ]);
 const fieldClass =
   'min-h-10 rounded-lg border border-[#454545] bg-[#080808] px-2.5 text-[#ededed] [color-scheme:dark]';
+
+/** @param {string} text @param {string} child */
+const forChild = (text, child) => text.replaceAll('{child}', child);
 
 /** @param {Member} member */
 const nameOf = (member) => member.name ?? 'Someone';
@@ -193,11 +199,21 @@ export function FamilyPage({ source }) {
   const [notice, setNotice] = useState(takeFlash);
   const [name, setName] = useState('');
   const [dialog, setDialog] = useState(
-    /** @type {{kind:'leave'}|{kind:'remove',member:Member}|{kind:'consent',member:Member,purpose:'collection'|'disclosure'}|null} */ (
+    /** @type {{kind:'leave'}|{kind:'remove',member:Member}|{kind:'consent'|'withdraw',member:Member,purpose:'collection'|'disclosure'}|{kind:'delete',member:Member}|null} */ (
       null
     ),
   );
   const [agreed, setAgreed] = useState(false);
+  const [legalNotice, setLegalNotice] = useState(
+    /** @type {import('./source.js').ConsentNotice|null} */ (null),
+  );
+  useEffect(() => {
+    if (dialog?.kind !== 'consent' || legalNotice) return;
+    source
+      .consentNotice()
+      .then(setLegalNotice)
+      .catch(() => setNotice('The consent notice could not be loaded. Try again.'));
+  }, [source, dialog, legalNotice]);
   const [cardReturn, setCardReturn] = useState(/** @type {CardReturn|null} */ (null));
   // The card check returns to this path with a query, which doesn't change the route.
   const [search, setSearch] = useState(location.search);
@@ -487,7 +503,8 @@ export function FamilyPage({ source }) {
                           {verified?.method ? ` · ${verified.method.replaceAll('_', ' ')}` : ''}
                           {verified ? ` · notice version ${verified.notice_version}` : ''}
                         </span>
-                      ) : latest?.status === 'pending' &&
+                      ) : null}
+                      {given ? null : latest?.status === 'pending' &&
                         ward.guardian_consent?.verification === 'card_check' ? (
                         <>
                           <span className="text-xs text-[#f0b36a]">
@@ -526,14 +543,37 @@ export function FamilyPage({ source }) {
                           </button>
                         </>
                       )}
+                      {given || latest?.status === 'pending' ? (
+                        <button
+                          type="button"
+                          className="self-start text-xs text-[#bcbcbc] underline underline-offset-3 hover:text-white"
+                          onClick={() =>
+                            setDialog({ kind: 'withdraw', member: ward, purpose: purpose.id })
+                          }
+                        >
+                          Withdraw consent
+                          <span className="sr-only"> to {purpose.title.toLowerCase()}</span>
+                        </button>
+                      ) : null}
                     </li>
                   );
                 })}
               </ul>
             )}
-            <CloudLink href={`/cloud/sharing?owner=${encodeURIComponent(ward.id)}`}>
-              Manage {nameOf(ward)}’s sharing
-            </CloudLink>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <CloudLink href={`/cloud/sharing?owner=${encodeURIComponent(ward.id)}`}>
+                Manage {nameOf(ward)}’s sharing
+              </CloudLink>
+              {ward.under_consent_age && (
+                <button
+                  type="button"
+                  className={dangerClass}
+                  onClick={() => setDialog({ kind: 'delete', member: ward })}
+                >
+                  Delete {nameOf(ward)}’s data
+                </button>
+              )}
+            </div>
           </Panel>
         ))}
         {state.you.under_consent_age && state.you.guardian && (
@@ -582,19 +622,21 @@ export function FamilyPage({ source }) {
       {dialog?.kind === 'consent' && (
         <Confirm
           title={`Consent to ${dialog.purpose === 'collection' ? 'storing' : 'sharing'} ${nameOf(dialog.member)}’s data`}
-          description="[PARENTAL CONSENT NOTICE]"
+          description={
+            legalNotice ? forChild(legalNotice.title, nameOf(dialog.member)) : 'Loading the notice…'
+          }
           confirmLabel={
             dialog.member.guardian_consent?.verification === 'card_check'
               ? 'Continue to card check'
               : 'Continue to verification'
           }
-          ready={agreed}
+          ready={agreed && Boolean(legalNotice)}
           onClose={() => setDialog(null)}
           onConfirm={async () => {
             const result = await source.requestConsent({
               child: dialog.member.id,
               purpose: dialog.purpose,
-              notice_version: noticeVersion,
+              notice_version: legalNotice?.version ?? '',
             });
             setState(result);
             if (result.consent.verification === 'card_check')
@@ -605,6 +647,29 @@ export function FamilyPage({ source }) {
               );
           }}
         >
+          {legalNotice && (
+            <div
+              role="document"
+              aria-label="Consent notice"
+              className="flex max-h-[40vh] flex-col gap-3 overflow-auto rounded-lg border border-border bg-[#080808] p-3.5"
+            >
+              {legalNotice.sections.map((section) => (
+                <section key={section.heading} className="flex flex-col gap-1">
+                  <h3 className="m-0 text-[13px] font-semibold">
+                    {forChild(section.heading, nameOf(dialog.member))}
+                  </h3>
+                  <p className="m-0 leading-relaxed text-[#bcbcbc]">
+                    {forChild(section.body, nameOf(dialog.member))}
+                  </p>
+                </section>
+              ))}
+              {legalNotice.status === 'draft_pending_legal_review' && (
+                <p className="m-0 text-xs text-[#9a9a9a]">
+                  Draft, pending legal review · version {legalNotice.version}
+                </p>
+              )}
+            </div>
+          )}
           <label className="flex min-h-10 items-center gap-2.5">
             <input
               type="checkbox"
@@ -621,6 +686,47 @@ export function FamilyPage({ source }) {
             </p>
           )}
         </Confirm>
+      )}
+      {dialog?.kind === 'withdraw' && (
+        <Confirm
+          title={`Withdraw consent to ${dialog.purpose === 'collection' ? 'storing' : 'sharing'} ${nameOf(dialog.member)}’s data?`}
+          description={
+            purposes
+              .find((purpose) => purpose.id === dialog.purpose)
+              ?.withdraw(nameOf(dialog.member)) ?? ''
+          }
+          confirmLabel="Withdraw consent"
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            const result = await source.withdrawConsent({
+              child: dialog.member.id,
+              purpose: dialog.purpose,
+            });
+            setState(result);
+            setNotice(
+              dialog.purpose === 'collection'
+                ? `Consent withdrawn. ${nameOf(dialog.member)}’s apps no longer upload.`
+                : `Consent withdrawn. Nothing of ${nameOf(dialog.member)}’s is shared now.`,
+            );
+          }}
+        />
+      )}
+      {dialog?.kind === 'delete' && (
+        <DeleteData
+          choices={appIds}
+          title={`Delete ${nameOf(dialog.member)}’s data`}
+          description={`Removes it everywhere at once: from ${nameOf(dialog.member)}’s store, from everyone it was shared with, and from any insight that cited it. This can’t be undone.`}
+          onDelete={(selection) => source.deleteChildData(dialog.member.id, selection)}
+          onClose={() => setDialog(null)}
+          onDone={(job) =>
+            setNotice(
+              [
+                `Deleted ${nameOf(dialog.member)}’s data. It no longer shows anywhere; stored copies are erased within 24 hours.`,
+                ...(job.notes ?? []).map((note) => deleteNoteText[note]),
+              ].join(' '),
+            )
+          }
+        />
       )}
     </>
   );

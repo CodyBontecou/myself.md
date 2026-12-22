@@ -269,7 +269,7 @@ async function verifyFamily(page, width) {
 
   // Ava: collection verified, disclosure not yet. A request stays pending: no verifier yet.
   await page
-    .getByText('Parental consent verified Dec 2 · signed form · notice version 1')
+    .getByText('Parental consent verified Dec 2 · signed form · notice version 2026-12-22-draft')
     .waitFor();
   await page
     .getByText('Needs your verified consent. Until then, nobody', { exact: false })
@@ -279,13 +279,21 @@ async function verifyFamily(page, width) {
   const proceed = consent.getByRole('button', { name: 'Continue to card check' });
   assert.equal(await proceed.isDisabled(), true);
   await consent.getByText('a 0.50 charge that is refunded right away', { exact: false }).waitFor();
+  // The notice is the drafted text, with the child's name, marked as a draft.
+  const text = consent.getByRole('document', { name: 'Consent notice' });
+  await text.getByRole('heading', { name: 'Why we’re asking' }).waitFor();
+  await text.getByRole('heading', { name: 'Seeing and deleting Ava’s data' }).waitFor();
+  await text.getByText('we don’t store anything Ava’s apps send', { exact: false }).waitFor();
+  await text.getByText('Draft, pending legal review · version 2026-12-22-draft').waitFor();
+  assert.equal(await text.getByText('{child}', { exact: false }).count(), 0);
+  await page.screenshot({ path: `.local/cloud-web/family-notice-${width}.png` });
   await consent.getByRole('checkbox').check();
   await proceed.click();
   // The synthetic card check returns at once, as Stripe would after payment.
   await page.getByText('Verified. The 0.50 charge was refunded.').waitFor();
   assert.equal(new URL(page.url()).search, '', 'the return query is dropped');
   await page
-    .getByText('Parental consent verified Dec 21 · card check · notice version 1')
+    .getByText('Parental consent verified Dec 21 · card check · notice version 2026-12-22-draft')
     .waitFor();
   assert.equal(await page.getByRole('button', { name: /^Give consent/ }).count(), 0);
   await page.screenshot({ path: `.local/cloud-web/family-verified-${width}.png`, fullPage: true });
@@ -302,8 +310,32 @@ async function verifyFamily(page, width) {
   await page.getByRole('checkbox', { name: 'Sleep' }).check();
   await page.getByRole('button', { name: 'Share', exact: true }).click();
   await page.getByText('The family can now see sleep of Ava’s data.').waitFor();
-  await page.goto(`${origin}/cloud/family`);
+  // In-app links from here: a reload would start the synthetic data over.
+  await page.getByRole('link', { name: '← Family' }).click();
   await page.getByRole('heading', { level: 1, name: 'Lee family' }).waitFor();
+
+  // Withdrawing consent to sharing stops Ava's shares; nothing is deleted.
+  await page.getByRole('button', { name: 'Withdraw consent to sharing their data' }).click();
+  const withdraw = page.getByRole('dialog', {
+    name: 'Withdraw consent to sharing Ava’s data?',
+  });
+  await withdraw.getByText('Every share of Ava’s data stops at once', { exact: false }).waitFor();
+  await withdraw.getByRole('button', { name: 'Withdraw consent' }).click();
+  await page.getByText('Consent withdrawn. Nothing of Ava’s is shared now.').waitFor();
+  await page.getByRole('button', { name: 'Give consent to sharing their data' }).waitFor();
+  await page.getByRole('link', { name: 'Manage Ava’s sharing' }).click();
+  await page.getByRole('heading', { name: 'Sharing needs your verified consent' }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Share with someone' }).count(), 0);
+  await page.getByRole('link', { name: '← Family' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Lee family' }).waitFor();
+
+  // The guardian deletes some of Ava's data, by dates.
+  await page.getByRole('button', { name: 'Delete Ava’s data' }).click();
+  const erase = page.getByRole('dialog', { name: 'Delete Ava’s data' });
+  await erase.getByLabel('First day').fill('2026-12-01');
+  await erase.getByLabel('Last day').fill('2026-12-07');
+  await erase.getByRole('button', { name: 'Delete' }).click();
+  await page.getByText('Deleted Ava’s data.', { exact: false }).waitFor();
 
   await page.getByRole('radio', { name: /^A child/ }).check();
   await page.getByLabel('Birth month').fill('2008-01');
