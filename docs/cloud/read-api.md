@@ -66,6 +66,10 @@ After an owner delete ([storage-api.md](storage-api.md#post-apicloud-delete--bui
 outside the selection keep their `record_id`: a record id is minted when its bytes are first
 indexed, and a redaction keeps it. Their `artifact_id` becomes the redacted artifact's id (no
 longer the plain sha256 of its bytes), and `revision()` changes in the same transaction.
+For sharing, that means: cursors opened before the delete are refused (400); shares are
+re-materialized without deleted metrics (a new revision, same share); a finding citing any
+deleted record is hidden while one citing only survivors stays visible; and the same bytes sent
+again stay deleted. `scripts/verify-read-api-store.js` section 7 checks each of these.
 
 ```ts
 /**
