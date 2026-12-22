@@ -127,6 +127,15 @@ users, so at any real scale the figures above are the marginal cost per person.
    defines them. This removes most row writes and most of the index size: roughly 10–50× cheaper,
    and it fixes the 10 GB limit. It changes how the read API finds records, so it needs the sharing
    workstream.
+   Sharing's review (22 December): it works for the read API on five conditions. Record ids
+   must stay byte-identical, including after redactions. Lookup by id must stay exact. Scans
+   change from id order to date order. Visibility is still checked per sample. Deletes must keep
+   surviving ids. Sharing's existing tests are the acceptance gate.
+   A middle option keeps exact lookup by id with one slim row per sample (id only, no extra
+   indexes), next to the per-series rows. That's about 1 write per record instead of 4, so
+   **~4× cheaper**, with a smaller change to the read API. To measure: a page of reads with a
+   narrow share window over a heavy history, before and after, since unindexed samples are read
+   from the stored files.
 2. **Don't re-index a day that only completed.** A partial-then-complete upload indexes the day
    twice. Indexing only the final version, or replacing the partial's records, halves Whereday and
    "refresh today" costs.
