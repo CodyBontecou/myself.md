@@ -132,6 +132,27 @@ export const env = {
               deleteAlarm: () => {
                 alarm = null;
               },
+              // Account deletion (ingest): a key-value side and dropping everything.
+              kv: (() => {
+                const values = new Map();
+                return {
+                  get: (/** @type {string} */ key) => values.get(key),
+                  put: (/** @type {string} */ key, /** @type {unknown} */ value) => {
+                    values.set(key, value);
+                  },
+                  delete: (/** @type {string} */ key) => values.delete(key),
+                };
+              })(),
+              deleteAll: async () => {
+                for (const { name: table } of /** @type {Array<{name:string}>} */ (
+                  db
+                    .prepare(
+                      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+                    )
+                    .all()
+                ))
+                  db.exec(`DROP TABLE IF EXISTS "${table}"`);
+              },
               /** @template T @param {() => T} action */
               transactionSync(action) {
                 db.exec('SAVEPOINT tx');

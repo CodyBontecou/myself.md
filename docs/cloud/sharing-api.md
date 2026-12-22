@@ -248,6 +248,34 @@ only on the viewer and the account). The guardian's agents may `GET /api/cloud/s
 
 Agents: `GET /api/cloud/family` only. Every change is a handoff to `/cloud/family`.
 
+## Account deletion
+
+Ingest's `deleteCloudAccount` (`worker/cloud/accounts.js`, also run from the main account's
+purge) calls `sharingAccountDeleted(env, accountId, now, {regionOf, storeIn})`
+(`worker/cloud/sharing-account.js`). It runs after the account's store is destroyed and before
+its directory rows go. It never waits on anyone else, and it is safe to repeat.
+
+- **Shares the account owned:** their edges and invite routes go; the documents went with its
+  store.
+- **Shares to the account:** each owner's share ends at once, through a server-only store action
+  (`audience_deleted`). A share that had no edge yet, because the owner had nothing stored when
+  it was made, is dropped the next time that owner's sharing is read or re-materialized.
+- **Its family:**
+  - An organizer hands over to the earliest-joined member past the age of digital consent.
+  - With none left, the family ends, and the children leave it (their family shares end).
+- **Children it was guardian of:**
+  - They have no guardian, and their consents with it are deleted.
+  - Where the law requires consent, all their sharing stops (`consent_ended`) until a new
+    guardian consents.
+  - Their recorded age stays.
+- **Its own rows:**
+  - deleted: membership, hidden views, and, if it is a child, its age and consents;
+  - withdrawn: family invites it made.
+  - `cloud_profiles` goes with ingest's batch.
+
+Tested in `scripts/verify-account-deleted.js` (part of `verify:sharing`), and against a real Worker
+by the account-deletion section of `scripts/verify-cloud-app-api.js`.
+
 ## MCP
 
 `worker/cloud/sharing-mcp.js` registers these tools on the existing OAuth MCP server

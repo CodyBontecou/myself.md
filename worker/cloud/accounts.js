@@ -1,5 +1,6 @@
 // myself.md Cloud accounts: an opaque account id per signed-in person and the region that
 // holds their data. The directory (D1) stores only this routing; data stays in CloudStore.
+import { sharingAccountDeleted } from './sharing-account.js';
 import { includedQuotaBytes } from '../../core/cloud-apps.js';
 import { regionForCountry } from '../../core/cloud-regions.js';
 
@@ -135,6 +136,8 @@ export async function deleteCloudAccount(env, subject, now) {
     /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
   );
   await store.destroyAccount(account.accountId, account.region, now);
+  // Sharing and families (sharing workstream): shares to and from it, its family, its children.
+  await sharingAccountDeleted(env, account.accountId, now, { regionOf, storeIn });
   const db = env.DIRECTORY.withSession('first-primary');
   await db.batch(
     ['cloud_credentials', 'cloud_purchases', 'cloud_profiles', 'cloud_accounts'].map((table) =>

@@ -121,6 +121,23 @@ export async function readDirectory(db, owner, others) {
 
 // ---------------------------------------------------------------- shares in CloudStore
 
+/**
+ * Drop shares to people whose account was deleted (absent from the directory). Account deletion
+ * ends the ones it can find by their edges; a share that had no edge yet (nothing to share when
+ * it was made) is dropped here, the next time the owner's sharing is read or rematerialized.
+ * Returns whether anything was dropped.
+ * @param {SqlLike} sql @param {readonly ShareRow[]} rows @param {Map<string, DirectoryAccount>} directory
+ */
+function dropGone(sql, rows, directory) {
+  let dropped = false;
+  for (const row of rows)
+    if (row.intent.audience.type === 'person' && !directory.has(row.intent.audience.account)) {
+      sql.exec('DELETE FROM sharing_shares WHERE share_id=?', row.shareId);
+      dropped = true;
+    }
+  return dropped;
+}
+
 /** @typedef {{shareId:string, audienceKey:string, intent:ShareIntent, document:Record<string,unknown>|null, revision:number, created:number, updated:number}} ShareRow */
 
 /** @param {SqlLike} sql @returns {ShareRow[]} */
@@ -324,12 +341,37 @@ export async function manageShares(store, actorInput, actionInput) {
   const owner = action.owner;
   // Membership changed (the Worker, after a leave or removal): the owner's family shares end.
   // Only Worker code reaches the store, so the `system` principal can't come from a client.
-  if (action.type === 'family_left') {
+  // A person the owner shares with deleted their account: that share ends. A child's guardian
+  // consent ended (their guardian deleted their account): all of the child's sharing stops.
+  if (
+    action.type === 'family_left' ||
+    action.type === 'audience_deleted' ||
+    action.type === 'consent_ended'
+  ) {
     if (actor.principal !== /** @type {string} */ ('system') || actor.account !== owner)
       throw new SharingError(403, 'Not allowed.');
     bindOwner(host.sql, owner);
-    host.sql.exec("DELETE FROM sharing_shares WHERE audience_key LIKE 'family:%'");
-    await reconcileEdges(host.env.DIRECTORY, owner, shareRows(host.sql));
+    const db = host.env.DIRECTORY;
+    if (action.type === 'family_left')
+      host.sql.exec("DELETE FROM sharing_shares WHERE audience_key LIKE 'family:%'");
+    if (action.type === 'audience_deleted') {
+      if (typeof action.account !== 'string') throw new SharingError(400, 'Invalid request.');
+      host.sql.exec('DELETE FROM sharing_shares WHERE audience_key=?', `person:${action.account}`);
+    }
+    if (action.type === 'consent_ended') {
+      const open = host.sql
+        .exec("SELECT token_hash FROM sharing_invites WHERE status='open'")
+        .toArray();
+      host.sql.exec('DELETE FROM sharing_shares');
+      host.sql.exec("DELETE FROM sharing_invites WHERE status='open'");
+      for (const row of open)
+        // oxlint-disable-next-line no-await-in-loop -- a handful of open invites
+        await db
+          .prepare('DELETE FROM invite_routes WHERE token_hash=?')
+          .bind(String(row.token_hash))
+          .run();
+    }
+    await reconcileEdges(db, owner, shareRows(host.sql));
     return { status: 'ok' };
   }
   // Reads of the owner's own sharing (list, access log) are open to the owner's agents too;
@@ -362,6 +404,10 @@ export async function manageShares(store, actorInput, actionInput) {
     if (intent.audience.type === 'person') audiences.push(intent.audience.account);
   }
   const directory = await readDirectory(db, owner, [actor.account, ...audiences]);
+  if (dropGone(host.sql, rows, directory)) {
+    rows.splice(0, rows.length, ...shareRows(host.sql));
+    await reconcileEdges(db, owner, rows);
+  }
   /** @param {'share_widen'|'share_narrow'|'delete'} kind */
   const allowed = (kind) =>
     actor.principal === 'agent'
@@ -591,6 +637,16 @@ export async function sharingCatalogChanged(store, owner) {
   bindOwner(host.sql, owner);
   const catalog = catalogOf(host);
   const nowMs = Date.now();
+  const all = shareRows(host.sql);
+  dropGone(
+    host.sql,
+    all,
+    await readDirectory(
+      host.env.DIRECTORY,
+      owner,
+      all.flatMap((r) => (r.intent.audience.type === 'person' ? [r.intent.audience.account] : [])),
+    ),
+  );
   const rows = shareRows(host.sql);
   for (const row of rows) {
     const next = materializeShare(row.intent, {
