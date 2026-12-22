@@ -11,6 +11,7 @@ import { shareCategories } from '../../core/metric-registry.js';
 import { accountOf, existingAccount, regionOf, storeIn } from './accounts.js';
 import { readDirectory, SharingError, tokenHash } from './sharing-store.js';
 import { consentAgeReached, isBirthMonth, isCountry } from '../../core/consent-age.js';
+import { guardianConsentState, requestConsent } from './guardian-consent.js';
 
 /** Clients whose tokens act for the person at the web page; every other OAuth client is an agent. */
 const personClients = new Set(['myselfmd-dashboard']);
@@ -827,6 +828,17 @@ async function familyState(env, me) {
       .bind(mine.familyId)
       .all()
   ).results;
+  const consents = new Map(
+    await Promise.all(
+      rows.map(
+        async (row) =>
+          /** @type {const} */ ([
+            String(row.account_id),
+            await guardianConsentState(db, String(row.account_id), now),
+          ]),
+      ),
+    ),
+  );
   const named = await (
     await people(env, me.accountId)
   ).describe(
@@ -868,6 +880,11 @@ async function familyState(env, me) {
           role: String(row.role),
           guardian: who(row.guardian),
           under_consent_age: directory.get(String(row.account_id))?.consentAgeReached === false,
+          // Only the child and their guardian see it.
+          guardian_consent:
+            row.account_id === me.accountId || row.guardian === me.accountId
+              ? (consents.get(String(row.account_id)) ?? null)
+              : null,
           // Storage per member arrives with family plans; never another member's data.
           storage_bytes: null,
         }),
@@ -1113,13 +1130,15 @@ async function familyChange(request, env, me, path, method) {
     const input = z
       .object({
         child: z.string().length(handleLength),
-        method: z.string().trim().min(1).max(60),
+        purpose: z.enum(['collection', 'disclosure']),
         notice_version: z.string().trim().min(1).max(60),
       })
       .strict()
       .safeParse(await readJson(request));
     if (!input.success)
-      return invalid('Give the child, the consent method and the notice version.');
+      return invalid(
+        'Give the child, the purpose (collection or disclosure) and the notice version.',
+      );
     const family = (
       await db
         .prepare('SELECT account_id FROM family_members WHERE family_id=?')
@@ -1129,17 +1148,27 @@ async function familyChange(request, env, me, path, method) {
     const child = await (await people(env, me.accountId)).resolve(input.data.child, family);
     if (!child) return notFound();
     const theirs = await membershipOf(env, child);
-    if (theirs?.guardian !== me.accountId || directory.get(child)?.consentAgeReached !== false)
-      return notAllowed(
-        'Only the guardian of a child under the age of digital consent records consent.',
-      );
-    await db
-      .prepare(
-        'INSERT INTO guardian_consents(child,guardian,method,notice_version,at) VALUES(?,?,?,?,?)',
-      )
-      .bind(child, me.accountId, input.data.method, input.data.notice_version, now)
-      .run();
-    return json(await familyState(env, me));
+    if (theirs?.guardian !== me.accountId) return notAllowed('Only the child’s guardian consents.');
+    const state = await guardianConsentState(db, child, now);
+    if (!state.required) return conflict('This child doesn’t need a guardian’s consent.');
+    if (state[input.data.purpose]) return conflict('Consent for this is already verified.');
+    const consentId = randomId(16);
+    await requestConsent(db, {
+      consentId,
+      child,
+      guardian: me.accountId,
+      purpose: input.data.purpose,
+      noticeVersion: input.data.notice_version,
+      nowMs: now,
+    });
+    // Consent counts once a verification method completes (docs/cloud/child-data-law.md). No
+    // verification provider is connected yet, so it stays pending: say so plainly.
+    return json(
+      Object.assign(await familyState(env, me), {
+        consent: { consent_id: consentId, status: 'pending', verification: 'unavailable' },
+      }),
+      202,
+    );
   }
   return json({ error: 'Unknown family request.' }, 404);
 }

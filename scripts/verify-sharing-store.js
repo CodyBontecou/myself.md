@@ -307,14 +307,19 @@ await refused(
   manageShares(child, person('parent_b'), { owner: 'child_d', type: 'save', intent: childShare }),
   403,
 );
-// Not even the guardian, until the guardian has recorded consent.
+// A 10-year-old in the US: not even the guardian shares until a guardian's consent is verified.
+directoryDb
+  .prepare('INSERT INTO minor_ages VALUES(?,?,?)')
+  .run('child_d', `${new Date().getUTCFullYear() - 10}-01`, 'US');
 await refused(
   manageShares(child, person('parent_a'), { owner: 'child_d', type: 'save', intent: childShare }),
   403,
 );
 directoryDb
-  .prepare('INSERT INTO guardian_consents VALUES(?,?,?,?,?)')
-  .run('child_d', 'parent_a', 'synthetic-test', 'notice-v1', 0);
+  .prepare(
+    "INSERT INTO guardian_consents VALUES('c1','child_d','parent_a','disclosure','notice-v1','verified','payment_transaction','synthetic-ref',0,0)",
+  )
+  .run();
 await manageShares(child, person('parent_a'), {
   owner: 'child_d',
   type: 'save',

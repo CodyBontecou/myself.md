@@ -2,7 +2,12 @@
 // member or as a child, guardians and consent, the age of digital consent, leaving and removal.
 // Synthetic people only; birth months are relative to today so the checks never age.
 import assert from 'node:assert/strict';
-import { consentAge, consentAgeFrom, consentAgeReached } from '../core/consent-age.js';
+import {
+  consentAge,
+  consentAgeFrom,
+  consentAgeReached,
+  guardianConsentRequired,
+} from '../core/consent-age.js';
 import { directoryDb, env, workerModule } from './cloud-world.js';
 
 // ---------------------------------------------------------------- the age of digital consent
@@ -16,6 +21,12 @@ assert.equal(consentAgeFrom('2013-04', 'US'), Date.UTC(2026, 4, 1));
 assert.equal(consentAgeReached('2013-04', 'US', Date.UTC(2026, 4, 1) - 1), false);
 assert.equal(consentAgeReached('2013-04', 'US', Date.UTC(2026, 4, 1)), true);
 assert.equal(consentAgeFrom('2010-12', 'DE'), Date.UTC(2027, 0, 1), 'December rolls into January');
+// The legal rule is narrower: the national age in the EU/EEA, otherwise COPPA's 13.
+const midMarch2026 = Date.UTC(2026, 2, 15);
+assert.equal(guardianConsentRequired('2011-01', 'DE', midMarch2026), true, '15 in Germany');
+assert.equal(guardianConsentRequired('2011-01', 'JP', midMarch2026), false, '15 in Japan');
+assert.equal(guardianConsentRequired('2014-01', 'JP', midMarch2026), true, '12 anywhere');
+assert.equal(guardianConsentRequired('2013-01', 'GB', midMarch2026), false, '13 in the UK');
 
 // ---------------------------------------------------------------- the routes
 
@@ -49,6 +60,7 @@ for (const [who, name] of /** @type {Array<[string, string]>} */ ([
   ['kid', 'Kit'],
   ['teen', 'Tay'],
   ['outsider', 'Oak'],
+  ['jun', 'Jun'],
 ]))
   // oxlint-disable-next-line eslint/no-await-in-loop -- ordered setup
   await call(who, 'PUT', '/api/cloud/profile', { name });
@@ -167,43 +179,71 @@ const kidShare = {
     bulk_download: false,
   },
 };
-// The child can't widen; the guardian can't either until consent is recorded.
+// Kit is 10 in Germany: the law needs a guardian's verified consent (docs/cloud/child-data-law.md).
+// The child can't widen; the guardian can't either until that consent is verified.
 assert.equal((await call('kid', 'PUT', '/api/cloud/shares', kidShare)).status, 403);
 const beforeConsent = await call('alex', 'PUT', `/api/cloud/shares?owner=${kit}`, kidShare);
 assert.equal(beforeConsent.status, 403);
 assert.match(beforeConsent.body.message, /consent/);
-assert.equal(
-  (
-    await call('blair', 'POST', '/api/cloud/family/consents', {
-      child: kit,
-      method: 'x',
-      notice_version: 'v1',
-    })
-  ).status,
-  404,
-  'handles are per viewer: Blair has another handle for Kit',
-);
+assert.deepEqual(member(state, 'Kit').guardian_consent, {
+  required: true,
+  collection: false,
+  disclosure: false,
+});
 const blairKit = member((await call('blair', 'GET', '/api/cloud/family')).body, 'Kit').id;
 assert.equal(
-  (
-    await call('blair', 'POST', '/api/cloud/family/consents', {
-      child: blairKit,
-      method: 'x',
-      notice_version: 'v1',
-    })
-  ).status,
-  403,
-  'only the guardian records consent',
+  member((await call('blair', 'GET', '/api/cloud/family')).body, 'Kit').guardian_consent,
+  null,
+  'only the child and their guardian see consent',
 );
+/** @param {string} who @param {string} child @param {string} purpose */
+const consent = (who, child, purpose) =>
+  call(who, 'POST', '/api/cloud/family/consents', { child, purpose, notice_version: 'v1' });
+assert.equal((await consent('blair', kit, 'disclosure')).status, 404, 'handles are per viewer');
+assert.equal((await consent('blair', blairKit, 'disclosure')).status, 403, 'guardian only');
 assert.equal(
   (
     await call('alex', 'POST', '/api/cloud/family/consents', {
       child: kit,
-      method: 'synthetic-test',
+      purpose: 'disclosure',
+      method: 'payment_transaction',
       notice_version: 'v1',
     })
   ).status,
-  200,
+  400,
+  'a guardian can’t claim a verification method',
+);
+const started = await consent('alex', kit, 'disclosure');
+assert.equal(started.status, 202);
+assert.deepEqual(
+  [started.body.consent.status, started.body.consent.verification],
+  ['pending', 'unavailable'],
+);
+assert.equal(
+  (await call('alex', 'PUT', `/api/cloud/shares?owner=${kit}`, kidShare)).status,
+  403,
+  'a pending consent is not consent',
+);
+// A verification provider completes it (server only; no route can do this).
+{
+  const { recordVerifiedConsent } = await workerModule('../worker/cloud/guardian-consent.js');
+  const verify = (/** @type {string} */ method) =>
+    recordVerifiedConsent(env.DIRECTORY, {
+      consentId: started.body.consent.consent_id,
+      method,
+      evidence: 'synthetic-verification-ref',
+      nowMs: Date.now(),
+    });
+  await assert.rejects(verify('email_plus'), /cannot verify consent to sharing/);
+  await assert.rejects(verify('a_note'), /Unknown consent method/);
+  await verify('payment_transaction');
+  await assert.rejects(verify('payment_transaction'), /No pending consent/);
+}
+assert.equal((await consent('alex', kit, 'disclosure')).status, 409, 'already verified');
+assert.deepEqual(
+  member((await call('kid', 'GET', '/api/cloud/family')).body, 'Kit').guardian_consent,
+  { required: true, collection: false, disclosure: true },
+  'the child sees it too',
 );
 const afterConsent = await call('alex', 'PUT', `/api/cloud/shares?owner=${kit}`, kidShare);
 assert.equal(afterConsent.status, 200, JSON.stringify(afterConsent.body));
@@ -242,6 +282,53 @@ assert.equal(
   ).status,
   200,
 );
+
+// ---------------------------------------------------------------- managed, but no consent needed
+
+// Jun is 14 in Japan: under the product's age of digital consent there (16), so the guardian
+// manages Jun's sharing, but no law requires a guardian's verified consent.
+{
+  const junInvite = (
+    await call('alex', 'POST', '/api/cloud/family/invites', {
+      role: 'child',
+      birth_month: `${year - 14}-${String(new Date().getUTCMonth() + 1).padStart(2, '0')}`,
+      country: 'JP',
+    })
+  ).body.invite;
+  await call('jun', 'POST', `/api/cloud/invites/${tokenOf(junInvite.link)}/accept`, {
+    confirm_role: 'child',
+  });
+  const jun = member((await call('alex', 'GET', '/api/cloud/family')).body, 'Jun');
+  assert.equal(jun.under_consent_age, true);
+  assert.deepEqual(jun.guardian_consent, { required: false, collection: true, disclosure: true });
+  assert.equal(
+    (await call('alex', 'PUT', `/api/cloud/shares?owner=${jun.id}`, kidShare)).status,
+    200,
+  );
+  assert.equal(
+    (
+      await call('jun', 'PUT', '/api/cloud/shares', {
+        intent: {
+          ...kidShare.intent,
+          what: { type: 'some', categories: ['sleep', 'activity'], metric_ids: [] },
+        },
+      })
+    ).status,
+    403,
+    'managed',
+  );
+  assert.equal(
+    (
+      await call('alex', 'POST', '/api/cloud/family/consents', {
+        child: jun.id,
+        purpose: 'collection',
+        notice_version: 'v1',
+      })
+    ).status,
+    409,
+  );
+  await call('alex', 'DELETE', `/api/cloud/family/members/${jun.id}`);
+}
 
 // ---------------------------------------------------------------- leaving and removal
 
@@ -291,7 +378,11 @@ for (const [method, path, body] of /** @type {Array<[string, string, unknown]>} 
   ['POST', '/api/cloud/family/invites', { role: 'member' }],
   ['POST', '/api/cloud/family/leave', { confirm: 'leave' }],
   ['DELETE', `/api/cloud/family/members/${kit}`, undefined],
-  ['POST', '/api/cloud/family/consents', { child: kit, method: 'x', notice_version: 'v1' }],
+  [
+    'POST',
+    '/api/cloud/family/consents',
+    { child: kit, purpose: 'collection', notice_version: 'v1' },
+  ],
 ])) {
   // oxlint-disable-next-line eslint/no-await-in-loop -- ordered checks
   const refused = await call('alex', method, path, body, 'claude-ai');

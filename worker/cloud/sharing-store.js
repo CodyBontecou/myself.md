@@ -7,6 +7,7 @@
 // (share_edges) in step. Health values never pass through it.
 import { sorted } from '../../core/collections.js';
 import { consentAgeReached } from '../../core/consent-age.js';
+import { guardianConsentState } from './guardian-consent.js';
 import {
   activeShares,
   mayManage,
@@ -367,14 +368,14 @@ export async function manageShares(store, actorInput, actionInput) {
       : mayManage(actor.account, actor.principal, kind, owner, directory);
   const denied = () => new SharingError(403, 'You cannot change this person’s sharing.');
   /** Below the consent age, nothing is shared until a guardian has recorded consent. */
+  /** A child the law protects shares nothing until a guardian's consent to sharing is verified. */
   const consentRecorded = async () =>
-    directory.get(owner)?.consentAgeReached !== false ||
-    (await db
-      .prepare('SELECT 1 AS ok FROM guardian_consents WHERE child=? LIMIT 1')
-      .bind(owner)
-      .first()) !== null;
+    (await guardianConsentState(db, owner, Date.now())).disclosure;
   const needsConsent = () =>
-    new SharingError(403, 'A guardian’s consent is needed before this child shares anything.');
+    new SharingError(
+      403,
+      'A guardian’s verified consent is needed before this child shares anything.',
+    );
 
   switch (action.type) {
     case 'list': {
