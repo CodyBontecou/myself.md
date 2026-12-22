@@ -515,8 +515,7 @@ export async function cloudSharingRequest(request, env, caller) {
     const hide = /^\/api\/cloud\/shared-with-me\/([A-Za-z0-9_-]{22})\/hidden$/.exec(path);
     if (hide) {
       if (method !== 'PUT') return json({ error: 'Use PUT.' }, 405);
-      const blocked = personOnly('/cloud/shared', 'Hiding someone needs you on the web.');
-      if (blocked) return blocked;
+      // Viewer-only: it changes what the caller sees, grants nothing, so agents may set it too.
       if (!me) return notFound();
       const input = z
         .object({ hidden: z.boolean() })

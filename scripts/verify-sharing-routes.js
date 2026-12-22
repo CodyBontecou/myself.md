@@ -350,6 +350,142 @@ await readRecords('parent_b', jordanForRiley, agent);
   );
 }
 
+// ---------------------------------------------------------------- MCP (same routes, as an agent)
+
+{
+  const { registerCloudSharingTools } = await workerModule('../worker/cloud/sharing-mcp.js');
+  /** Tools registered for one account and OAuth client. @param {string} account @param {string|null} client */
+  const toolsFor = (account, client) => {
+    /** @type {Map<string, {schema:any, run:(input:any)=>Promise<any>}>} */
+    const tools = new Map();
+    registerCloudSharingTools(
+      env,
+      {
+        registerTool: (
+          /** @type {string} */ name,
+          /** @type {any} */ spec,
+          /** @type {any} */ run,
+        ) => tools.set(name, { schema: spec.inputSchema, run }),
+      },
+      `subject-${account}`,
+      client,
+    );
+    /** @param {string} name @param {unknown} input */
+    return async (name, input = {}) => {
+      const tool = tools.get(name);
+      assert.ok(tool, name);
+      const result = await tool.run(tool.schema.parse(input));
+      for (const id of accountIds)
+        if (result.content[0].text.includes(`"${id}"`))
+          leaks.push(`MCP ${name} as ${account}: ${id}`);
+      return result;
+    };
+  };
+  const rileyAgent = toolsFor('parent_b', agent);
+  const shared = (await rileyAgent('myselfmd_shared_with_me')).structuredContent.owners;
+  const jordan = shared.find((/** @type {any} */ o) => o.person.name === 'Jordan');
+  assert.deepEqual(
+    jordan,
+    (await call('parent_b', 'GET', '/api/cloud/shared-with-me')).body.owners.find(
+      (/** @type {any} */ o) => o.person.name === 'Jordan',
+    ),
+    'MCP and the web page see the same',
+  );
+  const before = (await call('parent_a', 'GET', '/api/cloud/access-log?assistants_only=1')).body
+    .entries.length;
+  const read = await rileyAgent('myselfmd_read_shared_data', {
+    person: jordan.person.id,
+    query: {
+      schema: 'healthmd.agent_data_query',
+      schema_version: 1,
+      operation: {
+        type: 'records',
+        metrics: { type: 'all_available' },
+        sources: { type: 'all_available' },
+        dates: { type: 'all_available' },
+        times: { type: 'all_available' },
+        detail_level: 'common',
+      },
+      page: { max_items: 100, max_bytes: 1_048_576, cursor: null },
+    },
+  });
+  assert.equal(read.isError, undefined);
+  assert.deepEqual(
+    read.structuredContent.items.map((/** @type {any} */ i) => i.record_id),
+    rileyReads.body.items.map((/** @type {any} */ i) => i.record_id),
+    'an agent reads exactly what its person may',
+  );
+  const after = (await call('parent_a', 'GET', '/api/cloud/access-log?assistants_only=1')).body
+    .entries;
+  assert.equal(after.length, before + 1, 'the MCP read is in the owner’s log');
+  assert.equal(after[0].client.name, agent);
+  // A dashboard client id arriving over MCP is still an agent.
+  const spoof = toolsFor('parent_b', 'myselfmd-dashboard');
+  await spoof('myselfmd_read_shared_data', {
+    person: jordan.person.id,
+    query: {
+      schema: 'healthmd.agent_data_query',
+      schema_version: 1,
+      operation: { type: 'catalog' },
+      page: { max_items: 10, max_bytes: 65_536, cursor: null },
+    },
+  });
+  assert.equal(
+    (await call('parent_a', 'GET', '/api/cloud/access-log?assistants_only=1')).body.entries.length,
+    before + 2,
+    'logged as an assistant',
+  );
+  const series = await rileyAgent('myselfmd_daily_series', {
+    metric: sleep,
+    start: '2026-03-14',
+    end: '2026-03-17',
+    people: [jordan.person.id, 'me'],
+  });
+  assert.deepEqual(series.structuredContent.series[0].days, [
+    { date: '2026-03-15', value: 7 },
+    { date: '2026-03-16', value: 7 },
+  ]);
+  assert.equal(series.structuredContent.series[1].owner, null);
+  // Hiding is viewer-only, so agents may: switch it both ways and read it back on the page.
+  /** @returns {Promise<boolean>} */
+  const jordanHidden = async () =>
+    (await call('parent_b', 'GET', '/api/cloud/shared-with-me')).body.owners.find(
+      (/** @type {any} */ o) => o.person.name === 'Jordan',
+    ).hidden;
+  for (const hidden of [false, true, false]) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each state is read back in order
+    await rileyAgent('myselfmd_set_shared_hidden', { person: jordan.person.id, hidden });
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each state is read back in order
+    assert.equal(await jordanHidden(), hidden);
+  }
+  // Own sharing, family and log: reads with the page to hand off to.
+  const jordanTools = toolsFor('parent_a', agent);
+  const sharing = (await jordanTools('myselfmd_get_sharing')).structuredContent;
+  assert.equal(sharing.manage_url, 'https://cloud.test/cloud/sharing');
+  assert.deepEqual(
+    sharing.shares,
+    (await call('parent_a', 'GET', '/api/cloud/shares')).body.shares,
+  );
+  const family = (await jordanTools('myselfmd_get_family')).structuredContent;
+  assert.equal(family.manage_url, 'https://cloud.test/cloud/family');
+  assert.equal(
+    (await jordanTools('myselfmd_access_log', { limit: 1 })).structuredContent.entries.length,
+    1,
+  );
+  // A child's assistant reads nothing, not even its own person's data.
+  const childRead = await toolsFor('child_d', agent)('myselfmd_get_sharing');
+  assert.equal(childRead.isError, true);
+  // Bad input is refused before any route runs.
+  await assert.rejects(
+    rileyAgent('myselfmd_daily_series', {
+      metric: sleep,
+      start: 'soon',
+      end: '2026-03-01',
+      people: ['me'],
+    }),
+  );
+}
+
 // ---------------------------------------------------------------- stop all, and no ids anywhere
 
 assert.equal((await call('parent_a', 'POST', '/api/cloud/shares/stop-all', {})).status, 400);
