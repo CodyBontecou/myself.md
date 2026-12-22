@@ -16,18 +16,20 @@ import {
 /** @typedef {import('../../core/share-intent.js').CategoryState} CategoryState */
 /** @typedef {import('../../core/metric-registry.js').ShareCategory} ShareCategory */
 /** @typedef {import('../../core/data-share.js').SensitiveClass} SensitiveClass */
-/** A person as every route returns one: a per-viewer handle, never an account id. @typedef {{id:string,name:string|null,initial:string}} Person */
+/** A person as every route returns one: a per-viewer handle, never an account id. @typedef {{id:string,name:string|null,initial:string|null}} Person */
 /** @typedef {Record<ShareCategory, CategoryState>} Grid */
 /** Intent on the wire (core/share-intent.js in snake_case, without the audience). @typedef {{what:{type:'all'}|{type:'some',categories:ShareCategory[],metric_ids:string[]},sensitive:SensitiveClass[],from:string|null,until:string|null,detail:'summary'|'full',bulk_download:boolean}} WireIntent */
-/** @typedef {{type:'person',person:Person}|{type:'family',family:{id:string,name:string}}} Audience */
+/** @typedef {{type:'person',person:Person}|{type:'family',family:{id:string,name:string|null,size:number}}} Audience */
 /** @typedef {{share_id:string,audience:Audience,intent:WireIntent,revision:number,pending:boolean,grid:Grid}} Share */
-/** @typedef {{invite_id:string,intent:WireIntent,expires:string,status:'open'|'accepted'|'not_accepted'|'expired',link?:string}} ShareInvite */
+/** @typedef {{invite_id:string,intent:WireIntent,created:string,expires:string,status:'open'|'accepted'|'not_accepted'|'expired'}} ShareInvite */
 /** GET /api/cloud/shares. @typedef {{shares:Share[],invites:ShareInvite[],effective:{person:Person,categories:Grid,share_ids:string[]}[],categories:{id:ShareCategory,label:string,sensitive:SensitiveClass|null}[]}} Shares */
-/** GET /api/cloud/contacts. @typedef {{people:(Person&{family:boolean})[]}} Contacts */
+/** GET /api/cloud/contacts. @typedef {{people:(Person&{family:boolean,sharing:'none'|'you_share'|'shares_with_you'|'both'})[]}} Contacts */
+/** GET /api/cloud/shared-with-me entry. @typedef {{person:Person,categories:Grid,expires:string|null,via:('family'|'person')[],hidden:boolean}} Incoming */
+/** GET /api/cloud/invites/:token. @typedef {{kind:'share',from:Person,categories:Grid,expires:string}} InvitePreview */
 /** PUT /api/cloud/shares audience. @typedef {{type:'person',person:string}|{type:'family'}} AudienceChoice */
 
 const owner = 'acct_jordan';
-const family = { id: 'fam_lee', name: 'Lee family' };
+const family = { id: 'fam_lee', name: 'Lee family', size: 5 };
 const catalog = [
   ...[
     'steps',
@@ -59,8 +61,50 @@ const accounts = [
 const personOf = (entry) => ({
   id: entry.handle,
   name: entry.name,
-  initial: (entry.name ?? '?').slice(0, 1),
+  initial: entry.name?.slice(0, 1) ?? null,
 });
+
+/** @param {Partial<Grid>} on @returns {Grid} */
+function grid(on) {
+  return /** @type {Grid} */ (
+    Object.fromEntries(shareCategories.map((c) => [c.id, on[c.id] ?? 'off']))
+  );
+}
+/** Who shares with Jordan (the viewer), from the canvas. */
+const incoming = [
+  {
+    handle: 'h_riley',
+    categories: grid({ sleep: 'all', activity: 'all', screen_time: 'all' }),
+    expires: null,
+    via: /** @type {('family'|'person')[]} */ (['family', 'person']),
+  },
+  {
+    handle: 'h_sam',
+    categories: grid({ sleep: 'all' }),
+    expires: null,
+    via: /** @type {('family'|'person')[]} */ (['family']),
+  },
+  {
+    handle: 'h_casey',
+    categories: grid({ activity: 'all', sleep: 'all' }),
+    expires: null,
+    via: /** @type {('family'|'person')[]} */ (['family']),
+  },
+  {
+    handle: 'h_morgan',
+    categories: grid({ activity: 'some' }),
+    expires: '2027-01-31T00:00:00Z',
+    via: /** @type {('family'|'person')[]} */ (['person']),
+  },
+];
+/** Whether an owner (by handle) shares a category with the viewer. Unknown handles share nothing.
+ * @param {string} handle @param {ShareCategory} category */
+export function sharesWithViewer(handle, category) {
+  return (
+    incoming.find((entry) => entry.handle === handle)?.categories[category] !== undefined &&
+    incoming.find((entry) => entry.handle === handle)?.categories[category] !== 'off'
+  );
+}
 
 /** @param {WireIntent} value @param {CoreIntent['audience']} audience @returns {CoreIntent} */
 function toCore(value, audience) {
@@ -89,6 +133,12 @@ function wire(fields) {
     bulk_download: false,
     ...fields,
   };
+}
+
+/** @param {boolean} out @param {string} handle @returns {Contacts['people'][number]['sharing']} */
+function sharingRelation(out, handle) {
+  const back = incoming.some((item) => item.handle === handle);
+  return out && back ? 'both' : out ? 'you_share' : back ? 'shares_with_you' : 'none';
 }
 
 /** @param {{now:number}} clock */
@@ -125,6 +175,8 @@ export function createSyntheticSharing({ now }) {
   ]);
   /** @type {ShareInvite[]} */
   const invites = [];
+  /** Owners the viewer hid from their own view. @type {Set<string>} */
+  const hidden = new Set();
   const directory = new Map([
     [owner, { familyId: family.id, guardian: null, consentAgeReached: true }],
     ...accounts.map(
@@ -190,11 +242,71 @@ export function createSyntheticSharing({ now }) {
   return {
     shares: async () => list(),
     /** @returns {Promise<Contacts>} */
-    contacts: async () => ({
-      people: accounts
-        .filter((entry) => entry.family || stored.has(entry.account) || entry.name === null)
-        .map((entry) => Object.assign(personOf(entry), { family: entry.family })),
+    contacts: async () => {
+      const people = accounts
+        .filter(
+          (entry) =>
+            entry.family ||
+            sharingRelation(stored.has(entry.account), entry.handle) !== 'none' ||
+            entry.name === null,
+        )
+        .map((entry) =>
+          Object.assign(personOf(entry), {
+            family: entry.family,
+            sharing:
+              entry.name === null
+                ? 'shares_with_you'
+                : sharingRelation(stored.has(entry.account), entry.handle),
+          }),
+        );
+      return {
+        people: [
+          ...people.filter((entry) => entry.name !== null),
+          ...people.filter((entry) => entry.name === null),
+        ],
+      };
+    },
+    /** @returns {Promise<{owners:Incoming[]}>} */
+    sharedWithMe: async () => ({
+      owners: incoming.flatMap((entry) => {
+        const who = accounts.find((item) => item.handle === entry.handle);
+        return who
+          ? [
+              {
+                person: personOf(who),
+                categories: entry.categories,
+                expires: entry.expires,
+                via: entry.via,
+                hidden: hidden.has(entry.handle),
+              },
+            ]
+          : [];
+      }),
     }),
+    /** @param {string} handle @param {boolean} value */
+    setHidden: async (handle, value) => {
+      if (value) hidden.add(handle);
+      else hidden.delete(handle);
+    },
+    /** @param {string} token @returns {Promise<InvitePreview>} */
+    invitePreview: async (token) => {
+      if (token !== 'synthetic-share-invite')
+        throw new Error('This invite has expired or was already used.');
+      const morgan = accounts.find((entry) => entry.handle === 'h_morgan');
+      if (!morgan) throw new Error('No such invite.');
+      return {
+        kind: 'share',
+        from: personOf(morgan),
+        categories: grid({ activity: 'all', sleep: 'all' }),
+        expires: new Date(now + 5 * 86400000).toISOString(),
+      };
+    },
+    /** @param {string} token */
+    acceptInvite: async (token) => {
+      if (token !== 'synthetic-share-invite')
+        throw new Error('This invite can’t be used with your account.');
+      return { status: /** @type {const} */ ('accepted') };
+    },
     /** "None" deletes; anything else creates or replaces. @param {AudienceChoice} audience @param {WireIntent} intent */
     saveShare: async (audience, intent) => {
       const key =
@@ -224,14 +336,18 @@ export function createSyntheticSharing({ now }) {
       const invite = {
         invite_id: `inv_${invites.length + 1}`,
         intent,
+        created: new Date(now).toISOString(),
         expires: new Date(now + 7 * 86400000).toISOString(),
         status: /** @type {const} */ ('open'),
       };
       invites.push(invite);
       return {
-        invite_id: invite.invite_id,
-        link: `https://myself.md/invite/[INVITE CODE ${invites.length}]`,
-        expires: invite.expires,
+        ...list(),
+        invite: {
+          invite_id: invite.invite_id,
+          link: `https://myself.md/cloud/invite#[INVITE CODE ${invites.length}]`,
+          expires: invite.expires,
+        },
       };
     },
     /** @param {string} inviteId */

@@ -8,7 +8,8 @@
 /** @typedef {{id:string,name:string,age:number|null,relation:'self'|'family'|'outside'}} Person */
 /** @typedef {{id:string,name:string,plan:string,since:string,family:{id:string,name:string,size:number}|null}} Viewer */
 /** @typedef {{date:string,value:number|null}} DayValue */
-/** @typedef {{owner:string,metric:string,label:string,app:AppId,unit:'minutes',per:'night'|'day',days:DayValue[]}} Series */
+/** A filled series for charts: every date in range, null where the owner has no record. @typedef {{owner:string|null,metric:string,label:string,app:AppId,unit:'minutes'|'count',per:'night'|'day',days:DayValue[]}} Series */
+/** GET /api/cloud/series. Days with no record are absent. @typedef {{metric_id:string,unit:null,series:{owner:string|null,days:{date:string,value:number}[]}[]}} SeriesResponse */
 /** @typedef {'signed_out'|'disconnected'|'wrong_app'|'storage_full'|'plan_inactive'|'app_plan_inactive'} FailureReason */
 /** @typedef {{connection_id:string,app:AppId,device_name:string,platform:string,profile_name:string,schedule:string,connected_at:string,disconnected_at:string|null,last_upload_at:string|null,last_failure:{reason:FailureReason,at:string}|null,days:number,first_date:string|null,last_date:string|null}} Connection */
 /** @typedef {{app:AppId,used_bytes:number,artifacts:number,first_date:string|null,last_date:string|null,connections:Connection[]}} StoredApp */
@@ -18,7 +19,6 @@
 /** POST /api/cloud/delete selection. @typedef {{type:'all'}|{type:'app',app:AppId,start_date?:string,end_date?:string}|{type:'dates',start_date:string,end_date:string}} DeleteSelection */
 /** @typedef {import('./synthetic-sharing.js').Shares} Shares */
 /** @typedef {import('./synthetic-sharing.js').WireIntent} WireIntent */
-/** @typedef {{owner:Person,categories:string[],expiresAt:string|null}} IncomingShare */
 /** @typedef {{id:string,text:string,apps:AppId[],basis:string}} Insight */
 /**
  * @typedef {{
@@ -26,7 +26,7 @@
  *   today:string,
  *   now:number,
  *   viewer:()=>Promise<Viewer>,
- *   series:(input:{owner:string,metric:string,start:string,end:string})=>Promise<Series>,
+ *   series:(input:{metric:string,owners:(string|null)[],start:string,end:string})=>Promise<SeriesResponse>,
  *   apps:()=>Promise<CloudApps>,
  *   disconnect:(connectionId:string)=>Promise<CloudApps>,
  *   exportData:()=>Promise<CloudJob>,
@@ -36,28 +36,77 @@
  *   shares:()=>Promise<Shares>,
  *   contacts:()=>Promise<import('./synthetic-sharing.js').Contacts>,
  *   saveShare:(audience:import('./synthetic-sharing.js').AudienceChoice,intent:WireIntent)=>Promise<Shares>,
- *   createShareInvite:(intent:WireIntent)=>Promise<{invite_id:string,link:string,expires:string}>,
+ *   createShareInvite:(intent:WireIntent)=>Promise<Shares&{invite:{invite_id:string,link:string,expires:string}}>,
  *   withdrawInvite:(inviteId:string)=>Promise<Shares>,
  *   revokeShare:(shareId:string)=>Promise<Shares>,
  *   stopAllSharing:()=>Promise<Shares>,
- *   sharedWithMe:()=>Promise<IncomingShare[]>,
+ *   sharedWithMe:()=>Promise<{owners:import('./synthetic-sharing.js').Incoming[]}>,
+ *   setHidden:(handle:string,hidden:boolean)=>Promise<void>,
+ *   invitePreview:(token:string)=>Promise<import('./synthetic-sharing.js').InvitePreview>,
+ *   acceptInvite:(token:string)=>Promise<{status:'accepted'}>,
  *   insights:(input:{limit:number})=>Promise<Insight[]>,
  * }} CloudSource
  */
 
-import { createSyntheticSharing } from './synthetic-sharing.js';
+import { createSyntheticSharing, sharesWithViewer } from './synthetic-sharing.js';
 
-/** Metrics on the Me page, one per app. Ids are placeholders until the metric registry names them. */
-export const strandMetrics = /** @type {const} */ ([
-  { metric: 'sleep_duration', label: 'Sleep', app: 'health_md', per: 'night' },
-  { metric: 'time_away_from_home', label: 'Away from home', app: 'whereday', per: 'day' },
-  { metric: 'screen_time_total', label: 'Screen time', app: 'screentime_md', per: 'day' },
+/** Daily numeric metrics the pages chart. Health.md ids come from the metric registry; the Whereday
+   and screentime.md ids are placeholders until those apps name their daily metrics. `unit` and
+   `per` are display hints: the series route returns `unit: null`. */
+export const metrics = /** @type {const} */ ([
+  {
+    metric: 'healthmd.healthkit_records#metric:sleep_total',
+    label: 'Sleep',
+    app: 'health_md',
+    per: 'night',
+    unit: 'minutes',
+    category: 'sleep',
+  },
+  {
+    metric: 'healthmd.healthkit_records#metric:steps',
+    label: 'Steps',
+    app: 'health_md',
+    per: 'day',
+    unit: 'count',
+    category: 'activity',
+  },
+  {
+    metric: 'time_away_from_home',
+    label: 'Away from home',
+    app: 'whereday',
+    per: 'day',
+    unit: 'minutes',
+    category: 'places',
+  },
+  {
+    metric: 'screen_time_total',
+    label: 'Screen time',
+    app: 'screentime_md',
+    per: 'day',
+    unit: 'minutes',
+    category: 'screen_time',
+  },
 ]);
+/** One metric per app on the Me page. */
+export const strandMetrics = metrics.filter(
+  (item) => item.metric !== 'healthmd.healthkit_records#metric:steps',
+);
 
 const day = 86400000;
 /** @param {string} date @param {number} offset */
 export function addDays(date, offset) {
   return new Date(Date.parse(`${date}T00:00:00Z`) + offset * day).toISOString().slice(0, 10);
+}
+
+/** Every date from start to end, with null where the response has no record.
+ * @param {{date:string,value:number}[]} days @param {string} start @param {string} end @returns {DayValue[]} */
+export function fillDays(days, start, end) {
+  const known = new Map(days.map((entry) => [entry.date, entry.value]));
+  /** @type {DayValue[]} */
+  const out = [];
+  for (let date = start; date <= end; date = addDays(date, 1))
+    out.push({ date, value: known.get(date) ?? null });
+  return out;
 }
 
 /** Stable pseudo-random number in [0, 1) for a key. @param {string} key */
@@ -69,7 +118,8 @@ function noise(key) {
 
 /** @type {Record<string, {base:number,swing:number,gap:number}>} */
 const shapes = {
-  sleep_duration: { base: 425, swing: 55, gap: 0.06 },
+  'healthmd.healthkit_records#metric:sleep_total': { base: 425, swing: 55, gap: 0.06 },
+  'healthmd.healthkit_records#metric:steps': { base: 9200, swing: 3200, gap: 0.03 },
   time_away_from_home: { base: 200, swing: 120, gap: 0.04 },
   screen_time_total: { base: 228, swing: 70, gap: 0.03 },
 };
@@ -193,32 +243,37 @@ export function createSyntheticSource(options = {}) {
       since: historyStart,
       family: { id: 'fam_lee', name: 'Lee family', size: 5 },
     }),
-    series: async ({ owner, metric, start, end }) => {
-      const info = strandMetrics.find((item) => item.metric === metric);
+    series: async ({ metric, owners, start, end }) => {
+      const info = metrics.find((item) => item.metric === metric);
       const shape = shapes[metric];
-      if (!info || !shape) throw new Error(`Unknown metric: ${metric}`);
-      /** @type {DayValue[]} */
-      const days = [];
-      for (let date = start; date <= end; date = addDays(date, 1)) {
-        const index = Math.round((Date.parse(date) - Date.parse(historyStart)) / day);
-        const missing = date < historyStart || noise(`${owner}:${metric}:gap:${date}`) < shape.gap;
-        const wave = Math.sin(index * 0.9) * 0.6 + Math.cos(index * 2.1) * 0.4;
-        const jitter = noise(`${owner}:${metric}:${date}`) - 0.5;
-        days.push({
-          date,
-          value: missing
-            ? null
-            : Math.max(0, Math.round(shape.base + shape.swing * (wave + jitter))),
-        });
-      }
+      if (!info || !shape) throw new Error('This measure has no daily numbers.');
+      if (owners.length > 6) throw new Error('Compare up to 6 people.');
       return {
-        owner,
-        metric,
-        label: info.label,
-        app: info.app,
-        unit: 'minutes',
-        per: info.per,
-        days,
+        metric_id: metric,
+        unit: null,
+        series: owners.map((owner) => {
+          if (owner !== null && !sharesWithViewer(owner, info.category)) return { owner, days: [] };
+          const seed = owner ?? 'me';
+          const first = owner === null ? historyStart : '2025-06-01';
+          /** @type {{date:string,value:number}[]} */
+          const days = [];
+          for (let date = start; date <= end; date = addDays(date, 1)) {
+            const index = Math.round((Date.parse(date) - Date.parse(historyStart)) / day);
+            // Sam's watch was away for five nights: a gap the charts must show, never a zero.
+            const away =
+              owner === 'h_sam' && date >= addDays(end, -18) && date <= addDays(end, -14);
+            if (date < first || away || noise(`${seed}:${metric}:gap:${date}`) < shape.gap)
+              continue;
+            const wave = Math.sin(index * 0.9 + seed.length) * 0.6 + Math.cos(index * 2.1) * 0.4;
+            const jitter = noise(`${seed}:${metric}:${date}`) - 0.5;
+            const bias = owner === null ? 0 : (noise(`${seed}:${metric}`) - 0.5) * shape.swing;
+            days.push({
+              date,
+              value: Math.max(0, Math.round(shape.base + bias + shape.swing * (wave + jitter))),
+            });
+          }
+          return { owner, days };
+        }),
       };
     },
     apps: async () => structuredClone(overview),
@@ -253,11 +308,6 @@ export function createSyntheticSource(options = {}) {
       return { ...job };
     },
     ...createSyntheticSharing({ now }),
-    sharedWithMe: async () => [
-      { owner: people.riley, categories: ['Sleep', 'Steps', 'Screen time'], expiresAt: null },
-      { owner: people.sam, categories: ['Sleep'], expiresAt: null },
-      { owner: people.casey, categories: ['Steps', 'Sleep'], expiresAt: null },
-    ],
     insights: async ({ limit }) =>
       [
         {

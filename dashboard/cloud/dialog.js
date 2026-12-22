@@ -3,6 +3,8 @@ import { Dialog } from 'radix-ui';
 
 export const buttonClass =
   'inline-flex min-h-10 items-center justify-center self-start rounded-lg border border-border px-3.5 font-medium text-[#ededed] hover:bg-[#1c1c1c] disabled:opacity-50';
+export const primaryClass =
+  'inline-flex min-h-10 items-center justify-center rounded-lg bg-[#ededed] px-3.5 font-medium text-[#111111] hover:bg-white disabled:opacity-40';
 export const dangerClass =
   'inline-flex min-h-10 items-center justify-center self-start rounded-lg border border-[#5a2626] px-3.5 font-medium text-[#f08484] hover:bg-[#2a1414] disabled:opacity-50';
 

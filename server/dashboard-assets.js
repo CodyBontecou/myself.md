@@ -65,6 +65,7 @@ export const assets = new Map([
     '/compare',
     '/sharing',
     '/sharing/new',
+    '/invite',
     '/family',
     '/access',
     '/apps',

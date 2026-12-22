@@ -28,8 +28,8 @@ function Cell({ state }) {
   );
 }
 
-/** @param {{source:CloudSource,family:{name:string,size:number}|null}} props */
-export function SharingPage({ source, family }) {
+/** @param {{source:CloudSource}} props */
+export function SharingPage({ source }) {
   const [shares, setShares] = useState(/** @type {Shares|null} */ (null));
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(takeFlash);
@@ -151,7 +151,7 @@ export function SharingPage({ source, family }) {
                         <span className="font-medium">{name}</span>
                         <span className="text-xs text-[#9a9a9a]">
                           {share.audience.type === 'family'
-                            ? `Everyone in the ${share.audience.family.name}${family ? ` · ${family.size} people` : ''}`
+                            ? `Everyone in ${share.audience.family.name ? `the ${share.audience.family.name}` : 'your family'} · ${share.audience.family.size} ${share.audience.family.size === 1 ? 'person' : 'people'}`
                             : 'Person'}
                           {share.pending && ' · nothing to share yet'}
                         </span>
