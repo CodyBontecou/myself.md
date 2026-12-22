@@ -13,6 +13,7 @@ import { createServer } from 'node:http';
 import { Buffer } from 'node:buffer';
 import { createApplication } from '../server/application.js';
 import { registerCloudAppTools } from './cloud/storage.js';
+import { registerCloudSharingTools } from './cloud/sharing-mcp.js';
 import { BillingStore } from '../server/billing-store.js';
 import { CloudStore } from '../server/cloud-store.js';
 import { HistoryStore } from '../server/history-store.js';
@@ -287,7 +288,10 @@ export class Account extends DurableObject {
         verifyMigrationPurchase,
         proxyAuth,
         dashboardAsset: () => false,
-        registerCloudAppTools: (mcp, subject) => registerCloudAppTools(this.env, mcp, subject),
+        registerCloudAppTools: (mcp, subject, client) => {
+          registerCloudAppTools(this.env, mcp, subject);
+          registerCloudSharingTools(this.env, mcp, subject, client);
+        },
       },
       this.env.IDENTITY_ENABLED === '1' ? { jwksFetch: () => identityJwks(this.env) } : {},
     );

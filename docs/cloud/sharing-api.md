@@ -1,8 +1,7 @@
 # myself.md Cloud: sharing and family API
 
-Status: **steps 1 and 2 built** (`worker/cloud/sharing-routes.js`, checked by
-`scripts/verify-sharing-routes.js` and `scripts/verify-family.js`); MCP (step 3) is the agreed
-shape.
+Status: **built** (`worker/cloud/sharing-routes.js` and `worker/cloud/sharing-mcp.js`, checked by
+`scripts/verify-sharing-routes.js` and `scripts/verify-family.js`).
 Owner: the sharing workstream (branch `cloud`). Pages:
 Sharing, New share, Shared with me, Compare, Family, Who looked at my data
 ([web-app.md](web-app.md)). Parts marked **Built** are live on `cloud`; the rest is the shape
@@ -130,7 +129,8 @@ It reads `share_edges`, then each owner's store confirms what covers the viewer 
 hint shows nothing.
 
 `PUT /api/cloud/shared-with-me/:handle/hidden` `{"hidden": true|false}` changes only the viewer's
-own view. It is stored in `shared_hidden(viewer, owner)`, and the owner isn't told.
+own view. It is stored in `shared_hidden(viewer, owner)`, and the owner isn't told. It grants
+nothing, so agents may set it too (`myselfmd_set_shared_hidden`).
 
 ## Reading data (viewer)
 
@@ -148,8 +148,7 @@ viewer may.
   or a handle that names nobody you know, returns `days: []`, which looks the same as having no
   data. `POST /api/cloud/read` answers 404 for such a handle.
 
-Agents use the same reads through MCP (Agent Data v1 tools with an `owner` argument, and
-`myselfmd_shared_with_me`).
+Agents use the same reads through MCP (see [MCP](#mcp)).
 
 ## Who looked at my data (owner)
 
@@ -206,9 +205,30 @@ guardian may do. Handles stay the caller's own.
 
 Agents: `GET /api/cloud/family` only. Every change is a handoff to `/cloud/family`.
 
+## MCP
+
+`worker/cloud/sharing-mcp.js` registers these tools on the existing OAuth MCP server
+(`registerCloudAppTools` in `worker/account.js`, not on the restricted ChatGPT surface). Each
+tool calls the route above as an agent caller, with the token's OAuth client as the access-log
+name. A token for the web client arriving over MCP is still treated as an agent.
+
+| Tool                                                   | Route                           | Notes                                 |
+| ------------------------------------------------------ | ------------------------------- | ------------------------------------- |
+| `myselfmd_shared_with_me`                              | `GET /api/cloud/shared-with-me` | Same body as the page.                |
+| `myselfmd_set_shared_hidden` `{person, hidden}`        | `PUT …/:handle/hidden`          | Viewer-only.                          |
+| `myselfmd_read_shared_data` `{person?, query}`         | `POST /api/cloud/read`          | Agent Data v1; logged for the owner.  |
+| `myselfmd_daily_series` `{metric, start, end, people}` | `GET /api/cloud/series`         | `"me"` for yourself; up to 6.         |
+| `myselfmd_get_sharing`                                 | `GET /api/cloud/shares`         | Adds `manage_url` (`/cloud/sharing`). |
+| `myselfmd_get_family`                                  | `GET /api/cloud/family`         | Adds `manage_url` (`/cloud/family`).  |
+| `myselfmd_access_log` `{person?, limit?, before?}`     | `GET /api/cloud/access-log`     |                                       |
+
+There are no tools for creating, changing or stopping shares, for invites, or for family
+changes. These are owner-only by contract: the tools return `manage_url` and the person acts on
+the page. An agent of a child under the age of digital consent reads nothing, including its own
+person's sharing. Errors come back as `isError` with the route's status and message.
+
 ## Build order
 
 1. Profile names, contacts, shares (owner), share invites, read, series, shared with me, access log.
 2. Family: create, invites, join, leave, remove, consents, consent age.
-3. MCP: `myselfmd_shared_with_me`, owner-aware Agent Data tools, read-only share and family views,
-   handoffs; `docs/mcp-parity.md`.
+3. MCP: the tools above; `docs/mcp-parity.md`.

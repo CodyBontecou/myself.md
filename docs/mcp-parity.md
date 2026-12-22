@@ -1,6 +1,25 @@
+## myself.md Cloud sharing and family over MCP — 22 December 2026 (cloud branch)
+
+Agents reach every sharing read through `worker/cloud/sharing-mcp.js`. These tools call the same routes as the pages, so validation, per-viewer handles, the children's rules and the access log are one code path.
+
+| Web capability                                        | MCP / handoff                            | Notes                                                                                |
+| ----------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| Shared with me (`/cloud/shared`)                      | `myselfmd_shared_with_me`                | Same body as the page.                                                               |
+| Hide from my view                                     | `myselfmd_set_shared_hidden`             | Viewer-only; grants nothing.                                                         |
+| Reading someone's data, and your own                  | `myselfmd_read_shared_data`              | Agent Data v1 through `readAs`; each read is in the owner's log as the OAuth client. |
+| Compare (`/cloud/compare`)                            | `myselfmd_daily_series`                  | Same `series` body.                                                                  |
+| Sharing (`/cloud/sharing`): list                      | `myselfmd_get_sharing`                   | Read-only, with `manage_url`.                                                        |
+| New share, change, stop one, stop all, invite links   | Handoff: `manage_url` (`/cloud/sharing`) | Owner-only by contract; agent calls to the routes get `403 handoff_required`.        |
+| Accept an invite (`/cloud/invite`)                    | Handoff (the page)                       | A consent step by the recipient.                                                     |
+| Family (`/cloud/family`): view                        | `myselfmd_get_family`                    | Read-only, with `manage_url`.                                                        |
+| Create, invite, join, leave, remove, guardian consent | Handoff: `manage_url` (`/cloud/family`)  | Owner-only (guardian consent is the guardian's legal act).                           |
+| Who looked at my data                                 | `myselfmd_access_log`                    | Filters by person, paging.                                                           |
+
+Authorization: the token's own account. An MCP caller is always an agent, even with the web client's id. A child's assistant reads nothing until the child reaches the age of digital consent. Verified at runtime by `scripts/verify-sharing-routes.js`, which checks that MCP and the page return equal bodies, that a read is logged as an assistant (including the spoofed-client case), that hiding round-trips, the handoff URLs, the child refusal and input validation. Mutation-checked: dropping the spoof guard or blocking agents from hiding fails the suite.
+
 ## myself.md Cloud web app: Shared with me, Compare, invite links — 22 December 2026 (cloud branch)
 
-`/cloud/shared`, `/cloud/compare` and `/cloud/invite` use the step-1 sharing routes (`shared-with-me`, `series` with repeated `owner`, invite preview and accept). Agents read the same data through `myselfmd_shared_with_me` and Agent Data reads with an `owner` (sharing, step 3). Accepting an invite is a consent step: the person does it on the page. "Hide from my view" changes only the viewer's own view; agents get `myselfmd_set_shared_hidden` in sharing step 3. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
+`/cloud/shared`, `/cloud/compare` and `/cloud/invite` use the step-1 sharing routes (`shared-with-me`, `series` with repeated `owner`, invite preview and accept). Agents read the same data through `myselfmd_shared_with_me`, `myselfmd_read_shared_data` and `myselfmd_daily_series`. Accepting an invite is a consent step: the person does it on the page. "Hide from my view" changes only the viewer's own view; agents use `myselfmd_set_shared_hidden`. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
 
 ## myself.md Cloud web app: Sharing and New share — 22 December 2026 (cloud branch)
 
