@@ -92,12 +92,8 @@ export async function cloudStorageRequest(request, env, caller) {
       ? await store.disconnectConnection(/** @type {string} */ (disconnect[1]), Date.now())
       : null;
     if (!revoked) return json({ error: 'Connection not found.' }, 404);
-    if (revoked.length) {
-      const db = env.DIRECTORY;
-      await db.batch(
-        revoked.map((hash) => db.prepare('DELETE FROM cloud_credentials WHERE hash=?').bind(hash)),
-      );
-    }
+    // The credentials stay routable: the store refuses them, so the app's next upload learns
+    // `disconnected` (app-api.md §6) rather than `signed_out`.
     return json(await appsOverview(env, caller.subject));
   }
   if (pathname === '/api/cloud/delete') {

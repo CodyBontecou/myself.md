@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path';
 import { hashPassword } from 'better-auth/crypto';
 import { reviewerEmail, reviewerUserId } from '../server/reviewer.js';
 import { cloudAppClientsSql } from '../server/cloud-app-clients.js';
+import { stagingEndToEnd } from './staging-e2e.js';
 
 const configPath = resolve('wrangler.staging.jsonc');
 const directory = resolve('.local/staging');
@@ -114,11 +115,57 @@ function secrets() {
   return value;
 }
 
+/** The first-party clients production registered before the Cloud work (the phone app and the web
+ * dashboard), as verify-identity registers them, for the staging origin.
+ * @returns {string} */
+function firstPartyClientsSql() {
+  const now = new Date().toISOString();
+  const resource = `${origin}/mcp`;
+  /** @type {{clientId:string,name:string,redirect:string,type:string}[]} */
+  const clients = [
+    { clientId: 'myselfmd-phone', name: 'myself.md', redirect: 'myselfmd://oauth', type: 'native' },
+    {
+      clientId: 'myselfmd-dashboard',
+      name: 'myself.md Dashboard',
+      redirect: `${origin}/dashboard/callback`,
+      type: 'web',
+    },
+  ];
+  return [
+    `INSERT OR IGNORE INTO "oauthResource" ("id","identifier","name","customClaims","dpopBoundAccessTokensRequired","disabled","createdAt","updatedAt","policyVersion") VALUES ('staging-resource-mcp',${quote(resource)},${quote(resource)},'null',0,0,${quote(now)},${quote(now)},1);`,
+    ...clients.flatMap((client) => [
+      `INSERT OR IGNORE INTO "oauthClient" ("id","clientId","name","disabled","skipConsent","enableEndSession","subjectType","scopes","clientCredentialsScopes","redirectUris","postLogoutRedirectUris","tokenEndpointAuthMethod","applicationType","grantTypes","responseTypes","requirePKCE","dpopBoundAccessTokens","createdAt","updatedAt") VALUES (${[
+        quote(`staging-${client.clientId}`),
+        quote(client.clientId),
+        quote(client.name),
+        '0',
+        '1',
+        '1',
+        quote('public'),
+        quote('["openid","profile","email","myselfmd","offline_access"]'),
+        quote('[]'),
+        quote(JSON.stringify([client.redirect])),
+        quote(JSON.stringify([`${origin}/dashboard`])),
+        quote('none'),
+        quote(client.type),
+        quote('["authorization_code","refresh_token"]'),
+        quote('["code"]'),
+        '1',
+        '0',
+        quote(now),
+        quote(now),
+      ].join(',')});`,
+      `INSERT OR IGNORE INTO "oauthClientResource" ("id","clientId","resourceId","createdAt") VALUES (${quote(`staging-${client.clientId}-mcp`)},${quote(client.clientId)},${quote(resource)},${quote(now)});`,
+    ]),
+  ].join('\n');
+}
+
 async function setUpDatabases() {
   const identity = 'myself-md-staging-identity';
   if (!hasTable(identity, 'user')) d1(identity, readFileSync('worker/identity.sql', 'utf8'));
   d1(identity, readFileSync('worker/migrations/reviewer-access.sql', 'utf8'));
   d1(identity, cloudAppClientsSql(origin));
+  d1(identity, firstPartyClientsSql());
   // The fictional reviewer is the only account that can sign in.
   const credentialsPath = join(directory, 'reviewer.json');
   if (!existsSync(credentialsPath)) {
@@ -181,7 +228,11 @@ if (command === 'deploy') {
   console.log('staging config is isolated from production');
 } else if (command === 'smoke') {
   await smoke();
+} else if (command === 'e2e') {
+  await smoke();
+  const reviewer = JSON.parse(readFileSync(join(directory, 'reviewer.json'), 'utf8'));
+  await stagingEndToEnd({ origin, issuer: staging.vars.OAUTH_ISSUER, password: reviewer.password });
 } else {
-  console.error('usage: node scripts/staging.js deploy|smoke|check');
+  console.error('usage: node scripts/staging.js deploy|smoke|e2e|check');
   process.exitCode = 2;
 }

@@ -617,7 +617,11 @@ try {
     syntheticVisits('2026-03-16'),
   );
   assert.equal(blocked.status, 401);
-  assert.equal(blocked.value.reason, 'signed_out', 'its credential is gone from the directory');
+  assert.equal(
+    blocked.value.reason,
+    'disconnected',
+    'the app learns it was disconnected on the web',
+  );
   // Someone without a Cloud account gets an empty overview, not an account.
   const stranger = (
     await bearer('/api/cloud/apps', await dashboardToken('person-q', 'myselfmd-dashboard'))
