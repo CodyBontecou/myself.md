@@ -1,6 +1,8 @@
 # myself.md Cloud: sharing and family API
 
-Status: **agreed shapes, being built by the sharing workstream** (branch `cloud`). Pages:
+Status: **step 1 built** (`worker/cloud/sharing-routes.js`, checked by
+`scripts/verify-sharing-routes.js`); family (step 2) and MCP (step 3) are the agreed shapes.
+Owner: the sharing workstream (branch `cloud`). Pages:
 Sharing, New share, Shared with me, Compare, Family, Who looked at my data
 ([web-app.md](web-app.md)). Parts marked **Built** are live on `cloud`; the rest is the shape
 to build against.
@@ -46,10 +48,15 @@ and whether it belongs to a minor. New share instead offers:
    you (`GET /api/cloud/contacts` → `{"people":[person + {"family": bool}]}`).
 2. **Invite someone:** creates the share as an invite. The owner sends the link themselves.
 
+Each contact is `person + {"family": bool, "sharing": "none"|"you_share"|"shares_with_you"|"both"}`,
+named people first by name, then unnamed ones.
+
 ### Share invites
 
 - `POST /api/cloud/shares/invites` `{"intent"}` (person; the intent's audience is
-  `{"type":"invite"}`) → `{"invite_id","link","expires"}`. Single use, valid 7 days, stored as a
+  `{"type":"invite"}`) → the list below plus `{"invite":{"invite_id","link","expires"}}`. The
+  link is `<PUBLIC_URL>/cloud/invite#<token>` (the token stays in the fragment, out of server
+  logs); the web page `/cloud/invite` reads it and calls the two routes below. Single use, valid 7 days, stored as a
   hash. Shares nothing until accepted.
 - `GET /api/cloud/invites/:token` (signed in) →
   `{"kind":"share","from": person, "categories": grid, "expires"}`. What the recipient would
@@ -79,13 +86,15 @@ and whether it belongs to a minor. New share instead offers:
       "grid": { "sleep": "all", "activity": "off", "places": "off", "…": "…" }
     }
   ],
-  "invites": [{ "invite_id", "intent", "expires", "status": "open|accepted|not_accepted|expired" }],
+  "invites": [{ "invite_id", "intent", "created", "expires", "status": "open|accepted|not_accepted|expired" }],
   "effective": [{ "person": {…}, "categories": { "sleep": "all", "…": "…" }, "share_ids": [] }],
   "categories": [{ "id": "sleep", "label": "Sleep", "sensitive": null }, { "id": "places", "sensitive": "location" }]
 }
 ```
 
-`audience` is `{"type":"family","family":{"id","name"}}` for a family share. `grid` values are
+`audience` is `{"type":"family","family":{"id","name","size"}}` for a family share (`name` is
+null until families get names in step 2; `size` counts members). An invite's `link` is returned
+only when it is created. `grid` values are
 `off`, `all` or `some` (some metrics of that category). `categories` lists the share screen's
 rows from `core/metric-registry.js`, sensitive ones with their switch.
 
@@ -115,7 +124,7 @@ Agents: `GET` only; changes are handoffs to `/cloud/sharing`.
 ## Shared with me (viewer)
 
 `GET /api/cloud/shared-with-me` →
-`{"owners":[{"person", "categories": grid, "expires": null|instant, "via": ["person","family"], "hidden": false, "first_date", "last_date"}]}`.
+`{"owners":[{"person", "categories": grid, "expires": null|instant, "via": ["family","person"], "hidden": false}]}`.
 It reads `share_edges`, then each owner's store confirms what covers the viewer now, so a stale
 hint shows nothing.
 
@@ -130,12 +139,13 @@ viewer may.
 - `POST /api/cloud/read` `{"owner": "<handle>|null", "query": <agent_data_query>}` →
   `agent_query_response`. `owner: null` means the viewer's own data.
 - `GET /api/cloud/series?owner=<handle>&metric=<metric_id>&start=<date>&end=<date>` →
-  `{"metric_id","unit","days":[{"date","value"}]}`. One number per owner date, from the metric's
+  `{"metric_id","unit":null,"series":[{"owner":<handle>|null,"days":[{"date","value"}]}]}`, one
+  entry per `owner` parameter (repeat it, up to 6; none means your own data). One number per owner date, from the metric's
   `common` daily records. Days with no record are **absent, never 0**. If several sources report
-  the same day, the value is from the source the owner's app marks primary, otherwise the first
-  source by id. 400 if the metric isn't a daily numeric metric.
-- Compare calls `series` once per owner, up to 6, in parallel. An owner who shares nothing for that
-  metric returns `days: []`, which looks the same as having no data.
+  the same day, the value is from the first source by id. 400 if the metric isn't a daily numeric metric.
+- Compare passes up to 6 `owner` handles in one call. An owner who shares nothing for that metric,
+  or a handle that names nobody you know, returns `days: []`, which looks the same as having no
+  data. `POST /api/cloud/read` answers 404 for such a handle.
 
 Agents use the same reads through MCP (Agent Data v1 tools with an `owner` argument, and
 `myselfmd_shared_with_me`).

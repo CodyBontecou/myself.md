@@ -19,6 +19,11 @@ const migrations = [
      operation TEXT NOT NULL, categories TEXT NOT NULL, first_date TEXT, last_date TEXT,
      records INTEGER NOT NULL, artifacts INTEGER NOT NULL, share_ids TEXT NOT NULL);
    CREATE INDEX sharing_access_log_at ON sharing_access_log(at);`,
+  // Share invites: a share saved for someone who accepts a one-time link. The token is kept
+  // only as its SHA-256; the intent has no audience until accepted.
+  `CREATE TABLE sharing_invites(
+     invite_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, intent TEXT NOT NULL,
+     created INTEGER NOT NULL, expires INTEGER NOT NULL, status TEXT NOT NULL);`,
 ];
 
 /** @param {SqlLike} sql */
@@ -34,7 +39,12 @@ export function sharingSchema(sql) {
 
 /** Tables included in the owner's "export everything" (their shares and access log).
  * @type {readonly string[]} */
-export const sharingTablesForExport = ['sharing_shares', 'sharing_access_log'];
+export const sharingTablesForExport = ['sharing_shares', 'sharing_invites', 'sharing_access_log'];
 
 /** Tables emptied when the owner's data is deleted. @type {readonly string[]} */
-export const sharingTablesForDelete = ['sharing_shares', 'sharing_access_log', 'sharing_owner'];
+export const sharingTablesForDelete = [
+  'sharing_shares',
+  'sharing_invites',
+  'sharing_access_log',
+  'sharing_owner',
+];

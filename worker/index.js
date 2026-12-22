@@ -32,6 +32,7 @@ import {
 import { reviewerUserId } from '../server/reviewer.js';
 import { cloudAppRequest } from './cloud/routes.js';
 import { cloudStorageRequest } from './cloud/storage.js';
+import { cloudSharingRequest } from './cloud/sharing-routes.js';
 export { Account as MyselfAccount } from './account.js';
 export { Purchase as MyselfPurchase } from './claims.js';
 export { CloudStore } from './cloud/store.js';
@@ -381,6 +382,12 @@ export default {
           client: typeof payload.azp === 'string' ? payload.azp : null,
         });
         if (storage) return storage;
+        const sharing = await cloudSharingRequest(request, env, {
+          subject,
+          client: typeof payload.azp === 'string' ? payload.azp : null,
+          country: typeof request.cf?.country === 'string' ? request.cf.country : null,
+        });
+        if (sharing) return sharing;
       }
       if (url.pathname === '/api/claim' && request.method === 'POST') {
         const input = z

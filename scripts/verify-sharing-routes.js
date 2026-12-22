@@ -1,0 +1,374 @@
+// The sharing routes (worker/cloud/sharing-routes.js, docs/cloud/sharing-api.md) on the real
+// CloudStore: names and handles, contacts, shares, invites, shared with me, reads, daily series
+// and the access log, for people and agents. No response may carry an account id, and nothing
+// may tell a caller whether an account they don't know exists. Synthetic data only.
+import assert from 'node:assert/strict';
+import { sorted } from '../core/collections.js';
+import {
+  connect,
+  env,
+  healthDay,
+  manifestOf,
+  people,
+  upload,
+  workerModule,
+} from './cloud-world.js';
+
+const { cloudSharingRequest } = await workerModule('../worker/cloud/sharing-routes.js');
+const accountIds = Object.keys(people);
+/** @type {string[]} */
+const leaks = [];
+
+/**
+ * Call a route as an account. `client` is the OAuth client: the dashboard acts for the person,
+ * anything else is an agent.
+ * @param {string} account @param {string} method @param {string} path @param {unknown} [body]
+ * @param {string} [client]
+ */
+async function call(account, method, path, body, client = 'myselfmd-dashboard') {
+  const response = await cloudSharingRequest(
+    new Request(`https://cloud.test${path}`, {
+      method,
+      ...(body === undefined
+        ? {}
+        : { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
+    }),
+    env,
+    { subject: `subject-${account}`, client, country: 'US' },
+  );
+  assert.ok(response, `${method} ${path} is routed`);
+  const text = await response.text();
+  for (const id of accountIds)
+    if (text.includes(`"${id}"`)) leaks.push(`${method} ${path} as ${account}: ${id}`);
+  return { status: response.status, body: /** @type {any} */ (text ? JSON.parse(text) : null) };
+}
+const agent = 'claude-ai';
+const sleep = 'healthmd.health_data#/sleep/total_hours';
+const steps = 'healthmd.health_data#/activity/steps';
+/** @param {Record<string, unknown>} change */
+const intent = (change) => ({
+  what: { type: 'some', categories: ['sleep'], metric_ids: [] },
+  sensitive: [],
+  from: null,
+  until: null,
+  detail: 'summary',
+  bulk_download: false,
+  ...change,
+});
+
+// ---------------------------------------------------------------- names
+
+assert.deepEqual((await call('parent_a', 'GET', '/api/cloud/profile')).body, { name: null });
+for (const [account, name] of /** @type {Array<[string, string]>} */ ([
+  ['parent_a', 'Jordan'],
+  ['parent_b', 'Riley'],
+  ['teen_c', 'Sam'],
+  ['friend_e', 'Casey'],
+  ['stranger_g', 'Morgan'],
+]))
+  // oxlint-disable-next-line eslint/no-await-in-loop -- shared D1, ordered setup
+  assert.equal((await call(account, 'PUT', '/api/cloud/profile', { name })).status, 200);
+assert.equal((await call('parent_a', 'PUT', '/api/cloud/profile', { name: '' })).status, 400);
+assert.equal(
+  (await call('parent_a', 'PUT', '/api/cloud/profile', { name: 'Bot' }, agent)).body.error,
+  'handoff_required',
+);
+assert.equal((await call('parent_a', 'GET', '/api/cloud/profile')).body.name, 'Jordan');
+
+// Data to share: two fictional days.
+const credential = await connect('parent_a', 'health_md');
+for (const date of ['2026-03-15', '2026-03-16'])
+  // oxlint-disable-next-line eslint/no-await-in-loop -- ordered uploads to one store
+  await upload(credential, manifestOf(healthDay(date), date), healthDay(date));
+
+// ---------------------------------------------------------------- contacts and handles
+
+const contacts = (await call('parent_a', 'GET', '/api/cloud/contacts')).body.people;
+assert.deepEqual(
+  contacts.map((/** @type {any} */ p) => [p.name, p.initial, p.family, p.sharing]),
+  [
+    ['Riley', 'R', true, 'none'],
+    ['Sam', 'S', true, 'none'],
+    [null, null, true, 'none'],
+  ],
+  'family only: the stranger and the other family are not contacts',
+);
+/** @param {string} viewer @param {string|null} name */
+const handleOf = async (viewer, name) =>
+  (await call(viewer, 'GET', '/api/cloud/contacts')).body.people.find(
+    (/** @type {any} */ p) => p.name === name,
+  )?.id;
+const rileyForJordan = await handleOf('parent_a', 'Riley');
+const rileyForSam = await handleOf('teen_c', 'Riley');
+assert.ok(
+  rileyForJordan && rileyForSam && rileyForJordan !== rileyForSam,
+  'handles are per viewer',
+);
+
+// ---------------------------------------------------------------- shares
+
+let shares = await call('parent_a', 'PUT', '/api/cloud/shares', {
+  intent: { ...intent({}), audience: { type: 'person', person: rileyForJordan } },
+});
+assert.equal(shares.status, 200, JSON.stringify(shares.body));
+assert.equal(shares.body.shares[0].audience.person.name, 'Riley');
+assert.equal(shares.body.shares[0].grid.sleep, 'all');
+assert.deepEqual(shares.body.shares[0].intent, intent({}));
+assert.ok(shares.body.categories.some((/** @type {any} */ c) => c.id === 'places'));
+// Someone the owner has no relationship with can't be chosen, by handle or by guess.
+for (const person of [rileyForSam, 'x'.repeat(22), 'parent_b']) {
+  const body = { intent: { ...intent({}), audience: { type: 'person', person } } };
+  // oxlint-disable-next-line eslint/no-await-in-loop -- ordered checks
+  const response = await call('parent_a', 'PUT', '/api/cloud/shares', body);
+  assert.equal(response.status, 400);
+}
+// Agents read the owner's sharing and are handed off for changes.
+assert.equal(
+  (await call('parent_a', 'GET', '/api/cloud/shares', undefined, agent)).body.shares.length,
+  1,
+);
+for (const [method, path, body] of [
+  ['PUT', '/api/cloud/shares', { intent: { ...intent({}), audience: { type: 'family' } } }],
+  ['POST', '/api/cloud/shares/stop-all', { confirm: 'stop' }],
+  ['POST', '/api/cloud/shares/invites', { intent: intent({}) }],
+  ['DELETE', `/api/cloud/shares/${shares.body.shares[0].share_id}`, undefined],
+]) {
+  // oxlint-disable-next-line eslint/no-await-in-loop -- ordered checks
+  const refused = await call(
+    'parent_a',
+    /** @type {string} */ (method),
+    /** @type {string} */ (path),
+    body,
+    agent,
+  );
+  assert.equal(refused.status, 403);
+  assert.equal(refused.body.manage_url, 'https://cloud.test/cloud/sharing');
+}
+// Family share; effective view names each person.
+shares = await call('parent_a', 'PUT', '/api/cloud/shares', {
+  intent: {
+    ...intent({ what: { type: 'some', categories: ['activity'], metric_ids: [] } }),
+    audience: { type: 'family' },
+  },
+});
+assert.equal(shares.body.shares.length, 2);
+const riley = shares.body.effective.find((/** @type {any} */ e) => e.person.name === 'Riley');
+assert.equal(riley.categories.sleep, 'all');
+assert.equal(riley.categories.activity, 'all');
+
+// ---------------------------------------------------------------- invites
+
+const invited = await call('parent_a', 'POST', '/api/cloud/shares/invites', { intent: intent({}) });
+assert.equal(invited.status, 200, JSON.stringify(invited.body));
+const token = String(invited.body.invite.link).split('#')[1];
+assert.ok(invited.body.invite.link.startsWith('https://cloud.test/cloud/invite#'));
+assert.equal(invited.body.invites[0].status, 'open');
+// The stranger sees who invites them and what they'd see, then accepts.
+const preview = await call('stranger_g', 'GET', `/api/cloud/invites/${token}`);
+assert.equal(preview.body.from.name, 'Jordan');
+assert.equal(preview.body.categories.sleep, 'all');
+assert.equal((await call('stranger_g', 'POST', `/api/cloud/invites/${token}/accept`)).status, 200);
+assert.equal(
+  (await call('stranger_g', 'POST', `/api/cloud/invites/${token}/accept`)).status,
+  404,
+  'single use',
+);
+assert.equal((await call('stranger_g', 'GET', `/api/cloud/invites/${'A'.repeat(43)}`)).status, 404);
+{
+  const after = (await call('parent_a', 'GET', '/api/cloud/shares')).body;
+  assert.equal(after.invites[0].status, 'accepted');
+  assert.ok(after.invites[0].created && !('link' in after.invites[0]), 'link only at creation');
+  const family = after.shares.find((/** @type {any} */ s) => s.audience.type === 'family');
+  assert.equal(family.audience.family.size, 4);
+  const relations = (await call('parent_a', 'GET', '/api/cloud/contacts')).body.people;
+  assert.deepEqual(
+    relations.map((/** @type {any} */ p) => [p.name, p.sharing]),
+    [
+      ['Morgan', 'you_share'],
+      ['Riley', 'you_share'],
+      ['Sam', 'none'],
+      [null, 'none'],
+    ],
+  );
+  const back = (await call('stranger_g', 'GET', '/api/cloud/contacts')).body.people;
+  assert.deepEqual(
+    back.map((/** @type {any} */ p) => [p.name, p.family, p.sharing]),
+    [['Jordan', false, 'shares_with_you']],
+  );
+}
+// A child outside the inviter's family can't accept; the inviter learns only "not accepted".
+const casey = await call('friend_e', 'POST', '/api/cloud/shares/invites', { intent: intent({}) });
+const caseyToken = String(casey.body.invite.link).split('#')[1];
+const childAccept = await call('child_d', 'POST', `/api/cloud/invites/${caseyToken}/accept`);
+assert.equal(childAccept.status, 403);
+assert.equal(childAccept.body.error, 'not_allowed');
+const caseyInvites = (await call('friend_e', 'GET', '/api/cloud/shares')).body;
+assert.equal(caseyInvites.invites[0].status, 'not_accepted');
+assert.equal(caseyInvites.shares.length, 0);
+// The owner can't accept their own invite.
+const own = await call('parent_a', 'POST', '/api/cloud/shares/invites', { intent: intent({}) });
+assert.equal(
+  (
+    await call(
+      'parent_a',
+      'POST',
+      `/api/cloud/invites/${String(own.body.invite.link).split('#')[1]}/accept`,
+    )
+  ).status,
+  403,
+);
+
+// ---------------------------------------------------------------- shared with me and reads
+
+const sharedWithRiley = (await call('parent_b', 'GET', '/api/cloud/shared-with-me')).body.owners;
+assert.equal(sharedWithRiley.length, 1);
+assert.equal(sharedWithRiley[0].person.name, 'Jordan');
+assert.deepEqual(sharedWithRiley[0].via, ['family', 'person']);
+assert.equal(sharedWithRiley[0].categories.sleep, 'all');
+const jordanForRiley = sharedWithRiley[0].person.id;
+assert.equal(
+  (
+    await call('parent_b', 'PUT', `/api/cloud/shared-with-me/${jordanForRiley}/hidden`, {
+      hidden: true,
+    })
+  ).status,
+  200,
+);
+assert.equal(
+  (await call('parent_b', 'GET', '/api/cloud/shared-with-me')).body.owners[0].hidden,
+  true,
+);
+assert.equal((await call('friend_e', 'GET', '/api/cloud/shared-with-me')).body.owners.length, 0);
+const strangerSees = (await call('stranger_g', 'GET', '/api/cloud/shared-with-me')).body.owners;
+assert.equal(strangerSees[0].person.name, 'Jordan');
+
+/** @param {string} viewer @param {string|null} owner */
+const readRecords = async (viewer, owner, client = 'myselfmd-dashboard') =>
+  call(
+    viewer,
+    'POST',
+    '/api/cloud/read',
+    {
+      owner,
+      query: {
+        schema: 'healthmd.agent_data_query',
+        schema_version: 1,
+        operation: {
+          type: 'records',
+          metrics: { type: 'all_available' },
+          sources: { type: 'all_available' },
+          dates: { type: 'all_available' },
+          times: { type: 'all_available' },
+          detail_level: 'common',
+        },
+        page: { max_items: 100, max_bytes: 1_048_576, cursor: null },
+      },
+    },
+    client,
+  );
+const rileyReads = await readRecords('parent_b', jordanForRiley);
+assert.deepEqual(
+  sorted([...new Set(rileyReads.body.items.flatMap((/** @type {any} */ i) => i.metric_ids))]),
+  sorted([steps, sleep]),
+  'sleep from the person share, activity from the family share',
+);
+assert.equal((await readRecords('parent_b', 'x'.repeat(22))).status, 404);
+assert.equal((await readRecords('friend_e', jordanForRiley)).status, 404, 'handles are per viewer');
+const ownCount = (await readRecords('parent_a', null)).body.items.length;
+assert.ok(ownCount >= rileyReads.body.items.length);
+
+// Daily series: missing days are absent, never zero; unshared metrics read as no data.
+{
+  const query = `metric=${encodeURIComponent(sleep)}&start=2026-03-14&end=2026-03-17&owner=${jordanForRiley}&owner=${'y'.repeat(22)}`;
+  const { body } = await call('parent_b', 'GET', `/api/cloud/series?${query}`);
+  assert.deepEqual(body.series[0].days, [
+    { date: '2026-03-15', value: 7 },
+    { date: '2026-03-16', value: 7 },
+  ]);
+  assert.deepEqual(body.series[1].days, []);
+  const hidden = await call(
+    'stranger_g',
+    'GET',
+    `/api/cloud/series?metric=${encodeURIComponent(steps)}&start=2026-03-14&end=2026-03-17&owner=${strangerSees[0].person.id}`,
+  );
+  assert.deepEqual(hidden.body.series[0].days, [], 'steps were not shared with the stranger');
+  const mine = await call(
+    'parent_a',
+    'GET',
+    `/api/cloud/series?metric=${encodeURIComponent(steps)}&start=2026-03-01&end=2026-03-31`,
+  );
+  assert.deepEqual(
+    mine.body.series[0].days.map((/** @type {any} */ d) => d.date),
+    ['2026-03-15', '2026-03-16'],
+  );
+  assert.equal(
+    (await call('parent_a', 'GET', `/api/cloud/series?metric=x&start=2026-03-02&end=2026-03-01`))
+      .status,
+    400,
+  );
+  const tooMany = Array.from({ length: 7 }, (_, i) => `owner=${String(i).repeat(22)}`).join('&');
+  assert.equal(
+    (
+      await call(
+        'parent_a',
+        'GET',
+        `/api/cloud/series?metric=x&start=2026-03-01&end=2026-03-02&${tooMany}`,
+      )
+    ).status,
+    400,
+  );
+}
+
+// ---------------------------------------------------------------- access log
+
+await readRecords('parent_b', jordanForRiley, agent);
+{
+  const log = (await call('parent_a', 'GET', '/api/cloud/access-log')).body;
+  assert.ok(log.entries.length >= 3);
+  assert.ok(
+    log.entries.every((/** @type {any} */ e) => ['Riley', 'Morgan'].includes(e.viewer.name)),
+  );
+  const assistants = (await call('parent_a', 'GET', '/api/cloud/access-log?assistants_only=1')).body
+    .entries;
+  assert.equal(assistants.length, 1);
+  assert.equal(assistants[0].client.name, agent);
+  const rileyHandle = log.entries.find((/** @type {any} */ e) => e.viewer.name === 'Riley').viewer
+    .id;
+  const filtered = (
+    await call('parent_a', 'GET', `/api/cloud/access-log?viewer=${rileyHandle}&limit=1`)
+  ).body;
+  assert.equal(filtered.entries.length, 1);
+  assert.ok(filtered.next_before);
+  assert.equal(
+    (await call('parent_a', 'GET', '/api/cloud/access-log', undefined, agent)).status,
+    200,
+  );
+  assert.equal(
+    (await call('parent_b', 'GET', '/api/cloud/access-log')).body.entries.length,
+    0,
+    'own log only',
+  );
+}
+
+// ---------------------------------------------------------------- stop all, and no ids anywhere
+
+assert.equal((await call('parent_a', 'POST', '/api/cloud/shares/stop-all', {})).status, 400);
+shares = await call('parent_a', 'POST', '/api/cloud/shares/stop-all', { confirm: 'stop' });
+assert.equal(shares.body.shares.length, 0);
+assert.ok(shares.body.invites.every((/** @type {any} */ i) => i.status !== 'open'));
+assert.equal((await call('parent_b', 'GET', '/api/cloud/shared-with-me')).body.owners.length, 0);
+{
+  // Still family, so still a contact: the read answers, with nothing in it.
+  const after = await readRecords('parent_b', jordanForRiley);
+  assert.equal(after.status, 200);
+  assert.deepEqual(after.body.items, []);
+  // The stranger is no longer related at all: the handle names nobody for them.
+  assert.equal((await readRecords('stranger_g', strangerSees[0].person.id)).status, 404);
+}
+// A signed-in person with no Cloud account gets empty answers and nothing is created.
+assert.deepEqual((await call('nobody', 'GET', '/api/cloud/shares')).body.shares, []);
+assert.deepEqual(leaks, [], 'no account id in any response');
+
+console.log(
+  'sharing routes: names, handles, contacts, shares, invites, shared with me, reads, series and access log passed',
+);
