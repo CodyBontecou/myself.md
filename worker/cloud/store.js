@@ -94,11 +94,49 @@ const migrations = [
   `CREATE TABLE deleted_blobs(sha256 TEXT PRIMARY KEY, deleted INTEGER NOT NULL);`,
 ];
 
+/** Staging-only (COST_TRACE=1, docs/cloud/cost-per-user.md): counts the SQLite rows each request
+ * reads and writes, which Durable Objects bill, and logs one line per turn of the event loop for
+ * `wrangler tail`. Counts only; no values. @param {SqlStorage} sql @returns {SqlStorage} */
+function costTracedSql(sql) {
+  /** @type {{rowsRead:number,rowsWritten:number}[]} */
+  let cursors = [];
+  const flush = () => {
+    let read = 0;
+    let written = 0;
+    for (const cursor of cursors) {
+      read += cursor.rowsRead;
+      written += cursor.rowsWritten;
+    }
+    console.log(
+      JSON.stringify({
+        cost_trace: { statements: cursors.length, read, written, db_bytes: sql.databaseSize },
+      }),
+    );
+    cursors = [];
+  };
+  return new Proxy(sql, {
+    get(target, property) {
+      if (property === 'exec')
+        return (/** @type {string} */ query, /** @type {unknown[]} */ ...bindings) => {
+          const cursor = target.exec(query, ...bindings);
+          if (!cursors.length) setTimeout(flush, 0);
+          cursors.push(cursor);
+          return cursor;
+        };
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
 export class CloudStore extends DurableObject {
   /** @param {DurableObjectState} ctx @param {Env} env */
   constructor(ctx, env) {
     super(ctx, env);
-    this.sql = ctx.storage.sql;
+    this.sql =
+      /** @type {{COST_TRACE?:string}} */ (env).COST_TRACE === '1'
+        ? costTracedSql(ctx.storage.sql)
+        : ctx.storage.sql;
     /** @type {ownerIndex.ArtifactReader|undefined} */
     this.artifactReader = undefined;
     ctx.blockConcurrencyWhile(async () => this.migrate());

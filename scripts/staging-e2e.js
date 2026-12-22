@@ -31,7 +31,7 @@ function cookiesOf(response) {
 /** Sign in as the reviewer for one OAuth client; returns its access token.
  * @param {{origin:string,issuer:string,password:string}} target
  * @param {{client:string,redirect:string,scope:string}} client */
-async function signIn(target, client) {
+export async function signIn(target, client) {
   const verifier = b64url(randomBytes(32));
   const state = b64url(randomBytes(16));
   const authorize = new URL(`${target.issuer}/protocol/openid-connect/auth`);
