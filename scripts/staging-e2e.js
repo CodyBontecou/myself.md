@@ -1,8 +1,9 @@
 // End to end against the deployed staging Worker (docs/cloud/staging.md), over HTTPS, the way an app
 // and the web page use it: the fictional reviewer signs in through the real OAuth flow, Health.md
 // connects with a test purchase and uploads a synthetic day, the web reads Apps and storage, deletes
-// the app's data and disconnects it. Synthetic values only; the run leaves the account without
-// Health.md data. Timings per step go to stdout (measure-first); no values are printed.
+// that day and disconnects the connection. App sessions share the test account, so the check uses
+// and deletes only the reserved day 2000-01-01. Timings per step go to stdout (measure-first); no
+// values or credentials are printed.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 
@@ -154,7 +155,9 @@ export async function stagingEndToEnd(target) {
   assert.equal(connectResponse.status, 201, JSON.stringify(connected));
   const credential = String(connected.upload_credential);
 
-  const date = '2026-03-15';
+  // A date reserved for this check: the test account is shared with the app sessions, so the check
+  // deletes only this day, never an app's data.
+  const date = '2000-01-01';
   const bytes = new TextEncoder().encode(
     JSON.stringify({
       schema: 'healthmd.health_data',
@@ -239,9 +242,9 @@ export async function stagingEndToEnd(target) {
   assert.ok(connection, 'the new connection is listed');
   assert.equal(overview.value.manage_url, `${origin}/cloud/apps`);
 
-  const deleted = await timed('delete_app', () =>
+  const deleted = await timed('delete_day', () =>
     webCall('/api/cloud/delete', 'POST', {
-      selection: { type: 'app', app: 'health_md' },
+      selection: { type: 'dates', start_date: date, end_date: date },
       confirm: 'delete',
     }),
   );
@@ -249,9 +252,10 @@ export async function stagingEndToEnd(target) {
   assert.equal(deleted.value.status, 'completed');
   const job = await webCall(`/api/cloud/jobs/${deleted.value.job_id}`);
   assert.equal(job.value.job_id, deleted.value.job_id);
+  assert.ok(deleted.value.deleted_artifacts >= 1, 'the day was deleted');
   const after = await webCall('/api/cloud/apps');
   const healthAfter = after.value.apps.find((/** @type {any} */ app) => app.app === 'health_md');
-  assert.ok(!healthAfter || healthAfter.artifacts === 0, 'Health.md data is gone');
+  assert.notEqual(healthAfter?.first_date, date, 'the reserved day is gone');
 
   const disconnect = await timed('disconnect', () =>
     webCall(`/api/cloud/connections/${connected.connection_id}/disconnect`, 'POST'),
