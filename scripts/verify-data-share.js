@@ -13,7 +13,7 @@ import * as registryData from '../core/metric-registry-data.js';
 
 const vectorsUrl = new URL('../docs/cloud/vectors/cloud-sharing-v1.json', import.meta.url);
 // Pinned to health-md cloud @ 4e3ce8561 (PR #915 merged). Update both together.
-const vectorsSha256 = '01fcd7041ef046b7fb97ab3886d2a0c4d437c1ac5bb81bf09b7eb2687842ad26';
+const vectorsSha256 = '5ecaeff4da865a97082cf226d3cb9562c6dd771c1895477805c24a9393a5f40a';
 const text = await readFile(vectorsUrl, 'utf8');
 assert.equal(
   createHash('sha256').update(text).digest('hex'),

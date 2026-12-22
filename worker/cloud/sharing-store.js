@@ -584,19 +584,12 @@ export async function sharingCatalogChanged(store, owner) {
   const nowMs = Date.now();
   const rows = shareRows(host.sql);
   for (const row of rows) {
-    let next;
-    try {
-      next = materializeShare(row.intent, {
-        shareId: row.shareId,
-        owner,
-        revision: row.revision,
-        catalog,
-      });
-    } catch {
-      // Over the contract's metric limit: keep the previous, narrower share until the owner
-      // chooses again. Never widen past what was saved.
-      continue;
-    }
+    const next = materializeShare(row.intent, {
+      shareId: row.shareId,
+      owner,
+      revision: row.revision,
+      catalog,
+    });
     const same = JSON.stringify(next) === JSON.stringify(row.document);
     if (same) continue;
     const revision = row.revision + 1;

@@ -616,7 +616,7 @@ async function chunkItem(type, idField, id, bytes, position, maxBytes, mediaType
 // ---------------------------------------------------------------- insights
 
 /** Most record ids one insight may cite from one owner. */
-const maxCited = 2_000;
+const maxCited = 512;
 
 /**
  * Whether `viewer` may read every record in `recordIds` of this owner now: each must still exist

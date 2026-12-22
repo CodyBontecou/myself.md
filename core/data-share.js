@@ -34,6 +34,8 @@ const uploadApps = /** @type {ReadonlySet<UploadApp>} */ (
 /** @typedef {'common'|'lossless'} DetailLevel */
 const detailLevels = new Set(['common', 'lossless']);
 const maxIdentifiers = 512;
+/** A share's metric selection has no count limit: a share may name every metric. */
+const noLimit = Number.POSITIVE_INFINITY;
 const maxSourceIds = 128;
 /** Upload credentials stop working after this many microseconds without use (30 days). */
 const uploadTokenInactivityMicros = 30 * 86_400_000_000;
@@ -274,9 +276,7 @@ function idSelection(value, field) {
   if (object.type !== 'explicit') invalid('invalid selection');
   return {
     kind: 'explicit',
-    values: new Set(
-      identifiers(object[field], field === 'metric_ids' ? maxIdentifiers : maxSourceIds),
-    ),
+    values: new Set(identifiers(object[field], field === 'metric_ids' ? noLimit : maxSourceIds)),
   };
 }
 /** @param {unknown} value @returns {DateSelection} */
@@ -780,7 +780,7 @@ export function parseDeleteSelection(value) {
   }
   if (isObject(value) && value.type === 'metrics') {
     const object = exactObject(value, ['type', 'metric_ids']);
-    return { type: 'metrics', metricIds: new Set(identifiers(object.metric_ids)) };
+    return { type: 'metrics', metricIds: new Set(identifiers(object.metric_ids, noLimit)) };
   }
   return invalid('invalid delete selection');
 }

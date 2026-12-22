@@ -40,7 +40,6 @@ import { metricCategory, shareCategories } from './metric-registry.js';
  */
 
 /** Explicit grants are bounded by the contract (Agent Data v1 identifiers). */
-const maxMetricIds = 512;
 /** An open-ended "from" date: Agent Data v1 date selections always have an end. */
 const openEnd = '9999-12-31';
 const categoryIds = new Set(shareCategories.map((c) => c.id));
@@ -163,8 +162,6 @@ export function intentMetricIds(intent, catalog) {
 export function materializeShare(intent, { shareId, owner, revision, catalog }) {
   const metricIds = intentMetricIds(intent, catalog);
   if (metricIds !== null && metricIds.length === 0) return null;
-  if (metricIds !== null && metricIds.length > maxMetricIds)
-    invalid(`a share can name at most ${maxMetricIds} metrics; choose All or fewer categories`);
   const document = {
     schema: 'healthmd.data_share',
     schema_version: 1,
