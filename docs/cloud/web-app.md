@@ -13,7 +13,7 @@ The web app is part of the existing dashboard single-page app (`dashboard/cloud/
 | Path                 | Page                  | State       |
 | -------------------- | --------------------- | ----------- |
 | `/cloud`             | Me                    | Built       |
-| `/cloud/across`      | Across apps           | Placeholder |
+| `/cloud/across`      | Across apps           | Built       |
 | `/cloud/agents`      | Agents and insights   | Placeholder |
 | `/cloud/shared`      | Shared with me        | Built       |
 | `/cloud/compare`     | Compare               | Built       |
@@ -168,6 +168,16 @@ Rules the pages keep, whatever the source:
 - **Invite page, family invites:** shows the family and inviter; a child invite states who will be
   their guardian and needs the joiner to confirm it before "Join family" sends
   `{"confirm_role":"child"}`. 409 ("already in a family") is shown as the server sends it.
+- **Across apps:** two of your own daily measures (Compare, Against; the same one can't be on
+  both sides) over 30 days, 90 days or a year, from two `series` calls. The timeline draws each on
+  its own scale with gaps for missing days; "Each night/day" plots one dot per day that has both,
+  with a least-squares trend. "What your agent sees here" compares the days above the median of
+  one measure with the rest, computed in the page from your own numbers, and says it's a
+  pattern, not a diagnosis. Days missing from either app are left out, never zero. Fewer than 6
+  days with both and it says so instead. "Ask about this" opens Agents and insights. Not built:
+  the canvas's "Show the 90 records" (no record list route for the page yet) and "Phone use after
+  11 pm" (no such daily metric; screen time total stands in, and on the live source Whereday and
+  screentime.md have no daily metric yet, so only Health.md pairs show data).
 - **Who looked at my data:** `GET /api/cloud/access-log` (`viewer`, `assistants_only`,
   `before`, `limit=50`), newest first and grouped by day. Each read names the person or "their
   assistant", how they read it (on the web, through an MCP client, in an app, a scheduled task),

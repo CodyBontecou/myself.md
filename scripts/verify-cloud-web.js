@@ -406,6 +406,36 @@ async function verifyAccess(page, width) {
   await page.getByRole('heading', { name: 'Nobody has read anything' }).waitFor();
 }
 
+/** Across apps: two of your own measures over time, each day as a point, and the comparison.
+ * @param {import('playwright').Page} page @param {number} width */
+async function verifyAcross(page, width) {
+  await page.goto(`${origin}/cloud/across`);
+  await page.getByRole('heading', { level: 1, name: 'Across apps' }).waitFor();
+  await page.getByRole('img', { name: /^Sleep and screen time over 90 days/ }).waitFor();
+  await page.getByRole('img', { name: /^\d+ nights: sleep against screen time/ }).waitFor();
+  await page
+    .getByText(/^On the \d+ nights with more than .+ of screen time, your sleep averaged/)
+    .waitFor();
+  assert.ok((await overflow(page)) <= 0, `/cloud/across overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/across-${width}.png`, fullPage: true });
+  await page
+    .getByRole('combobox', { name: 'Against' })
+    .selectOption({ label: 'Steps (Health.md)' });
+  await page.getByRole('img', { name: /^Sleep and steps over 90 days/ }).waitFor();
+  await page.getByRole('combobox', { name: 'Range' }).selectOption({ label: 'Last 30 days' });
+  await page.getByRole('img', { name: /^Sleep and steps over 30 days/ }).waitFor();
+  // The measure picked on one side can't be picked on the other.
+  assert.equal(
+    (await page
+      .getByRole('combobox', { name: 'Compare' })
+      .locator('option', { hasText: 'Steps (Health.md)' })
+      .getAttribute('disabled')) !== null,
+    true,
+  );
+  await page.getByRole('link', { name: 'Ask about this' }).click();
+  await page.waitForURL(`${origin}/cloud/agents`);
+}
+
 /** Coming back from the card check: cancelled, or a session that wasn't paid.
  * @param {import('playwright').Page} page */
 async function verifyCardReturn(page) {
@@ -510,6 +540,7 @@ async function verifyWidth(browser, width) {
   await verifyFamily(page, width);
   await verifyCardReturn(page);
   await verifyAccess(page, width);
+  await verifyAcross(page, width);
   assert.deepEqual(problems, [], `no console errors at ${width}px`);
   await page.close();
 }
