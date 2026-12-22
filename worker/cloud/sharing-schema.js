@@ -1,11 +1,40 @@
 // Sharing tables inside CloudStore, owned by the sharing workstream. CloudStore calls
 // sharingSchema on start and uses the two lists for owner export and account deletion.
+// Health values never go in these tables: shares hold the owner's choices, the access log holds
+// who read which categories and how many records.
 
-/** @param {SqlStorage} _sql */
-export function sharingSchema(_sql) {}
+/** Minimal SqlStorage surface, so the same code runs on node:sqlite in checks.
+ * @typedef {{exec(query:string, ...bindings:Array<string|number|null>):{toArray():Array<Record<string, unknown>>}}} SqlLike */
 
-/** Tables included in the owner's "export everything". @type {readonly string[]} */
-export const sharingTablesForExport = [];
+/** Sharing migrations, applied in order. Append only: never edit a shipped step.
+ * @type {readonly string[]} */
+const migrations = [
+  `CREATE TABLE sharing_owner(account_id TEXT NOT NULL);
+   CREATE TABLE sharing_shares(
+     share_id TEXT PRIMARY KEY, audience_key TEXT NOT NULL UNIQUE, intent TEXT NOT NULL,
+     document TEXT, revision INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL);
+   CREATE TABLE sharing_access_log(
+     id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, viewer TEXT NOT NULL,
+     principal TEXT NOT NULL, client_kind TEXT NOT NULL, client_name TEXT NOT NULL,
+     operation TEXT NOT NULL, categories TEXT NOT NULL, first_date TEXT, last_date TEXT,
+     records INTEGER NOT NULL, artifacts INTEGER NOT NULL, share_ids TEXT NOT NULL);
+   CREATE INDEX sharing_access_log_at ON sharing_access_log(at);`,
+];
+
+/** @param {SqlLike} sql */
+export function sharingSchema(sql) {
+  sql.exec('CREATE TABLE IF NOT EXISTS sharing_schema_version(version INTEGER NOT NULL)');
+  const row = sql.exec('SELECT version FROM sharing_schema_version').toArray()[0];
+  if (!row) sql.exec('INSERT INTO sharing_schema_version VALUES(0)');
+  for (let version = row ? Number(row.version) : 0; version < migrations.length; version++) {
+    sql.exec(/** @type {string} */ (migrations[version]));
+    sql.exec('UPDATE sharing_schema_version SET version=?', version + 1);
+  }
+}
+
+/** Tables included in the owner's "export everything" (their shares and access log).
+ * @type {readonly string[]} */
+export const sharingTablesForExport = ['sharing_shares', 'sharing_access_log'];
 
 /** Tables emptied when the owner's data is deleted. @type {readonly string[]} */
-export const sharingTablesForDelete = [];
+export const sharingTablesForDelete = ['sharing_shares', 'sharing_access_log', 'sharing_owner'];

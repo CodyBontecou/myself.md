@@ -5,3 +5,11 @@ CREATE TABLE IF NOT EXISTS accounts(subject TEXT PRIMARY KEY, imported INTEGER N
 CREATE TABLE IF NOT EXISTS cloud_accounts(account_id TEXT PRIMARY KEY, subject TEXT NOT NULL UNIQUE, region TEXT NOT NULL CHECK (region IN ('us', 'eu')), created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS cloud_credentials(hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, connection_id TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS cloud_credentials_account ON cloud_credentials(account_id);
+-- myself.md Cloud sharing (worker/migrations/cloud-sharing.sql). No health data.
+CREATE TABLE IF NOT EXISTS families(family_id TEXT PRIMARY KEY, organizer TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS family_members(account_id TEXT PRIMARY KEY, family_id TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('organizer', 'member')), guardian TEXT, consent_age_reached INTEGER NOT NULL CHECK (consent_age_reached IN (0, 1)), joined INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS family_members_family ON family_members(family_id);
+CREATE TABLE IF NOT EXISTS family_invites(token_hash TEXT PRIMARY KEY, family_id TEXT NOT NULL, created_by TEXT NOT NULL, expires INTEGER NOT NULL, used_by TEXT, used INTEGER);
+CREATE TABLE IF NOT EXISTS guardian_consents(child TEXT NOT NULL, guardian TEXT NOT NULL, method TEXT NOT NULL, notice_version TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (child, at));
+CREATE TABLE IF NOT EXISTS share_edges(owner TEXT NOT NULL, audience_type TEXT NOT NULL CHECK (audience_type IN ('person', 'family')), audience_id TEXT NOT NULL, share_id TEXT NOT NULL, revision INTEGER NOT NULL, expires INTEGER, apps TEXT NOT NULL, PRIMARY KEY (owner, audience_type, audience_id));
+CREATE INDEX IF NOT EXISTS share_edges_audience ON share_edges(audience_type, audience_id);

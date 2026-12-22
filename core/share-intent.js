@@ -278,3 +278,90 @@ export function effectiveAccess(owner, shares, directory, catalog, now) {
   }
   return result;
 }
+
+/** An intent that selects nothing is "None": the share is removed. @param {ShareIntent} intent */
+export function intentSelectsNothing(intent) {
+  return (
+    intent.what.type === 'some' &&
+    intent.what.categories.length === 0 &&
+    intent.what.metricIds.length === 0 &&
+    intent.sensitive.length === 0
+  );
+}
+
+/** @param {string|null} from */
+const fromKey = (from) => from ?? '0000-00-00';
+
+/**
+ * Whether `next` shows nothing that `previous` did not, for the same audience. Only such a change
+ * counts as narrowing; anything else (including a new share) widens, which below the age of
+ * digital consent only the guardian may do.
+ * @param {ShareIntent|null} previous @param {ShareIntent} next
+ */
+export function intentNarrows(previous, next) {
+  if (previous === null) return false;
+  const sameAudience =
+    previous.audience.type === next.audience.type &&
+    (previous.audience.type === 'person'
+      ? next.audience.type === 'person' && previous.audience.account === next.audience.account
+      : next.audience.type === 'family' && previous.audience.familyId === next.audience.familyId);
+  if (!sameAudience) return false;
+  if (!next.sensitive.every((c) => previous.sensitive.includes(c))) return false;
+  if (fromKey(next.from) < fromKey(previous.from)) return false;
+  if (
+    previous.until !== null &&
+    (next.until === null || instant(next.until) > instant(previous.until))
+  )
+    return false;
+  if (next.detail === 'full' && previous.detail !== 'full') return false;
+  if (next.bulkDownload && !previous.bulkDownload) return false;
+  if (next.what.type === 'all') return previous.what.type === 'all';
+  if (previous.what.type === 'all')
+    // "All" never includes unclassified metrics, so naming one widens.
+    return next.what.metricIds.every((id) => metricCategory(id) !== null);
+  const before = previous.what;
+  return (
+    next.what.categories.every((c) => before.categories.includes(c)) &&
+    next.what.metricIds.every(
+      (id) =>
+        before.metricIds.includes(id) ||
+        (metricCategory(id) !== null &&
+          before.categories.includes(/** @type {ShareCategory} */ (metricCategory(id)))),
+    )
+  );
+}
+
+/** @typedef {import('./data-share.js').UploadApp} UploadApp */
+/**
+ * Which apps' data an intent can show, for each app's "what's shared" line.
+ * @param {ShareIntent} intent
+ * @returns {UploadApp[]}
+ */
+export function intentApps(intent) {
+  /** @type {Set<UploadApp>} */
+  const apps = new Set();
+  /** @param {ShareCategory|null} category */
+  const add = (category) => {
+    if (category === null) return;
+    apps.add(
+      category === 'places'
+        ? 'whereday'
+        : category === 'screen_time'
+          ? 'screentime_md'
+          : 'health_md',
+    );
+  };
+  if (intent.what.type === 'all') {
+    apps.add('health_md');
+    apps.add('screentime_md');
+  } else {
+    for (const category of intent.what.categories) add(category);
+    for (const id of intent.what.metricIds) {
+      const category = metricCategory(id);
+      if (category === null) apps.add('health_md');
+      else add(category);
+    }
+  }
+  for (const sensitive of intent.sensitive) add(categoryOfClass.get(sensitive) ?? null);
+  return sorted([...apps]);
+}
