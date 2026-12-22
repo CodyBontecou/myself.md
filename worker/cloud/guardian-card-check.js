@@ -72,7 +72,8 @@ async function stripe(env, method, path, form, idempotencyKey) {
   if (response.status === 404) throw new CardCheckRefused('Unknown card check.');
   if (!response.ok || body === null)
     throw new CardCheckUnavailable('The card check service failed. Try again.');
-  if (body.livemode !== false) throw new CardCheckUnavailable('Only test-mode card checks run.');
+  // Stripe marks live objects `livemode: true` (a Refund carries no such field at all).
+  if (body.livemode === true) throw new CardCheckUnavailable('Only test-mode card checks run.');
   return body;
 }
 
@@ -143,6 +144,7 @@ export async function completeCardCheck(env, db, sessionId, options) {
   if (!/^cs_test_[A-Za-z0-9_]{1,200}$/.test(sessionId))
     throw new CardCheckRefused('Unknown card check.');
   const session = await stripe(env, 'GET', `/checkout/sessions/${sessionId}`);
+  if (session.livemode !== false) throw new CardCheckUnavailable('Only test-mode card checks run.');
   const meta = session.metadata ?? {};
   if (meta.kind !== 'guardian_consent') throw new CardCheckRefused('Unknown card check.');
   const child = String(meta.child);
