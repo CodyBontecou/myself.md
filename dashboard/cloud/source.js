@@ -19,6 +19,7 @@
 /** GET /api/cloud/jobs/:id. @typedef {{job_id:string,status:'accepted'|'running'|'completed'|'failed',download_url?:string,notes?:DeleteNote[]}} CloudJob */
 /** POST /api/cloud/delete selection. @typedef {{type:'all'}|{type:'app',app:AppId,start_date?:string,end_date?:string}|{type:'dates',start_date:string,end_date:string}} DeleteSelection */
 /** @typedef {import('./synthetic-sharing.js').Shares} Shares */
+/** @typedef {import('./synthetic-family.js').FamilyState} FamilyState */
 /** @typedef {import('./synthetic-sharing.js').WireIntent} WireIntent */
 /** @typedef {{id:string,text:string,apps:AppId[],basis:string}} Insight */
 /**
@@ -43,12 +44,20 @@
  *   stopAllSharing:()=>Promise<Shares>,
  *   sharedWithMe:()=>Promise<{owners:import('./synthetic-sharing.js').Incoming[]}>,
  *   setHidden:(handle:string,hidden:boolean)=>Promise<void>,
- *   invitePreview:(token:string)=>Promise<import('./synthetic-sharing.js').InvitePreview>,
- *   acceptInvite:(token:string)=>Promise<{status:'accepted'}>,
+ *   invitePreview:(token:string)=>Promise<import('./synthetic-sharing.js').InvitePreview|import('./synthetic-family.js').FamilyInvitePreview>,
+ *   acceptInvite:(token:string,body:{confirm_role?:'child'})=>Promise<{status:'accepted'}>,
+ *   family:()=>Promise<FamilyState>,
+ *   createFamily:(name:string)=>Promise<FamilyState>,
+ *   createFamilyInvite:(input:import('./synthetic-family.js').FamilyInviteInput)=>Promise<FamilyState&{invite:{invite_id:string,link:string,expires:string}}>,
+ *   withdrawFamilyInvite:(inviteId:string)=>Promise<FamilyState>,
+ *   leaveFamily:()=>Promise<FamilyState>,
+ *   removeMember:(handle:string)=>Promise<FamilyState>,
+ *   recordConsent:(input:{child:string,method:string,notice_version:string})=>Promise<FamilyState>,
  *   insights:(input:{limit:number})=>Promise<Insight[]>,
  * }} CloudSource
  */
 
+import { createSyntheticFamily } from './synthetic-family.js';
 import { createSyntheticSharing, sharesWithViewer } from './synthetic-sharing.js';
 
 /** Daily numeric metrics the pages chart. Health.md ids come from the metric registry; the Whereday
@@ -242,6 +251,8 @@ export function createSyntheticSource(options = {}) {
     jobs.set(job.job_id, job);
     return { ...job };
   };
+  const sharing = createSyntheticSharing({ now });
+  const familyRoutes = createSyntheticFamily({ now });
   return {
     synthetic: true,
     today,
@@ -319,7 +330,14 @@ export function createSyntheticSource(options = {}) {
       job.status = 'completed';
       return { ...job };
     },
-    ...createSyntheticSharing({ now }),
+    ...sharing,
+    ...familyRoutes,
+    invitePreview: async (token) =>
+      familyRoutes.familyInvitePreview(token) ?? sharing.invitePreview(token),
+    acceptInvite: async (token, body) =>
+      familyRoutes.familyInvitePreview(token)
+        ? familyRoutes.acceptFamilyInvite(token, body)
+        : sharing.acceptInvite(token),
     insights: async ({ limit }) =>
       [
         {

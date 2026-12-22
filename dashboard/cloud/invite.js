@@ -3,24 +3,98 @@ import { primaryClass } from './dialog.js';
 import { Avatar, CloudLink, navigate, setFlash, shortDay } from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
-/** @typedef {import('./synthetic-sharing.js').InvitePreview} InvitePreview */
+/** @typedef {import('./synthetic-sharing.js').InvitePreview} SharePreview */
+/** @typedef {import('./synthetic-family.js').FamilyInvitePreview} FamilyPreview */
 
-/** Accept a share invite. The token is in the URL fragment, so it never reaches server logs.
- * @param {{source:CloudSource}} props */
+/** @param {{preview:SharePreview}} props */
+function ShareInvite({ preview }) {
+  const name = preview.from.name ?? 'Someone';
+  const on = preview.labels.filter((c) => preview.categories[c.id] !== 'off');
+  return (
+    <>
+      <div className="flex items-center gap-3">
+        <Avatar initial={preview.from.initial} size="md" />
+        <h1 id="invite" className="m-0 text-[22px] font-semibold">
+          {name} wants to share with you
+        </h1>
+      </div>
+      <p className="m-0 text-[#bcbcbc]">
+        If you accept, you’ll see {name}’s{' '}
+        {on.map((c) => c.label.toLowerCase()).join(', ') || 'data'}, and so will the AI assistants
+        you connect. {name} can stop sharing at any time. The invite works once and expires{' '}
+        {shortDay(preview.expires)}.
+      </p>
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+        {preview.labels.map((category) => (
+          <li
+            key={category.id}
+            className="flex justify-between gap-3 border-b border-border pb-1.5 last:border-0"
+          >
+            <span>{category.label}</span>
+            <span className={preview.categories[category.id] === 'off' ? 'text-[#8a8a8a]' : ''}>
+              {preview.categories[category.id] === 'off' ? 'Not shared' : 'Shared'}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** @param {{preview:FamilyPreview,confirmed:boolean,onConfirm:(value:boolean)=>void}} props */
+function FamilyJoin({ preview, confirmed, onConfirm }) {
+  const name = preview.from.name ?? 'Someone';
+  const guardian = preview.guardian?.name ?? name;
+  return (
+    <>
+      <div className="flex items-center gap-3">
+        <Avatar initial={preview.from.initial} size="md" />
+        <h1 id="invite" className="m-0 text-[22px] font-semibold">
+          Join the {preview.family.name}
+        </h1>
+      </div>
+      <p className="m-0 text-[#bcbcbc]">
+        {name} invited you
+        {preview.role === 'child' ? ' as a child.' : ' as a member.'} Joining a family shares
+        nothing by itself: you start private and pick what to share with them.
+      </p>
+      {preview.role === 'child' && (
+        <div className="flex flex-col gap-2 rounded-lg border border-[#5a4526] bg-[#1c160d] p-3 text-[#f0d3a8]">
+          <p className="m-0">
+            {guardian} will be your guardian. Until you reach the age of digital consent, {guardian}{' '}
+            decides what your devices upload and who in the family sees it, and only this family can
+            share with you. After that, you manage it yourself.
+          </p>
+          <label className="flex min-h-10 items-center gap-2.5 text-[#ededed]">
+            <input
+              type="checkbox"
+              className="size-4 accent-[#f0b36a]"
+              checked={confirmed}
+              onChange={(event) => onConfirm(event.target.checked)}
+            />
+            I understand {guardian} will be my guardian
+          </label>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Accept a share or family invite. The token is in the URL fragment, so it never reaches server
+ * logs. @param {{source:CloudSource}} props */
 export function InvitePage({ source }) {
   const [token, setToken] = useState(() => decodeURIComponent(location.hash.slice(1)));
-  const [preview, setPreview] = useState(/** @type {InvitePreview|null} */ (null));
-  const [categories, setCategories] = useState(
-    /** @type {import('./source.js').Shares['categories']} */ ([]),
-  );
+  const [preview, setPreview] = useState(/** @type {SharePreview|FamilyPreview|null} */ (null));
   const [error, setError] = useState(token ? '' : 'This link is missing its invite code.');
   const [accepting, setAccepting] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   useEffect(() => {
     // A second invite link opened in the same tab changes only the fragment.
     const onHash = () => {
       const next = decodeURIComponent(location.hash.slice(1));
       setPreview(null);
       setAccepting(false);
+      setConfirmed(false);
       setError(next ? '' : 'This link is missing its invite code.');
       setToken(next);
     };
@@ -30,11 +104,10 @@ export function InvitePage({ source }) {
   useEffect(() => {
     if (!token) return undefined;
     let active = true;
-    Promise.all([source.invitePreview(token), source.shares()])
-      .then(([result, shares]) => {
-        if (!active) return undefined;
-        setPreview(result);
-        setCategories(shares.categories);
+    source
+      .invitePreview(token)
+      .then((result) => {
+        if (active) setPreview(result);
         return undefined;
       })
       .catch((reason) => {
@@ -49,16 +122,22 @@ export function InvitePage({ source }) {
       active = false;
     };
   }, [source, token]);
-  const name = preview?.from.name ?? 'Someone';
-  const on = preview ? categories.filter((c) => preview.categories[c.id] !== 'off') : [];
+  const child = preview?.kind === 'family' && preview.role === 'child';
   const accept = async () => {
+    if (!preview) return;
     setAccepting(true);
+    setError('');
     try {
-      await source.acceptInvite(token);
-      setFlash(`${name} now shares ${on.map((c) => c.label.toLowerCase()).join(', ')} with you.`);
-      navigate(
-        preview ? `/cloud/shared?person=${encodeURIComponent(preview.from.id)}` : '/cloud/shared',
-      );
+      await source.acceptInvite(token, child ? { confirm_role: 'child' } : {});
+      const name = preview.from.name ?? 'Someone';
+      if (preview.kind === 'family') {
+        setFlash(`You joined the ${preview.family.name}. You share nothing until you choose to.`);
+        navigate('/cloud/family');
+      } else {
+        const on = preview.labels.filter((c) => preview.categories[c.id] !== 'off');
+        setFlash(`${name} now shares ${on.map((c) => c.label.toLowerCase()).join(', ')} with you.`);
+        navigate(`/cloud/shared?person=${encodeURIComponent(preview.from.id)}`);
+      }
     } catch (reason) {
       setAccepting(false);
       setError(
@@ -74,7 +153,7 @@ export function InvitePage({ source }) {
       {!preview ? (
         <>
           <h1 id="invite" className="m-0 text-[22px] font-semibold">
-            Share invite
+            Invite
           </h1>
           <p
             role={error ? 'alert' : 'status'}
@@ -82,35 +161,15 @@ export function InvitePage({ source }) {
           >
             {error || 'Opening the invite…'}
           </p>
-          {error && <CloudLink href="/cloud/shared">Shared with me</CloudLink>}
+          {error && <CloudLink href="/cloud">Back to myself.md</CloudLink>}
         </>
       ) : (
         <>
-          <div className="flex items-center gap-3">
-            <Avatar initial={preview.from.initial} size="md" />
-            <h1 id="invite" className="m-0 text-[22px] font-semibold">
-              {name} wants to share with you
-            </h1>
-          </div>
-          <p className="m-0 text-[#bcbcbc]">
-            If you accept, you’ll see {name}’s{' '}
-            {on.map((c) => c.label.toLowerCase()).join(', ') || 'data'}, and so will the AI
-            assistants you connect. {name} can stop sharing at any time. The invite works once and
-            expires {shortDay(preview.expires)}.
-          </p>
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {categories.map((category) => (
-              <li
-                key={category.id}
-                className="flex justify-between gap-3 border-b border-border pb-1.5 last:border-0"
-              >
-                <span>{category.label}</span>
-                <span className={preview.categories[category.id] === 'off' ? 'text-[#8a8a8a]' : ''}>
-                  {preview.categories[category.id] === 'off' ? 'Not shared' : 'Shared'}
-                </span>
-              </li>
-            ))}
-          </ul>
+          {preview.kind === 'family' ? (
+            <FamilyJoin preview={preview} confirmed={confirmed} onConfirm={setConfirmed} />
+          ) : (
+            <ShareInvite preview={preview} />
+          )}
           {error && (
             <p role="alert" className="m-0 text-[#f08484]">
               {error}
@@ -120,11 +179,11 @@ export function InvitePage({ source }) {
             <CloudLink href="/cloud">Not now</CloudLink>
             <button
               type="button"
-              disabled={accepting || Boolean(error)}
+              disabled={accepting || (child && !confirmed)}
               className={primaryClass}
               onClick={() => void accept()}
             >
-              {accepting ? 'Accepting…' : 'Accept'}
+              {accepting ? 'Joining…' : preview.kind === 'family' ? 'Join family' : 'Accept'}
             </button>
           </div>
         </>

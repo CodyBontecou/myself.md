@@ -25,7 +25,7 @@ import {
 /** GET /api/cloud/shares. @typedef {{shares:Share[],invites:ShareInvite[],effective:{person:Person,categories:Grid,share_ids:string[]}[],categories:{id:ShareCategory,label:string,sensitive:SensitiveClass|null}[]}} Shares */
 /** GET /api/cloud/contacts. @typedef {{people:(Person&{family:boolean,sharing:'none'|'you_share'|'shares_with_you'|'both'})[]}} Contacts */
 /** GET /api/cloud/shared-with-me entry. @typedef {{person:Person,categories:Grid,expires:string|null,via:('family'|'person')[],hidden:boolean}} Incoming */
-/** GET /api/cloud/invites/:token. @typedef {{kind:'share',from:Person,categories:Grid,expires:string}} InvitePreview */
+/** GET /api/cloud/invites/:token for a share invite. @typedef {{kind:'share',from:Person,categories:Grid,labels:Shares['categories'],expires:string}} InvitePreview */
 /** PUT /api/cloud/shares audience. @typedef {{type:'person',person:string}|{type:'family'}} AudienceChoice */
 
 const owner = 'acct_jordan';
@@ -298,6 +298,7 @@ export function createSyntheticSharing({ now }) {
         kind: 'share',
         from: personOf(morgan),
         categories: grid({ activity: 'all', sleep: 'all' }),
+        labels: list().categories,
         expires: new Date(now + 5 * 86400000).toISOString(),
       };
     },
