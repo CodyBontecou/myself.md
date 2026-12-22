@@ -48,6 +48,9 @@
     "packages/support-chat/support-native.js",
     "packages/support-chat/support-web.js",
     "launch-video/index.js",
-    "launch-video/render.js"
+    "launch-video/render.js",
+    "worker/cloud/accounts.js",
+    "worker/cloud/sharing.js",
+    "worker/cloud/sharing-schema.js"
   ]
 }

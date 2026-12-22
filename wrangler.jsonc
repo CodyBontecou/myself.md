@@ -31,6 +31,16 @@
       "binding": "EXPORTS",
       "bucket_name": "myself-md-exports",
     },
+    // myself.md Cloud artifacts, encrypted per account (docs/cloud/app-api.md).
+    {
+      "binding": "CLOUD_US",
+      "bucket_name": "myself-md-cloud",
+    },
+    {
+      "binding": "CLOUD_EU",
+      "bucket_name": "myself-md-cloud-eu",
+      "jurisdiction": "eu",
+    },
   ],
   "ratelimits": [
     {
@@ -73,6 +83,10 @@
         "name": "PURCHASES",
         "class_name": "MyselfPurchase",
       },
+      {
+        "name": "CLOUD_STORES",
+        "class_name": "CloudStore",
+      },
     ],
   },
   "migrations": [
@@ -87,6 +101,10 @@
     {
       "tag": "v3-delete-legacy-storage",
       "deleted_classes": ["Account", "Purchase"],
+    },
+    {
+      "tag": "v4-cloud-store",
+      "new_sqlite_classes": ["CloudStore"],
     },
   ],
   "vars": {
@@ -112,6 +130,7 @@
       "WHOOP_CLIENT_ID",
       "WHOOP_CLIENT_SECRET",
       "CLOUD_ENCRYPTION_KEY",
+      "CLOUD_MASTER_KEY",
       "IMPORT_SECRET",
       "IDENTITY_SECRET",
       "GOOGLE_AUTH_CLIENT_ID",
