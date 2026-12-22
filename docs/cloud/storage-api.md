@@ -173,10 +173,22 @@ for fresh links. A tampered or expired link gives `403`, and an expired export g
 includes its `manifest.json`. MCP: `export_cloud_data` starts it, and `get_cloud_job` polls it and
 returns the links.
 
-## Account deletion — design
+## `POST /api/cloud/account/delete` — Built
 
-Person only, `POST /api/cloud/account/delete` with `{"confirm":"delete my account"}`. Destroys
-the account's data key first (all stored objects become unreadable at once), deletes the
-Durable Object's storage, the directory rows (account, credentials, purchases bindings, share
-edges) and then the R2 objects under `acct/<account_id>/`. Purchases become bindable again. MCP:
-handoff.
+Person only (the dashboard client), with `{"confirm":"delete my account"}`. It deletes the whole
+myself.md account through the same deletion as `DELETE /api/account`, and returns `202` with
+that deletion status (`state`, `statusUrl`, `error`). Agents get `403 handoff_required` with
+`manage_url`, and MCP uses the existing `get_account_deletion` handoff. A wrong `confirm` gives `400`.
+
+The Cloud part of that deletion (`deleteCloudAccount`, `worker/cloud/accounts.js`):
+
+1. The person's store deletes its SQLite storage at once, including the wrapped data key. From
+   that moment every stored object is unreadable. An export still uploading is aborted.
+2. The directory rows go: account, upload credentials (the apps' next upload gets `signed_out`),
+   profile name and purchase bindings (so the app purchases can be bound to a new account).
+3. The store's alarm removes every R2 object under `acct/<account>/` (artifacts and exports)
+   in the account's region, then empties itself.
+
+Repeating it is safe. Signing in again starts a new, empty account with a new id. Sharing rows
+(shares, family membership, consents) are removed by sharing's own step, in coordination with
+the sharing session.

@@ -13,6 +13,7 @@ import { createServer } from 'node:http';
 import { Buffer } from 'node:buffer';
 import { createApplication } from '../server/application.js';
 import { registerCloudAppTools } from './cloud/storage.js';
+import { deleteCloudAccount } from './cloud/accounts.js';
 import { registerCloudSharingTools } from './cloud/sharing-mcp.js';
 import { BillingStore } from '../server/billing-store.js';
 import { CloudStore } from '../server/cloud-store.js';
@@ -394,6 +395,8 @@ export class Account extends DurableObject {
       this.ctx.storage.kv.put('deletionReceiptExpires', receiptExpires);
       await registerTicket(this.env, String(receipt), subject, null, receiptExpires);
       await createAnalytics(this.env).erase(subject);
+      // Cloud data (keys, store, R2) before the login that could reach it.
+      await deleteCloudAccount(this.env, subject, Date.now());
       await deleteIdentity(this.env, subject);
       const purchases = this.db
         .prepare('SELECT store,id FROM billing_purchases WHERE subject=?')

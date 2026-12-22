@@ -121,3 +121,25 @@ export async function existingAccount(env, subject) {
     .first();
   return row ? { accountId: String(row.account_id), region: asRegion(row.region) } : null;
 }
+
+/** Remove a person's myself.md Cloud account (docs/cloud/storage-api.md, Account deletion).
+ * The store goes first: its SQLite and wrapped data key are deleted at once, so every stored
+ * object is unreadable, and its alarm then removes the R2 objects. The directory rows follow, so
+ * upload credentials stop routing and the app purchases can be bound to another account. Safe
+ * to repeat after a partial failure. Returns whether there was an account.
+ * @param {Env} env @param {string} subject @param {number} now */
+export async function deleteCloudAccount(env, subject, now) {
+  const account = await existingAccount(env, subject);
+  if (!account) return false;
+  const store = /** @type {{destroyAccount:(a:string,r:Region,n:number)=>Promise<unknown>}} */ (
+    /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
+  );
+  await store.destroyAccount(account.accountId, account.region, now);
+  const db = env.DIRECTORY.withSession('first-primary');
+  await db.batch(
+    ['cloud_credentials', 'cloud_purchases', 'cloud_profiles', 'cloud_accounts'].map((table) =>
+      db.prepare(`DELETE FROM ${table} WHERE account_id=?`).bind(account.accountId),
+    ),
+  );
+  return true;
+}
