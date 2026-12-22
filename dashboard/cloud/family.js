@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Confirm, buttonClass, primaryClass } from './dialog.js';
-import { CloudLink, PageHeader, Panel, PrimaryLink, shortDay, takeFlash } from './ui.js';
+import { CloudLink, PageHeader, Panel, PrimaryLink, navigate, shortDay, takeFlash } from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./synthetic-family.js').FamilyState} FamilyState */
@@ -26,6 +26,21 @@ const fieldClass =
 
 /** @param {Member} member */
 const nameOf = (member) => member.name ?? 'Someone';
+
+/** A route error's HTTP status, when the source gives one. @param {unknown} reason */
+const statusOf = (reason) =>
+  reason instanceof Error && 'status' in reason ? Number(reason.status) : 0;
+
+/** Sends the guardian to the card check: Stripe's hosted page, or a page of this app.
+ * @param {CloudSource} source @param {string} child */
+async function goToCardCheck(source, child) {
+  const { card_check: check } = await source.startCardCheck(child);
+  if (check.url.startsWith('/')) navigate(check.url);
+  else location.assign(check.url);
+}
+
+/** The card check's result when Stripe sends the guardian back (`?card_check=&child=`).
+ * @typedef {{kind:'verified'|'cancelled'}|{kind:'refused'|'retry',child:string}} CardReturn */
 
 /** @param {{source:CloudSource,state:FamilyState,onState:(state:FamilyState)=>void}} props */
 function InviteSomeone({ source, state, onState }) {
@@ -183,21 +198,57 @@ export function FamilyPage({ source }) {
     ),
   );
   const [agreed, setAgreed] = useState(false);
+  const [cardReturn, setCardReturn] = useState(/** @type {CardReturn|null} */ (null));
+  // The card check returns to this path with a query, which doesn't change the route.
+  const [search, setSearch] = useState(location.search);
+  useEffect(() => {
+    const follow = () => setSearch(location.search);
+    window.addEventListener('popstate', follow);
+    return () => window.removeEventListener('popstate', follow);
+  }, []);
   useEffect(() => {
     let active = true;
-    source
-      .family()
-      .then((result) => {
-        if (active) setState(result);
-        return undefined;
-      })
-      .catch(() => {
-        if (active) setError('Your family could not be loaded. Reload the page to try again.');
-      });
+    const params = new URLSearchParams(search);
+    const session = params.get('card_check');
+    const child = params.get('child') ?? '';
+    const load = async () => {
+      if (session === 'cancelled') {
+        history.replaceState(null, '', '/cloud/family');
+        if (active) setCardReturn({ kind: 'cancelled' });
+      } else if (session) {
+        // Always complete on return: it is idempotent, and the webhook may have finished it.
+        try {
+          const done = await source.completeCardCheck(session);
+          history.replaceState(null, '', '/cloud/family');
+          if (active) {
+            setCardReturn({ kind: 'verified' });
+            setState(done);
+          }
+          return;
+        } catch (reason) {
+          // 503: nothing was recorded; keep the query so a reload retries.
+          if (statusOf(reason) !== 503) history.replaceState(null, '', '/cloud/family');
+          if (active)
+            setCardReturn({ kind: statusOf(reason) === 503 ? 'retry' : 'refused', child });
+        }
+      }
+      const result = await source.family();
+      if (active) setState(result);
+    };
+    load().catch(() => {
+      if (active) setError('Your family could not be loaded. Reload the page to try again.');
+    });
     return () => {
       active = false;
     };
-  }, [source]);
+  }, [source, search]);
+  const tryCardCheck = async (/** @type {string} */ child) => {
+    try {
+      await goToCardCheck(source, child);
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : 'The card check could not start.');
+    }
+  };
   const start = async () => {
     try {
       setState(await source.createFamily(name));
@@ -222,10 +273,45 @@ export function FamilyPage({ source }) {
       </>
     );
   const family = state.family;
-  const noticeLine = notice && (
-    <p role="status" className="m-0 rounded-lg border border-border bg-card px-3.5 py-2.5">
-      {notice}
-    </p>
+  const noticeLine = (
+    <>
+      {notice && (
+        <p role="status" className="m-0 rounded-lg border border-border bg-card px-3.5 py-2.5">
+          {notice}
+        </p>
+      )}
+      {cardReturn?.kind === 'verified' && (
+        <p role="status" className="m-0 rounded-lg border border-border bg-card px-3.5 py-2.5">
+          Verified. The 0.50 charge was refunded.
+        </p>
+      )}
+      {cardReturn?.kind === 'cancelled' && (
+        <p role="status" className="m-0 rounded-lg border border-border bg-card px-3.5 py-2.5">
+          You cancelled the card check, so nothing was charged. Your consent still waits for it.
+        </p>
+      )}
+      {(cardReturn?.kind === 'refused' || cardReturn?.kind === 'retry') && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-[#5a2a2a] bg-card px-3.5 py-2.5"
+        >
+          <span className="text-[#f08484]">
+            {cardReturn.kind === 'refused'
+              ? 'The card check didn’t go through, so nothing was verified.'
+              : 'The card check couldn’t be finished just now. Nothing was recorded, so it’s safe to try again.'}
+          </span>
+          <button
+            type="button"
+            className={buttonClass}
+            onClick={() =>
+              cardReturn.kind === 'retry' ? location.reload() : void tryCardCheck(cardReturn.child)
+            }
+          >
+            Try again
+          </button>
+        </div>
+      )}
+    </>
   );
   const plan = (
     <Panel id="plan" title="Family plan">
@@ -401,6 +487,22 @@ export function FamilyPage({ source }) {
                           {verified?.method ? ` · ${verified.method.replaceAll('_', ' ')}` : ''}
                           {verified ? ` · notice version ${verified.notice_version}` : ''}
                         </span>
+                      ) : latest?.status === 'pending' &&
+                        ward.guardian_consent?.verification === 'card_check' ? (
+                        <>
+                          <span className="text-xs text-[#f0b36a]">
+                            Requested {shortDay(latest.requested)}. Waiting for your card check.
+                            Until then, {purpose.without}.
+                          </span>
+                          <button
+                            type="button"
+                            className={buttonClass}
+                            onClick={() => void tryCardCheck(ward.id)}
+                          >
+                            Finish with a card check
+                            <span className="sr-only"> for {purpose.title.toLowerCase()}</span>
+                          </button>
+                        </>
                       ) : latest?.status === 'pending' ? (
                         <span className="text-xs text-[#f0b36a]">
                           Requested {shortDay(latest.requested)}. Verification isn’t available yet,
@@ -481,20 +583,26 @@ export function FamilyPage({ source }) {
         <Confirm
           title={`Consent to ${dialog.purpose === 'collection' ? 'storing' : 'sharing'} ${nameOf(dialog.member)}’s data`}
           description="[PARENTAL CONSENT NOTICE]"
-          confirmLabel="Continue to verification"
+          confirmLabel={
+            dialog.member.guardian_consent?.verification === 'card_check'
+              ? 'Continue to card check'
+              : 'Continue to verification'
+          }
           ready={agreed}
           onClose={() => setDialog(null)}
           onConfirm={async () => {
-            setState(
-              await source.requestConsent({
-                child: dialog.member.id,
-                purpose: dialog.purpose,
-                notice_version: noticeVersion,
-              }),
-            );
-            setNotice(
-              'Your consent request is saved. It counts once you complete a verification, which isn’t available yet.',
-            );
+            const result = await source.requestConsent({
+              child: dialog.member.id,
+              purpose: dialog.purpose,
+              notice_version: noticeVersion,
+            });
+            setState(result);
+            if (result.consent.verification === 'card_check')
+              await goToCardCheck(source, dialog.member.id);
+            else
+              setNotice(
+                'Your consent request is saved. It counts once you complete a verification, which isn’t available yet.',
+              );
           }}
         >
           <label className="flex min-h-10 items-center gap-2.5">
@@ -506,6 +614,12 @@ export function FamilyPage({ source }) {
             />
             I’m {nameOf(dialog.member)}’s parent or legal guardian and I’ve read this notice
           </label>
+          {dialog.member.guardian_consent?.verification === 'card_check' && (
+            <p className="m-0 text-[#bcbcbc]">
+              Next, a card check confirms you’re an adult: a 0.50 charge that is refunded right
+              away. Stripe handles your card on its own page; we never see or keep card details.
+            </p>
+          )}
         </Confirm>
       )}
     </>

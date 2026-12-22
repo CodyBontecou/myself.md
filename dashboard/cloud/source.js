@@ -52,7 +52,9 @@
  *   withdrawFamilyInvite:(inviteId:string)=>Promise<FamilyState>,
  *   leaveFamily:()=>Promise<FamilyState>,
  *   removeMember:(handle:string)=>Promise<FamilyState>,
- *   requestConsent:(input:{child:string,purpose:import('./synthetic-family.js').ConsentPurpose,notice_version:string})=>Promise<FamilyState&{consent:{consent_id:string,status:'pending',verification:'unavailable'}}>,
+ *   requestConsent:(input:{child:string,purpose:import('./synthetic-family.js').ConsentPurpose,notice_version:string})=>Promise<FamilyState&{consent:{consent_id:string,status:'pending',verification:'card_check'|'unavailable'}}>,
+ *   startCardCheck:(child:string)=>Promise<import('./synthetic-family.js').CardCheckStart>,
+ *   completeCardCheck:(sessionId:string)=>Promise<FamilyState&import('./synthetic-family.js').CardCheckDone>,
  *   insights:(input:{limit:number})=>Promise<Insight[]>,
  * }} CloudSource
  */
