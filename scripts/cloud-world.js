@@ -120,6 +120,15 @@ export const env = {
         const db = new DatabaseSync(':memory:');
         /** @type {number|null} */
         let alarm = null;
+        /** @type {Map<string, unknown>} */
+        const kvValues = new Map();
+        const kv = {
+          get: (/** @type {string} */ key) => kvValues.get(key),
+          put: (/** @type {string} */ key, /** @type {unknown} */ value) => {
+            kvValues.set(key, value);
+          },
+          delete: (/** @type {string} */ key) => kvValues.delete(key),
+        };
         store = new CloudStore(
           /** @type {any} */ ({
             storage: {
@@ -133,16 +142,8 @@ export const env = {
                 alarm = null;
               },
               // Account deletion (ingest): a key-value side and dropping everything.
-              kv: (() => {
-                const values = new Map();
-                return {
-                  get: (/** @type {string} */ key) => values.get(key),
-                  put: (/** @type {string} */ key, /** @type {unknown} */ value) => {
-                    values.set(key, value);
-                  },
-                  delete: (/** @type {string} */ key) => values.delete(key),
-                };
-              })(),
+              kv,
+              // Like Durable Object storage: deleteAll drops the SQLite tables and the kv side.
               deleteAll: async () => {
                 for (const { name: table } of /** @type {Array<{name:string}>} */ (
                   db
@@ -152,6 +153,7 @@ export const env = {
                     .all()
                 ))
                   db.exec(`DROP TABLE IF EXISTS "${table}"`);
+                kvValues.clear();
               },
               /** @template T @param {() => T} action */
               transactionSync(action) {
