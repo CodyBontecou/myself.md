@@ -7,7 +7,9 @@ import * as share from '../core/data-share.js';
 import { metricCategory, recordSensitivity, shareCategories } from '../core/metric-registry.js';
 import {
   effectiveAccess,
+  intentApps,
   intentMetricIds,
+  intentNarrows,
   materializeShare,
   parseShareIntent,
   shareGridRow,
@@ -208,4 +210,63 @@ for (let mask = 0; mask < 1 << plain.length; mask += 3)
       }
       checked += 1;
     }
+// Narrowing (what a child below the age of consent may do alone): only ever shows less.
+{
+  const base = intent({
+    what: /** @type {any} */ ({ type: 'some', categories: ['sleep', 'activity'], metricIds: [] }),
+    from: '2026-01-01',
+    until: '2027-01-01T00:00:00Z',
+  });
+  /** @param {Record<string, unknown>} change */
+  const narrows = (change) =>
+    intentNarrows(base, intent({ what: base.what, from: base.from, until: base.until, ...change }));
+  assert.equal(intentNarrows(null, base), false, 'a new share widens');
+  assert.equal(narrows({}), true, 'unchanged');
+  assert.equal(narrows({ what: { type: 'some', categories: ['sleep'], metricIds: [] } }), true);
+  assert.equal(narrows({ what: { type: 'some', categories: ['heart'], metricIds: [] } }), false);
+  assert.equal(narrows({ what: { type: 'all' } }), false);
+  assert.equal(narrows({ from: '2026-06-01' }), true, 'later from');
+  assert.equal(narrows({ from: null }), false, 'all history');
+  assert.equal(narrows({ until: '2026-06-01T00:00:00Z' }), true, 'earlier end');
+  assert.equal(narrows({ until: null }), false, 'no end');
+  assert.equal(narrows({ detail: 'full' }), false);
+  assert.equal(narrows({ sensitive: ['location'] }), false);
+  assert.equal(narrows({ audience: { type: 'person', account: 'teen_c' } }), false, 'other person');
+  const all = intent({});
+  assert.equal(
+    intentNarrows(
+      all,
+      intent({ what: /** @type {any} */ ({ type: 'some', categories: ['sleep'], metricIds: [] }) }),
+    ),
+    true,
+  );
+  assert.equal(
+    intentNarrows(
+      all,
+      intent({
+        what: /** @type {any} */ ({
+          type: 'some',
+          categories: [],
+          metricIds: ['provider:whoop#/recovery/score'],
+        }),
+      }),
+    ),
+    false,
+    'All never included unclassified metrics',
+  );
+  assert.deepEqual(intentApps(all), ['health_md', 'screentime_md']);
+  assert.deepEqual(intentApps(intent({ sensitive: ['location'] })), [
+    'health_md',
+    'screentime_md',
+    'whereday',
+  ]);
+  assert.deepEqual(
+    intentApps(
+      intent({
+        what: /** @type {any} */ ({ type: 'some', categories: ['screen_time'], metricIds: [] }),
+      }),
+    ),
+    ['screentime_md'],
+  );
+}
 console.log(`share intent: fixed cases and ${checked} intent shapes passed`);

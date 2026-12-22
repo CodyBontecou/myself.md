@@ -135,32 +135,65 @@ Notes for ingest:
   stay in the store for history and the owner's own export. They are never readable through the
   Read API, not even with bulk download.
 
-## Sharing-owned state
+## Sharing-owned state (built)
 
-In the owner's Durable Object (same SQLite, tables prefixed `sharing_`; sharing owns their
-migrations and their rows in account export/deletion lists):
+The owner store is `CloudStore` (`worker/cloud/store.js`, ingest-owned), one per account id,
+EU accounts in the EU jurisdiction. Sharing's tables live in the same SQLite, created by
+`sharingSchema` (`worker/cloud/sharing-schema.js`, with its own version table):
 
-- `sharing_shares`: one row per owner × audience, the `healthmd.data_share` v1 JSON plus
-  `revision`, `created_at`, `updated_at`. A second row for one audience is a schema violation
-  (unique index) and `activeShares` also fails closed.
-- `sharing_access_log`: `at`, viewer `account_id`, `principal`, client kind and name, operation,
-  owner category list, record count, artifact count. **Never values, metric values, dates of
-  individual records, or cursors.** Owner reads of their own data are not logged.
+- `sharing_owner`: the account id this store belongs to. Recorded on first use; any later
+  mismatch fails closed.
+- `sharing_shares`: one row per audience (unique `audience_key`). It holds the owner's
+  **intent** (the share screen's choices, `core/share-intent.js`) and the `healthmd.data_share`
+  v1 **document** materialized from it, plus `revision`, `created`, `updated`. The document is
+  null while the chosen categories have no data in the store yet; such a share shares nothing.
+- `sharing_access_log`: `at`, viewer, principal, client kind and name, operation, category list,
+  first and last owner date read, record count, artifact count, share ids. **Never values,
+  dates of individual records, or cursors.** The owner's reads of their own data are not
+  logged. Kept for 365 days.
 
-In D1 `DIRECTORY` (no health values):
+In D1 `DIRECTORY` (`worker/migrations/cloud-sharing.sql`; no health values):
 
-- `families(family_id, organizer, created_at, plan_state)`.
-- `family_members(family_id, account_id UNIQUE, role 'organizer'|'member', guardian, consent_age_reached, joined_at)`.
-  One family per account is the unique index on `account_id`.
-- `family_invites(token_hash, family_id, created_by, expires_at, used_at)`: one-time, 7 days.
+- `families(family_id, organizer, created)`.
+- `family_members(account_id PRIMARY KEY, family_id, role, guardian, consent_age_reached, joined)`:
+  one family per account.
+- `family_invites(token_hash, family_id, created_by, expires, used_by, used)`: one-time, 7 days.
 - `guardian_consents(child, guardian, method, notice_version, at)`.
-- `share_edges(owner, audience_type, audience_id, share_id, revision, expires_at)`: a
-  **hint** for "Shared with me" listings only. The owner DO writes it after its own commit;
-  authority stays in the owner DO, so a stale edge reads as empty.
+- `share_edges(owner, audience_type, audience_id, share_id, revision, expires, apps)`: a
+  **hint** for "Shared with me" and the apps' "what's shared" line. The owner store rewrites
+  its edges after every change and on every list. Authority stays in the owner store, so a
+  stale edge reads as empty.
 
-`consent_age_reached` and `guardian` come from `family_members` (or `true`/`null` for an account
-with no family row). The owner DO reads directory rows for exactly the owner and the viewer from
-D1 itself; callers cannot pass a directory.
+Directory rows come from D1 inside the owner store (`readDirectory`). An account with no family
+row is an adult on its own; an account missing from `cloud_accounts` is reached by no share.
+Callers cannot pass a directory.
+
+### Share management: `CloudStore.manageShares(actor, action)`
+
+`actor` is `{account, principal}`, resolved by the Worker from the session. `action.owner` is the
+store's account id. Only `principal: 'person'` may manage (the contract). Adults manage their own
+sharing. Below the age of digital consent, the guardian may create and widen shares; the child
+and the guardian may narrow, revoke and stop all (`intentNarrows` decides what counts as
+narrowing). From that age on, only the teen.
+
+| `action.type` | Fields                                            | Result                                                                                     |
+| ------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `list`        |                                                   | `{shares:[{shareId, audience, intent, revision, pending, grid}], effective}`               |
+| `save`        | `intent`                                          | Creates or replaces the share for that audience; "None" deletes it. Same result as `list`. |
+| `revoke`      | `shareId`                                         | Deletes one share. Same result as `list`.                                                  |
+| `stop_all`    |                                                   | Deletes every share. Same result as `list`.                                                |
+| `access_log`  | `viewer?`, `assistantsOnly?`, `before?`, `limit?` | `{entries}`, newest first.                                                                 |
+
+Refusals are `SharingError` with an HTTP `status` (400 invalid, 403 not allowed, 404 no such
+account, 500 store/owner mismatch).
+
+**Ingest calls `sharingCatalogChanged(store, accountId)` after promotion or deletion changes
+the catalog** (the metric ids in `coverage()`). It re-materializes every share; a share whose
+granted metrics change gets a new revision. A share that would exceed the contract's 512-metric
+limit keeps its previous, narrower document.
+
+`sharingSummary(env, accountId, app)` returns `{people, family}` for the app's "what's shared"
+line, from `share_edges` (unexpired, and family edges only while the owner is in that family).
 
 ## Read API (sharing-owned, `worker/cloud/read-api.js`)
 
