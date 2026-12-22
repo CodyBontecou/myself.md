@@ -463,6 +463,7 @@ await readRecords('parent_b', jordanForRiley, agent);
   const jordanTools = toolsFor('parent_a', agent);
   const sharing = (await jordanTools('myselfmd_get_sharing')).structuredContent;
   assert.equal(sharing.manage_url, 'https://cloud.test/cloud/sharing');
+  assert.equal(sharing.your_name, 'Jordan', 'the person’s own sharing name');
   assert.deepEqual(
     sharing.shares,
     (await call('parent_a', 'GET', '/api/cloud/shares')).body.shares,

@@ -139,7 +139,7 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
     'myselfmd_get_sharing',
     {
       title: 'See what you share in myself.md Cloud',
-      description: `Read your shares (who, which categories, sensitive categories, dates, detail, bulk download), open invite links and the share categories. A guardian's assistant can read a child's sharing too: pass owner, the child's id from myselfmd_get_family. Creating, changing or stopping a share, and invites, need you on the web: ${manage}. Not available to the assistant of a child under the age of digital consent.`,
+      description: `Read your sharing name (how others see you) and your shares (who, which categories, sensitive categories, dates, detail, bulk download), open invite links and the share categories. A guardian's assistant can read a child's sharing too: pass owner, the child's id from myselfmd_get_family. Creating, changing or stopping a share, and invites, need you on the web: ${manage}. Not available to the assistant of a child under the age of digital consent.`,
       inputSchema: z
         .object({
           owner: z
@@ -157,7 +157,12 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
         owner === undefined ? '/api/cloud/shares' : `/api/cloud/shares?owner=${owner}`,
       );
       const page = owner === undefined ? manage : `${manage}?owner=${owner}`;
-      if (!result.isError) Object.assign(result.structuredContent, { manage_url: page });
+      if (!result.isError)
+        Object.assign(result.structuredContent, {
+          manage_url: page,
+          // The person's own sharing name, as others see it (null until they choose one).
+          your_name: (await route('GET', '/api/cloud/profile')).structuredContent.name ?? null,
+        });
       result.content[0] = { type: 'text', text: JSON.stringify(result.structuredContent) };
       return result;
     },
