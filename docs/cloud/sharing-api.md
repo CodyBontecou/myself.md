@@ -190,7 +190,9 @@ has a `guardian`.
 - `DELETE /api/cloud/family/members/:handle` (organizer, or the guardian for their child). The
   member's own family shares end.
 - `POST /api/cloud/family/consents` `{"child":"<handle>","purpose":"collection"|"disclosure","notice_version"}`
-  (that child's guardian, after showing the notice) starts a guardian consent. It returns 202 with
+  (that child's guardian, after showing the notice) starts a guardian consent. `notice_version`
+  must be the current one (`core/parental-notice.js`); any other version returns 400 with the
+  current `notice_version`. It returns 202 with
   `"consent":{"consent_id","status":"pending","verification":"card_check"|"unavailable"}`. It
   returns 409 if the child needs no consent or it's already verified.
   - Consent counts only once the server records a completed verification: the guardian's card
@@ -217,6 +219,17 @@ has a `guardian`.
     child and their guardian only, otherwise null. The guardian's copy also has
     `"records":[{"purpose","status","notice_version","method","requested","verified"}]`, newest
     first, and `"verification":"card_check"|"unavailable"`.
+
+- `GET /api/cloud/family/consent-notice` returns `{"version","status":"draft_pending_legal_review","title","sections":[{"heading","body"}]}`.
+  `{child}` in the text stands for the child's name. Agents may read it too.
+- `POST /api/cloud/family/consents/withdraw` `{"child","purpose"}` (the guardian) withdraws that
+  consent: pending and verified records become `withdrawn`. It returns 200 with the family state
+  and `"withdrawn":{"purpose","consents":<count>}`. Withdrawing `disclosure` also stops every share
+  of the child's data. Withdrawing `collection` stops uploads. Neither deletes anything.
+- `POST /api/cloud/family/children/:handle/delete` `{"selection":{…},"confirm":"delete"}` (the
+  guardian, while the child is under the age of digital consent) deletes the child's data. The
+  body and the answer are those of `POST /api/cloud/delete` ([storage-api.md](storage-api.md)).
+  Errors: 403 (not their guardian, or past the age), 404 (unknown handle), 400 (bad body).
 
 **Coming of age.** A child's birth month and country are kept (`minor_ages`) only while they're
 under the age. Every directory read computes it from the date. From that day the teen manages

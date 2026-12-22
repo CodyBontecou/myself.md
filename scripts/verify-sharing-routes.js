@@ -10,6 +10,7 @@ import {
   healthDay,
   manifestOf,
   people,
+  storeOf,
   upload,
   workerModule,
 } from './cloud-world.js';
@@ -516,10 +517,60 @@ assert.equal((await call('parent_b', 'GET', '/api/cloud/shared-with-me')).body.o
   // The stranger is no longer related at all: the handle names nobody for them.
   assert.equal((await readRecords('stranger_g', strangerSees[0].person.id)).status, 404);
 }
+// ---------------------------------------------------------------- a guardian deletes a child's data
+
+/** How many records the child's store holds. */
+const stored = () => storeOf('child_d').scanRecords(null, null, 10).records.length;
+
+{
+  const childCredential = await connect('child_d', 'health_md');
+  await upload(
+    childCredential,
+    manifestOf(healthDay('2026-03-15'), '2026-03-15'),
+    healthDay('2026-03-15'),
+  );
+  assert.ok(stored() > 0);
+  /** @param {string} who */
+  const wardFor = async (who) =>
+    (await call(who, 'GET', '/api/cloud/family')).body.family.members.find(
+      (/** @type {any} */ m) => m.under_consent_age,
+    ).id;
+  const all = { selection: { type: 'all' }, confirm: 'delete' };
+  /** @param {string} who @param {string} handle @param {unknown} [body] @param {string} [client] */
+  const remove = (who, handle, body = all, client = undefined) =>
+    call(who, 'POST', `/api/cloud/family/children/${handle}/delete`, body, client);
+  const jordanWard = await wardFor('parent_a');
+  assert.equal(
+    (await remove('parent_b', await wardFor('parent_b'))).status,
+    403,
+    'not their guardian',
+  );
+  assert.equal((await remove('parent_b', jordanWard)).status, 404, 'handles are per viewer');
+  assert.equal(
+    (await remove('parent_a', jordanWard, undefined, 'some-agent')).status,
+    403,
+    'an agent hands off',
+  );
+  assert.equal(
+    (await remove('parent_a', jordanWard, { selection: { type: 'all' } })).status,
+    400,
+    'confirm',
+  );
+  assert.ok(stored() > 0, 'nothing deleted by a refused call');
+  // A teen past the age of digital consent manages their own data: the guardian can't delete it.
+  const teen = (await call('parent_a', 'GET', '/api/cloud/family')).body.family.members.find(
+    (/** @type {any} */ m) => m.guardian !== null && !m.under_consent_age,
+  );
+  assert.equal((await remove('parent_a', teen.id)).status, 403, 'not after the consent age');
+  const done = await remove('parent_a', jordanWard);
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(stored(), 0, 'the child’s data is gone');
+}
+
 // A signed-in person with no Cloud account gets empty answers and nothing is created.
 assert.deepEqual((await call('nobody', 'GET', '/api/cloud/shares')).body.shares, []);
 assert.deepEqual(leaks, [], 'no account id in any response');
 
 console.log(
-  'sharing routes: names, handles, contacts, shares, invites, shared with me, reads, series and access log passed',
+  'sharing routes: names, handles, contacts, shares, invites, shared with me, reads, series, access log and a guardian’s delete passed',
 );

@@ -62,7 +62,11 @@ function d1Of(db) {
         bind: (...values) => ({
           first: async () => /** @type {any} */ (statement.get(...values)) ?? null,
           all: async () => ({ results: /** @type {any[]} */ (statement.all(...values)) }),
-          run: async () => statement.run(...values),
+          // Shaped like D1's result: { meta: { changes } }.
+          run: async () => {
+            const result = statement.run(...values);
+            return { success: true, meta: { changes: Number(result.changes) } };
+          },
         }),
       };
     },

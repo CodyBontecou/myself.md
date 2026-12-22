@@ -120,3 +120,19 @@ export async function recordVerifiedConsent(db, input) {
     .bind(input.method, input.evidence, input.nowMs, input.consentId)
     .run();
 }
+
+/**
+ * The guardian withdraws a consent: every pending or verified consent for `purpose` between them
+ * and `child` becomes `withdrawn`, so `guardianConsentState` stops counting it at once. Returns
+ * how many were withdrawn.
+ * @param {Db} db @param {{child:string, guardian:string, purpose:ConsentPurpose}} input
+ */
+export async function withdrawConsent(db, input) {
+  const result = await db
+    .prepare(
+      "UPDATE guardian_consents SET status='withdrawn' WHERE child=? AND guardian=? AND purpose=? AND status IN ('pending','verified')",
+    )
+    .bind(input.child, input.guardian, input.purpose)
+    .run();
+  return Number(result.meta?.changes ?? 0);
+}
