@@ -8,9 +8,11 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { sorted } from '../core/collections.js';
 import * as share from '../core/data-share.js';
+import * as registry from '../core/metric-registry.js';
+import * as registryData from '../core/metric-registry-data.js';
 
 const vectorsUrl = new URL('../docs/cloud/vectors/cloud-sharing-v1.json', import.meta.url);
-// Pinned to health-md PR #915 (cloud-sharing-contract @ e7ac4e03d). Update both together.
+// Pinned to health-md cloud @ 4e3ce8561 (PR #915 merged). Update both together.
 const vectorsSha256 = '01fcd7041ef046b7fb97ab3886d2a0c4d437c1ac5bb81bf09b7eb2687842ad26';
 const text = await readFile(vectorsUrl, 'utf8');
 assert.equal(
@@ -502,3 +504,56 @@ for (let i = 0; i < iterations; i += 1) {
 console.log(
   `data_share v1: ${vectors.cases.length} contract vectors and ${iterations} randomized isolation scenarios passed`,
 );
+
+// ---------------------------------------------------------------- metric registry
+
+{
+  // The registry must agree with every record the contract vectors classify.
+  for (const records of Object.values(vectors.world.stores))
+    for (const raw of /** @type {any[]} */ (records)) {
+      const got = registry.recordSensitivity(raw.metric_ids);
+      assert.deepEqual(
+        got === null ? null : sorted([...got]),
+        raw.sensitivity === null ? null : sorted(raw.sensitivity),
+        `registry sensitivity for ${raw.metric_ids.join(',')}`,
+      );
+    }
+  // Every registry category is placed, so a new one upstream fails here, not silently.
+  /** @type {Array<[Readonly<Record<string, string>>, string]>} */
+  const tables = [
+    [registryData.appleRegistryCategories, 'healthmd.healthkit_records#metric:'],
+    [registryData.androidRegistryCategories, 'healthmd.raw-snapshot#wire:'],
+  ];
+  for (const [table, prefix] of tables)
+    for (const [selection, category] of Object.entries(table))
+      if (category !== 'Other')
+        assert.notEqual(
+          registry.metricCategory(`${prefix}${selection}`),
+          null,
+          `unplaced registry category ${category}`,
+        );
+  /** @type {Array<[string, string|null]>} */
+  const cases = [
+    ['healthmd.health_data#/mindfulness/mindful_minutes', 'mindfulness'],
+    ['healthmd.health_data#/mindfulness/state_of_mind', 'mental_health'],
+    ['healthmd.health_data#/reproductiveHealth/menstrual_flow', 'cycle'],
+    ['healthmd.health_data#/workouts/0/route', 'places'],
+    ['healthmd.health_data#/unknown_section/x', null],
+    ['healthmd.healthkit_records#metric:phq9_assessments', 'mental_health'],
+    ['healthmd.healthkit_records#metric:not_a_metric', null],
+    ['healthmd.raw-snapshot#wire:steps', 'activity'],
+    ['provider:whoop#/recovery/score', null],
+    ['whereday.visits#visit', 'places'],
+    ['whereday.points#point', 'places'],
+    ['screentime.md.device-day#applications', 'screen_time'],
+    ['no-fragment', null],
+  ];
+  for (const [id, category] of cases) assert.equal(registry.metricCategory(id), category, id);
+  assert.deepEqual(registry.recordSensitivity(['whereday.visits#visit']), new Set(['location']));
+  assert.deepEqual(registry.recordSensitivity(['screentime.md.device-day#sessions']), new Set());
+  assert.equal(registry.recordSensitivity(['healthmd.health_data#/activity/steps', 'x#y']), null);
+  // Each contract class has exactly one category, so every class can be switched on in the UI.
+  const classes = registry.shareCategories.flatMap((c) => (c.sensitive ? [c.sensitive] : []));
+  assert.deepEqual(sorted(classes), sorted([...share.sensitiveClasses]));
+  console.log('metric registry: vector sensitivities and category coverage match');
+}

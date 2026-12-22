@@ -7,7 +7,7 @@ lands. Change this file in a PR to `cloud` and say so in the PR description; bot
 review it.
 
 Sources: design doc (Architecture, Storage and isolation, Sharing model, Agents), contract
-health-md `packages/contracts/proposals/cloud-sharing-v1` (vendored vectors in
+health-md `cloud` branch `packages/contracts/proposals/cloud-sharing-v1` (vendored vectors in
 [`vectors/`](vectors/README.md)), and Agent Data v1 (`packages/contracts/agent-data/v1`).
 
 ## One rule
