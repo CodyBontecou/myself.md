@@ -135,13 +135,43 @@ Response (200), also readable later at `GET /api/cloud/jobs/:id` (person or agen
 `undated_kept` for date ranges (records without a date aren't removed by a date range). The web
 dialog shows both (web-app.md). MCP: no delete tool (handoff to `manage_url`).
 
-## Export — design
+## `POST /api/cloud/export` — Built
 
-`POST /api/cloud/export` (person **and agent**: the owner's own data, read-only) starts a job that
-writes a zip of every stored artifact as uploaded (`<app>/<kind>/<owner_date>/<sha256>.<ext>`)
-plus `manifest.json` (connections, revisions, coverage); `GET /api/cloud/jobs/:id` returns a
-short-lived download link when complete. MCP: `export_cloud_data` (starts the job) and
-`get_cloud_job`.
+Person **and agent** (the owner's own data). Starts an export, or returns the one already running,
+with `202` and the job. The store's alarm writes it in steps (about 15 s or 48 MB per step):
+
+- One zip per part, each under 2 GB and 65,000 files (so plain zip, no ZIP64). Every stored
+  artifact is included as uploaded, every revision, at `<app>/<artifact_kind>/<owner_date>/<artifact id>.<json|ndjson>`.
+  An artifact changed by a delete keeps its id; its deleted values are `null`.
+- `manifest.json` (`schema: "myselfmd.cloud_export"`): connections (device, automation, schedule,
+  dates; no credentials), every revision with its file, completeness and whether it is readable,
+  and coverage.
+- Kept in the account's own region bucket under `acct/<account>/exports/<job>/`, so EU stays in
+  the EU and account deletion removes it. Expires after 7 days (`status: "expired"`).
+
+`GET /api/cloud/jobs/:id` for a completed export adds `parts: [{part, bytes, files, url}]` and
+`links_expire_at`: each `url` is a signed link, valid 15 minutes, that downloads without signing in
+(`GET /api/cloud/exports/<region>/<account>/<job>/part-N.zip?expires=…&sig=…`). Read the job again
+for fresh links. A tampered or expired link gives `403`, and an expired export gives `410`.
+
+```json
+{
+  "job_id": "job_…",
+  "kind": "export",
+  "status": "completed",
+  "files": 412,
+  "bytes": 18734211,
+  "expires_at": "2026-12-29T18:30:00.000Z",
+  "links_expire_at": "2026-12-22T18:45:00.000Z",
+  "parts": [
+    { "part": 1, "bytes": 2411520, "files": 413, "url": "https://myself.md/api/cloud/exports/us/…" }
+  ]
+}
+```
+
+`files` and `bytes` count stored artifacts and their uncompressed size. Each part's `files`
+includes its `manifest.json`. MCP: `export_cloud_data` starts it, and `get_cloud_job` polls it and
+returns the links.
 
 ## Account deletion — design
 

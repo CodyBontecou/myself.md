@@ -1,0 +1,362 @@
+// Export everything (docs/cloud/storage-api.md): a zip of every stored artifact as uploaded plus
+// manifest.json, written by the owner's store in steps (its alarm) into an R2 multipart upload in
+// the account's own region, under acct/<account>/exports/<job>/, so account deletion removes it.
+// Kept 7 days. Output parts are fixed 5 MiB R2 parts; the remainder between steps waits in SQLite.
+import {
+  centralDirectory,
+  concat,
+  crc32,
+  dataDescriptor,
+  localHeader,
+  zipPartEntryLimit,
+  zipPartLimit,
+} from '../../core/zip.js';
+import { decryptArtifact } from './crypto.js';
+import * as ownerIndex from './owner-index.js';
+
+const exportKeepMs = 7 * 86_400_000;
+const r2PartBytes = 5 * 1024 * 1024;
+const stepMs = 15_000;
+const stepInputBytes = 48 * 1024 * 1024;
+
+/**
+ * @typedef {{
+ *   sql: SqlStorage,
+ *   bucket: () => R2Bucket,
+ *   dataKey: (accountId:string) => Promise<import('node:crypto').webcrypto.CryptoKey>,
+ *   meta: (key:string) => string|null,
+ * }} ExportHost
+ */
+
+/** @param {Uint8Array} bytes */
+async function deflate(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** @param {SqlStorage} sql @param {string} jobId @param {Record<string, unknown>} detail @param {string} status @param {number} now */
+function setJob(sql, jobId, status, detail, now) {
+  sql.exec(
+    'UPDATE jobs SET status=?, updated=?, detail=? WHERE id=?',
+    status,
+    now,
+    JSON.stringify(detail),
+    jobId,
+  );
+}
+
+/** The running export, if any. @param {SqlStorage} sql */
+export function runningExport(sql) {
+  const row = sql
+    .exec("SELECT id FROM jobs WHERE kind='export' AND status='running' LIMIT 1")
+    .toArray()[0];
+  return row ? String(row.id) : null;
+}
+
+/** Start an export, or return the one already running.
+ * @param {SqlStorage} sql @param {string} jobId @param {string} accountId @param {number} now */
+export function startExport(sql, jobId, accountId, now) {
+  const running = runningExport(sql);
+  if (running) return running;
+  sql.exec(
+    "INSERT INTO jobs(id,kind,status,created,updated,detail) VALUES(?, 'export', 'running', ?, ?, ?)",
+    jobId,
+    now,
+    now,
+    JSON.stringify({ files: 0, bytes: 0, parts: [] }),
+  );
+  sql.exec('INSERT INTO export_state(job_id, account_id) VALUES(?, ?)', jobId, accountId);
+  return jobId;
+}
+
+/** Where a stored artifact goes in the zip. @param {SqlStorage} sql @param {string} sha256 */
+function entryName(sql, sha256) {
+  const row = sql
+    .exec(
+      `SELECT c.app, v.artifact_kind, v.owner_date, v.physical_format FROM revisions v
+       JOIN connections c ON c.id = v.connection_id WHERE v.sha256 = ? ORDER BY v.seq LIMIT 1`,
+      sha256,
+    )
+    .toArray()[0];
+  if (!row) return `unlinked/${sha256}.bin`;
+  const extension = row.physical_format === 'ndjson' ? 'ndjson' : 'json';
+  return `${row.app}/${row.artifact_kind}/${row.owner_date}/${sha256}.${extension}`;
+}
+
+/** manifest.json: connections, every revision, coverage; never values or credentials.
+ * @param {SqlStorage} sql @param {string} region @param {number} now */
+function manifest(sql, region, now) {
+  const connections = sql
+    .exec(
+      `SELECT id, app, device_name, platform, profile_name, schedule, created, last_upload_at, disconnected_at
+       FROM connections ORDER BY created`,
+    )
+    .toArray()
+    .map((row) => ({
+      connection_id: String(row.id),
+      app: String(row.app),
+      device_name: String(row.device_name),
+      platform: String(row.platform),
+      automation: String(row.profile_name),
+      schedule: String(row.schedule),
+      connected_at: new Date(Number(row.created)).toISOString(),
+      last_upload_at:
+        row.last_upload_at === null ? null : new Date(Number(row.last_upload_at)).toISOString(),
+      disconnected_at:
+        row.disconnected_at === null ? null : new Date(Number(row.disconnected_at)).toISOString(),
+    }));
+  const revisions = sql
+    .exec(
+      `SELECT v.connection_id, v.artifact_kind, v.owner_date, v.sha256, v.completeness, v.covered_owner_dates,
+         v.artifact_schema, v.artifact_schema_version, v.platform, v.physical_format, v.media_type,
+         v.accepted_at, v.authoritative
+       FROM revisions v JOIN blobs b ON b.sha256 = v.sha256 ORDER BY v.seq`,
+    )
+    .toArray()
+    .map((row) => ({
+      connection_id: String(row.connection_id),
+      artifact_kind: String(row.artifact_kind),
+      owner_date: String(row.owner_date),
+      artifact_id: String(row.sha256),
+      file: entryName(sql, String(row.sha256)),
+      completeness: String(row.completeness),
+      covered_owner_dates:
+        row.covered_owner_dates === null ? null : JSON.parse(String(row.covered_owner_dates)),
+      artifact_schema: String(row.artifact_schema),
+      artifact_schema_version: Number(row.artifact_schema_version),
+      platform: String(row.platform),
+      physical_format: String(row.physical_format),
+      media_type: String(row.media_type),
+      accepted_at: new Date(Number(row.accepted_at)).toISOString(),
+      readable: Boolean(row.authoritative),
+    }));
+  return {
+    schema: 'myselfmd.cloud_export',
+    schema_version: 1,
+    exported_at: new Date(now).toISOString(),
+    region,
+    notes: [
+      'Each file is an artifact as its app uploaded it, named by its id. Every stored revision is included; "readable" marks the ones the read API serves.',
+      'An artifact changed by a delete on myself.md has the deleted values replaced with null, and its id is not the SHA-256 of its bytes.',
+    ],
+    connections,
+    revisions,
+    coverage: ownerIndex.coverage(sql),
+  };
+}
+
+/**
+ * Run one step of the running export. Returns true while more work remains.
+ * @param {ExportHost} host @param {number} now
+ */
+export async function exportStep(host, now) {
+  const { sql } = host;
+  const jobId = runningExport(sql);
+  if (!jobId) return false;
+  const state = sql.exec('SELECT * FROM export_state WHERE job_id=?', jobId).toArray()[0];
+  if (!state) return false;
+  const accountId = String(state.account_id);
+  const job = sql.exec('SELECT detail FROM jobs WHERE id=?', jobId).toArray()[0];
+  /** @type {{files:number, bytes:number, parts:{part:number, bytes:number, files:number}[]}} */
+  const detail = JSON.parse(String(job?.detail ?? '{}'));
+  const bucket = host.bucket();
+  let part = Number(state.part);
+  let partOffset = Number(state.part_offset);
+  /** @type {{partNumber:number, etag:string}[]} */
+  let uploaded = JSON.parse(String(state.uploaded_parts));
+  let uploadId = state.upload_id === null ? null : String(state.upload_id);
+  let after = String(state.after);
+  /** @type {Uint8Array[]} */
+  let pending = state.pending ? [new Uint8Array(/** @type {ArrayBuffer} */ (state.pending))] : [];
+  let pendingBytes = pending[0]?.length ?? 0;
+  const key = () => `acct/${accountId}/exports/${jobId}/part-${part}.zip`;
+  const upload = async () => {
+    if (uploadId) return bucket.resumeMultipartUpload(key(), uploadId);
+    const created = await bucket.createMultipartUpload(key(), {
+      httpMetadata: { contentType: 'application/zip' },
+    });
+    uploadId = created.uploadId;
+    return created;
+  };
+  /** Send whole 5 MiB parts; with `last`, send the rest too. @param {boolean} last */
+  const flush = async (last) => {
+    const multipart = await upload();
+    let buffer = concat(pending);
+    const sendable = () => buffer.length >= r2PartBytes || (last && buffer.length > 0);
+    while (sendable()) {
+      const size = Math.min(r2PartBytes, buffer.length);
+      // oxlint-disable-next-line no-await-in-loop -- parts go up in order
+      const result = await multipart.uploadPart(uploaded.length + 1, buffer.slice(0, size));
+      uploaded.push({ partNumber: result.partNumber, etag: result.etag });
+      buffer = buffer.slice(size);
+    }
+    pending = buffer.length ? [buffer] : [];
+    pendingBytes = buffer.length;
+    return multipart;
+  };
+  /** @param {Uint8Array} bytes */
+  const write = (bytes) => {
+    pending.push(bytes);
+    pendingBytes += bytes.length;
+    partOffset += bytes.length;
+  };
+  /** @param {string} name @param {Uint8Array} plain @param {Date} modified */
+  const addEntry = async (name, plain, modified) => {
+    const compressed = await deflate(plain);
+    const crc = crc32(plain);
+    const seq = Number(
+      sql.exec('SELECT COUNT(*) n FROM export_entries WHERE job_id=? AND part=?', jobId, part).one()
+        .n,
+    );
+    sql.exec(
+      `INSERT INTO export_entries(job_id, part, seq, name, crc, compressed, size, offset, modified)
+       VALUES(?,?,?,?,?,?,?,?,?)`,
+      jobId,
+      part,
+      seq,
+      name,
+      crc,
+      compressed.length,
+      plain.length,
+      partOffset,
+      modified.getTime(),
+    );
+    write(localHeader(name, 8, modified));
+    write(compressed);
+    write(dataDescriptor(crc, compressed.length, plain.length));
+  };
+  /** Close the current zip part. */
+  const finishPart = async () => {
+    const entries = sql
+      .exec('SELECT * FROM export_entries WHERE job_id=? AND part=? ORDER BY seq', jobId, part)
+      .toArray()
+      .map((row) => ({
+        name: String(row.name),
+        method: /** @type {const} */ (8),
+        crc: Number(row.crc),
+        compressed: Number(row.compressed),
+        size: Number(row.size),
+        offset: Number(row.offset),
+        modified: new Date(Number(row.modified)),
+      }));
+    write(centralDirectory(entries, partOffset));
+    const multipart = await flush(true);
+    await multipart.complete(uploaded);
+    detail.parts.push({ part, bytes: partOffset, files: entries.length });
+    part++;
+    partOffset = 0;
+    uploaded = [];
+    uploadId = null;
+  };
+
+  try {
+    const dataKey = await host.dataKey(accountId);
+    const deadline = Date.now() + stepMs;
+    let inputBytes = 0;
+    let more = true;
+    while (Date.now() < deadline && inputBytes < stepInputBytes) {
+      const blob = sql
+        .exec(
+          'SELECT sha256, r2_key, created FROM blobs WHERE sha256 > ? ORDER BY sha256 LIMIT 1',
+          after,
+        )
+        .toArray()[0];
+      if (!blob) {
+        more = false;
+        break;
+      }
+      after = String(blob.sha256);
+      const entriesInPart = Number(
+        sql
+          .exec('SELECT COUNT(*) n FROM export_entries WHERE job_id=? AND part=?', jobId, part)
+          .one().n,
+      );
+      // oxlint-disable-next-line no-await-in-loop -- a new zip part when this one is full
+      if (partOffset > zipPartLimit || entriesInPart >= zipPartEntryLimit) await finishPart();
+      // oxlint-disable-next-line no-await-in-loop -- one artifact at a time bounds memory
+      const object = await bucket.get(String(blob.r2_key));
+      if (!object) continue; // deleted since the export started
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const sealed = new Uint8Array(await object.arrayBuffer());
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const plain = await decryptArtifact(dataKey, accountId, after, sealed);
+      inputBytes += plain.length;
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await addEntry(entryName(sql, after), plain, new Date(Number(blob.created)));
+      detail.files++;
+      detail.bytes += plain.length;
+      // oxlint-disable-next-line no-await-in-loop -- keep the remainder small
+      if (pendingBytes >= r2PartBytes) await flush(false);
+    }
+    if (!more) {
+      const body = new TextEncoder().encode(
+        `${JSON.stringify(manifest(sql, host.meta('region') ?? 'us', now), null, 2)}\n`,
+      );
+      await addEntry('manifest.json', body, new Date(now));
+      await finishPart();
+      sql.exec('DELETE FROM export_entries WHERE job_id=?', jobId);
+      sql.exec('DELETE FROM export_state WHERE job_id=?', jobId);
+      setJob(
+        sql,
+        jobId,
+        'completed',
+        { ...detail, expires_at: new Date(now + exportKeepMs).toISOString() },
+        now,
+      );
+      return false;
+    }
+    if (pendingBytes >= r2PartBytes) await flush(false);
+    sql.exec(
+      `UPDATE export_state SET after=?, part=?, part_offset=?, upload_id=?, uploaded_parts=?, pending=? WHERE job_id=?`,
+      after,
+      part,
+      partOffset,
+      uploadId,
+      JSON.stringify(uploaded),
+      pendingBytes ? concat(pending) : null,
+      jobId,
+    );
+    setJob(sql, jobId, 'running', detail, now);
+    return true;
+  } catch (error) {
+    if (uploadId)
+      await bucket
+        .resumeMultipartUpload(key(), uploadId)
+        .abort()
+        .catch(() => {});
+    sql.exec('DELETE FROM export_entries WHERE job_id=?', jobId);
+    sql.exec('DELETE FROM export_state WHERE job_id=?', jobId);
+    setJob(sql, jobId, 'failed', { ...detail, error: 'export_failed' }, now);
+    console.error('export failed', error instanceof Error ? error.name : 'unknown');
+    return false;
+  }
+}
+
+/** Delete exports past their 7 days. Returns the next expiry time, if any.
+ * @param {ExportHost} host @param {number} now */
+export async function expireExports(host, now) {
+  const { sql } = host;
+  const jobs = sql
+    .exec("SELECT id, detail FROM jobs WHERE kind='export' AND status='completed'")
+    .toArray()
+    .map((row) => ({ id: String(row.id), detail: JSON.parse(String(row.detail ?? '{}')) }));
+  let next = null;
+  const accountId = host.meta('account_id');
+  for (const job of jobs) {
+    const expires = Date.parse(String(job.detail.expires_at));
+    if (expires > now) {
+      next = next === null ? expires : Math.min(next, expires);
+      continue;
+    }
+    if (accountId) {
+      const keys = (job.detail.parts ?? []).map(
+        (/** @type {{part:number}} */ item) =>
+          `acct/${accountId}/exports/${job.id}/part-${item.part}.zip`,
+      );
+      // oxlint-disable-next-line no-await-in-loop -- few jobs
+      if (keys.length) await host.bucket().delete(keys);
+    }
+    setJob(sql, job.id, 'expired', { ...job.detail, parts: [] }, now);
+  }
+  return next;
+}

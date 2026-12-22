@@ -31,7 +31,7 @@ import {
 } from './identity.js';
 import { reviewerUserId } from '../server/reviewer.js';
 import { cloudAppRequest } from './cloud/routes.js';
-import { cloudStorageRequest } from './cloud/storage.js';
+import { cloudExportDownload, cloudStorageRequest } from './cloud/storage.js';
 import { cloudSharingRequest } from './cloud/sharing-routes.js';
 import { stripeWebhook } from './cloud/guardian-card-check.js';
 export { Account as MyselfAccount } from './account.js';
@@ -265,6 +265,8 @@ export default {
           : url.pathname === '/api/store/google/notifications'
             ? 'google'
             : null;
+      if (url.pathname.startsWith('/api/cloud/exports/'))
+        return await cloudExportDownload(request, env);
       if (url.pathname === '/api/cloud/stripe/webhook') {
         if (request.method !== 'POST') throw new PairingError(405, 'Method not allowed.');
         return await stripeWebhook(request, env);

@@ -144,6 +144,7 @@
     "staging:e2e": "node scripts/staging.js e2e",
     "verify:cloud-staging": "node scripts/verify-cloud-staging.js",
     "verify:artifact-redaction": "node scripts/verify-artifact-redaction.js",
+    "verify:zip": "node scripts/verify-zip.js",
     "verify:cloud-app-clients": "node scripts/verify-cloud-app-clients.js",
     "verify:cloud-crypto": "node scripts/verify-cloud-crypto.js",
     "worker:types": "wrangler types worker/worker-configuration.d.ts --strict-vars=false",
