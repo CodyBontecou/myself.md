@@ -1,3 +1,12 @@
+## myself.md Cloud web app: Across apps — 22 December 2026 (cloud branch)
+
+| Web capability (`/cloud/across`)            | MCP                                                       | Notes                                                        |
+| ------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------ |
+| Two of your own daily measures over a range | `myselfmd_daily_series` (`people: ["me"]`), one call each | Same `series` route.                                         |
+| The comparison and trend                    | Computed from those series                                | Arithmetic on the agent's own reads; no extra data or route. |
+
+Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
+
 ## myself.md Cloud Apps and storage: export — 22 December 2026 (cloud branch)
 
 | Web capability (`/cloud/apps`) | MCP / handoff                                           | Notes                                                                          |
