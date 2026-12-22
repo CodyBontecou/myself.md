@@ -93,8 +93,8 @@ Rules the pages keep, whatever the source:
   behind "Show n hidden".
 - **Compare:** one `series` call with you plus up to 5 people. Only people who share the measure's
   category can be added. Days with no record break the line instead of dropping to zero. The
-  canvas's "Source" column (Apple Watch, Pixel Watch) is left out: `series` doesn't return the
-  device. If we want it, `series` would need a per-owner `source` label.
+  canvas's "Source" column (Apple Watch, Pixel Watch) is left out on purpose: device names are
+  owner-only, so a viewer never learns which devices someone owns.
 - **Share invite:** `/cloud/invite#<token>`. The token stays in the fragment (out of server logs).
   The page shows who is sharing and which categories, says their assistants can read it too, and
   accepts with `POST …/accept`. A refused or expired invite shows the server's message.
@@ -129,7 +129,7 @@ family membership and account actions are human-only by contract (an agent crede
 | Me, Apps: uploads and storage   | `get_cloud_apps` (ingest)                                      | Built             |
 | Me: sharing summary             | `myselfmd_shared_with_me` and owner share list (sharing)       | Planned (sharing) |
 | Shared with me, Compare         | `myselfmd_shared_with_me`; Agent Data reads with `owner`       | Planned (sharing) |
-| Hide someone from my view       | Viewer-only setting: MCP tool requested from sharing           | Requested         |
+| Hide someone from my view       | `myselfmd_set_shared_hidden {owner, hidden}` (sharing step 3)  | Planned (sharing) |
 | Accept a share invite           | Handoff: the person opens the link and accepts while signed in | By contract       |
 | Me: insights                    | Insights read tool (agents)                                    | Not started       |
 | Sharing grid, contacts          | Read-only share view (sharing)                                 | Planned (sharing) |
