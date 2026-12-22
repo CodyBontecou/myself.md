@@ -75,6 +75,7 @@ for R2 bytes. Ingest decides table layout; these functions are the agreement.
  *   artifact_id: string, app: IndexedRecord['app'], kind: string, schema: string,
  *   schema_version: number, owner_date: string, byte_count: number,
  *   completeness: 'complete'|'partial',
+ *   connection_id: string, device_name: string,
  * }} IndexedArtifact
  */
 // Shape only (written as TypeScript for brevity; the implementation is JS with JSDoc).
@@ -120,6 +121,19 @@ Notes for ingest:
 - Health values never go to D1 and never into logs, receipts or errors.
 - Deletion (contract §Deletion) must update `revision()` in the same transaction, so cursors
   minted before a delete are rejected.
+- **Promoted** means authoritative within its partition. Partitions are per connection:
+  `(app, device, profile, artifact_kind, owner_date)`. One owner date can therefore have
+  several authoritative artifacts (an iPhone and a Pixel both sending `health_data_daily`), and
+  `scanRecords` returns all of them. The same source sample can appear under two artifacts with
+  different `record_id`s. Neither the index nor the Read API merges or drops them: Agent Data v1
+  invents no cross-device equivalence, and the facts-only tools return what was uploaded. Pages
+  may group by device for display; that is presentation, not access.
+- `IndexedArtifact` also carries `connection_id` and `device_name` (both health-free). The Read
+  API returns `device_name` only to the owner. Other viewers get `connection_id`, which is
+  opaque, because a device name can be personal.
+- `scanArtifacts` and `scanRecords` return authoritative revisions only. Superseded revisions
+  stay in the store for history and the owner's own export. They are never readable through the
+  Read API, not even with bulk download.
 
 ## Sharing-owned state
 
