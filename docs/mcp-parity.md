@@ -1,3 +1,7 @@
+## myself.md Cloud web app: shell and Me — 22 December 2026 (cloud branch)
+
+The `/cloud` web app adds a side menu and the Me page, reading through one `CloudSource` that is synthetic until the Read API and app API land. Me is read-only: range switching and navigation. Its reads map to the sharing workstream's per-viewer agent-data tools and the ingest workstream's apps/storage tool; share changes, deletion and family actions stay human-only by contract and MCP hands off to the page. The full inventory lives in [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity) and is updated with each page.
+
 ## Debug touch recovery — 11 November 2026
 
 The Scrawl compatibility change affects native touch delivery in iOS Debug builds. Existing mobile navigation/actions keep their existing MCP operations and platform handoffs; the dashboard, authorization, source grants, billing and application logic are unchanged. Scrawl developer pairing/capture remains local development tooling rather than an account or data-access operation. Argent's existing physical-phone navigation and destination reads verify the affected tab actions. No new user-facing capability or MCP operation is introduced.

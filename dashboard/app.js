@@ -4,6 +4,7 @@ import { AnalyticsReport } from './analytics-report.js';
 import { initializeWebAnalytics, trackWebAnalytics } from './analytics.js';
 import { createMyselfClient } from './public-client.js';
 import { registerPublicTools } from './webmcp.js';
+import { CloudApp } from './cloud/app.js';
 
 import { errorJSON } from '../packages/support-chat/errors.js';
 import {
@@ -1309,6 +1310,8 @@ function Page() {
   const dataset = datasetRoute ? (datasetRoute[1] ?? 'all') : null;
   return pathname === '/' ? (
     <Landing />
+  ) : pathname === '/cloud' || pathname.startsWith('/cloud/') ? (
+    <CloudApp pathname={pathname} />
   ) : pathname === '/operator/analytics' ? (
     <AnalyticsReport />
   ) : pathname === '/delete-account' ||

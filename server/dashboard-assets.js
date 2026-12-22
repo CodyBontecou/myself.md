@@ -56,6 +56,25 @@ export const assets = new Map([
   ['/login', ['index.html', 'text/html']],
   ['/login/', ['index.html', 'text/html']],
   ['/operator/analytics', ['index.html', 'text/html']],
+  // myself.md Cloud web app (dashboard/cloud). Every page is the same single-page app.
+  ...[
+    '',
+    '/across',
+    '/agents',
+    '/shared',
+    '/compare',
+    '/sharing',
+    '/sharing/new',
+    '/family',
+    '/access',
+    '/apps',
+  ].flatMap(
+    (page) =>
+      /** @type {[string, [string, string]][]} */ ([
+        [`/cloud${page}`, ['index.html', 'text/html']],
+        [`/cloud${page}/`, ['index.html', 'text/html']],
+      ]),
+  ),
   ['/dashboard', ['index.html', 'text/html']],
   ['/dashboard/', ['index.html', 'text/html']],
   ['/dashboard/callback', ['index.html', 'text/html']],
