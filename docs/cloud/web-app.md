@@ -30,11 +30,25 @@ Menu button. Placeholders such as `[INCLUDED STORAGE]` stay as written until pri
 
 ## Data source
 
-Pages read only through one `CloudSource` (`dashboard/cloud/source.js`). Today the only
-implementation is `createSyntheticSource()`, the canvas family (Jordan, Riley, Sam 15, Ava 9,
-Casey, Morgan) with deterministic made-up values, and every page shows "Preview with synthetic
-data". When the sibling APIs land, a live source replaces it behind the same interface; the pages
-don't change.
+Pages read only through one `CloudSource` (`dashboard/cloud/source.js`). There are two:
+
+- **Live** (`dashboard/cloud/live-source.js`): the signed-in account through the Worker's routes,
+  with the dashboard's own sign-in (`dashboard/session.js`; `/cloud` paths are allowed as the
+  return address after sign-in). Signed out, `/cloud` shows a sign-in screen (Apple, GitHub,
+  Google, Reviewer sign-in). "Sign out" sits in the menu footer.
+- **Preview** (`createSyntheticSource()`): the canvas family (Jordan, Riley, Sam 15, Ava 9, Casey,
+  Morgan) with deterministic made-up values. It is chosen with "Preview with synthetic data" on
+  the sign-in screen or `?preview=synthetic`, kept for the tab, and every page says so, with
+  "Sign in instead".
+
+Gaps in the live source, for the owning sessions:
+
+- Whereday and screentime.md have no daily numeric metric yet, so "Away from home" and "Screen
+  time" (placeholder ids without `#`) show no data and aren't requested.
+- `exportData` (`POST /api/cloud/export`) and `deleteAccount` (`POST /api/cloud/account/delete`)
+  are designed by ingest but not served yet; the page shows the route's error.
+- Insights: no backend yet, so the live source returns none.
+- The sharing name (`PUT /api/cloud/profile`) has no page yet; without one the menu shows "You".
 
 | `CloudSource` method                                    | Real backend (owner)                                                                                     |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -216,3 +230,11 @@ and 375 px: headings, current menu item, menu closing after navigation, range sw
 horizontal overflow and no console errors. On Apps and storage it also checks failure wording,
 disconnect (cancel and confirm), export, delete by app with date validation and the typed
 account-deletion confirmation. Screenshots go to ignored `.local/cloud-web/`.
+It serves the pages with the dashboard's real Content-Security-Policy, so a blocked font or image
+fails it, and it starts signed out: the sign-in screen, then the preview.
+
+`npm run verify:cloud-live` checks the live source on a Worker read-only: it serves this checkout's
+pages on the Worker's origin, signs in as the reviewer, opens every page at 1440 and 375 px and
+fails on a failed `/api/cloud` call, a console error, an error on the page or an overflow. Set
+`CLOUD_LIVE_ORIGIN` (staging, synthetic data only) and `CLOUD_LIVE_REVIEWER` (a JSON file with
+the reviewer's `password`, never printed). Screenshots go to ignored `.local/cloud-live/`.

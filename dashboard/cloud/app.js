@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createSyntheticSource } from './source.js';
+import { createLiveSource } from './live-source.js';
+import { hasSession, initializeSession, signIn, signOut } from '../session.js';
+import { primaryClass } from './dialog.js';
 import { MePage } from './me.js';
 import { AppsPage } from './apps.js';
 import { SharingPage } from './sharing.js';
@@ -122,8 +125,8 @@ function StrandsMark() {
   );
 }
 
-/** @param {{active:string|null,viewer:Viewer|null,open:boolean,onToggle:()=>void,onNavigate:()=>void}} props */
-function CloudNav({ active, viewer, open, onToggle, onNavigate }) {
+/** @param {{active:string|null,viewer:Viewer|null,open:boolean,onToggle:()=>void,onNavigate:()=>void,onSignOut:(()=>void)|null}} props */
+function CloudNav({ active, viewer, open, onToggle, onNavigate, onSignOut }) {
   return (
     <nav
       aria-label="myself.md"
@@ -185,6 +188,15 @@ function CloudNav({ active, viewer, open, onToggle, onNavigate }) {
               <span className="truncate font-medium text-[#fafafa]">{viewer.name}</span>
               <span className="truncate text-xs text-[#9a9a9a]">{viewer.plan}</span>
             </div>
+            {onSignOut && (
+              <button
+                type="button"
+                className="ml-auto shrink-0 text-xs whitespace-nowrap text-[#9a9a9a] underline-offset-3 hover:text-white hover:underline"
+                onClick={onSignOut}
+              >
+                Sign out
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -192,9 +204,144 @@ function CloudNav({ active, viewer, open, onToggle, onNavigate }) {
   );
 }
 
-/** The myself.md Cloud web app, mounted at /cloud. @param {{pathname:string}} props */
+/** sessionStorage key: this tab shows the synthetic preview instead of the signed-in account. */
+const previewKey = 'myselfmd-cloud-preview';
+
+/** @param {{error:string,onPreview:()=>void}} props */
+function CloudSignIn({ error, onPreview }) {
+  const [busy, setBusy] = useState(false);
+  /** @param {'apple'|'github'|'google'|'reviewer'} provider */
+  const start = (provider) => {
+    setBusy(true);
+    signIn(provider).catch(() => setBusy(false));
+  };
+  return (
+    <main className="dashboard-layout cloud-app flex min-h-svh items-center justify-center px-4 text-[#ededed]">
+      <section className="flex w-full max-w-sm flex-col gap-4 rounded-xl border border-border bg-card p-6">
+        <div className="flex items-center gap-2.5">
+          <StrandsMark />
+          <span className="text-[15px] font-semibold">myself.md</span>
+        </div>
+        <h1 className="m-0 text-[22px] font-semibold">Sign in to myself.md Cloud</h1>
+        <p className="m-0 text-[#bcbcbc]">
+          See your data across apps, share it with the people you choose, and manage your family.
+        </p>
+        {error && (
+          <p role="alert" className="m-0 text-[#f08484]">
+            {error}
+          </p>
+        )}
+        {
+          /** @type {const} */ ([
+            ['apple', 'Apple'],
+            ['github', 'GitHub'],
+            ['google', 'Google'],
+          ]).map(([provider, label]) => (
+            <button
+              key={provider}
+              type="button"
+              className={primaryClass}
+              disabled={busy}
+              onClick={() => start(provider)}
+            >
+              Continue with {label}
+            </button>
+          ))
+        }
+        <div className="flex flex-wrap justify-between gap-3 text-xs">
+          <button
+            type="button"
+            className="text-[#9a9a9a] underline underline-offset-3 hover:text-white"
+            disabled={busy}
+            onClick={() => start('reviewer')}
+          >
+            Reviewer sign-in
+          </button>
+          <button
+            type="button"
+            className="text-[#9a9a9a] underline underline-offset-3 hover:text-white"
+            onClick={onPreview}
+          >
+            Preview with synthetic data
+          </button>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+/**
+ * The myself.md Cloud web app, mounted at /cloud: the signed-in account through the live routes,
+ * or the synthetic preview (`?preview=synthetic`, kept for the tab).
+ * @param {{pathname:string}} props
+ */
 export function CloudApp({ pathname }) {
-  const source = useMemo(() => createSyntheticSource(), []);
+  const [mode, setMode] = useState(
+    /** @returns {'checking'|'live'|'signed_out'|'preview'} */ () => {
+      if (new URLSearchParams(location.search).get('preview') === 'synthetic')
+        sessionStorage.setItem(previewKey, '1');
+      return sessionStorage.getItem(previewKey) === '1' ? 'preview' : 'checking';
+    },
+  );
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (mode !== 'checking') return undefined;
+    let active = true;
+    initializeSession()
+      .then((signedIn) => {
+        if (active) setMode(signedIn || hasSession() ? 'live' : 'signed_out');
+        return undefined;
+      })
+      .catch((/** @type {unknown} */ reason) => {
+        if (!active) return;
+        setError(reason instanceof Error ? reason.message : 'Sign-in could not start.');
+        setMode('signed_out');
+      });
+    return () => {
+      active = false;
+    };
+  }, [mode]);
+  const source = useMemo(
+    () =>
+      mode === 'preview' ? createSyntheticSource() : mode === 'live' ? createLiveSource() : null,
+    [mode],
+  );
+  if (mode === 'checking')
+    return (
+      <main className="dashboard-layout cloud-app flex min-h-svh items-center justify-center text-[#aaaaaa]">
+        <p role="status">Signing in…</p>
+      </main>
+    );
+  if (!source)
+    return (
+      <CloudSignIn
+        error={error}
+        onPreview={() => {
+          sessionStorage.setItem(previewKey, '1');
+          setMode('preview');
+        }}
+      />
+    );
+  return (
+    <CloudShell
+      key={mode}
+      source={source}
+      pathname={pathname}
+      onSignOut={mode === 'live' ? signOut : null}
+      onLeavePreview={
+        mode === 'preview'
+          ? () => {
+              sessionStorage.removeItem(previewKey);
+              setMode('checking');
+            }
+          : null
+      }
+    />
+  );
+}
+
+/** @param {{source:import('./source.js').CloudSource,pathname:string,onSignOut:(()=>void)|null,onLeavePreview:(()=>void)|null}} props */
+function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
   const [viewer, setViewer] = useState(/** @type {Viewer|null} */ (null));
   const [menuOpen, setMenuOpen] = useState(false);
   const page = pageFor(pathname);
@@ -219,6 +366,7 @@ export function CloudApp({ pathname }) {
         open={menuOpen}
         onToggle={() => setMenuOpen((open) => !open)}
         onNavigate={() => setMenuOpen(false)}
+        onSignOut={onSignOut}
       />
       <main className="cloud-main flex min-w-0 flex-1 flex-col gap-6 px-[clamp(16px,3vw,40px)] pt-7 pb-12">
         {source.synthetic && (
@@ -227,6 +375,18 @@ export function CloudApp({ pathname }) {
             className="m-0 self-start rounded-md border border-[#3a3a3a] bg-[#111111] px-3 py-1.5 text-xs text-[#bcbcbc]"
           >
             Preview with synthetic data. Nothing here belongs to a real person.
+            {onLeavePreview && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="underline underline-offset-3 hover:text-white"
+                  onClick={onLeavePreview}
+                >
+                  Sign in instead
+                </button>
+              </>
+            )}
           </p>
         )}
         {!viewer ? (
