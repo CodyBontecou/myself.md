@@ -2,7 +2,7 @@
 
 | Web capability (`/cloud/sharing`) | MCP / handoff                                                                       | Notes                                                                 |
 | --------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| See your sharing name             | Gap: no tool reads it yet (asked the sharing session for one)                       | Only the person's own name; others' names come with the people tools. |
+| See your sharing name             | `myselfmd_get_sharing` (`your_name`)                                                | Only the person's own name; others' names come with the people tools. |
 | Change your sharing name          | Handoff: `PUT /api/cloud/profile` answers agents with `manage_url` `/cloud/sharing` | Person-only by the route (sharing).                                   |
 
 Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`.
