@@ -1,20 +1,8 @@
 // myself.md Cloud accounts: an opaque account id per signed-in person and the region that
 // holds their data. The directory (D1) stores only this routing; data stays in CloudStore.
+import { regionForCountry } from '../../core/cloud-regions.js';
 
-/** EU and EEA countries. Accounts created from these are stored in the EU from the start.
- * @type {ReadonlySet<string>} */
-const euCountries = new Set(
-  (
-    'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO'
-  ).split(' '),
-);
-
-/** @typedef {'us'|'eu'} Region */
-
-/** @param {string|null|undefined} country ISO 3166-1 alpha-2 from request.cf.country @returns {Region} */
-export function regionForCountry(country) {
-  return country && euCountries.has(country.toUpperCase()) ? 'eu' : 'us';
-}
+/** @typedef {import('../../core/cloud-regions.js').Region} Region */
 
 /** A new opaque account id: 22 base64url characters, never derived from email or subject. */
 function newAccountId() {
