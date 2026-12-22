@@ -162,7 +162,7 @@ const many = Array.from({ length: 2000 }, (_, i) => `healthmd.health_data#/activ
 {
   const { appleRegistryCategories, androidRegistryCategories } =
     await import('../core/metric-registry-data.js');
-  const catalog = [
+  const everyMetric = [
     ...Object.keys(appleRegistryCategories).map((id) => `healthmd.healthkit_records#metric:${id}`),
     ...Object.keys(androidRegistryCategories).map((id) => `healthmd.raw-snapshot#wire:${id}`),
     ...[
@@ -186,10 +186,10 @@ const many = Array.from({ length: 2000 }, (_, i) => `healthmd.health_data#/activ
     'provider:whoop#/recovery/score',
   ];
   const classOfCategory = new Map(shareCategories.map((c) => [c.id, c.sensitive]));
-  const now = Date.parse('2026-03-19T12:00:00Z') * 1000;
+  const atNoon = Date.parse('2026-03-19T12:00:00Z') * 1000;
   let sensitiveCount = 0;
   let unclassifiedCount = 0;
-  for (const metricId of catalog) {
+  for (const metricId of everyMetric) {
     const category = metricCategory(metricId);
     const sensitive = category === null ? null : (classOfCategory.get(category) ?? null);
     if (sensitive) sensitiveCount += 1;
@@ -207,7 +207,7 @@ const many = Array.from({ length: 2000 }, (_, i) => `healthmd.health_data#/activ
       shareId: 's_every',
       owner: 'parent_a',
       revision: 1,
-      catalog,
+      catalog: everyMetric,
     });
     assert.ok(document, metricId);
     const parsed = share.parseDataShare(document);
@@ -224,7 +224,7 @@ const many = Array.from({ length: 2000 }, (_, i) => `healthmd.health_data#/activ
       sensitivity: recordSensitivity([metricId]),
     };
     assert.ok(
-      share.recordVisible(record, 'parent_a', 'parent_b', [parsed], directory, now),
+      share.recordVisible(record, 'parent_a', 'parent_b', [parsed], directory, atNoon),
       `${metricId} (${category ?? 'unclassified'}) can be shared`,
     );
   }
