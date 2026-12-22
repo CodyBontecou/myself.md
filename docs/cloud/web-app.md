@@ -17,8 +17,8 @@ The web app is part of the existing dashboard single-page app (`dashboard/cloud/
 | `/cloud/agents`      | Agents and insights   | Placeholder |
 | `/cloud/shared`      | Shared with me        | Placeholder |
 | `/cloud/compare`     | Compare               | Placeholder |
-| `/cloud/sharing`     | Sharing               | Placeholder |
-| `/cloud/sharing/new` | New share             | Placeholder |
+| `/cloud/sharing`     | Sharing               | Built       |
+| `/cloud/sharing/new` | New share             | Built       |
 | `/cloud/family`      | Family                | Placeholder |
 | `/cloud/access`      | Who looked at my data | Placeholder |
 | `/cloud/apps`        | Apps and storage      | Built       |
@@ -35,18 +35,27 @@ Casey, Morgan) with deterministic made-up values, and every page shows "Preview 
 data". When the sibling APIs land, a live source replaces it behind the same interface; the pages
 don't change.
 
-| `CloudSource` method                  | Real backend (owner)                                                         |
-| ------------------------------------- | ---------------------------------------------------------------------------- |
-| `viewer()`                            | Signed-in account, plan, family (ingest: account; sharing: family directory) |
-| `series({owner, metric, start, end})` | Read API, per viewer, daily values (sharing: `docs/cloud/read-api.md`)       |
-| `apps()`                              | `GET /api/cloud/apps` (ingest, built; same shape, `storage-api.md`)          |
-| `disconnect(id)`                      | `POST /api/cloud/connections/:id/disconnect` (ingest, built)                 |
-| `exportData()`, `job(id)`             | `POST /api/cloud/export`, `GET /api/cloud/jobs/:id` (ingest, designed)       |
-| `deleteData(selection)`               | `POST /api/cloud/delete` with `confirm: "delete"` (ingest, designed)         |
-| `deleteAccount()`                     | `POST /api/cloud/account/delete` (ingest, designed)                          |
-| `sharesOut()`                         | Owner's `healthmd.data_share` list (sharing)                                 |
-| `sharedWithMe()`                      | Owners who share with this viewer, categories only (sharing)                 |
-| `insights({limit})`                   | Weekly insights store (agents backend, not started)                          |
+| `CloudSource` method                              | Real backend (owner)                                                         |
+| ------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `viewer()`                                        | Signed-in account, plan, family (ingest: account; sharing: family directory) |
+| `series({owner, metric, start, end})`             | Read API, per viewer, daily values (sharing: `docs/cloud/read-api.md`)       |
+| `apps()`                                          | `GET /api/cloud/apps` (ingest, built; same shape, `storage-api.md`)          |
+| `disconnect(id)`                                  | `POST /api/cloud/connections/:id/disconnect` (ingest, built)                 |
+| `exportData()`, `job(id)`                         | `POST /api/cloud/export`, `GET /api/cloud/jobs/:id` (ingest, designed)       |
+| `deleteData(selection)`                           | `POST /api/cloud/delete` with `confirm: "delete"` (ingest, designed)         |
+| `deleteAccount()`                                 | `POST /api/cloud/account/delete` (ingest, designed)                          |
+| `shares()`                                        | `GET /api/cloud/shares` (sharing, `sharing-api.md`)                          |
+| `contacts()`                                      | `GET /api/cloud/contacts` (sharing)                                          |
+| `saveShare(audience, intent)`                     | `PUT /api/cloud/shares` (sharing)                                            |
+| `revokeShare(id)`, `stopAllSharing()`             | `DELETE /api/cloud/shares/:id`, `POST /api/cloud/shares/stop-all` (sharing)  |
+| `createShareInvite(intent)`, `withdrawInvite(id)` | `POST`/`DELETE /api/cloud/shares/invites` (sharing)                          |
+| `sharedWithMe()`                                  | Owners who share with this viewer, categories only (sharing)                 |
+| `insights({limit})`                               | Weekly insights store (agents backend, not started)                          |
+
+The synthetic sharing source (`dashboard/cloud/synthetic-sharing.js`) returns the same JSON as
+`sharing-api.md`, with per-viewer handles and no account ids. It keeps intents like the owner store
+and derives each share's grid and effective access with the same core functions
+(`core/share-intent.js`), so the grid on the page follows the contract rules.
 
 Rules the pages keep, whatever the source:
 
@@ -67,8 +76,15 @@ Rules the pages keep, whatever the source:
   renders `[INCLUDED STORAGE]`; agent use renders `[AGENT ALLOWANCE]` until the agents work exists.
   Delete offers all data, one app, or either limited to a date range (metric deletion stays on MCP
   and the API; the page has no metric picker). Export and delete poll the job until it finishes.
-- **Sharing, New share, Shared with me, Compare, Family, Who looked at my data:** to be listed with
-  their PRs, from the sharing workstream's Read API and share management routes.
+- **Sharing:** `GET /api/cloud/shares` as documented: the grid shows every share-screen category
+  (sensitive ones marked) from each share's `grid`, open invites, and `effective` for "What each
+  person ends up seeing". Stop all sharing asks for confirmation first.
+- **New share:** contacts (family, plus people you share with or who share with you) and "Invite
+  someone". There is no lookup by email (privacy: it would reveal who has an account or is a
+  minor). People with no sharing name show as "Someone". The form builds the wire intent; "Edit"
+  prefills it from the share's `intent`, and an empty selection can only be saved as "Stop
+  sharing". The notice names the audience and says their assistants can read it too.
+- **Shared with me, Compare, Family, Who looked at my data:** next, from `sharing-api.md`.
 
 ### Agents and insights backend (not started)
 
