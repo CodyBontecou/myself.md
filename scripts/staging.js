@@ -219,7 +219,12 @@ checkIsolation();
 if (command === 'deploy') {
   execFileSync('npm', ['run', 'dashboard:build'], { stdio: 'inherit' });
   const secretsFile = join(directory, 'secrets.json');
-  secrets();
+  const stripeKey = secrets().STRIPE_SECRET_KEY;
+  // Staging may only ever hold Stripe test-mode keys (added by hand for the guardian card check).
+  assert.ok(
+    stripeKey === undefined || String(stripeKey).startsWith('sk_test_'),
+    'staging refuses a Stripe key that is not test mode (sk_test_…)',
+  );
   // Durable Objects and buckets need the Worker; databases are set up before traffic matters.
   wrangler(['deploy', '--secrets-file', secretsFile]);
   await setUpDatabases();

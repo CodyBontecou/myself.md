@@ -37,6 +37,10 @@ same rules as production ([app-api.md](app-api.md)); the app clients are registe
    Real App Store / Play receipts are not verified on staging.
 3. Upload only synthetic data: fixture exports or a simulator's sample data, never a person's.
 
+Stripe (guardian card check): `.local/staging/secrets.json` may hold `STRIPE_SECRET_KEY` and
+`STRIPE_WEBHOOK_SECRET` in **test mode only**; deploys keep them, and `staging:deploy` refuses a key
+that doesn't start with `sk_test_`.
+
 ## Operating
 
 - `npm run staging:deploy`: isolation check, dashboard build, deploy with the staging secrets,
