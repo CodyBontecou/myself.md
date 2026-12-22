@@ -308,17 +308,18 @@ export function artifactRejection(manifest, byteLength, sha256) {
   return null;
 }
 
-/** @typedef {'signed_out'|'disconnected'|'wrong_app'|'storage_full'|'plan_inactive'|'app_plan_inactive'} TransportReason */
+/** @typedef {'signed_out'|'disconnected'|'wrong_app'|'storage_full'|'plan_inactive'|'app_plan_inactive'|'guardian_consent_required'} TransportReason */
 
-/** Health-free body of the two transport errors; neither is a receipt.
- * @param {'unauthorized'|'quota_exceeded'} error @param {TransportReason} reason @param {string} origin */
+/** Health-free body of the transport errors; none is a receipt. A child's upload that needs a
+ * guardian's verified consent (docs/cloud/child-data-law.md) links to the family page.
+ * @param {'unauthorized'|'quota_exceeded'|'consent_required'} error @param {TransportReason} reason @param {string} origin */
 export function transportError(error, reason, origin) {
   return {
     schema: 'myselfmd.transport_error',
     schema_version: 1,
     error,
     reason,
-    fix_url: `${origin}/cloud/apps`,
+    fix_url: `${origin}/cloud/${error === 'consent_required' ? 'family' : 'apps'}`,
   };
 }
 
