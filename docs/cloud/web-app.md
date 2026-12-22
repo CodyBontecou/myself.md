@@ -21,7 +21,7 @@ The web app is part of the existing dashboard single-page app (`dashboard/cloud/
 | `/cloud/sharing`     | Sharing               | Built       |
 | `/cloud/sharing/new` | New share             | Built       |
 | `/cloud/family`      | Family                | Built       |
-| `/cloud/access`      | Who looked at my data | Placeholder |
+| `/cloud/access`      | Who looked at my data | Built       |
 | `/cloud/apps`        | Apps and storage      | Built       |
 
 The side menu groups pages as Your data, People and Account. Below 768 px it collapses behind a
@@ -57,6 +57,7 @@ don't change.
 | `leaveFamily()`, `removeMember(handle)`                 | `POST /api/cloud/family/leave`, `DELETE /api/cloud/family/members/:handle` (sharing)                     |
 | `requestConsent({child, purpose, notice_version})`      | `POST /api/cloud/family/consents` (sharing)                                                              |
 | `startCardCheck(child)`, `completeCardCheck(session)`   | `POST /api/cloud/family/consents/card-check`, `…/complete` (sharing #44)                                 |
+| `accessLog({viewer, assistantsOnly, before, limit})`    | `GET /api/cloud/access-log` (sharing)                                                                    |
 | `insights({limit})`                                     | Weekly insights store (agents backend, not started)                                                      |
 
 The synthetic sharing source (`dashboard/cloud/synthetic-sharing.js`) returns the same JSON as
@@ -153,7 +154,13 @@ Rules the pages keep, whatever the source:
 - **Invite page, family invites:** shows the family and inviter; a child invite states who will be
   their guardian and needs the joiner to confirm it before "Join family" sends
   `{"confirm_role":"child"}`. 409 ("already in a family") is shown as the server sends it.
-- **Who looked at my data:** next, from `sharing-api.md`.
+- **Who looked at my data:** `GET /api/cloud/access-log` (`viewer`, `assistants_only`,
+  `before`, `limit=50`), newest first and grouped by day. Each read names the person or "their
+  assistant", how they read it (on the web, through an MCP client, in an app, a scheduled task),
+  what they did in counts (read, opened, listed, downloaded), the categories and the dates
+  covered. Never values. The person filter lists everyone who can see your data now plus anyone
+  in the log. "Show older reads" pages with `next_before`. It is always your own log: the route
+  has no `?owner=`, so there is no view for a ward.
 - **Daily metric ids:** Health.md sleep and steps use registry ids
   (`healthmd.healthkit_records#metric:sleep_total`, `…#metric:steps`). Whereday's time away and
   screentime.md's daily total are placeholders until those apps name daily numeric metrics.

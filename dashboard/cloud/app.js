@@ -8,6 +8,7 @@ import { SharedPage } from './shared.js';
 import { ComparePage } from './compare.js';
 import { InvitePage } from './invite.js';
 import { FamilyPage } from './family.js';
+import { AccessPage } from './access.js';
 import { CloudLink, PageHeader } from './ui.js';
 
 /** @typedef {import('./source.js').Viewer} Viewer */
@@ -251,6 +252,8 @@ export function CloudApp({ pathname }) {
           <ComparePage key={location.search} source={source} today={source.today} />
         ) : page?.path === '/cloud/family' ? (
           <FamilyPage source={source} />
+        ) : page?.path === '/cloud/access' ? (
+          <AccessPage source={source} />
         ) : page?.path === '/cloud/invite' ? (
           <InvitePage source={source} />
         ) : page ? (

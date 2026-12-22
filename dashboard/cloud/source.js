@@ -53,6 +53,7 @@
  *   leaveFamily:()=>Promise<FamilyState>,
  *   removeMember:(handle:string)=>Promise<FamilyState>,
  *   requestConsent:(input:{child:string,purpose:import('./synthetic-family.js').ConsentPurpose,notice_version:string})=>Promise<FamilyState&{consent:{consent_id:string,status:'pending',verification:'card_check'|'unavailable'}}>,
+ *   accessLog:(query:import('./synthetic-access.js').AccessQuery)=>Promise<import('./synthetic-access.js').AccessLog>,
  *   startCardCheck:(child:string)=>Promise<import('./synthetic-family.js').CardCheckStart>,
  *   completeCardCheck:(sessionId:string)=>Promise<FamilyState&import('./synthetic-family.js').CardCheckDone>,
  *   insights:(input:{limit:number})=>Promise<Insight[]>,
@@ -61,6 +62,7 @@
 
 import { createSyntheticFamily } from './synthetic-family.js';
 import { createSyntheticSharing, sharesWithViewer } from './synthetic-sharing.js';
+import { createSyntheticAccess } from './synthetic-access.js';
 
 /** Daily numeric metrics the pages chart. Health.md ids come from the metric registry; the Whereday
    and screentime.md ids are placeholders until those apps name their daily metrics. `unit` and
@@ -338,6 +340,7 @@ export function createSyntheticSource(options = {}) {
     },
     ...sharing,
     ...familyRoutes,
+    ...createSyntheticAccess({ now, today }),
     invitePreview: async (token) =>
       familyRoutes.familyInvitePreview(token) ?? sharing.invitePreview(token),
     acceptInvite: async (token, body) =>
