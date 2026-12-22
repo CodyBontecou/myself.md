@@ -96,7 +96,7 @@ call MCP tools or reach any `/api/*` route. Apps must not store it.
 | `app`                              | `health_md`, `whereday` or `screentime_md`. Must match the OAuth client's app                        |
 | `device.id`                        | Stable random id the app generates once per install (UUID). Not a hardware id                        |
 | `device.name`                      | What the person sees on myself.md, 1–64 chars                                                        |
-| `device.platform`                  | `apple`, `android`, `macos`, `windows` or `linux`                                                    |
+| `device.platform`                  | `apple`, `android` or `macos`                                                                        |
 | `profile.id`                       | The app's id for the automation (export profile) that sends to myself.md, 1–64 chars `[A-Za-z0-9_-]` |
 | `profile.name`, `profile.schedule` | Labels shown on myself.md Apps and storage, ≤ 80 and ≤ 120 chars. Update them by connecting again    |
 | `purchase`                         | Proof of this app's own paid plan (see below). Required                                              |
@@ -109,12 +109,15 @@ Purchase proof, one of:
 - `{"store":"app_store","app_transaction":"<AppTransaction JWS>"}`: a paid download from before
   the app went freemium (Health.md, Whereday), as the existing myself.md claim flow already accepts.
   Send it only when there is no current in-app purchase transaction.
-- `{"store":"license","key":"…"}`: desktop licenses (screentime.md desktop).
+- `{"store":"app_store","transaction_id":"<originalTransactionId>"}`: for clients without a JWS
+  (screentime.md on macOS). The server looks it up with the App Store Server API.
 
-The server verifies the proof with Apple, Google or the license service, checks that it's a paid
+The server verifies the proof with Apple or Google, checks that it's a paid
 plan of **this** app (the product list per app is in `core/cloud-apps.js`; each app's PR confirms
-its product ids there), and records it on the account. Family purchases shared through Apple Family Sharing
-(`inAppOwnershipType: FAMILY_SHARED`) and Play family plans count for each covered member. A verified purchase of any of the three
+its product ids there), and records it on the account. A purchase (App Store transaction or Play order) is bound to the first myself.md account that
+proves it; another account presenting it gets `402 purchase_required`. Purchases shared through
+Apple Family Sharing (`inAppOwnershipType: FAMILY_SHARED`) count for each covered member: each
+member's own family-shared transaction binds to that member's account. A verified purchase of any of the three
 apps also gives the account its included myself.md tier. Sending from an app still needs that
 app's own paid plan, so a Whereday upload needs a Whereday purchase even if the person has
 myself.md through Health.md.
@@ -166,11 +169,11 @@ grammar and 64 MiB limit. No identity fields are added; the owner comes from the
 unknown fields are `manifest_incomplete`, completeness, 64 MiB). Only `schema`, `artifact_kind`
 and `platform` take different values:
 
-| App           | `artifact_kind`         | `artifact_schema` / version    | `physical_format` | `platform`                                      | `owner_date`                 |
-| ------------- | ----------------------- | ------------------------------ | ----------------- | ----------------------------------------------- | ---------------------------- |
-| Whereday      | `whereday_visits_daily` | `whereday.visits` / 1          | `json`            | `apple`, `android`                              | Local day the visit started  |
-| Whereday      | `whereday_points_daily` | `whereday.points` / 1          | `json`            | `apple`, `android`                              | Local day of the point       |
-| screentime.md | `screentime_device_day` | `screentime.md.device-day` / 1 | `json`            | `apple`, `android`, `macos`, `windows`, `linux` | The device-day file's `date` |
+| App           | `artifact_kind`         | `artifact_schema` / version    | `physical_format` | `platform`                  | `owner_date`                 |
+| ------------- | ----------------------- | ------------------------------ | ----------------- | --------------------------- | ---------------------------- |
+| Whereday      | `whereday_visits_daily` | `whereday.visits` / 1          | `json`            | `apple`, `android`          | Local day the visit started  |
+| Whereday      | `whereday_points_daily` | `whereday.points` / 1          | `json`            | `apple`, `android`          | Local day of the point       |
+| screentime.md | `screentime_device_day` | `screentime.md.device-day` / 1 | `json`            | `apple`, `android`, `macos` | The device-day file's `date` |
 
 (A new manifest schema is needed because the v1 schema's `artifact_kind` and `platform` enums are
 frozen. Health.md stays byte-for-byte on v1.)

@@ -29,7 +29,7 @@
       "enum": ["whereday_visits_daily", "whereday_points_daily", "screentime_device_day"]
     },
     "platform": {
-      "enum": ["apple", "android", "macos", "windows", "linux"]
+      "enum": ["apple", "android", "macos"]
     },
     "artifact_schema": {
       "type": "string",
