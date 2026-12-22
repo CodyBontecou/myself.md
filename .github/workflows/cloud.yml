@@ -18,3 +18,9 @@ jobs:
       - run: npm ci
       - name: Cloud ingest wire rules and Agent Data v1 fixtures
         run: npm run verify:cloud-ingest
+      - name: Cloud region rule
+        run: npm run verify:cloud-regions
+      - name: Cloud artifact encryption
+        run: npm run verify:cloud-crypto
+      - name: Cloud app API end to end (local workerd, synthetic data)
+        run: npm run verify:cloud-app-api

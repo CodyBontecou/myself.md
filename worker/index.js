@@ -30,6 +30,7 @@ import {
   reviewerActive,
 } from './identity.js';
 import { reviewerUserId } from '../server/reviewer.js';
+import { cloudAppRequest } from './cloud/routes.js';
 export { Account as MyselfAccount } from './account.js';
 export { Purchase as MyselfPurchase } from './claims.js';
 export { CloudStore } from './cloud/store.js';
@@ -104,6 +105,10 @@ export default {
   async fetch(request, env) {
     try {
       const url = new URL(request.url);
+      if (url.pathname.startsWith('/v1/')) {
+        const cloud = await cloudAppRequest(request, env);
+        if (cloud) return cloud;
+      }
       if (request.method === 'GET' || request.method === 'HEAD') {
         const limit =
           publicApiPath(url.pathname) ||

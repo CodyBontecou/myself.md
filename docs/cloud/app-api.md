@@ -107,7 +107,7 @@ Purchase proof, one of:
   for the app's Pro subscription or lifetime unlock.
 - `{"store":"google_play","product_id":"…","purchase_token":"…"}`.
 - `{"store":"app_store","app_transaction":"<AppTransaction JWS>"}`: a paid download from before
-  the app went freemium (Health.md, Whereday), as the existing myself.md claim flow already accepts.
+  the app went freemium (Health.md only; Whereday and screentime.md were never paid downloads), as the existing myself.md claim flow already accepts.
   Send it only when there is no current in-app purchase transaction.
 - `{"store":"app_store","transaction_id":"<originalTransactionId>"}`: for clients without a JWS
   (screentime.md on macOS). The server looks it up with the App Store Server API.
@@ -237,13 +237,14 @@ Transport error body (health-free, no account identity, not a receipt):
 
 `reason` refines the message the app shows; apps key off `error` (or just the status code):
 
-| `error`          | `reason`                                               | Run history text (suggested)                          | Fix action                 |
-| ---------------- | ------------------------------------------------------ | ----------------------------------------------------- | -------------------------- |
-| `unauthorized`   | `signed_out` (unknown, expired or replaced credential) | "Not sent: signed out of myself.md"                   | Sign in again              |
-| `unauthorized`   | `disconnected` (removed on myself.md)                  | "Not sent: this device was disconnected on myself.md" | Sign in again              |
-| `unauthorized`   | `wrong_app`                                            | "Not sent: myself.md rejected this data type"         | Update the app             |
-| `quota_exceeded` | `storage_full`                                         | "Not sent: myself.md storage is full"                 | Manage storage (`fix_url`) |
-| `quota_exceeded` | `plan_inactive`                                        | "Not sent: your myself.md plan has ended"             | Manage storage (`fix_url`) |
+| `error`          | `reason`                                               | Run history text (suggested)                          | Fix action                                           |
+| ---------------- | ------------------------------------------------------ | ----------------------------------------------------- | ---------------------------------------------------- |
+| `unauthorized`   | `signed_out` (unknown, expired or replaced credential) | "Not sent: signed out of myself.md"                   | Sign in again                                        |
+| `unauthorized`   | `disconnected` (removed on myself.md)                  | "Not sent: this device was disconnected on myself.md" | Sign in again                                        |
+| `unauthorized`   | `wrong_app`                                            | "Not sent: myself.md rejected this data type"         | Update the app                                       |
+| `quota_exceeded` | `storage_full`                                         | "Not sent: myself.md storage is full"                 | Manage storage (`fix_url`)                           |
+| `quota_exceeded` | `plan_inactive`                                        | "Not sent: your myself.md plan has ended"             | Manage storage (`fix_url`)                           |
+| `quota_exceeded` | `app_plan_inactive` (this app's own paid plan ended)   | "Not sent: this app's paid plan has ended"            | Restore purchase, then `PUT /v1/connection/purchase` |
 
 ### Repeats and dedupe
 

@@ -31,7 +31,6 @@
       "binding": "EXPORTS",
       "bucket_name": "myself-md-exports",
     },
-    // myself.md Cloud artifacts, encrypted per account (docs/cloud/app-api.md).
     {
       "binding": "CLOUD_US",
       "bucket_name": "myself-md-cloud",

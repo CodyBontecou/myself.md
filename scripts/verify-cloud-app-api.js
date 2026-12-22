@@ -1,0 +1,675 @@
+// End-to-end checks of the myself.md Cloud app API (docs/cloud/app-api.md) in local workerd:
+// connect, upload, dedupe, promotion, rejections, transport errors, quota, reconnect, known,
+// disconnect, isolation, encryption at rest and EU placement. Synthetic data only; fixture
+// OAuth tokens and test purchases (ALLOW_HTTP_DEV=1). Writes timing numbers to .perf/.
+import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import { createHash, randomBytes } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { join, resolve as absolutePath } from 'node:path';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+
+mkdirSync('.local', { recursive: true });
+const directory = mkdtempSync(absolutePath('.local/cloud-api-test-'));
+const state = join(directory, 'state');
+const configPath = join(directory, 'wrangler.json');
+const logPath = join(directory, 'runtime.log');
+const output = openSync(logPath, 'a');
+
+const { privateKey, publicKey } = await generateKeyPair('RS256');
+const jwk = await exportJWK(publicKey);
+jwk.kid = 'fixture';
+const identity = createServer((_req, res) => {
+  res.setHeader('Content-Type', 'application/json');
+  res.end(JSON.stringify({ keys: [jwk] }));
+});
+identity.listen(0, '127.0.0.1');
+await once(identity, 'listening');
+const identityAddress = identity.address();
+assert.ok(identityAddress && typeof identityAddress !== 'string');
+const issuer = `http://127.0.0.1:${identityAddress.port}/auth/realms/myselfmd`;
+const probe = createServer();
+probe.listen(0, '127.0.0.1');
+await once(probe, 'listening');
+const probeAddress = probe.address();
+assert.ok(probeAddress && typeof probeAddress !== 'string');
+const port = probeAddress.port;
+await new Promise((closed) => probe.close(closed));
+const origin = `http://127.0.0.1:${port}`;
+const namespace = 'https://myself.example/auth/realms/test';
+
+const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*([}\]])/g, '$1'));
+config.main = absolutePath('worker/index.js');
+config.alias['node-fetch'] = absolutePath('worker/node-fetch.js');
+config.assets.directory = absolutePath('dashboard/dist');
+delete config.routes;
+Object.assign(config.vars, {
+  PUBLIC_URL: origin,
+  PUBLIC_URL_ALIASES: '',
+  OAUTH_ISSUER: issuer,
+  ACCOUNT_NAMESPACE: namespace,
+  AUTH_ORIGIN: origin,
+  ALLOW_HTTP_DEV: '1',
+  IDENTITY_ENABLED: '0',
+  CLOUD_TEST_QUOTA_BYTES: '600000',
+});
+writeFileSync(configPath, JSON.stringify(config));
+writeFileSync(
+  join(directory, '.dev.vars'),
+  `IDENTITY_SECRET=fixture-secret-not-production\nCLOUD_ENCRYPTION_KEY=${'a'.repeat(64)}\nCLOUD_MASTER_KEY=${randomBytes(32).toString('hex')}\nIMPORT_SECRET=${randomBytes(32).toString('hex')}\n`,
+  { mode: 0o600 },
+);
+
+/** @param {string[]} args */
+async function wrangler(args) {
+  const child = spawn(absolutePath('node_modules/.bin/wrangler'), args, {
+    stdio: ['ignore', output, output],
+  });
+  const [code] = await once(child, 'exit');
+  assert.equal(code, 0, readFileSync(logPath, 'utf8').slice(-4000));
+}
+
+/** @type {import('node:child_process').ChildProcess|null} */
+let worker = null;
+const timings = /** @type {Record<string, number[]>} */ ({});
+let passed = false;
+
+try {
+  await wrangler([
+    'd1',
+    'execute',
+    'myself-md-directory',
+    '--config',
+    configPath,
+    '--local',
+    '--persist-to',
+    state,
+    '--file',
+    absolutePath('worker/directory.sql'),
+  ]);
+  worker = spawn(
+    absolutePath('node_modules/.bin/wrangler'),
+    ['dev', '--config', configPath, '--port', String(port), '--persist-to', state],
+    { stdio: ['ignore', output, output] },
+  );
+  await ready(300);
+
+  // ------------------------------------------------------------ connect
+  const healthToken = await accessToken('person-a', 'healthmd-phone');
+  assert.equal((await connect(null, healthConnect())).status, 401);
+  assert.equal(
+    (await connect(await accessToken('person-a', 'healthmd-phone', 'myselfmd'), healthConnect()))
+      .status,
+    401,
+    'the myselfmd.connect scope is required',
+  );
+  assert.equal(
+    (await connect(await accessToken('person-a', 'myselfmd-dashboard'), healthConnect())).status,
+    401,
+    'only app clients may connect',
+  );
+  assert.equal(
+    (await connect(await accessToken('person-a', 'whereday-phone'), healthConnect())).status,
+    409,
+    'the body app must match the client',
+  );
+  const wrongProduct = await connect(
+    healthToken,
+    healthConnect({ purchase: testPurchase('com.bontecou.isome.lifetime', 'x1') }),
+  );
+  assert.equal(wrongProduct.status, 402, "another app's product doesn't count");
+  const expired = await connect(
+    healthToken,
+    healthConnect({
+      purchase: testPurchase('com.codybontecou.obsidianhealth.pro.weekly', 'x2', Date.now() - 1),
+    }),
+  );
+  assert.equal(expired.status, 402, 'an expired subscription is refused');
+  assert.equal((await connect(healthToken, { app: 'health_md' })).status, 400);
+
+  const connected = await connect(healthToken, healthConnect());
+  assert.equal(connected.status, 201, JSON.stringify(connected.value));
+  const health = /** @type {any} */ (connected.value);
+  assert.match(health.upload_credential, /^mup_[A-Za-z0-9_-]{43}$/);
+  assert.equal(health.idle_expiry_days, 30);
+  assert.equal(health.status.plan.tier, 'included');
+  assert.equal(health.status.plan.source_app, 'health_md');
+  assert.equal(health.status.app_purchase.verified, true);
+  assert.equal(health.status.storage.used_bytes, 0);
+  assert.equal(health.status.connection.device_name, 'Fixture iPhone');
+
+  // The same purchase can't be bound to another account.
+  const stolen = await connect(await accessToken('person-z', 'healthmd-phone'), healthConnect());
+  assert.equal(stolen.status, 402);
+
+  // ------------------------------------------------------------ upload and promotion
+  const day = syntheticHealthDay('2026-03-15', 1);
+  const first = await upload(health.upload_credential, healthManifest(day, '2026-03-15'), day);
+  assert.equal(first.status, 200);
+  assert.equal(first.value.outcome, 'accepted', JSON.stringify(first.value));
+  assert.equal(first.value.stored.revision_id, sha(day));
+  assert.deepEqual(first.value.partition.authoritative, {
+    revision_id: sha(day),
+    completeness: { type: 'complete' },
+  });
+  assert.ok(first.timing.includes('commit;dur='), 'Server-Timing names each stage');
+  const repeat = await upload(health.upload_credential, healthManifest(day, '2026-03-15'), day);
+  assert.equal(repeat.text, first.text, 'a repeat returns a byte-identical receipt');
+  assert.equal((await status(health.upload_credential)).value.storage.used_bytes, day.length);
+
+  const partialDay = syntheticHealthDay('2026-03-15', 2);
+  const partial = await upload(
+    health.upload_credential,
+    healthManifest(partialDay, '2026-03-15', {
+      type: 'partial',
+      finalized: true,
+      covered_owner_dates: ['2026-03-15'],
+    }),
+    partialDay,
+  );
+  assert.equal(partial.value.outcome, 'accepted');
+  assert.equal(
+    partial.value.partition.authoritative.revision_id,
+    sha(day),
+    'a partial never displaces a complete revision',
+  );
+  assert.equal(partial.value.partition.partial_revision_present, true);
+  const newer = syntheticHealthDay('2026-03-15', 3);
+  const replaced = await upload(
+    health.upload_credential,
+    healthManifest(newer, '2026-03-15'),
+    newer,
+  );
+  assert.equal(replaced.value.partition.authoritative.revision_id, sha(newer));
+
+  // ------------------------------------------------------------ receipts for bad uploads
+  const bad = syntheticHealthDay('2026-03-16', 1);
+  const checksum = await upload(
+    health.upload_credential,
+    { ...healthManifest(bad, '2026-03-15'), sha256: 'f'.repeat(64) },
+    bad,
+  );
+  assert.equal(checksum.value.rejection.code, 'checksum_invalid');
+  assert.equal(checksum.value.partition.owner_date, '2026-03-15');
+  const truncated = await upload(
+    health.upload_credential,
+    healthManifest(bad, '2026-03-16'),
+    bad.subarray(0, 10),
+  );
+  assert.deepEqual(truncated.value, {
+    schema: 'healthmd.agent_ingest_response',
+    schema_version: 1,
+    outcome: 'rejected',
+    rejection: { code: 'truncated' },
+  });
+  const incomplete = await upload(
+    health.upload_credential,
+    { ...healthManifest(bad, '2026-03-16'), extra: true },
+    bad,
+  );
+  assert.equal(incomplete.value.rejection.code, 'manifest_incomplete');
+  const unfinalized = await upload(
+    health.upload_credential,
+    healthManifest(bad, '2026-03-16', {
+      type: 'partial',
+      finalized: false,
+      covered_owner_dates: ['2026-03-16'],
+    }),
+    bad,
+  );
+  assert.equal(unfinalized.value.rejection.code, 'transient');
+  const wrongType = await fetch(`${origin}/v1/ingest`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${health.upload_credential}`, 'Content-Type': 'text/plain' },
+    body: 'x',
+  });
+  assert.equal(wrongType.status, 415);
+  const publicApi = await fetch(`${origin}/v1/dataset-catalog`);
+  assert.notEqual(publicApi.status, 405, 'the public /v1 API still routes');
+  assert.equal(
+    (await fetch(`${origin}/v1/ingest`, { headers: { Authorization: 'Bearer x' } })).status,
+    405,
+  );
+
+  // ------------------------------------------------------------ transport errors
+  const visitsBytes = syntheticVisits('2026-03-15');
+  const wrongApp = await upload(
+    health.upload_credential,
+    visitsManifest(visitsBytes, '2026-03-15'),
+    visitsBytes,
+  );
+  assert.equal(wrongApp.status, 401);
+  assert.deepEqual(wrongApp.value, {
+    schema: 'myselfmd.transport_error',
+    schema_version: 1,
+    error: 'unauthorized',
+    reason: 'wrong_app',
+    fix_url: `${origin}/apps`,
+  });
+  const unknown = await upload(`mup_${'A'.repeat(43)}`, healthManifest(bad, '2026-03-16'), bad);
+  assert.equal(unknown.status, 401);
+  assert.equal(unknown.value.reason, 'signed_out');
+  const missing = await fetch(`${origin}/v1/ingest`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-healthmd-agent-data-ingest' },
+    body: 'x',
+  });
+  assert.equal(missing.status, 401);
+
+  // The same person's other app uploads to the same account, with its own credential.
+  const whereday = await connected201(await accessToken('person-a', 'whereday-phone'), {
+    app: 'whereday',
+    device: { id: 'fixture-device-a', name: 'Fixture iPhone', platform: 'apple' },
+    profile: { id: 'visits', name: 'Daily to myself.md', schedule: 'Every day' },
+    purchase: testPurchase('com.bontecou.isome.individual.yearly', 'w1', Date.now() + 86400000),
+  });
+  assert.match(whereday.upload_credential, /^mup_/);
+  const visits = await upload(
+    whereday.upload_credential,
+    visitsManifest(visitsBytes, '2026-03-15'),
+    visitsBytes,
+  );
+  assert.equal(visits.value.outcome, 'accepted', JSON.stringify(visits.value));
+
+  // Quota (fixture quota 600000 bytes): filling exactly is allowed, one byte more is not, and a
+  // repeat of stored bytes is still accepted when full.
+  const used = (await status(health.upload_credential)).value.storage.used_bytes;
+  const fill = paddedArtifact(600000 - used, 'fill');
+  const filled = await upload(health.upload_credential, healthManifest(fill, '2026-03-17'), fill);
+  assert.equal(filled.value.outcome, 'accepted', 'exactly filling the quota is allowed');
+  const over = paddedArtifact(1, 'over');
+  const full = await upload(health.upload_credential, healthManifest(over, '2026-03-18'), over);
+  assert.equal(full.status, 403);
+  assert.equal(full.value.error, 'quota_exceeded');
+  assert.equal(full.value.reason, 'storage_full');
+  const again = await upload(health.upload_credential, healthManifest(day, '2026-03-15'), day);
+  assert.equal(again.value.outcome, 'accepted', 'stored bytes cost no quota');
+
+  // ------------------------------------------------------------ known
+  const knownResult = await request('/v1/ingest/known', health.upload_credential, 'POST', {
+    items: [
+      { artifact_kind: 'health_data_daily', owner_date: '2026-03-15', sha256: sha(day) },
+      { artifact_kind: 'health_data_daily', owner_date: '2026-03-16', sha256: sha(day) },
+      { artifact_kind: 'health_data_daily', owner_date: '2026-03-15', sha256: 'e'.repeat(64) },
+    ],
+  });
+  assert.deepEqual(knownResult.value, { known: [true, false, false] });
+
+  // ------------------------------------------------------------ other apps, other accounts
+  const personB = await connected201(
+    await accessToken('person-b', 'screentime-desktop'),
+    {
+      app: 'screentime_md',
+      device: { id: 'fixture-mac-b', name: 'Fixture Mac', platform: 'macos' },
+      profile: { id: 'weekly', name: 'Weekly', schedule: 'Mondays' },
+      purchase: testPurchase('tech.isolated.screentime.lifetime', 's1'),
+    },
+    { 'x-myselfmd-test-country': 'DE' },
+  );
+  const usage = syntheticUsage('2026-03-15');
+  const usageReceipt = await upload(
+    personB.upload_credential,
+    usageManifest(usage, '2026-03-15'),
+    usage,
+  );
+  assert.equal(usageReceipt.value.outcome, 'accepted', JSON.stringify(usageReceipt.value));
+  const isolation = await request('/v1/ingest/known', personB.upload_credential, 'POST', {
+    items: [{ artifact_kind: 'health_data_daily', owner_date: '2026-03-15', sha256: sha(day) }],
+  });
+  assert.deepEqual(isolation.value, { known: [false] }, "another account's data is invisible");
+  assert.equal((await status(personB.upload_credential)).value.storage.used_bytes, usage.length);
+
+  // Stored bytes are encrypted: the R2 object isn't the plaintext and isn't readable as JSON.
+  const accounts = await d1(
+    'SELECT account_id,region,subject FROM cloud_accounts ORDER BY created',
+  );
+  const a = accounts.find((row) => row.subject?.endsWith('|person-a'));
+  const b = accounts.find((row) => row.subject?.endsWith('|person-b'));
+  assert.equal(a?.region, 'us');
+  assert.equal(b?.region, 'eu', 'an account created from the EU is stored in the EU');
+  const objectPath = join(directory, 'object.bin');
+  await wrangler([
+    'r2',
+    'object',
+    'get',
+    `myself-md-cloud/acct/${a?.account_id}/2026-03-15/${sha(day)}`,
+    '--local',
+    '--config',
+    configPath,
+    '--persist-to',
+    state,
+    '--file',
+    objectPath,
+  ]);
+  const sealed = readFileSync(objectPath);
+  assert.equal(sealed[0], 1, 'sealed format version');
+  assert.equal(sealed.length, day.length + 29, 'version + IV + ciphertext + tag');
+  assert.ok(!sealed.includes(Buffer.from('synthetic')), 'no plaintext at rest');
+  const directoryRows = JSON.stringify(await d1('SELECT * FROM cloud_credentials'));
+  assert.ok(!directoryRows.includes('mup_'), 'only credential hashes are stored');
+
+  // ------------------------------------------------------------ reconnect and disconnect
+  const reconnected = await connected201(healthToken, healthConnect());
+  const old = await upload(health.upload_credential, healthManifest(day, '2026-03-15'), day);
+  assert.equal(old.status, 401, 'reconnecting replaces the credential');
+  assert.equal((await status(reconnected.upload_credential)).value.storage.used_bytes, 600000);
+  const removed = await fetch(`${origin}/v1/connection`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${reconnected.upload_credential}` },
+  });
+  assert.equal(removed.status, 204);
+  assert.equal((await status(reconnected.upload_credential)).status, 401);
+  const afterRemove = await status(whereday.upload_credential);
+  assert.equal(afterRemove.value.storage.used_bytes, 600000, 'data stays');
+
+  // ------------------------------------------------------------ timing sample (measure-first)
+  // Sequential on purpose: each sample times one request on an otherwise idle Worker.
+  await sample(0, 20);
+  mkdirSync('.perf', { recursive: true });
+  const summary = Object.fromEntries(
+    Object.entries(timings).map(([name, values]) => [name, percentiles(values)]),
+  );
+  writeFileSync(
+    '.perf/cloud-ingest-local.json',
+    `${JSON.stringify({ at: new Date().toISOString(), artifactBytes: syntheticHealthDay('2026-02-01', 9).length, stages: summary }, null, 2)}\n`,
+  );
+  console.log('local ingest timing (ms, p50/p95):', JSON.stringify(summary));
+  console.log('cloud app API checks passed');
+  passed = true;
+} finally {
+  if (worker) {
+    worker.kill('SIGTERM');
+    await once(worker, 'exit');
+  }
+  identity.close();
+  closeSync(output);
+  if (passed) rmSync(directory, { recursive: true, force: true });
+  else console.error(`Kept ${directory} (runtime.log has the Worker output).`);
+}
+
+// ---------------------------------------------------------------- helpers
+
+/** Connect a fresh account and time one first upload, then the next.
+ * @param {number} index @param {number} count @returns {Promise<void>} */
+async function sample(index, count) {
+  if (index === count) return;
+  const bytes = syntheticHealthDay(`2026-02-${String(index + 1).padStart(2, '0')}`, 9);
+  const fresh = await connected201(await accessToken(`timing-${index}`, 'healthmd-phone'), {
+    ...healthConnect(),
+    purchase: testPurchase('com.codybontecou.obsidianhealth.unlock', `t${index}`),
+  });
+  const started = performance.now();
+  const receipt = await upload(fresh.upload_credential, healthManifest(bytes, '2026-02-01'), bytes);
+  (timings.total ??= []).push(performance.now() - started);
+  for (const part of receipt.timing.split(', ')) {
+    const [name, duration] = part.split(';dur=');
+    if (name && duration) (timings[name] ??= []).push(Number(duration));
+  }
+  return sample(index + 1, count);
+}
+
+/** @param {number} attempts @returns {Promise<void>} */
+async function ready(attempts) {
+  try {
+    if ((await fetch(`${origin}/health`)).ok) return;
+  } catch {}
+  if (!attempts) throw new Error(readFileSync(logPath, 'utf8').slice(-4000));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  return ready(attempts - 1);
+}
+
+/** @param {string} subject @param {string} client @param {string} [scope] */
+async function accessToken(subject, client, scope = 'myselfmd.connect') {
+  return new SignJWT({ scope, azp: client })
+    .setProtectedHeader({ alg: 'RS256', kid: 'fixture' })
+    .setIssuer(issuer)
+    .setAudience(`${origin}/v1`)
+    .setSubject(subject)
+    .setExpirationTime('5m')
+    .sign(privateKey);
+}
+
+/** @param {string} productId @param {string} reference @param {number|null} [expiresAt] */
+function testPurchase(productId, reference, expiresAt = null) {
+  return { store: 'test', product_id: productId, reference, expires_at: expiresAt };
+}
+
+/** @param {Record<string, unknown>} [overrides] */
+function healthConnect(overrides = {}) {
+  return {
+    app: 'health_md',
+    device: { id: 'fixture-device-a', name: 'Fixture iPhone', platform: 'apple' },
+    profile: { id: 'daily', name: 'Daily to myself.md', schedule: 'Every day at 07:00' },
+    purchase: testPurchase('com.codybontecou.obsidianhealth.unlock', 'h1'),
+    ...overrides,
+  };
+}
+
+/** Connect and require success. @param {string} token @param {unknown} body @param {Record<string,string>} [headers] */
+async function connected201(token, body, headers) {
+  const result = await connect(token, body, headers);
+  assert.equal(result.status, 201, JSON.stringify(result.value));
+  return /** @type {any} */ (result.value);
+}
+
+/** @param {string|null} token @param {unknown} body @param {Record<string,string>} [headers] */
+async function connect(token, body, headers = {}) {
+  const response = await fetch(`${origin}/v1/connections`, {
+    method: 'POST',
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'Content-Type': 'application/json',
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, value: /** @type {unknown} */ (await response.json()) };
+}
+
+/** @param {string} path @param {string} credential @param {string} [method] @param {unknown} [body] */
+async function request(path, credential, method = 'GET', body) {
+  const response = await fetch(`${origin}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: response.status, value: /** @type {any} */ (await response.json()) };
+}
+
+/** @param {string} credential */
+function status(credential) {
+  return request('/v1/connection', credential);
+}
+
+/** @param {string} credential @param {object} manifest @param {Uint8Array} bytes */
+async function upload(credential, manifest, bytes) {
+  const line = new TextEncoder().encode(`${JSON.stringify(manifest)}\n`);
+  const body = new Uint8Array(line.length + bytes.length);
+  body.set(line);
+  body.set(bytes, line.length);
+  const response = await fetch(`${origin}/v1/ingest`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${credential}`,
+      'Content-Type': 'application/x-healthmd-agent-data-ingest',
+    },
+    body,
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    text,
+    value: /** @type {any} */ (JSON.parse(text)),
+    timing: response.headers.get('server-timing') ?? '',
+  };
+}
+
+/** @param {Uint8Array} bytes */
+function sha(bytes) {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** A synthetic Health.md daily export (fictional values). @param {string} date @param {number} seed */
+function syntheticHealthDay(date, seed) {
+  return new TextEncoder().encode(
+    JSON.stringify({
+      schema: 'healthmd.health_data',
+      schema_version: 8,
+      date,
+      activity: { steps: 1000 + seed, note: 'synthetic' },
+      samples: Array.from({ length: 200 }, (_, index) => ({ i: index, v: (index * seed) % 97 })),
+    }),
+  );
+}
+
+/** @param {number} size @param {string} label */
+function paddedArtifact(size, label) {
+  const bytes = new Uint8Array(size).fill(32);
+  bytes.set(new TextEncoder().encode(label).subarray(0, size));
+  return bytes;
+}
+
+/** @param {Uint8Array} bytes @param {string} date @param {object} [completeness] */
+function healthManifest(bytes, date, completeness = { type: 'complete' }) {
+  return {
+    schema: 'healthmd.agent_data_ingest',
+    schema_version: 1,
+    artifact_kind: 'health_data_daily',
+    platform: 'apple',
+    artifact_schema: 'healthmd.health_data',
+    artifact_schema_version: 8,
+    owner_date: date,
+    physical_format: 'json',
+    media_type: 'application/json',
+    byte_count: bytes.length,
+    sha256: sha(bytes),
+    completeness,
+  };
+}
+
+/** @param {string} date */
+function syntheticVisits(date) {
+  return new TextEncoder().encode(
+    JSON.stringify({
+      schema: 'whereday.visits',
+      schema_version: 1,
+      date,
+      timezone: 'Etc/UTC',
+      places: [
+        {
+          id: 'p1',
+          name: 'Fixture Cafe',
+          kind: 'cafe',
+          latitude: 0,
+          longitude: 0,
+          radius_meters: 150,
+        },
+      ],
+      visits: [
+        {
+          id: 'v1',
+          place_id: 'p1',
+          arrivedAt: `${date}T09:00:00Z`,
+          departedAt: `${date}T10:00:00Z`,
+        },
+      ],
+    }),
+  );
+}
+
+/** @param {Uint8Array} bytes @param {string} date */
+function visitsManifest(bytes, date) {
+  return {
+    schema: 'myselfmd.app_data_ingest',
+    schema_version: 1,
+    artifact_kind: 'whereday_visits_daily',
+    platform: 'apple',
+    artifact_schema: 'whereday.visits',
+    artifact_schema_version: 1,
+    owner_date: date,
+    physical_format: 'json',
+    media_type: 'application/json',
+    byte_count: bytes.length,
+    sha256: sha(bytes),
+    completeness: { type: 'complete' },
+  };
+}
+
+/** @param {string} date */
+function syntheticUsage(date) {
+  return new TextEncoder().encode(
+    JSON.stringify({
+      format: 'screentime.md.device-day.v1',
+      device: { id: 'fixture-mac', name: 'Fixture Mac', platform: 'macos', kind: 'computer' },
+      date,
+      timezone: 'Etc/UTC',
+      updatedAt: `${date}T23:59:00Z`,
+      partial: false,
+      records: [
+        {
+          type: 'applications',
+          source: 'desktop-app',
+          start: `${date}T09:00:00Z`,
+          end: `${date}T09:30:00Z`,
+          native: { identifier: 'com.example.editor' },
+        },
+      ],
+    }),
+  );
+}
+
+/** @param {Uint8Array} bytes @param {string} date */
+function usageManifest(bytes, date) {
+  return {
+    ...visitsManifest(bytes, date),
+    artifact_kind: 'screentime_device_day',
+    platform: 'macos',
+    artifact_schema: 'screentime.md.device-day',
+  };
+}
+
+/** @param {string} sql @returns {Promise<Record<string, string>[]>} */
+async function d1(sql) {
+  const child = spawn(
+    absolutePath('node_modules/.bin/wrangler'),
+    [
+      'd1',
+      'execute',
+      'myself-md-directory',
+      '--config',
+      configPath,
+      '--local',
+      '--persist-to',
+      state,
+      '--json',
+      '--command',
+      sql,
+    ],
+    { stdio: ['ignore', 'pipe', output] },
+  );
+  let text = '';
+  child.stdout?.on('data', (chunk) => (text += chunk));
+  const [code] = await once(child, 'exit');
+  assert.equal(code, 0);
+  return JSON.parse(text)[0].results;
+}
+
+/** @param {number[]} values */
+function percentiles(values) {
+  // oxlint-disable-next-line no-array-sort -- The typed copy is owned here; ES2022 types do not include toSorted.
+  const sorted = Float64Array.from(values).sort();
+  const at = (/** @type {number} */ p) =>
+    sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] ?? 0;
+  return { p50: Number(at(0.5).toFixed(1)), p95: Number(at(0.95).toFixed(1)) };
+}

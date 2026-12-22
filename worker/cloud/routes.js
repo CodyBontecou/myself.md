@@ -1,0 +1,635 @@
+// myself.md Cloud app API: /v1/connections, /v1/connection, /v1/ingest (docs/cloud/app-api.md).
+// Apps sign in with a per-app OAuth client, exchange the short-lived access token for an
+// upload-only credential, and upload one artifact per request with it.
+import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
+import { z } from 'zod';
+import { appOfClient, includedQuotaBytes, purchaseEligibility } from '../../core/cloud-apps.js';
+import {
+  acceptedReceipt,
+  artifactRejection,
+  declaredApp,
+  parseManifest,
+  rejectedReceipt,
+  splitUpload,
+  transportError,
+} from '../../core/cloud-ingest.js';
+import { accountOf, bucketFor, storeIn } from './accounts.js';
+import { encryptArtifact, sha256Hex, unwrapDataKey } from './crypto.js';
+import {
+  PurchaseRejected,
+  PurchaseUnavailable,
+  purchaseSchema,
+  verifyPurchase,
+} from './purchases.js';
+import { sharingSummary } from './sharing.js';
+import { identityJwks } from '../identity.js';
+import { readBytes } from '../request.js';
+
+/** @typedef {import('../../core/cloud-apps.js').CloudApp} CloudApp */
+/** @typedef {import('./accounts.js').Region} Region */
+
+const maxBody = 64 * 1024 * 1024 + 64 * 1024;
+const credentialPattern = /^mup_[A-Za-z0-9_-]{43}$/;
+const ingestContentType = 'application/x-healthmd-agent-data-ingest';
+
+/** Times each stage for the Server-Timing header (measure-first). */
+class Timer {
+  constructor() {
+    /** @type {string[]} */
+    this.entries = [];
+    this.last = performance.now();
+  }
+  /** @param {string} name */
+  mark(name) {
+    const now = performance.now();
+    this.entries.push(`${name};dur=${(now - this.last).toFixed(1)}`);
+    this.last = now;
+  }
+  header() {
+    return this.entries.join(', ');
+  }
+}
+
+/** @param {unknown} body @param {number} status @param {Timer} [timer] */
+function json(body, status, timer) {
+  const headers = new Headers({ 'Cache-Control': 'no-store' });
+  if (timer) headers.set('Server-Timing', timer.header());
+  return Response.json(body, { status, headers });
+}
+
+/** @param {string} error @param {string} message @param {number} status */
+function apiError(error, message, status) {
+  return json({ error, message }, status);
+}
+
+/** @param {Env} env @param {'unauthorized'|'quota_exceeded'} error @param {import('../../core/cloud-ingest.js').TransportReason} reason @param {Timer} [timer] */
+function transport(env, error, reason, timer) {
+  return json(
+    transportError(error, reason, env.PUBLIC_URL),
+    error === 'unauthorized' ? 401 : 403,
+    timer,
+  );
+}
+
+/** Route /v1/* app API requests. Returns null for any other path.
+ * @param {Request} request @param {Env} env @returns {Promise<Response|null>} */
+export async function cloudAppRequest(request, env) {
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith('/v1/')) return null;
+  if (url.pathname === '/v1/connections') {
+    if (request.method !== 'POST') return apiError('method_not_allowed', 'Use POST.', 405);
+    return connect(request, env);
+  }
+  const routes = {
+    'POST /v1/ingest': ingest,
+    'POST /v1/ingest/known': knownRoute,
+    'GET /v1/connection': statusRoute,
+    'DELETE /v1/connection': disconnect,
+    'PUT /v1/connection/purchase': refreshPurchase,
+  };
+  const handler = /** @type {Record<string, typeof ingest>} */ (routes)[
+    `${request.method} ${url.pathname}`
+  ];
+  if (!handler) {
+    const listed = Object.keys(routes).some((route) => route.endsWith(` ${url.pathname}`));
+    // Other /v1/ paths belong to the public API; leave them to the existing router.
+    return listed ? apiError('method_not_allowed', 'Method not allowed.', 405) : null;
+  }
+  return handler(request, env, new Timer());
+}
+
+// ---------------------------------------------------------------- credentials
+
+/** @param {Request} request */
+function presentedCredential(request) {
+  const value = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1] ?? null;
+  return value && credentialPattern.test(value) ? value : null;
+}
+
+function newCredential() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return `mup_${btoa(String.fromCharCode(...bytes))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '')}`;
+}
+
+/** Account routing and entitlement for a credential, in one directory query.
+ * @param {Env} env @param {string} hash @param {number} now */
+async function credentialRoute(env, hash, now) {
+  const row = await env.DIRECTORY.withSession('first-primary')
+    .prepare(
+      `SELECT c.account_id, c.app, a.region,
+         EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1)) plan_active,
+         EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.app=c.app AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1)) app_active
+       FROM cloud_credentials c JOIN cloud_accounts a ON a.account_id=c.account_id WHERE c.hash=?2`,
+    )
+    .bind(now, hash)
+    .first();
+  if (!row) return null;
+  return {
+    accountId: String(row.account_id),
+    app: /** @type {CloudApp} */ (String(row.app)),
+    region: /** @type {Region} */ (String(row.region)),
+    planActive: Boolean(row.plan_active),
+    appPlanActive: Boolean(row.app_active),
+  };
+}
+
+/** The included tier's quota while any paid app purchase is active (Plus comes later).
+ * Local fixtures (ALLOW_HTTP_DEV=1 only) may lower it with CLOUD_TEST_QUOTA_BYTES.
+ * @param {Env} env @param {boolean} planActive */
+function quotaFor(env, planActive) {
+  if (!planActive) return 0;
+  const test = /** @type {{CLOUD_TEST_QUOTA_BYTES?:string}} */ (env).CLOUD_TEST_QUOTA_BYTES;
+  return env.ALLOW_HTTP_DEV === '1' && test ? Number(test) : includedQuotaBytes;
+}
+
+// ---------------------------------------------------------------- connect
+
+const connectSchema = z
+  .object({
+    app: z.enum(['health_md', 'whereday', 'screentime_md']),
+    device: z
+      .object({
+        id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+        name: z.string().trim().min(1).max(64),
+        platform: z.enum(['apple', 'android', 'macos']),
+      })
+      .strict(),
+    profile: z
+      .object({
+        id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+        name: z.string().trim().min(1).max(80),
+        schedule: z.string().trim().max(120).default(''),
+      })
+      .strict(),
+    purchase: purchaseSchema,
+  })
+  .strict();
+
+/** Verify the OAuth access token an app got from sign-in: issuer, the /v1 audience, the
+ * myselfmd.connect scope, and an app client. @param {Request} request @param {Env} env */
+async function connectToken(request, env) {
+  const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
+  if (!token || token.startsWith('mup_')) return null;
+  try {
+    const jwks = createRemoteJWKSet(
+      new URL(`${env.OAUTH_ISSUER}/protocol/openid-connect/certs`),
+      env.IDENTITY_ENABLED === '1' ? { [customFetch]: () => identityJwks(env) } : {},
+    );
+    const { payload } = await jwtVerify(token, jwks, {
+      issuer: env.OAUTH_ISSUER,
+      audience: [env.PUBLIC_URL, ...env.PUBLIC_URL_ALIASES.split(',').filter(Boolean)].map(
+        (origin) => `${origin}/v1`,
+      ),
+    });
+    const app = appOfClient(payload.azp);
+    if (
+      !payload.sub ||
+      !app ||
+      typeof payload.scope !== 'string' ||
+      !payload.scope.split(' ').includes('myselfmd.connect')
+    )
+      return null;
+    return { subject: `${env.ACCOUNT_NAMESPACE}|${payload.sub}`, app };
+  } catch {
+    return null;
+  }
+}
+
+/** @param {Request} request @param {Env} env */
+async function connect(request, env) {
+  const timer = new Timer();
+  const auth = await connectToken(request, env);
+  if (!auth) return apiError('unauthorized', 'Sign in to myself.md again.', 401);
+  timer.mark('auth');
+  let input;
+  try {
+    input = connectSchema.parse(
+      JSON.parse(new TextDecoder().decode(await readBytes(request, 64 * 1024))),
+    );
+  } catch {
+    return apiError('invalid_request', 'The connection request is invalid.', 400);
+  }
+  if (input.app !== auth.app)
+    return apiError('app_mismatch', 'This app signed in as a different app.', 409);
+  const now = Date.now();
+  let evidence;
+  try {
+    evidence = await verifyPurchase(env, input.app, input.purchase);
+  } catch (error) {
+    if (error instanceof PurchaseUnavailable)
+      return apiError(
+        'purchase_unavailable',
+        'Purchase verification is unavailable. Try again later.',
+        503,
+      );
+    if (error instanceof PurchaseRejected)
+      return apiError('purchase_required', 'A paid plan of this app is required.', 402);
+    throw error;
+  }
+  const decision = purchaseEligibility(input.app, evidence, now);
+  if (!decision.eligible)
+    return apiError(
+      'purchase_required',
+      `A paid plan of this app is required (${decision.reason}).`,
+      402,
+    );
+  timer.mark('purchase');
+  // Local fixtures (ALLOW_HTTP_DEV=1 only) may set the sign-in country to exercise EU storage.
+  const country =
+    (env.ALLOW_HTTP_DEV === '1' ? request.headers.get('x-myselfmd-test-country') : null) ??
+    /** @type {{cf?:{country?:string}}} */ (request).cf?.country;
+  const account = await accountOf(env, auth.subject, country);
+  const db = env.DIRECTORY.withSession('first-primary');
+  await db
+    .prepare(
+      `INSERT INTO cloud_purchases(store,reference,account_id,app,product_id,kind,expires_at,revoked,verified_at) VALUES(?,?,?,?,?,?,?,0,?)
+       ON CONFLICT(store,reference) DO UPDATE SET expires_at=excluded.expires_at,revoked=0,verified_at=excluded.verified_at,product_id=excluded.product_id
+       WHERE cloud_purchases.account_id=excluded.account_id`,
+    )
+    .bind(
+      evidence.store,
+      evidence.reference,
+      account.accountId,
+      input.app,
+      evidence.productId,
+      decision.kind,
+      decision.expiresAt,
+      now,
+    )
+    .run();
+  const owner = await db
+    .prepare('SELECT account_id FROM cloud_purchases WHERE store=? AND reference=?')
+    .bind(evidence.store, evidence.reference)
+    .first();
+  if (owner?.account_id !== account.accountId)
+    return apiError(
+      'purchase_required',
+      'This purchase is already connected to another myself.md account.',
+      402,
+    );
+  timer.mark('directory');
+  const credential = newCredential();
+  const hash = await sha256Hex(new TextEncoder().encode(credential));
+  const store = storeIn(env, account.accountId, account.region);
+  const { connectionId, revoked } = await store.connectApp({
+    accountId: account.accountId,
+    app: input.app,
+    device: input.device,
+    profile: input.profile,
+    credentialHash: hash,
+    now,
+  });
+  await db.batch([
+    db
+      .prepare('INSERT INTO cloud_credentials(hash,account_id,connection_id,app) VALUES(?,?,?,?)')
+      .bind(hash, account.accountId, connectionId, input.app),
+    ...revoked.map((/** @type {string} */ old) =>
+      db.prepare('DELETE FROM cloud_credentials WHERE hash=?').bind(old),
+    ),
+  ]);
+  timer.mark('store');
+  const body = await statusBody(env, store, hash, now, {
+    accountId: account.accountId,
+    app: input.app,
+    region: account.region,
+    planActive: true,
+    appPlanActive: true,
+  });
+  return json(
+    {
+      connection_id: connectionId,
+      upload_credential: credential,
+      idle_expiry_days: 30,
+      account: body?.account ?? null,
+      status: body,
+    },
+    201,
+    timer,
+  );
+}
+
+// ---------------------------------------------------------------- ingest
+
+/** @param {Request} request @param {Env} env @param {Timer} timer */
+async function ingest(request, env, timer) {
+  const contentType = request.headers.get('content-type')?.split(';')[0]?.trim();
+  if (contentType !== ingestContentType)
+    return apiError('unsupported_media_type', `Use ${ingestContentType}.`, 415);
+  const credential = presentedCredential(request);
+  if (!credential) return transport(env, 'unauthorized', 'signed_out', timer);
+  const now = Date.now();
+  const hash = await sha256Hex(new TextEncoder().encode(credential));
+  const route = await credentialRoute(env, hash, now);
+  if (!route) return transport(env, 'unauthorized', 'signed_out', timer);
+  timer.mark('directory');
+  let body;
+  try {
+    body = await readBytes(request, maxBody);
+  } catch {
+    return apiError('payload_too_large', 'An artifact is at most 64 MiB.', 413);
+  }
+  timer.mark('read');
+  const framed = splitUpload(body);
+  const line = framed ? new TextDecoder().decode(framed.manifestLine) : '';
+  const loose = /** @type {{byte_count?:unknown,sha256?:unknown}} */ (safeJson(line) ?? {});
+  const store = storeIn(env, route.accountId, route.region);
+  const quotaBytes = quotaFor(env, route.planActive);
+  const admission = await store.admit({
+    credentialHash: hash,
+    artifactApp: declaredApp(line),
+    byteCount:
+      typeof loose.byte_count === 'number' ? loose.byte_count : (framed?.artifact.length ?? 0),
+    sha256: typeof loose.sha256 === 'string' ? loose.sha256 : null,
+    quotaBytes,
+    planActive: route.planActive,
+    appPlanActive: route.appPlanActive,
+    accountId: route.accountId,
+    now,
+  });
+  timer.mark('admit');
+  if (admission.outcome !== 'admit')
+    return transport(
+      env,
+      admission.outcome,
+      /** @type {import('../../core/cloud-ingest.js').TransportReason} */ (admission.reason),
+      timer,
+    );
+  const admitted = /** @type {{connectionId:string,stored:boolean,wrappedKey:string}} */ (
+    /** @type {unknown} */ (admission)
+  );
+  if (!framed) return json(rejectedReceipt('manifest_incomplete'), 200, timer);
+  const parsed = parseManifest(line);
+  if (!parsed.ok) return json(rejectedReceipt(parsed.code), 200, timer);
+  const { manifest } = parsed;
+  const digest = await sha256Hex(framed.artifact);
+  timer.mark('hash');
+  const rejection = artifactRejection(manifest, framed.artifact.length, digest);
+  if (rejection)
+    return json(
+      rejectedReceipt(
+        rejection,
+        await store.partition(admitted.connectionId, manifest.artifact_kind, manifest.owner_date),
+      ),
+      200,
+      timer,
+    );
+  /** @type {string|null} */
+  let r2Key = null;
+  if (!admitted.stored) {
+    r2Key = `acct/${route.accountId}/${manifest.owner_date}/${manifest.sha256}`;
+    try {
+      const key = await unwrapDataKey(
+        env.CLOUD_MASTER_KEY,
+        route.accountId,
+        Uint8Array.from(atob(admitted.wrappedKey), (char) => char.charCodeAt(0)),
+      );
+      const sealed = await encryptArtifact(key, route.accountId, manifest.sha256, framed.artifact);
+      timer.mark('encrypt');
+      await bucketFor(env, route.region).put(r2Key, sealed, {
+        httpMetadata: { contentType: 'application/octet-stream' },
+      });
+      timer.mark('r2');
+    } catch {
+      return json(rejectedReceipt('transient'), 200, timer);
+    }
+  }
+  const committed = await store.commit({
+    credentialHash: hash,
+    accountId: route.accountId,
+    manifest,
+    app: parsed.app,
+    r2Key,
+    quotaBytes,
+    now,
+  });
+  timer.mark('commit');
+  if (committed.outcome === 'unauthorized')
+    return transport(env, 'unauthorized', 'signed_out', timer);
+  if (committed.outcome === 'quota_exceeded')
+    return transport(env, 'quota_exceeded', 'storage_full', timer);
+  if (committed.outcome === 'retry') return json(rejectedReceipt('transient'), 200, timer);
+  return json(acceptedReceipt(manifest, committed.partition), 200, timer);
+}
+
+/** @param {string} text */
+function safeJson(text) {
+  try {
+    const value = /** @type {unknown} */ (JSON.parse(text));
+    return value && typeof value === 'object' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------- known, status, disconnect
+
+const knownSchema = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            artifact_kind: z.string().min(1).max(64),
+            owner_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+            sha256: z.string().regex(/^[0-9a-f]{64}$/),
+          })
+          .strict(),
+      )
+      .max(400),
+  })
+  .strict();
+
+/** @param {Request} request @param {Env} env @param {Timer} timer */
+async function knownRoute(request, env, timer) {
+  const authorized = await credentialStore(request, env);
+  if (!authorized) return transport(env, 'unauthorized', 'signed_out', timer);
+  let input;
+  try {
+    input = knownSchema.parse(
+      JSON.parse(new TextDecoder().decode(await readBytes(request, 128 * 1024))),
+    );
+  } catch {
+    return apiError('invalid_request', 'Send at most 400 items.', 400);
+  }
+  const result = await authorized.store.known(authorized.hash, input.items, authorized.now);
+  if (!result) return transport(env, 'unauthorized', 'signed_out', timer);
+  return json({ known: result }, 200, timer);
+}
+
+/** @param {Request} request @param {Env} env */
+async function credentialStore(request, env) {
+  const credential = presentedCredential(request);
+  if (!credential) return null;
+  const now = Date.now();
+  const hash = await sha256Hex(new TextEncoder().encode(credential));
+  const route = await credentialRoute(env, hash, now);
+  if (!route) return null;
+  return { route, hash, now, store: storeIn(env, route.accountId, route.region) };
+}
+
+/** @param {Request} request @param {Env} env @param {Timer} timer */
+async function statusRoute(request, env, timer) {
+  const authorized = await credentialStore(request, env);
+  if (!authorized) return transport(env, 'unauthorized', 'signed_out', timer);
+  const body = await statusBody(
+    env,
+    authorized.store,
+    authorized.hash,
+    authorized.now,
+    authorized.route,
+  );
+  return body ? json(body, 200, timer) : transport(env, 'unauthorized', 'signed_out', timer);
+}
+
+/** @param {Env} env @param {ReturnType<typeof storeIn>} store @param {string} hash @param {number} now
+ * @param {{accountId:string,app:CloudApp,region:Region,planActive:boolean,appPlanActive:boolean}} route */
+async function statusBody(env, store, hash, now, route) {
+  const connection = await store.connectionStatus(hash, now);
+  if (!connection) return null;
+  const quota = quotaFor(env, route.planActive);
+  const [account, plan, sharing] = await Promise.all([
+    accountLabel(env, route.accountId),
+    env.DIRECTORY.withSession('first-primary')
+      .prepare(
+        `SELECT app, MAX(CASE WHEN expires_at IS NULL THEN 9007199254740991 ELSE expires_at END) until
+         FROM cloud_purchases WHERE account_id=? AND revoked=0 GROUP BY app ORDER BY until DESC`,
+      )
+      .bind(route.accountId)
+      .all(),
+    sharingSummary(env, route.accountId, route.app),
+  ]);
+  const active = plan.results.filter((row) => Number(row.until) > now);
+  const appUntil = plan.results.find((row) => row.app === route.app)?.until;
+  return {
+    connection: {
+      id: connection.id,
+      app: connection.app,
+      device_name: connection.device_name,
+      profile_name: connection.profile_name,
+      last_upload_at:
+        connection.last_upload_at === null
+          ? null
+          : new Date(connection.last_upload_at).toISOString(),
+      idle_expires_at: new Date(connection.idle_expires_at).toISOString(),
+    },
+    account,
+    plan: {
+      tier: active.length ? 'included' : 'none',
+      source_app: active[0]?.app ?? null,
+      active: active.length > 0,
+    },
+    app_purchase: {
+      verified: appUntil !== undefined && Number(appUntil) > now,
+      expires_at:
+        appUntil === undefined || Number(appUntil) >= 9007199254740991
+          ? null
+          : new Date(Number(appUntil)).toISOString(),
+    },
+    storage: {
+      used_bytes: connection.used_bytes,
+      quota_bytes: quota,
+      available_bytes: Math.max(0, quota - connection.used_bytes),
+    },
+    backfill: { earliest_date: null },
+    sharing,
+    open_url: `${env.PUBLIC_URL}/apps`,
+  };
+}
+
+/** Display name and masked email for the app's account card. @param {Env} env @param {string} accountId */
+async function accountLabel(env, accountId) {
+  const subject = await env.DIRECTORY.withSession('first-primary')
+    .prepare('SELECT subject FROM cloud_accounts WHERE account_id=?')
+    .bind(accountId)
+    .first();
+  const userId =
+    String(subject?.subject ?? '')
+      .split('|')
+      .pop() ?? '';
+  const user =
+    env.IDENTITY_ENABLED === '1' && userId
+      ? await env.IDENTITY.prepare('SELECT name,email FROM "user" WHERE id=?').bind(userId).first()
+      : null;
+  return {
+    display_name: typeof user?.name === 'string' && user.name ? user.name : null,
+    email: typeof user?.email === 'string' ? maskEmail(user.email) : null,
+  };
+}
+
+/** s•••@example.com @param {string} email */
+function maskEmail(email) {
+  const at = email.lastIndexOf('@');
+  return at > 0 ? `${email[0]}•••${email.slice(at)}` : '•••';
+}
+
+/** @param {Request} request @param {Env} env @param {Timer} timer */
+async function disconnect(request, env, timer) {
+  const authorized = await credentialStore(request, env);
+  if (!authorized) return transport(env, 'unauthorized', 'signed_out', timer);
+  await authorized.store.disconnectCredential(authorized.hash, authorized.now);
+  await env.DIRECTORY.prepare('DELETE FROM cloud_credentials WHERE hash=?')
+    .bind(authorized.hash)
+    .run();
+  return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+}
+
+/** @param {Request} request @param {Env} env @param {Timer} timer */
+async function refreshPurchase(request, env, timer) {
+  const authorized = await credentialStore(request, env);
+  if (!authorized) return transport(env, 'unauthorized', 'signed_out', timer);
+  let proof;
+  try {
+    proof = purchaseSchema.parse(
+      JSON.parse(new TextDecoder().decode(await readBytes(request, 64 * 1024))),
+    );
+  } catch {
+    return apiError('invalid_request', 'The purchase proof is invalid.', 400);
+  }
+  const { route, now } = authorized;
+  let evidence;
+  try {
+    evidence = await verifyPurchase(env, route.app, proof);
+  } catch (error) {
+    if (error instanceof PurchaseUnavailable)
+      return apiError(
+        'purchase_unavailable',
+        'Purchase verification is unavailable. Try again later.',
+        503,
+      );
+    return apiError('purchase_required', 'A paid plan of this app is required.', 402);
+  }
+  const decision = purchaseEligibility(route.app, evidence, now);
+  if (!decision.eligible)
+    return apiError(
+      'purchase_required',
+      `A paid plan of this app is required (${decision.reason}).`,
+      402,
+    );
+  const db = env.DIRECTORY.withSession('first-primary');
+  await db
+    .prepare(
+      `INSERT INTO cloud_purchases(store,reference,account_id,app,product_id,kind,expires_at,revoked,verified_at) VALUES(?,?,?,?,?,?,?,0,?)
+       ON CONFLICT(store,reference) DO UPDATE SET expires_at=excluded.expires_at,revoked=0,verified_at=excluded.verified_at
+       WHERE cloud_purchases.account_id=excluded.account_id`,
+    )
+    .bind(
+      evidence.store,
+      evidence.reference,
+      route.accountId,
+      route.app,
+      evidence.productId,
+      decision.kind,
+      decision.expiresAt,
+      now,
+    )
+    .run();
+  const body = await statusBody(env, authorized.store, authorized.hash, now, {
+    ...route,
+    planActive: true,
+    appPlanActive: true,
+  });
+  return body ? json(body, 200, timer) : transport(env, 'unauthorized', 'signed_out', timer);
+}

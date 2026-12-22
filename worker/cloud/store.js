@@ -4,6 +4,28 @@
 import { DurableObject } from 'cloudflare:workers';
 import { manageShares, readAs } from './sharing.js';
 import { sharingSchema } from './sharing-schema.js';
+import { newWrappedDataKey } from './crypto.js';
+import { classifyUpload } from '../../core/data-share.js';
+import { partitionView, unauthorizedReason } from '../../core/cloud-ingest.js';
+
+const uploadIdleMs = 30 * 86_400_000;
+
+/** @param {{revoked:boolean,deviceConnected:boolean,lastUsedAt:number}|null} credential @param {number} now */
+function credentialUsable(credential, now) {
+  return Boolean(
+    credential &&
+    !credential.revoked &&
+    credential.deviceConnected &&
+    now - credential.lastUsedAt <= uploadIdleMs,
+  );
+}
+
+function randomId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_');
+}
 
 /** Ingest tables, applied in order. Append only: never edit a shipped step.
  * @type {readonly string[]} */
@@ -70,6 +92,361 @@ export class CloudStore extends DurableObject {
     this.sql.exec(
       "INSERT INTO meta(key,value) VALUES('index_revision','1') ON CONFLICT(key) DO UPDATE SET value=CAST(CAST(value AS INTEGER)+1 AS TEXT)",
     );
+  }
+
+  // ---------------------------------------------------------------- ingest (docs/cloud/app-api.md)
+
+  /** @param {string} key */
+  meta(key) {
+    const row = this.sql.exec('SELECT value FROM meta WHERE key=?', key).toArray()[0];
+    return row ? String(row.value) : null;
+  }
+
+  /** The account's wrapped data key, created on first use. Base64 of the sealed key.
+   * @param {string} accountId */
+  async wrappedKey(accountId) {
+    const stored = this.meta('wrapped_key');
+    if (stored) return stored;
+    const wrapped = await newWrappedDataKey(this.env.CLOUD_MASTER_KEY, accountId);
+    const encoded = btoa(String.fromCharCode(...wrapped));
+    this.sql.exec(
+      "INSERT INTO meta(key,value) VALUES('wrapped_key',?),('account_id',?) ON CONFLICT(key) DO NOTHING",
+      encoded,
+      accountId,
+    );
+    return /** @type {string} */ (this.meta('wrapped_key'));
+  }
+
+  /** Create or replace the connection for (app, device, profile) and its credential. The
+   * previous credential of that connection stops working at once. Returns the hashes revoked,
+   * so the caller can drop them from the directory.
+   * @param {{accountId:string,app:string,device:{id:string,name:string,platform:string},profile:{id:string,name:string,schedule:string},credentialHash:string,now:number}} input */
+  async connectApp(input) {
+    await this.wrappedKey(input.accountId);
+    return this.ctx.storage.transactionSync(() => {
+      const existing = this.sql
+        .exec(
+          'SELECT id FROM connections WHERE app=? AND device_id=? AND profile_id=?',
+          input.app,
+          input.device.id,
+          input.profile.id,
+        )
+        .toArray()[0];
+      const id = existing ? String(existing.id) : `c_${randomId()}`;
+      if (existing)
+        this.sql.exec(
+          'UPDATE connections SET device_name=?,platform=?,profile_name=?,schedule=?,disconnected_at=NULL,last_failure_reason=NULL,last_failure_at=NULL WHERE id=?',
+          input.device.name,
+          input.device.platform,
+          input.profile.name,
+          input.profile.schedule,
+          id,
+        );
+      else
+        this.sql.exec(
+          'INSERT INTO connections(id,app,device_id,device_name,platform,profile_id,profile_name,schedule,created) VALUES(?,?,?,?,?,?,?,?,?)',
+          id,
+          input.app,
+          input.device.id,
+          input.device.name,
+          input.device.platform,
+          input.profile.id,
+          input.profile.name,
+          input.profile.schedule,
+          input.now,
+        );
+      const revoked = this.sql
+        .exec('SELECT hash FROM credentials WHERE connection_id=? AND revoked=0', id)
+        .toArray()
+        .map((row) => String(row.hash));
+      this.sql.exec('UPDATE credentials SET revoked=1 WHERE connection_id=?', id);
+      this.sql.exec(
+        'INSERT INTO credentials(hash,connection_id,created,last_used_at) VALUES(?,?,?,?)',
+        input.credentialHash,
+        id,
+        input.now,
+        input.now,
+      );
+      return { connectionId: id, revoked };
+    });
+  }
+
+  /** The credential's row joined with its connection, or null.
+   * @param {string} hash */
+  credential(hash) {
+    const row = this.sql
+      .exec(
+        'SELECT c.hash,c.connection_id,c.last_used_at,c.revoked,n.app,n.disconnected_at FROM credentials c JOIN connections n ON n.id=c.connection_id WHERE c.hash=?',
+        hash,
+      )
+      .toArray()[0];
+    if (!row) return null;
+    return {
+      hash: String(row.hash),
+      connectionId: String(row.connection_id),
+      app: String(row.app),
+      lastUsedAt: Number(row.last_used_at),
+      revoked: Boolean(row.revoked),
+      deviceConnected: row.disconnected_at === null,
+    };
+  }
+
+  /** Bytes the account stores: unique artifact bytes, counted once. */
+  usedBytes() {
+    const row = this.sql.exec('SELECT COALESCE(SUM(byte_count),0) used FROM blobs').one();
+    return Number(row.used);
+  }
+
+  /** Transport admission (contract classify_upload) for one upload. Bytes already stored by
+   * this account cost no quota. Records the failure on the connection for the web.
+   * @param {{credentialHash:string,artifactApp:import('../../core/cloud-apps.js').CloudApp|null,byteCount:number,sha256:string|null,quotaBytes:number,planActive:boolean,appPlanActive:boolean,accountId:string,now:number}} input */
+  async admit(input) {
+    const credential = this.credential(input.credentialHash);
+    const stored =
+      input.sha256 !== null &&
+      this.sql.exec('SELECT 1 FROM blobs WHERE sha256=?', input.sha256).toArray().length > 0;
+    const tokens = credential
+      ? [
+          {
+            tokenHash: credential.hash,
+            account: input.accountId,
+            app: /** @type {import('../../core/data-share.js').UploadApp} */ (credential.app),
+            device: 'd',
+            profile: 'p',
+            lastUsedAt: credential.lastUsedAt * 1000,
+            revoked: credential.revoked,
+            deviceConnected: credential.deviceConnected,
+          },
+        ]
+      : [];
+    const quota = input.planActive && input.appPlanActive ? input.quotaBytes : 0;
+    const decision = classifyUpload(
+      tokens,
+      input.credentialHash,
+      input.artifactApp ?? credential?.app ?? '',
+      stored ? 0 : input.byteCount,
+      this.usedBytes(),
+      quota,
+      input.now * 1000,
+    );
+    if (decision.outcome === 'admit' && credential) {
+      this.sql.exec(
+        'UPDATE credentials SET last_used_at=? WHERE hash=?',
+        input.now,
+        credential.hash,
+      );
+      return {
+        outcome: /** @type {const} */ ('admit'),
+        connectionId: credential.connectionId,
+        stored,
+        wrappedKey: await this.wrappedKey(input.accountId),
+      };
+    }
+    /** @type {import('../../core/cloud-ingest.js').TransportReason} */
+    const reason =
+      decision.outcome === 'unauthorized'
+        ? (unauthorizedReason(
+            credential && {
+              revoked: credential.revoked,
+              device_connected: credential.deviceConnected,
+              app: credential.app,
+              last_used_at: credential.lastUsedAt,
+            },
+            input.artifactApp,
+            input.now,
+          ) ?? 'signed_out')
+        : !input.planActive
+          ? 'plan_inactive'
+          : !input.appPlanActive
+            ? 'app_plan_inactive'
+            : 'storage_full';
+    if (credential) this.recordFailure(credential.connectionId, reason, input.now);
+    return { outcome: decision.outcome, reason };
+  }
+
+  /** @param {string} connectionId @param {string} reason @param {number} now */
+  recordFailure(connectionId, reason, now) {
+    this.sql.exec(
+      'UPDATE connections SET last_failure_reason=?,last_failure_at=? WHERE id=?',
+      reason,
+      now,
+      connectionId,
+    );
+  }
+
+  /** @param {string} connectionId @param {string} kind @param {string} ownerDate */
+  revisionsOf(connectionId, kind, ownerDate) {
+    return this.sql
+      .exec(
+        'SELECT seq,sha256,completeness,covered_owner_dates FROM revisions WHERE connection_id=? AND artifact_kind=? AND owner_date=?',
+        connectionId,
+        kind,
+        ownerDate,
+      )
+      .toArray()
+      .map((row) => ({
+        revision_id: String(row.sha256),
+        sequence: Number(row.seq),
+        completeness: /** @type {import('../../core/cloud-ingest.js').Completeness} */ (
+          row.completeness === 'complete'
+            ? { type: 'complete' }
+            : {
+                type: 'partial',
+                finalized: true,
+                covered_owner_dates: JSON.parse(String(row.covered_owner_dates)),
+              }
+        ),
+      }));
+  }
+
+  /** The receipt's partition view. @param {string} connectionId @param {string} kind @param {string} ownerDate */
+  partition(connectionId, kind, ownerDate) {
+    return partitionView(ownerDate, this.revisionsOf(connectionId, kind, ownerDate));
+  }
+
+  /** Store one verified artifact revision and promote it. Credential and quota are checked
+   * again inside the transaction, so a revoke or a concurrent upload can't slip through.
+   * Returns the partition view, or the transport error if the recheck fails. Any R2 object
+   * written for bytes that end up unreferenced is queued for deletion.
+   * @param {{credentialHash:string,accountId:string,manifest:import('../../core/cloud-ingest.js').IngestManifest,app:string,r2Key:string|null,quotaBytes:number,now:number}} input */
+  commit(input) {
+    const { manifest } = input;
+    return this.ctx.storage.transactionSync(() => {
+      const credential = this.credential(input.credentialHash);
+      if (
+        !credential ||
+        credential.revoked ||
+        !credential.deviceConnected ||
+        credential.app !== input.app
+      ) {
+        if (input.r2Key) this.queueGarbage(input.r2Key, input.now);
+        return { outcome: /** @type {const} */ ('unauthorized') };
+      }
+      const blob = this.sql
+        .exec('SELECT r2_key FROM blobs WHERE sha256=?', manifest.sha256)
+        .toArray()[0];
+      if (!blob) {
+        if (!input.r2Key) return { outcome: /** @type {const} */ ('retry') };
+        if (this.usedBytes() + manifest.byte_count > input.quotaBytes) {
+          this.queueGarbage(input.r2Key, input.now);
+          this.recordFailure(credential.connectionId, 'storage_full', input.now);
+          return { outcome: /** @type {const} */ ('quota_exceeded') };
+        }
+        this.sql.exec(
+          'INSERT INTO blobs(sha256,byte_count,r2_key,created) VALUES(?,?,?,?)',
+          manifest.sha256,
+          manifest.byte_count,
+          input.r2Key,
+          input.now,
+        );
+      } else if (input.r2Key && input.r2Key !== String(blob.r2_key)) {
+        this.queueGarbage(input.r2Key, input.now);
+      }
+      const covered =
+        manifest.completeness.type === 'partial'
+          ? JSON.stringify(manifest.completeness.covered_owner_dates)
+          : null;
+      const before = this.partition(
+        credential.connectionId,
+        manifest.artifact_kind,
+        manifest.owner_date,
+      );
+      this.sql.exec(
+        `INSERT INTO revisions(connection_id,artifact_kind,owner_date,sha256,completeness,covered_owner_dates,artifact_schema,artifact_schema_version,platform,physical_format,media_type,accepted_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(connection_id,artifact_kind,owner_date,sha256) DO UPDATE SET
+           completeness=CASE WHEN excluded.completeness='complete' THEN 'complete' ELSE revisions.completeness END,
+           covered_owner_dates=CASE WHEN excluded.completeness='partial' AND revisions.completeness='partial' THEN excluded.covered_owner_dates ELSE revisions.covered_owner_dates END`,
+        credential.connectionId,
+        manifest.artifact_kind,
+        manifest.owner_date,
+        manifest.sha256,
+        manifest.completeness.type,
+        covered,
+        manifest.artifact_schema,
+        manifest.artifact_schema_version,
+        manifest.platform,
+        manifest.physical_format,
+        manifest.media_type,
+        input.now,
+      );
+      const view = /** @type {import('../../core/cloud-ingest.js').PartitionView} */ (
+        this.partition(credential.connectionId, manifest.artifact_kind, manifest.owner_date)
+      );
+      if (JSON.stringify(before) !== JSON.stringify(view)) this.bumpRevision();
+      this.sql.exec(
+        'UPDATE connections SET last_upload_at=?,last_failure_reason=NULL,last_failure_at=NULL WHERE id=?',
+        input.now,
+        credential.connectionId,
+      );
+      return { outcome: /** @type {const} */ ('accepted'), partition: view };
+    });
+  }
+
+  /** @param {string} key @param {number} now */
+  queueGarbage(key, now) {
+    this.sql.exec('INSERT OR IGNORE INTO object_garbage(r2_key,queued) VALUES(?,?)', key, now);
+  }
+
+  /** Which of these artifacts the calling connection already stores. Answers only for the
+   * credential's own partitions. Null when the credential isn't valid.
+   * @param {string} credentialHash @param {{artifact_kind:string,owner_date:string,sha256:string}[]} items @param {number} now */
+  known(credentialHash, items, now) {
+    const credential = this.credential(credentialHash);
+    if (!credentialUsable(credential, now)) return null;
+    const connectionId = /** @type {NonNullable<typeof credential>} */ (credential).connectionId;
+    this.sql.exec('UPDATE credentials SET last_used_at=? WHERE hash=?', now, credentialHash);
+    return items.map(
+      (item) =>
+        this.sql
+          .exec(
+            'SELECT 1 FROM revisions WHERE connection_id=? AND artifact_kind=? AND owner_date=? AND sha256=?',
+            connectionId,
+            item.artifact_kind,
+            item.owner_date,
+            item.sha256,
+          )
+          .toArray().length > 0,
+    );
+  }
+
+  /** Health-free status for the app. Null when the credential isn't valid.
+   * @param {string} credentialHash @param {number} now */
+  connectionStatus(credentialHash, now) {
+    const credential = this.credential(credentialHash);
+    if (!credentialUsable(credential, now)) return null;
+    const { connectionId } = /** @type {NonNullable<typeof credential>} */ (credential);
+    this.sql.exec('UPDATE credentials SET last_used_at=? WHERE hash=?', now, credentialHash);
+    const row = this.sql.exec('SELECT * FROM connections WHERE id=?', connectionId).one();
+    return {
+      id: connectionId,
+      app: String(row.app),
+      device_name: String(row.device_name),
+      profile_name: String(row.profile_name),
+      last_upload_at: row.last_upload_at === null ? null : Number(row.last_upload_at),
+      idle_expires_at: now + uploadIdleMs,
+      used_bytes: this.usedBytes(),
+    };
+  }
+
+  /** Revoke this credential; the connection stays listed as disconnected. Stored data stays.
+   * Returns the connection id, or null for an unknown credential.
+   * @param {string} credentialHash @param {number} now */
+  disconnectCredential(credentialHash, now) {
+    return this.ctx.storage.transactionSync(() => {
+      const credential = this.credential(credentialHash);
+      if (!credential) return null;
+      this.sql.exec(
+        'UPDATE credentials SET revoked=1 WHERE connection_id=?',
+        credential.connectionId,
+      );
+      this.sql.exec(
+        'UPDATE connections SET disconnected_at=COALESCE(disconnected_at,?) WHERE id=?',
+        now,
+        credential.connectionId,
+      );
+      return credential.connectionId;
+    });
   }
 
   /** Per-viewer read, delegated to sharing. @param {unknown} viewer @param {unknown} operation */
