@@ -241,6 +241,14 @@ async function verifyWidth(browser, width) {
   await page.getByRole('heading', { name: 'Your last 30 days' }).waitFor();
   assert.ok(await page.getByText('Preview with synthetic data').isVisible());
   assert.ok(await page.getByText('[INCLUDED STORAGE]').isVisible());
+  // Numbers use Geist Mono, served from /dashboard like Geist.
+  assert.equal(
+    await page.evaluate(
+      `document.fonts.ready.then(() => document.fonts.load("16px 'Geist Mono'")).then((faces) => faces.length > 0 && getComputedStyle(document.querySelector('.cloud-app .font-mono')).fontFamily.startsWith('"Geist Mono"'))`,
+    ),
+    true,
+    'Geist Mono loads for numbers',
+  );
   assert.equal(
     await page
       .getByRole('img', { name: /^Sleep each night/ })

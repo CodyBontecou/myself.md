@@ -1,4 +1,4 @@
-/* myself.md Cloud web app (/cloud): Geist on the dashboard's dark palette and dot grid. */
+/* myself.md Cloud web app (/cloud): Geist, with Geist Mono for numbers, on the dashboard's dark palette and dot grid. */
 @font-face {
   font-family: Geist;
   src: url('/dashboard/geist-regular.ttf') format('truetype');
@@ -17,7 +17,20 @@
   font-weight: 600;
   font-display: swap;
 }
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('/dashboard/geist-mono-regular.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('/dashboard/geist-mono-medium.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+}
 .cloud-app {
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
   font-family: Geist, system-ui, sans-serif;
 }
 .cloud-main {
