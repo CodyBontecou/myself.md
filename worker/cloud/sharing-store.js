@@ -334,10 +334,12 @@ export async function manageShares(store, actorInput, actionInput) {
   }
   // Reads of the owner's own sharing (list, access log) are open to the owner's agents too;
   // a viewer's own view of someone's store needs no management right at all.
+  // A guardian's agent may also list a ward's sharing (checked against the directory below), as
+  // the guardian sees it on the web.
   const ownRead =
     actor.account === owner && (action.type === 'list' || action.type === 'access_log');
   const viewerOnly = viewerActions.has(String(action.type));
-  if (!viewerOnly && !(ownRead && actor.principal === 'agent'))
+  if (!viewerOnly && !((ownRead || action.type === 'list') && actor.principal === 'agent'))
     if (!operationAllowed(actor.principal, 'manage'))
       throw new SharingError(403, 'Only a signed-in person can change sharing.');
   if (viewerOnly && actor.principal !== 'person' && actor.principal !== 'agent')
@@ -363,8 +365,14 @@ export async function manageShares(store, actorInput, actionInput) {
   /** @param {'share_widen'|'share_narrow'|'delete'} kind */
   const allowed = (kind) =>
     actor.principal === 'agent'
-      ? // An agent reads its own person's sharing, unless that person is under the consent age.
-        ownRead && kind === 'share_narrow' && directory.get(owner)?.consentAgeReached !== false
+      ? // An agent reads its own person's sharing, unless that person is under the consent age,
+        // and a ward's sharing for their guardian. It never changes anything.
+        kind === 'share_narrow' &&
+        (ownRead
+          ? directory.get(owner)?.consentAgeReached !== false
+          : action.type === 'list' &&
+            directory.get(owner)?.consentAgeReached === false &&
+            directory.get(owner)?.guardian === actor.account)
       : mayManage(actor.account, actor.principal, kind, owner, directory);
   const denied = () => new SharingError(403, 'You cannot change this person’s sharing.');
   /** Below the consent age, nothing is shared until a guardian has recorded consent. */

@@ -472,6 +472,21 @@ await readRecords('parent_b', jordanForRiley, agent);
     (await jordanTools('myselfmd_access_log', { limit: 1 })).structuredContent.entries.length,
     1,
   );
+  // The guardian's assistant reads the child's sharing, as the guardian does on the page.
+  const ward = family.family.members.find((/** @type {any} */ m) => m.under_consent_age);
+  const wardSharing = (await jordanTools('myselfmd_get_sharing', { owner: ward.id }))
+    .structuredContent;
+  assert.equal(wardSharing.manage_url, `https://cloud.test/cloud/sharing?owner=${ward.id}`);
+  assert.deepEqual(
+    wardSharing.shares,
+    (await call('parent_a', 'GET', `/api/cloud/shares?owner=${ward.id}`)).body.shares,
+  );
+  // Another adult's assistant can't, under any handle it holds for the child.
+  const rileyWard = (await rileyAgent('myselfmd_get_family')).structuredContent.family.members.find(
+    (/** @type {any} */ m) => m.under_consent_age,
+  );
+  assert.equal((await rileyAgent('myselfmd_get_sharing', { owner: rileyWard.id })).isError, true);
+  assert.equal((await rileyAgent('myselfmd_get_sharing', { owner: ward.id })).isError, true);
   // A child's assistant reads nothing, not even its own person's data.
   const childRead = await toolsFor('child_d', agent)('myselfmd_get_sharing');
   assert.equal(childRead.isError, true);
