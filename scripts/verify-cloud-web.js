@@ -268,14 +268,34 @@ async function verifyFamily(page, width) {
     .waitFor();
   await page.getByRole('button', { name: 'Give consent to sharing their data' }).click();
   const consent = page.getByRole('dialog', { name: 'Consent to sharing Ava’s data' });
-  const proceed = consent.getByRole('button', { name: 'Continue to verification' });
+  const proceed = consent.getByRole('button', { name: 'Continue to card check' });
   assert.equal(await proceed.isDisabled(), true);
+  await consent.getByText('a 0.50 charge that is refunded right away', { exact: false }).waitFor();
   await consent.getByRole('checkbox').check();
   await proceed.click();
+  // The synthetic card check returns at once, as Stripe would after payment.
+  await page.getByText('Verified. The 0.50 charge was refunded.').waitFor();
+  assert.equal(new URL(page.url()).search, '', 'the return query is dropped');
   await page
-    .getByText('Requested Dec 21. Verification isn’t available yet', { exact: false })
+    .getByText('Parental consent verified Dec 21 · card check · notice version 1')
     .waitFor();
   assert.equal(await page.getByRole('button', { name: /^Give consent/ }).count(), 0);
+  await page.screenshot({ path: `.local/cloud-web/family-verified-${width}.png`, fullPage: true });
+
+  // With consent to sharing verified, the guardian can widen Ava's sharing.
+  await page.getByRole('link', { name: 'Manage Ava’s sharing' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Ava’s sharing' }).waitFor();
+  assert.equal(
+    await page.getByRole('heading', { name: 'Sharing needs your verified consent' }).count(),
+    0,
+  );
+  await page.getByRole('link', { name: 'Share with someone' }).click();
+  await page.getByRole('button', { name: /^The whole family/ }).click();
+  await page.getByRole('checkbox', { name: 'Sleep' }).check();
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
+  await page.getByText('The family can now see sleep of Ava’s data.').waitFor();
+  await page.goto(`${origin}/cloud/family`);
+  await page.getByRole('heading', { level: 1, name: 'Lee family' }).waitFor();
 
   await page.getByRole('radio', { name: /^A child/ }).check();
   await page.getByLabel('Birth month').fill('2008-01');
@@ -353,6 +373,24 @@ async function verifyGuardian(page, width) {
     .waitFor();
 }
 
+/** Coming back from the card check: cancelled, or a session that wasn't paid.
+ * @param {import('playwright').Page} page */
+async function verifyCardReturn(page) {
+  await page.goto(`${origin}/cloud/family?card_check=cancelled&child=h_ava`);
+  await page
+    .getByText('You cancelled the card check, so nothing was charged.', { exact: false })
+    .waitFor();
+  assert.equal(new URL(page.url()).search, '');
+  await page.goto(`${origin}/cloud/family?card_check=cs_test_unpaid&child=h_ava`);
+  const refused = page
+    .getByRole('alert')
+    .filter({ hasText: 'The card check didn’t go through, so nothing was verified.' });
+  await refused.waitFor();
+  // Nothing is pending on a fresh load, so trying again is refused with the server's reason.
+  await refused.getByRole('button', { name: 'Try again' }).click();
+  await page.getByText('Nothing is waiting for a card check.').waitFor();
+}
+
 /** @param {import('playwright').Browser} browser @param {number} width */
 async function verifyWidth(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme: 'dark' });
@@ -416,6 +454,7 @@ async function verifyWidth(browser, width) {
   await verifyPeople(page, width);
   await verifyGuardian(page, width);
   await verifyFamily(page, width);
+  await verifyCardReturn(page);
   assert.deepEqual(problems, [], `no console errors at ${width}px`);
   await page.close();
 }

@@ -56,6 +56,7 @@ don't change.
 | `createFamilyInvite(input)`, `withdrawFamilyInvite(id)` | `POST /api/cloud/family/invites`, `DELETE …/:id` (sharing)                                               |
 | `leaveFamily()`, `removeMember(handle)`                 | `POST /api/cloud/family/leave`, `DELETE /api/cloud/family/members/:handle` (sharing)                     |
 | `requestConsent({child, purpose, notice_version})`      | `POST /api/cloud/family/consents` (sharing)                                                              |
+| `startCardCheck(child)`, `completeCardCheck(session)`   | `POST /api/cloud/family/consents/card-check`, `…/complete` (sharing #44)                                 |
 | `insights({limit})`                                     | Weekly insights store (agents backend, not started)                                                      |
 
 The synthetic sharing source (`dashboard/cloud/synthetic-sharing.js`) returns the same JSON as
@@ -118,11 +119,21 @@ Rules the pages keep, whatever the source:
     consents the law separates ([child-data-law.md](child-data-law.md), pending a lawyer):
     storing their data (`collection`: without it their apps can't upload) and sharing it
     (`disclosure`: without it nobody, not even the guardian, can widen their sharing). Each shows
-    the verified record (date, method, notice version), a pending request ("Verification isn't
-    available yet"), or "Give consent". That opens the notice, still the placeholder
-    `[PARENTAL CONSENT NOTICE]` for the owner to write, and sends `{child, purpose,
-notice_version: "1"}`. The page never records consent itself: it counts only once the server
-    records a completed verification, and no verification provider is connected yet.
+    the verified record (date, method, notice version), a pending request, or "Give consent".
+    That opens the notice, still the placeholder `[PARENTAL CONSENT NOTICE]` for the owner to
+    write, and sends `{child, purpose, notice_version: "1"}`. The page never records consent
+    itself: it counts only once the server records a completed verification.
+  - Verification is a card check (sharing #44; owner decision): a 0.50 charge (USD, or EUR for an
+    EU/EEA child) refunded at once, on Stripe's hosted page. When the guardian's
+    `guardian_consent.verification` is `card_check`, the dialog says so before the redirect, then
+    calls `POST …/consents/card-check {child}` and goes to its `url`. A pending request offers
+    "Finish with a card check". With `unavailable` (no Stripe key) the page says verification
+    isn't available yet.
+  - On return (`?card_check=<session>&child=`) the page always calls `POST
+…/card-check/complete`, which is idempotent (the webhook may have finished it), then drops the
+    query: "Verified. The 0.50 charge was refunded." A 409 says nothing was verified and offers to
+    try again; a 503 keeps the query so a reload retries. `?card_check=cancelled` says nothing was
+    charged.
   - A child under the consent age sees who their guardian is, and that their apps can't upload
     while collection consent is missing.
   - Not built yet: the canvas's per-member storage column (`storage_bytes` is null until family

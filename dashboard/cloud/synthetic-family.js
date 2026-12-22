@@ -8,7 +8,11 @@ import { consentAgeReached, isBirthMonth, isCountry } from '../../core/consent-a
 /** @typedef {import('./synthetic-sharing.js').Person} Person */
 /** @typedef {'collection'|'disclosure'} ConsentPurpose */
 /** One guardian consent request; it counts only once `status` is `verified`. @typedef {{purpose:ConsentPurpose,status:'pending'|'verified'|string,notice_version:string,method:string|null,requested:string,verified:string|null}} ConsentRecord */
-/** Visible to the child and their guardian only (records: guardian only). @typedef {{required:boolean,collection:boolean,disclosure:boolean,records?:ConsentRecord[]}} GuardianConsent */
+/** Visible to the child and their guardian only (records and verification: guardian only).
+ * `verification` is how a pending consent gets verified: a refunded card check, or nothing yet.
+ * @typedef {{required:boolean,collection:boolean,disclosure:boolean,records?:ConsentRecord[],verification?:'card_check'|'unavailable'}} GuardianConsent */
+/** POST /api/cloud/family/consents/card-check. @typedef {{card_check:{id:string,url:string,amount:number,currency:'usd'|'eur',expires:string}}} CardCheckStart */
+/** POST …/card-check/complete. @typedef {{card_check:{status:'verified',refunded:boolean,purposes:ConsentPurpose[]}}} CardCheckDone */
 /** @typedef {Person & {you:boolean,role:'organizer'|'member',guardian:Person|null,under_consent_age:boolean,storage_bytes:number|null,guardian_consent:GuardianConsent|null}} Member */
 /** @typedef {{invite_id:string,role:'member'|'child',created:string,expires:string}} FamilyInvite */
 /** GET /api/cloud/family. @typedef {{family:null|{id:string,name:string,members:Member[],invites:FamilyInvite[]},you:{role:'organizer'|'member'|null,under_consent_age:boolean,guardian:Person|null}}} FamilyState */
@@ -70,6 +74,7 @@ export function createSyntheticFamily({ now }) {
           required: true,
           collection: true,
           disclosure: false,
+          verification: /** @type {const} */ ('card_check'),
           records: [
             {
               purpose: /** @type {const} */ ('collection'),
@@ -92,6 +97,8 @@ export function createSyntheticFamily({ now }) {
         you: { role: family ? 'organizer' : null, under_consent_age: false, guardian: null },
       })
     );
+  /** Card check sessions, by id, to the child they cover. @type {Map<string,string>} */
+  const cardChecks = new Map();
   const mine = () => {
     if (!family) throw new CloudError(404, 'Not in a family yet.');
     return family;
@@ -203,7 +210,56 @@ export function createSyntheticFamily({ now }) {
         consent: {
           consent_id: `consent_${consent.records.length}`,
           status: /** @type {const} */ ('pending'),
-          verification: /** @type {const} */ ('unavailable'),
+          verification: consent.verification ?? 'unavailable',
+        },
+      });
+    },
+    /** Starts a card check for the child's pending consents. Stripe's hosted page is stood in for
+     * by its return URL, as if the guardian had paid. @param {string} child @returns {Promise<CardCheckStart>} */
+    startCardCheck: async (child) => {
+      const member = mine().members.find((item) => item.id === child);
+      if (!member || member.guardian?.id !== jordan.id) throw new CloudError(404, 'Not found.');
+      if (!member.guardian_consent?.records?.some((record) => record.status === 'pending'))
+        throw new CloudError(409, 'Nothing is waiting for a card check.');
+      cardChecks.set(`cs_test_synthetic_${cardChecks.size + 1}`, child);
+      const id = [...cardChecks.keys()].at(-1) ?? '';
+      return {
+        card_check: {
+          id,
+          url: `/cloud/family?card_check=${id}&child=${encodeURIComponent(child)}`,
+          amount: 50,
+          currency: 'usd',
+          expires: new Date(now + 30 * 60000).toISOString(),
+        },
+      };
+    },
+    /** Verifies the pending consents a paid card check covers; repeating it is safe.
+     * @param {string} sessionId @returns {Promise<FamilyState & CardCheckDone>} */
+    completeCardCheck: async (sessionId) => {
+      const child = cardChecks.get(sessionId);
+      const consent = mine().members.find((item) => item.id === child)?.guardian_consent;
+      if (!consent?.records)
+        throw new CloudError(409, 'This card check wasn’t paid, so nothing was verified.');
+      /** @type {ConsentPurpose[]} */
+      const verified = [];
+      for (const record of consent.records)
+        if (
+          record.status === 'pending' &&
+          (record.purpose === 'collection' || record.purpose === 'disclosure')
+        ) {
+          Object.assign(record, {
+            status: 'verified',
+            method: 'card_check',
+            verified: new Date(now).toISOString(),
+          });
+          consent[record.purpose] = true;
+          verified.push(record.purpose);
+        }
+      return Object.assign(state(), {
+        card_check: {
+          status: /** @type {const} */ ('verified'),
+          refunded: true,
+          purposes: verified,
         },
       });
     },
