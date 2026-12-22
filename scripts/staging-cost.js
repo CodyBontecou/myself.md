@@ -188,6 +188,7 @@ const profiles = [
   { name: 'screentime_heavy_phone', kind: 'screen', records: 300, days: 8, build: screenDay },
 ];
 const only = process.argv[2]?.split(',');
+const pace = Number(process.env.COST_PACE_MS ?? 0);
 
 // ---------------------------------------------------------------- tail collection
 
@@ -402,6 +403,9 @@ for (const profile of profiles) {
     window.uploads++;
     window.bytes += bytes.length;
     window.clientMs.push(Math.round(result.ms));
+    // Optional pacing so `wrangler tail` keeps every event (it drops some under bursts).
+    // oxlint-disable-next-line no-await-in-loop -- deliberate pause between uploads
+    if (pace) await sleep(pace);
   }
   window.end = Date.now();
   windows.push(window);
