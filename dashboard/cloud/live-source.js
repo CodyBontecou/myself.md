@@ -85,7 +85,8 @@ export function createLiveSource() {
       call(`/api/cloud/connections/${encodeURIComponent(connectionId)}/disconnect`, 'POST', {}),
     exportData: () => call('/api/cloud/export', 'POST', {}),
     deleteData: (selection) => call('/api/cloud/delete', 'POST', { selection, confirm: 'delete' }),
-    deleteAccount: () => call('/api/cloud/account/delete', 'POST', { confirm: 'delete' }),
+    deleteAccount: () =>
+      call('/api/cloud/account/delete', 'POST', { confirm: 'delete my account' }),
     job: (jobId) => call(`/api/cloud/jobs/${encodeURIComponent(jobId)}`),
     shares: (owner) => call(`/api/cloud/shares${scoped(owner)}`),
     contacts: (owner) => call(`/api/cloud/contacts${scoped(owner)}`),

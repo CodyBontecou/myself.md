@@ -6,6 +6,9 @@
    CLOUD_LIVE_ORIGIN       the Worker, e.g. https://myself-md-staging.costream.workers.dev
    CLOUD_LIVE_REVIEWER     path to a JSON file with {"password"} for the reviewer account; read
                            here, never printed. Use synthetic-data accounts only.
+   CLOUD_LIVE_EXPORT=1     also start an export from Apps and storage (it writes a zip that the
+                           Worker keeps 7 days), wait for it, and check the first part's link
+                           answers. Prints counts only, never the contents.
    Screenshots go to ignored .local/cloud-live/. */
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -19,6 +22,8 @@ const { password } = /** @type {{password:string}} */ (JSON.parse(readFileSync(r
 /** @type {[string, string][]} */
 const pages = [
   ['Me', '/cloud'],
+  ['Across apps', '/cloud/across'],
+  ['Agents and insights', '/cloud/agents'],
   ['Shared with me', '/cloud/shared'],
   ['Compare', '/cloud/compare'],
   ['Sharing', '/cloud/sharing'],
@@ -46,6 +51,25 @@ async function visit(page, width, label, path) {
     path: `.local/cloud-live/${path.slice(1).replaceAll('/', '-')}-${width}.png`,
     fullPage: true,
   });
+}
+
+/** Starts an export on Apps and storage, waits for it, and checks the first link answers.
+ * @param {import('playwright').Page} page */
+async function exportOnce(page) {
+  const started = Date.now();
+  await page.getByRole('button', { name: 'Export all my data' }).click();
+  await page.getByText(/^Your export is ready/).waitFor({ timeout: 300000 });
+  const parts = page.getByRole('list', { name: 'Export files' }).getByRole('link');
+  const count = await parts.count();
+  assert.ok(count > 0, 'the export has at least one part');
+  const href = (await parts.first().getAttribute('href')) ?? '';
+  // GET (the link refuses HEAD), asking for the first bytes only; checks the zip signature.
+  const answer = await page.request.get(href, { headers: { Range: 'bytes=0-3' } });
+  assert.ok([200, 206].includes(answer.status()), `the signed link downloads (${answer.status()})`);
+  assert.equal((await answer.body()).subarray(0, 2).toString('latin1'), 'PK', 'a zip file');
+  console.log(
+    `Export ready in ${Math.round((Date.now() - started) / 1000)} s: ${count} part(s), first link ${answer.status()} and a zip.`,
+  );
 }
 
 /** @param {import('playwright').Browser} browser @param {number} width */
@@ -92,6 +116,7 @@ async function check(browser, width) {
     (previous, [label, path]) => previous.then(() => visit(page, width, label, path)),
     Promise.resolve(),
   );
+  if (process.env.CLOUD_LIVE_EXPORT === '1' && width === 1440) await exportOnce(page);
   assert.deepEqual(problems, [], `no failed calls or console errors at ${width}px`);
   await page.close();
 }
