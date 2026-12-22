@@ -1,0 +1,136 @@
+/* The live CloudSource: every page action through the Worker's routes, signed in as the person
+   (docs/cloud/sharing-api.md, storage-api.md). Same shapes as the synthetic source. */
+import { api } from '../session.js';
+
+/** @typedef {import('./source.js').CloudSource} CloudSource */
+/** @typedef {import('./source.js').CloudApps} CloudApps */
+/** @typedef {import('./source.js').Shares} Shares */
+/** @typedef {import('./source.js').FamilyState} FamilyState */
+
+/** A route error keeps its status; a machine code (`card_check_refused`) gives way to the message.
+ * @param {unknown} reason */
+function readable(reason) {
+  if (!(reason instanceof Error)) return reason;
+  const response = /** @type {{response?:{message?:unknown,error?:unknown}}} */ (reason).response;
+  const message = response?.message;
+  if (/^[a-z_]+$/.test(reason.message) && typeof message === 'string' && message.trim())
+    return Object.assign(new Error(message), { status: /** @type {any} */ (reason).status });
+  if (reason.message === 'not_found')
+    return Object.assign(new Error('Not found.'), { status: /** @type {any} */ (reason).status });
+  return reason;
+}
+
+/** @template T @param {string} path @param {string} [method] @param {unknown} [body] @returns {Promise<T>} */
+async function call(path, method = 'GET', body = undefined) {
+  try {
+    return /** @type {T} */ (await api(path, method, body));
+  } catch (reason) {
+    throw readable(reason);
+  }
+}
+
+/** `?owner=` for a ward's sharing. @param {string} [owner] */
+const scoped = (owner) => (owner ? `?owner=${encodeURIComponent(owner)}` : '');
+
+/** @param {CloudApps['plan']} plan */
+function planLabel(plan) {
+  const names = { health_md: 'Health.md', whereday: 'Whereday', screentime_md: 'screentime.md' };
+  if (plan.tier === 'plus') return 'myself.md Plus';
+  if (plan.tier === 'included' && plan.source_app) return `Included with ${names[plan.source_app]}`;
+  return 'No plan';
+}
+
+/** @returns {Promise<FamilyState>} */
+const family = () => call('/api/cloud/family');
+
+/** The clock is read once, when the app signs in. @returns {CloudSource} */
+export function createLiveSource() {
+  const now = Date.now();
+  const today = new Date(now).toISOString().slice(0, 10);
+  return {
+    synthetic: false,
+    today,
+    now,
+    viewer: async () => {
+      const [profile, apps, state] = await Promise.all([
+        call('/api/cloud/profile').then((value) => /** @type {{name:string|null}} */ (value)),
+        call('/api/cloud/apps').then((value) => /** @type {CloudApps} */ (value)),
+        family(),
+      ]);
+      const me = state.family?.members.find((member) => member.you);
+      return {
+        id: me?.id ?? 'me',
+        name: profile.name ?? 'You',
+        plan: planLabel(apps.plan),
+        since: apps.account?.earliest_owner_date ?? today,
+        family: state.family
+          ? { id: state.family.id, name: state.family.name, size: state.family.members.length }
+          : null,
+      };
+    },
+    series: async ({ metric, owners, start, end }) => {
+      // Whereday and screentime.md have no daily numeric metric yet: placeholder ids have no `#`.
+      if (!metric.includes('#'))
+        return {
+          metric_id: metric,
+          unit: null,
+          series: owners.map((owner) => ({ owner, days: [] })),
+        };
+      const query = new URLSearchParams({ metric, start, end });
+      for (const owner of owners) query.append('owner', owner ?? '');
+      return call(`/api/cloud/series?${query}`);
+    },
+    apps: () => call('/api/cloud/apps'),
+    disconnect: (connectionId) =>
+      call(`/api/cloud/connections/${encodeURIComponent(connectionId)}/disconnect`, 'POST', {}),
+    exportData: () => call('/api/cloud/export', 'POST', {}),
+    deleteData: (selection) => call('/api/cloud/delete', 'POST', { selection, confirm: 'delete' }),
+    deleteAccount: () => call('/api/cloud/account/delete', 'POST', { confirm: 'delete' }),
+    job: (jobId) => call(`/api/cloud/jobs/${encodeURIComponent(jobId)}`),
+    shares: (owner) => call(`/api/cloud/shares${scoped(owner)}`),
+    contacts: (owner) => call(`/api/cloud/contacts${scoped(owner)}`),
+    saveShare: (audience, intent, owner) =>
+      call(`/api/cloud/shares${scoped(owner)}`, 'PUT', {
+        intent: Object.assign({}, intent, { audience }),
+      }),
+    createShareInvite: (intent, owner) =>
+      call(`/api/cloud/shares/invites${scoped(owner)}`, 'POST', { intent }),
+    withdrawInvite: (inviteId, owner) =>
+      call(`/api/cloud/shares/invites/${encodeURIComponent(inviteId)}${scoped(owner)}`, 'DELETE'),
+    revokeShare: (shareId, owner) =>
+      call(`/api/cloud/shares/${encodeURIComponent(shareId)}${scoped(owner)}`, 'DELETE'),
+    stopAllSharing: (owner) =>
+      call(`/api/cloud/shares/stop-all${scoped(owner)}`, 'POST', { confirm: 'stop' }),
+    sharedWithMe: () => call('/api/cloud/shared-with-me'),
+    setHidden: async (handle, hidden) => {
+      await call(`/api/cloud/shared-with-me/${encodeURIComponent(handle)}/hidden`, 'PUT', {
+        hidden,
+      });
+    },
+    invitePreview: (token) => call(`/api/cloud/invites/${encodeURIComponent(token)}`),
+    acceptInvite: (token, body) =>
+      call(`/api/cloud/invites/${encodeURIComponent(token)}/accept`, 'POST', body),
+    family,
+    createFamily: (name) => call('/api/cloud/family', 'POST', { name }),
+    createFamilyInvite: (input) => call('/api/cloud/family/invites', 'POST', input),
+    withdrawFamilyInvite: (inviteId) =>
+      call(`/api/cloud/family/invites/${encodeURIComponent(inviteId)}`, 'DELETE'),
+    leaveFamily: () => call('/api/cloud/family/leave', 'POST', { confirm: 'leave' }),
+    removeMember: (handle) =>
+      call(`/api/cloud/family/members/${encodeURIComponent(handle)}`, 'DELETE'),
+    requestConsent: (input) => call('/api/cloud/family/consents', 'POST', input),
+    startCardCheck: (child) => call('/api/cloud/family/consents/card-check', 'POST', { child }),
+    completeCardCheck: (sessionId) =>
+      call('/api/cloud/family/consents/card-check/complete', 'POST', { session_id: sessionId }),
+    accessLog: ({ viewer, assistantsOnly, before, limit }) => {
+      const query = new URLSearchParams();
+      if (viewer) query.set('viewer', viewer);
+      if (assistantsOnly) query.set('assistants_only', '1');
+      if (before !== undefined) query.set('before', String(before));
+      if (limit !== undefined) query.set('limit', String(limit));
+      return call(`/api/cloud/access-log?${query}`);
+    },
+    // The insights backend hasn't started (docs/cloud/web-app.md): nothing to show yet.
+    insights: async () => [],
+  };
+}

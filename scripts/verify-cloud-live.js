@@ -1,0 +1,106 @@
+/* Read-only check of the /cloud pages against a live Worker (staging), signed in as the reviewer.
+   Serves this checkout's built pages (`npm run dashboard:build`) on the Worker's origin, so the
+   routes, sign-in and policy are the Worker's own and the pages are the branch's. It only reads:
+   it opens each page and fails on a failed /api/cloud call, a console error or an overflow.
+
+   CLOUD_LIVE_ORIGIN       the Worker, e.g. https://myself-md-staging.costream.workers.dev
+   CLOUD_LIVE_REVIEWER     path to a JSON file with {"password"} for the reviewer account; read
+                           here, never printed. Use synthetic-data accounts only.
+   Screenshots go to ignored .local/cloud-live/. */
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+import { assets } from '../server/dashboard-assets.js';
+
+const origin = process.env.CLOUD_LIVE_ORIGIN;
+const reviewer = process.env.CLOUD_LIVE_REVIEWER;
+if (!origin || !reviewer) throw new Error('Set CLOUD_LIVE_ORIGIN and CLOUD_LIVE_REVIEWER.');
+const { password } = /** @type {{password:string}} */ (JSON.parse(readFileSync(reviewer, 'utf8')));
+/** @type {[string, string][]} */
+const pages = [
+  ['Me', '/cloud'],
+  ['Shared with me', '/cloud/shared'],
+  ['Compare', '/cloud/compare'],
+  ['Sharing', '/cloud/sharing'],
+  ['Family', '/cloud/family'],
+  ['Who looked at my data', '/cloud/access'],
+  ['Apps and storage', '/cloud/apps'],
+];
+
+/** Open one page from the side menu and check it. @param {import('playwright').Page} page @param {number} width @param {string} label @param {string} path */
+async function visit(page, width, label, path) {
+  if (width < 768) await page.getByRole('button', { name: 'Menu' }).click();
+  await page
+    .getByRole('navigation', { name: 'myself.md' })
+    .getByRole('link', { name: label, exact: true })
+    .click();
+  await page.waitForURL(`${origin}${path}`);
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('heading', { level: 1 }).first().waitFor();
+  assert.equal(await page.getByRole('alert').count(), 0, `${path} shows an error at ${width}px`);
+  const overflow = Number(
+    await page.evaluate('document.documentElement.scrollWidth - window.innerWidth'),
+  );
+  assert.ok(overflow <= 0, `${path} overflows at ${width}px`);
+  await page.screenshot({
+    path: `.local/cloud-live/${path.slice(1).replaceAll('/', '-')}-${width}.png`,
+    fullPage: true,
+  });
+}
+
+/** @param {import('playwright').Browser} browser @param {number} width */
+async function check(browser, width) {
+  const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme: 'dark' });
+  /** @type {string[]} */
+  const problems = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') problems.push(message.text());
+  });
+  page.on('pageerror', (error) => problems.push(error.message));
+  page.on('response', (response) => {
+    const url = new URL(response.url());
+    if (url.pathname.startsWith('/api/cloud') && response.status() >= 400)
+      problems.push(`${response.request().method()} ${url.pathname} → ${response.status()}`);
+  });
+  await page.route(`${origin}/**`, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const asset = assets.get(path);
+    // The sign-in pages stay the Worker's; every dashboard file is this checkout's.
+    if (!asset || path === '/login' || path === '/login/') return route.continue();
+    const body = readFileSync(`dashboard/dist/${asset[0]}`);
+    if (asset[1] !== 'text/html') return route.fulfill({ contentType: asset[1], body });
+    const served = await route.fetch();
+    const nonce = /<meta name="style-nonce" content="([^"]*)"/.exec(await served.text())?.[1] ?? '';
+    return route.fulfill({
+      response: served,
+      contentType: asset[1],
+      body: body
+        .toString('utf8')
+        .replaceAll('__STYLE_NONCE__', nonce)
+        .replace('__PUBLIC_CONTENT__', ''),
+    });
+  });
+  await page.goto(`${origin}/cloud`);
+  await page.getByRole('button', { name: 'Reviewer sign-in' }).click();
+  await page.locator('#username').fill('reviewer');
+  await page.locator('#password').fill(password);
+  await page.getByRole('button', { name: 'Sign in as reviewer' }).click();
+  await page.waitForURL(`${origin}/cloud`, { timeout: 30000 });
+  assert.equal(await page.getByText('Preview with synthetic data').count(), 0, 'live, not preview');
+  // One page at a time, through the side menu.
+  await pages.reduce(
+    (previous, [label, path]) => previous.then(() => visit(page, width, label, path)),
+    Promise.resolve(),
+  );
+  assert.deepEqual(problems, [], `no failed calls or console errors at ${width}px`);
+  await page.close();
+}
+
+mkdirSync('.local/cloud-live', { recursive: true });
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+try {
+  await Promise.all([1440, 375].map((width) => check(browser, width)));
+  console.log(`/cloud checked read-only on ${origin} at 1440px and 375px.`);
+} finally {
+  await browser.close();
+}

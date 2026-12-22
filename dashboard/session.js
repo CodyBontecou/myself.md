@@ -212,9 +212,11 @@ export async function initializeSession() {
   const destination = new URL(login.returnTo ?? '/dashboard', location.origin);
   if (
     destination.origin === location.origin &&
-    ['/dashboard', '/claim', '/delete-account', '/operator/analytics'].includes(
+    (['/dashboard', '/claim', '/delete-account', '/operator/analytics'].includes(
       destination.pathname,
-    )
+    ) ||
+      destination.pathname === '/cloud' ||
+      destination.pathname.startsWith('/cloud/'))
   ) {
     history.replaceState(null, '', `${destination.pathname}${destination.search}`);
     window.dispatchEvent(new Event('popstate'));

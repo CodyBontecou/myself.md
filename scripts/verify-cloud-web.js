@@ -424,6 +424,22 @@ async function verifyCardReturn(page) {
   await page.getByText('Nothing is waiting for a card check.').waitFor();
 }
 
+/** Signed out (the fixture has no sign-in config): the sign-in screen, then the preview.
+ * @param {import('playwright').Page} page */
+async function verifySignedOut(page) {
+  await page.goto(`${origin}/cloud/sharing`);
+  await page.getByRole('heading', { level: 1, name: 'Sign in to myself.md Cloud' }).waitFor();
+  await page.getByRole('button', { name: 'Reviewer sign-in' }).waitFor();
+  assert.equal(await page.getByText('Preview with synthetic data.').count(), 0);
+  await page.getByRole('button', { name: 'Preview with synthetic data' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Sharing' }).waitFor();
+  await page
+    .getByText('Preview with synthetic data. Nothing here belongs to a real person.')
+    .waitFor();
+  await page.getByRole('button', { name: 'Sign in instead' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Sign in to myself.md Cloud' }).waitFor();
+}
+
 /** @param {import('playwright').Browser} browser @param {number} width */
 async function verifyWidth(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme: 'dark' });
@@ -434,6 +450,11 @@ async function verifyWidth(browser, width) {
   });
   page.on('pageerror', (error) => problems.push(error.message));
   await serve(page);
+  await verifySignedOut(page);
+  // The fixture serves no /dashboard/config, so signing in logs 404s; nothing else may.
+  problems.length = 0;
+  // Everything below runs on the synthetic preview; the live source is checked on staging.
+  await page.addInitScript("sessionStorage.setItem('myselfmd-cloud-preview', '1')");
 
   await page.goto(`${origin}/cloud`);
   await page.getByRole('heading', { level: 1, name: 'Me' }).waitFor();

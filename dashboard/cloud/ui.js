@@ -136,7 +136,9 @@ export function formatValue(value, unit) {
 
 /** @param {number} bytes */
 export function formatBytes(bytes) {
-  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
+  if (bytes >= 1e6 || bytes === 0) return `${Math.round(bytes / 1e6)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
 }
 
 /** "12 min ago", "2 days ago". @param {string} instant @param {number} now */
