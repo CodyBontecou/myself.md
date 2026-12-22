@@ -181,8 +181,30 @@ await refused(
 );
 // Only the owner manages an adult's sharing: not another member, not an agent, not an upload token.
 await refused(manageShares(a, person('parent_b'), { owner: 'parent_a', type: 'list' }), 403);
+// The owner's agent may read their sharing (list, access log) but never change it.
+assert.equal(
+  /** @type {any} */ (
+    await manageShares(
+      a,
+      { account: 'parent_a', principal: 'agent' },
+      { owner: 'parent_a', type: 'list' },
+    )
+  ).shares.length,
+  3,
+);
+for (const action of [
+  { type: 'save', intent: intent({}) },
+  { type: 'stop_all' },
+  { type: 'revoke', shareId: 'x' },
+  { type: 'invite_create', intent: intent({}) },
+])
+  // oxlint-disable-next-line eslint/no-await-in-loop -- one store, ordered checks
+  await refused(
+    manageShares(a, { account: 'parent_a', principal: 'agent' }, { owner: 'parent_a', ...action }),
+    403,
+  );
 await refused(
-  manageShares(a, { account: 'parent_a', principal: 'agent' }, { owner: 'parent_a', type: 'list' }),
+  manageShares(a, { account: 'parent_b', principal: 'agent' }, { owner: 'parent_a', type: 'list' }),
   403,
 );
 await refused(

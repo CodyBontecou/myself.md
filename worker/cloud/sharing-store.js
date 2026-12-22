@@ -6,7 +6,12 @@
 // contract shares). This file stores shares in the owner's CloudStore and keeps the D1 hints
 // (share_edges) in step. Health values never pass through it.
 import { sorted } from '../../core/collections.js';
-import { mayManage, operationAllowed, parseDataShare } from '../../core/data-share.js';
+import {
+  activeShares,
+  mayManage,
+  operationAllowed,
+  parseDataShare,
+} from '../../core/data-share.js';
 import {
   effectiveAccess,
   intentApps,
@@ -40,6 +45,23 @@ export class SharingError extends Error {
 
 const accessLogDays = 365;
 const day = 86_400_000;
+const inviteDays = 7;
+/** Actions a person or agent may take on someone else's store: their own view of it. */
+const viewerActions = new Set(['viewer_summary', 'invite_view', 'invite_accept']);
+
+/** @param {number} size */
+function randomToken(size) {
+  const bytes = crypto.getRandomValues(new Uint8Array(size));
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '');
+}
+/** Invite tokens are stored only as this digest. @param {string} token */
+export async function tokenHash(token) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 /** @returns {string} 22 base64url characters. */
 function newShareId() {
@@ -206,8 +228,73 @@ function sharingState(host, owner, directory, nowMs) {
   const rows = shareRows(host.sql);
   return {
     shares: rows.map((row) => presentRow(row, catalog)),
+    invites: host.sql
+      .exec('SELECT invite_id,intent,created,expires,status FROM sharing_invites ORDER BY created')
+      .toArray()
+      .map((row) => {
+        const intent = JSON.parse(String(row.intent));
+        delete intent.audience;
+        const expired = row.status === 'open' && Number(row.expires) <= nowMs;
+        return {
+          inviteId: String(row.invite_id),
+          intent,
+          created: new Date(Number(row.created)).toISOString(),
+          expires: new Date(Number(row.expires)).toISOString(),
+          status: expired ? 'expired' : String(row.status),
+        };
+      }),
     effective: effectiveAccess(owner, ownerShares(host.sql), directory, catalog, nowMs * 1000),
   };
+}
+
+/**
+ * Create or replace the share for the intent's audience (permission already checked). "None"
+ * deletes it.
+ * @param {SharingHost} host @param {string} owner @param {ShareIntent} chosen @param {ShareRow[]} rows @param {number} nowMs
+ */
+async function storeShare(host, owner, chosen, rows, nowMs) {
+  const key = audienceKey(chosen.audience);
+  const previous = rows.find((r) => r.audienceKey === key) ?? null;
+  if (intentSelectsNothing(chosen)) {
+    if (previous) host.sql.exec('DELETE FROM sharing_shares WHERE share_id=?', previous.shareId);
+    await reconcileEdges(host.env.DIRECTORY, owner, shareRows(host.sql));
+    return;
+  }
+  const shareId = previous?.shareId ?? newShareId();
+  const revision = (previous?.revision ?? 0) + 1;
+  /** @type {Record<string, unknown>|null} */
+  let document;
+  try {
+    document = materializeShare(chosen, { shareId, owner, revision, catalog: catalogOf(host) });
+  } catch (error) {
+    throw new SharingError(400, error instanceof Error ? error.message : 'Invalid share.');
+  }
+  host.ctx.storage.transactionSync(() => {
+    host.sql.exec(
+      `INSERT INTO sharing_shares(share_id,audience_key,intent,document,revision,created,updated)
+       VALUES(?,?,?,?,?,?,?) ON CONFLICT(audience_key) DO UPDATE SET intent=excluded.intent,
+       document=excluded.document, revision=excluded.revision, updated=excluded.updated`,
+      shareId,
+      key,
+      JSON.stringify(chosen),
+      document === null ? null : JSON.stringify(document),
+      revision,
+      previous?.created ?? nowMs,
+      nowMs,
+    );
+  });
+  await reconcileEdges(host.env.DIRECTORY, owner, shareRows(host.sql));
+}
+
+/** The open, unexpired invite for a token digest, or a 404. @param {SqlLike} sql @param {unknown} hash @param {number} nowMs */
+function openInvite(sql, hash, nowMs) {
+  const row =
+    typeof hash === 'string'
+      ? sql.exec('SELECT * FROM sharing_invites WHERE token_hash=?', hash).toArray()[0]
+      : undefined;
+  if (!row || row.status !== 'open' || Number(row.expires) <= nowMs)
+    throw new SharingError(404, 'This invite link is no longer valid.');
+  return { inviteId: String(row.invite_id), intent: JSON.parse(String(row.intent)) };
 }
 
 /**
@@ -223,9 +310,17 @@ export async function manageShares(store, actorInput, actionInput) {
   const action = /** @type {Record<string, unknown>} */ (actionInput);
   if (!actor || typeof actor.account !== 'string' || !action || typeof action.owner !== 'string')
     throw new SharingError(400, 'Invalid sharing request.');
-  if (!operationAllowed(actor.principal, 'manage'))
-    throw new SharingError(403, 'Only a signed-in person can change sharing.');
   const owner = action.owner;
+  // Reads of the owner's own sharing (list, access log) are open to the owner's agents too;
+  // a viewer's own view of someone's store needs no management right at all.
+  const ownRead =
+    actor.account === owner && (action.type === 'list' || action.type === 'access_log');
+  const viewerOnly = viewerActions.has(String(action.type));
+  if (!viewerOnly && !(ownRead && actor.principal === 'agent'))
+    if (!operationAllowed(actor.principal, 'manage'))
+      throw new SharingError(403, 'Only a signed-in person can change sharing.');
+  if (viewerOnly && actor.principal !== 'person' && actor.principal !== 'agent')
+    throw new SharingError(403, 'This credential cannot read.');
   const nowMs = Date.now();
   bindOwner(host.sql, owner);
   const db = host.env.DIRECTORY;
@@ -245,7 +340,11 @@ export async function manageShares(store, actorInput, actionInput) {
   }
   const directory = await readDirectory(db, owner, [actor.account, ...audiences]);
   /** @param {'share_widen'|'share_narrow'|'delete'} kind */
-  const allowed = (kind) => mayManage(actor.account, actor.principal, kind, owner, directory);
+  const allowed = (kind) =>
+    actor.principal === 'agent'
+      ? // An agent reads its own person's sharing, unless that person is under the consent age.
+        ownRead && kind === 'share_narrow' && directory.get(owner)?.consentAgeReached !== false
+      : mayManage(actor.account, actor.principal, kind, owner, directory);
   const denied = () => new SharingError(403, 'You cannot change this person’s sharing.');
 
   switch (action.type) {
@@ -256,8 +355,7 @@ export async function manageShares(store, actorInput, actionInput) {
     }
     case 'save': {
       const chosen = /** @type {ShareIntent} */ (intent);
-      const key = audienceKey(chosen.audience);
-      const previous = rows.find((r) => r.audienceKey === key) ?? null;
+      const previous = rows.find((r) => r.audienceKey === audienceKey(chosen.audience)) ?? null;
       const narrowing =
         intentSelectsNothing(chosen) || intentNarrows(previous?.intent ?? null, chosen);
       if (!allowed(narrowing ? 'share_narrow' : 'share_widen')) throw denied();
@@ -270,37 +368,136 @@ export async function manageShares(store, actorInput, actionInput) {
         if (!directory.has(chosen.audience.account))
           throw new SharingError(404, 'No myself.md account with that id.');
       }
-      if (intentSelectsNothing(chosen)) {
-        if (previous)
-          host.sql.exec('DELETE FROM sharing_shares WHERE share_id=?', previous.shareId);
-        await reconcileEdges(db, owner, shareRows(host.sql));
-        return sharingState(host, owner, directory, nowMs);
-      }
-      const shareId = previous?.shareId ?? newShareId();
-      const revision = (previous?.revision ?? 0) + 1;
-      /** @type {Record<string, unknown>|null} */
-      let document;
+      await storeShare(host, owner, chosen, rows, nowMs);
+      return sharingState(host, owner, directory, nowMs);
+    }
+    case 'invite_create': {
+      if (!allowed('share_widen')) throw denied();
+      /** @type {ShareIntent} */
+      let chosen;
       try {
-        document = materializeShare(chosen, { shareId, owner, revision, catalog: catalogOf(host) });
+        // The audience is filled in on acceptance; a 14-character placeholder (real ids are 22) stands in.
+        chosen = parseShareIntent({
+          .../** @type {object} */ (action.intent),
+          audience: { type: 'person', account: 'invite-pending' },
+        });
+        materializeShare(chosen, {
+          shareId: 'invite',
+          owner,
+          revision: 1,
+          catalog: catalogOf(host),
+        });
       } catch (error) {
         throw new SharingError(400, error instanceof Error ? error.message : 'Invalid share.');
       }
-      host.ctx.storage.transactionSync(() => {
-        host.sql.exec(
-          `INSERT INTO sharing_shares(share_id,audience_key,intent,document,revision,created,updated)
-           VALUES(?,?,?,?,?,?,?) ON CONFLICT(audience_key) DO UPDATE SET intent=excluded.intent,
-           document=excluded.document, revision=excluded.revision, updated=excluded.updated`,
-          shareId,
-          key,
-          JSON.stringify(chosen),
-          document === null ? null : JSON.stringify(document),
-          revision,
-          previous?.created ?? nowMs,
-          nowMs,
-        );
-      });
-      await reconcileEdges(db, owner, shareRows(host.sql));
+      if (intentSelectsNothing(chosen)) throw new SharingError(400, 'Choose what to share.');
+      const token = randomToken(32);
+      const hash = await tokenHash(token);
+      const inviteId = newShareId();
+      const expires = nowMs + inviteDays * day;
+      host.sql.exec(
+        "INSERT INTO sharing_invites(invite_id,token_hash,intent,created,expires,status) VALUES(?,?,?,?,?,'open')",
+        inviteId,
+        hash,
+        JSON.stringify(chosen),
+        nowMs,
+        expires,
+      );
+      await db
+        .prepare("INSERT INTO invite_routes(token_hash,kind,owner,expires) VALUES(?,'share',?,?)")
+        .bind(hash, owner, expires)
+        .run();
+      return {
+        ...sharingState(host, owner, directory, nowMs),
+        invite: { inviteId, token, expires: new Date(expires).toISOString() },
+      };
+    }
+    case 'invite_withdraw': {
+      if (!allowed('share_narrow')) throw denied();
+      const row = host.sql
+        .exec('SELECT token_hash FROM sharing_invites WHERE invite_id=?', String(action.inviteId))
+        .toArray()[0];
+      if (row) {
+        host.sql.exec('DELETE FROM sharing_invites WHERE invite_id=?', String(action.inviteId));
+        await db
+          .prepare('DELETE FROM invite_routes WHERE token_hash=?')
+          .bind(String(row.token_hash))
+          .run();
+      }
       return sharingState(host, owner, directory, nowMs);
+    }
+    case 'invite_view': {
+      if (actor.principal !== 'person') throw new SharingError(403, 'Sign in to open this invite.');
+      const invite = openInvite(host.sql, action.tokenHash, nowMs);
+      const preview = materializeShare(
+        { ...invite.intent, audience: { type: 'person', account: actor.account } },
+        { shareId: 'preview', owner, revision: 1, catalog: catalogOf(host) },
+      );
+      return {
+        from: owner,
+        grid: preview ? shareGridRow(parseDataShare(preview), catalogOf(host)) : null,
+        expires: new Date(
+          Number(
+            host.sql
+              .exec('SELECT expires FROM sharing_invites WHERE invite_id=?', invite.inviteId)
+              .toArray()[0]?.expires,
+          ),
+        ).toISOString(),
+      };
+    }
+    case 'invite_accept': {
+      if (actor.principal !== 'person')
+        throw new SharingError(403, 'Sign in to accept this invite.');
+      const invite = openInvite(host.sql, action.tokenHash, nowMs);
+      const recipient = directory.get(actor.account);
+      const ownerFamily = directory.get(owner)?.familyId ?? null;
+      // Contract: no sharing with yourself; a minor receives shares only from their own family.
+      const forbidden =
+        actor.account === owner ||
+        !recipient ||
+        (recipient.consentAgeReached === false && recipient.familyId !== ownerFamily);
+      const hash = String(action.tokenHash);
+      await db.prepare('DELETE FROM invite_routes WHERE token_hash=?').bind(hash).run();
+      if (forbidden) {
+        host.sql.exec(
+          "UPDATE sharing_invites SET status='not_accepted' WHERE invite_id=?",
+          invite.inviteId,
+        );
+        throw new SharingError(403, 'This invite can’t be used with your account.');
+      }
+      await storeShare(
+        host,
+        owner,
+        { ...invite.intent, audience: { type: 'person', account: actor.account } },
+        rows,
+        nowMs,
+      );
+      host.sql.exec(
+        "UPDATE sharing_invites SET status='accepted' WHERE invite_id=?",
+        invite.inviteId,
+      );
+      return { status: 'accepted' };
+    }
+    case 'viewer_summary': {
+      const viewer = actor.account;
+      const entry = directory.get(viewer);
+      // Below the consent age, a viewer's assistants see nothing (as in readAs).
+      if (actor.principal === 'agent' && entry?.consentAgeReached === false)
+        return { covered: false };
+      const covering = activeShares(ownerShares(host.sql), directory, owner, viewer, nowMs * 1000);
+      if (covering.length === 0) return { covered: false };
+      const view = effectiveAccess(owner, covering, directory, catalogOf(host), nowMs * 1000).find(
+        (e) => e.viewer === viewer,
+      );
+      const ends = covering.map((share) => share.expiresAt);
+      return {
+        covered: true,
+        categories: view?.categories ?? null,
+        expires: ends.includes(null)
+          ? null
+          : new Date(Math.max(...ends.map((e) => Number(e) / 1000))).toISOString(),
+        via: sorted([...new Set(covering.map((share) => share.audience.type))]),
+      };
     }
     case 'revoke': {
       if (!allowed('share_narrow')) throw denied();
@@ -311,13 +508,33 @@ export async function manageShares(store, actorInput, actionInput) {
     }
     case 'stop_all': {
       if (!allowed('share_narrow')) throw denied();
+      const invites = host.sql.exec('SELECT token_hash FROM sharing_invites').toArray();
       host.sql.exec('DELETE FROM sharing_shares');
+      host.sql.exec("DELETE FROM sharing_invites WHERE status='open'");
+      await Promise.all(
+        invites.map((row) =>
+          db
+            .prepare('DELETE FROM invite_routes WHERE token_hash=?')
+            .bind(String(row.token_hash))
+            .run(),
+        ),
+      );
       await reconcileEdges(db, owner, []);
       return sharingState(host, owner, directory, nowMs);
     }
     case 'access_log': {
       if (!allowed('share_narrow')) throw denied();
-      return { entries: readAccessLog(host.sql, action, nowMs) };
+      return {
+        entries: readAccessLog(host.sql, action, nowMs),
+        // Everyone who appears in the kept log, so the Worker can name them and filter by them.
+        viewers: host.sql
+          .exec(
+            'SELECT DISTINCT viewer FROM sharing_access_log WHERE at>=?',
+            nowMs - accessLogDays * day,
+          )
+          .toArray()
+          .map((row) => String(row.viewer)),
+      };
     }
     default:
       throw new SharingError(400, 'Unknown sharing action.');
