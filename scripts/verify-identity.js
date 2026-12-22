@@ -12,6 +12,7 @@ import { PairingStore } from '../server/pairing-store.js';
 import { HistoryStore } from '../server/history-store.js';
 import { accountTokenKey } from '../server/store-subscriptions.js';
 import { exportRows } from '../server/migration-rows.js';
+import { cloudAppClientsSql } from '../server/cloud-app-clients.js';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import {
@@ -88,7 +89,7 @@ const auth = createIdentity(db, {
   issuer,
   secret,
   resource: `${origin}/mcp`,
-  resources: [`${origin}/mcp`, `${origin}${chatgptMcpPath}`],
+  resources: [`${origin}/mcp`, `${origin}${chatgptMcpPath}`, `${origin}/v1`],
   googleId: 'fixture-google',
   googleSecret: 'fixture',
   githubId: 'fixture-github',
@@ -183,6 +184,8 @@ await Promise.all(
     }
   }),
 );
+// myself.md Cloud app clients, as the production migration registers them (for this origin).
+db.exec(cloudAppClientsSql(origin));
 const session = await context.internalAdapter.createSession('original-user-id');
 assert.ok(session);
 assert.ok(
@@ -872,6 +875,28 @@ try {
     continued.headers.getSetCookie().length > 0,
     'Provider state cookies stay in the browser',
   );
+  // App clients (myself.md Cloud sign-in) get the same provider shortcut.
+  const appLogin = await fetch(
+    `${issuer}/protocol/openid-connect/auth?${new URLSearchParams({
+      client_id: 'healthmd-phone',
+      response_type: 'code',
+      redirect_uri: 'healthmd://myself-md/oauth',
+      scope: 'myselfmd.connect',
+      kc_idp_hint: 'github',
+      code_challenge: createHash('sha256').update('synthetic-app-verifier').digest('base64url'),
+      code_challenge_method: 'S256',
+      state: 'fixture-state',
+    })}`,
+    { redirect: 'manual', headers: { Accept: 'text/html', 'Sec-Fetch-Mode': 'navigate' } },
+  );
+  const appLoginURL = new URL(appLogin.headers.get('location') ?? '', origin);
+  assert.equal(appLoginURL.pathname, '/login', await appLogin.clone().text());
+  const appContinued = await fetch(appLoginURL, {
+    redirect: 'manual',
+    headers: { 'cf-connecting-ip': '198.51.100.22' },
+  });
+  assert.equal(appContinued.status, 302, await appContinued.clone().text());
+  assert.equal(new URL(appContinued.headers.get('location') ?? '').hostname, 'github.com');
   // Without a provider, or with an invalid signature, the ordinary picker page is served.
   const unhinted = new URL(loginURL);
   unhinted.searchParams.delete('kc_idp_hint');
@@ -1139,6 +1164,54 @@ try {
   assert.equal(
     new URL(signedOutRestore.response.headers.get('location') ?? '').searchParams.get('error'),
     'login_required',
+  );
+  // An app client that leaves out `resource` gets the Cloud app API (/v1), not MCP, and no
+  // refresh token (docs/cloud/app-api.md §1).
+  const appVerifier = randomBytes(32).toString('base64url');
+  const appStart = await fetch(
+    `${issuer}/protocol/openid-connect/auth?${new URLSearchParams({
+      client_id: 'whereday-phone',
+      response_type: 'code',
+      redirect_uri: 'whereday://myself-md/oauth',
+      scope: 'myselfmd.connect',
+      code_challenge: createHash('sha256').update(appVerifier).digest('base64url'),
+      code_challenge_method: 'S256',
+      state: 'fixture-state',
+    })}`,
+    {
+      redirect: 'manual',
+      headers: { Accept: 'text/html', 'Sec-Fetch-Mode': 'navigate', Cookie: cookie },
+    },
+  );
+  assert.equal(appStart.status, 302, await appStart.clone().text());
+  const appCallback = new URL(appStart.headers.get('location') ?? '');
+  assert.ok(appCallback.href.startsWith('whereday://myself-md/oauth?'), appCallback.href);
+  const appToken = await post('/protocol/openid-connect/token', {
+    grant_type: 'authorization_code',
+    client_id: 'whereday-phone',
+    code: appCallback.searchParams.get('code') ?? '',
+    redirect_uri: 'whereday://myself-md/oauth',
+    code_verifier: appVerifier,
+    resource: `${origin}/v1`,
+  });
+  assert.equal(appToken.status, 200, await appToken.clone().text());
+  const appCredentials = z
+    .object({ access_token: z.string(), refresh_token: z.string().optional() })
+    .parse(await appToken.json());
+  assert.equal(appCredentials.refresh_token, undefined, 'no refresh token for app sign-in');
+  const appClaims = JSON.parse(
+    Buffer.from(appCredentials.access_token.split('.')[1] ?? '', 'base64url').toString(),
+  );
+  assert.deepEqual([appClaims.aud].flat(), [`${origin}/v1`]);
+  assert.equal(appClaims.scope, 'myselfmd.connect');
+  assert.equal(
+    (
+      await fetch(`${origin}/api/dashboard`, {
+        headers: { Authorization: `Bearer ${appCredentials.access_token}` },
+      })
+    ).status,
+    401,
+    'an app sign-in token reaches no /api route',
   );
   const phone = await authorize('myselfmd-phone', true);
   const code = new URL(phone.response.headers.get('location') ?? '').searchParams.get('code');

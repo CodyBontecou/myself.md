@@ -2,6 +2,7 @@
 // send it, and actions on them. The web page and the MCP tool read the same `appsOverview`.
 // Changes (disconnect, delete) need a signed-in person on the web; agents get a handoff link.
 import { z } from 'zod';
+import { includedQuotaAnnounced, includedQuotaBytes } from '../../core/cloud-apps.js';
 import { existingAccount, planOf, storeIn } from './accounts.js';
 
 /** Clients whose tokens act for the person at the web page; every other OAuth client is an agent. */
@@ -35,7 +36,15 @@ async function appsOverview(env, subject, now = Date.now()) {
   ]);
   return {
     account: { region: account.region, earliest_owner_date: summary.earliest_owner_date },
-    plan: { ...plan, used_bytes: summary.used_bytes },
+    plan: {
+      ...plan,
+      // null while the included amount is unannounced; the store still enforces the placeholder.
+      quota_bytes:
+        plan.active && plan.quota_bytes === includedQuotaBytes && !includedQuotaAnnounced
+          ? null
+          : plan.quota_bytes,
+      used_bytes: summary.used_bytes,
+    },
     apps: summary.apps.map((app) => ({
       ...app,
       connections: summary.connections.filter((connection) => connection.app === app.app),

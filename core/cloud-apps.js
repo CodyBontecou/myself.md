@@ -86,6 +86,9 @@ export function appOfClient(clientId) {
 /** Included storage while the size is a placeholder (beta: generous). Phase 1 cost measurement
  * sets the real number. @type {number} */
 export const includedQuotaBytes = 10_000_000_000;
+/** False while pricing is unset: the store enforces includedQuotaBytes, but owner-facing
+ * reads show the included amount as unknown (null). */
+export const includedQuotaAnnounced = false;
 
 /** What a store reported about one purchase, after server-side verification.
  * @typedef {{store:'app_store'|'google_play',productId:string|null,reference:string,revoked:boolean,expiresAt:number|null,familyShared:boolean,paidDownloadAt?:number}} PurchaseEvidence */

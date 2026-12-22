@@ -29,7 +29,7 @@ Health-free: names, dates, counts, bytes. Never values.
     "tier": "included",
     "source_app": "health_md",
     "active": true,
-    "quota_bytes": 10000000000,
+    "quota_bytes": null,
     "used_bytes": 1832211,
     "apps": [{ "app": "health_md", "active": true, "expires_at": null }]
   },
@@ -66,7 +66,9 @@ Health-free: names, dates, counts, bytes. Never values.
 
 - `plan.apps` lists each app's verified purchase: `expires_at` null for lifetime and paid
   downloads. `source_app` is the purchase that lasts longest. `quota_bytes` is the included
-  quota while any app purchase is active (placeholder value until pricing is set), else 0.
+  quota while any app purchase is active, else 0. It is `null` while the included amount is
+  unannounced (`includedQuotaAnnounced` in `core/cloud-apps.js`); the page then shows
+  `[INCLUDED STORAGE]`. Uploads are still limited by the placeholder `includedQuotaBytes`.
 - An artifact's bytes count once, under the app that first stored them. Per-app `used_bytes` add
   up to `plan.used_bytes`.
 - `last_failure.reason` is a transport reason from [app-api.md](app-api.md#order-of-checks)

@@ -51,7 +51,13 @@ time goes; it contains no data.
 | Resource (RFC 8707) | `https://myself.md/v1`                                                                        |
 | Providers           | Apple, Google, GitHub, as on the web. Password sign-up stays off                              |
 
-OAuth clients and redirect URIs (registered on the server; anything else is rejected):
+OAuth clients and redirect URIs (registered on the server; anything else is rejected). They are
+defined in `server/cloud-app-clients.js`; `worker/migrations/cloud-app-clients.sql` registers them
+in the identity database (operator step, idempotent, before the apps ship). If an app leaves out
+`resource`, the server uses `https://myself.md/v1`. An app may pass `kc_idp_hint=apple|google|github`
+to go straight to that provider, as the web does. Asking for any other scope (`myselfmd`,
+`offline_access`) is refused with `invalid_scope`, and the MCP resource with `invalid_target`.
+`npm run verify:cloud-app-clients` checks this against the real sign-in server:
 
 | App                         | `client_id`          | Redirect URI                                               |
 | --------------------------- | -------------------- | ---------------------------------------------------------- |
@@ -67,7 +73,7 @@ on a loopback port. Each app sends `state` and checks it on return.
 A new person who signs in here gets a myself.md account (the same account as on the web). The
 sign-in page says which app is connecting.
 
-The access token lives 10 minutes and is only accepted by `POST /v1/connections`. It can't read data,
+The access token lives 5 minutes and is only accepted by `POST /v1/connections`. It can't read data,
 call MCP tools or reach any `/api/*` route. Apps must not store it.
 
 ## 2. Connect
