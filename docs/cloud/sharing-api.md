@@ -191,16 +191,32 @@ has a `guardian`.
   member's own family shares end.
 - `POST /api/cloud/family/consents` `{"child":"<handle>","purpose":"collection"|"disclosure","notice_version"}`
   (that child's guardian, after showing the notice) starts a guardian consent. It returns 202 with
-  `"consent":{"consent_id","status":"pending","verification":"unavailable"}`. It returns 409 if
-  the child needs no consent or it's already verified.
-  - Consent counts only once the server records a completed verification. No verification
-    provider is connected yet.
+  `"consent":{"consent_id","status":"pending","verification":"card_check"|"unavailable"}`. It
+  returns 409 if the child needs no consent or it's already verified.
+  - Consent counts only once the server records a completed verification: the guardian's card
+    check below. `"unavailable"` means no Stripe test key is configured.
+- `POST /api/cloud/family/consents/card-check` `{"child":"<handle>"}` (the guardian) starts a card
+  check covering their pending consents for that child. It returns 201
+  `{"card_check":{"id","url","amount":50,"currency":"usd"|"eur","expires"}}`. Send the guardian to
+  `url`, Stripe's hosted page. Stripe returns them to
+  `/cloud/family?card_check=<session id>&child=<handle>`, or `?card_check=cancelled&child=…`.
+  - 409 `card_check_refused` if nothing is pending; 503 `unavailable` if Stripe isn't configured.
+- `POST /api/cloud/family/consents/card-check/complete` `{"session_id"}` (the guardian, on return)
+  returns 200 with the family state and
+  `"card_check":{"status":"verified","refunded":true,"purposes":["collection",…]}`. The charge is
+  refunded before anything is recorded.
+  - 409 `card_check_refused`: not paid, not this guardian's, or not ours.
+  - 503 `unavailable`: Stripe or the refund failed; nothing was recorded, so it is safe to retry.
+  - Repeating it is safe. The signed Stripe webhook (`POST /api/cloud/stripe/webhook`,
+    `checkout.session.completed`) finishes it too, so the page may find it already done.
+  - Configuration: `STRIPE_SECRET_KEY` (must be `sk_test_…`; live keys are refused) and
+    `STRIPE_WEBHOOK_SECRET` (`whsec_…`).
   - Who needs it, and what it gates (uploads; sharing, not even by the guardian), is in
     [child-data-law.md](child-data-law.md).
   - Members carry `guardian_consent: {"required","collection","disclosure"}`, visible to the
     child and their guardian only, otherwise null. The guardian's copy also has
     `"records":[{"purpose","status","notice_version","method","requested","verified"}]`, newest
-    first.
+    first, and `"verification":"card_check"|"unavailable"`.
 
 **Coming of age.** A child's birth month and country are kept (`minor_ages`) only while they're
 under the age. Every directory read computes it from the date. From that day the teen manages

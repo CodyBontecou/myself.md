@@ -113,6 +113,10 @@ const gdprCountries = new Set([
   'SI',
   'SK',
 ]);
+/** @param {string} country ISO 3166-1 alpha-2 @returns {boolean} in the EU/EEA (GDPR applies) */
+export function gdprCountry(country) {
+  return gdprCountries.has(country.toUpperCase());
+}
 /** COPPA's age, which applies to a known child anywhere (the operator is US-based). */
 const coppaAge = 13;
 

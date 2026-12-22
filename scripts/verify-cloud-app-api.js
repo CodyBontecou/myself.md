@@ -385,6 +385,15 @@ try {
     (await fetch(`${origin}/v1/ingest`, { headers: { Authorization: 'Bearer x' } })).status,
     405,
   );
+  // Sharing's Stripe webhook (guardian card check) is reached without sign-in and refuses an
+  // unsigned call; no webhook secret is configured here.
+  const webhook = await fetch(`${origin}/api/cloud/stripe/webhook`, {
+    method: 'POST',
+    body: '{"type":"checkout.session.completed"}',
+    headers: { 'stripe-signature': 't=1,v1=00' },
+  });
+  assert.equal(webhook.status, 400, await webhook.text());
+  assert.equal((await fetch(`${origin}/api/cloud/stripe/webhook`)).status, 405);
 
   // ------------------------------------------------------------ transport errors
   const visitsBytes = syntheticVisits('2026-03-15');
