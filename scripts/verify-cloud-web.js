@@ -55,6 +55,57 @@ async function visit(page, width, path, title) {
   assert.ok((await overflow(page)) <= 0, `${path} overflows at ${width}px`);
 }
 
+/** Apps and storage: failures, disconnect, export, delete. @param {import('playwright').Page} page @param {number} width */
+async function verifyApps(page, width) {
+  await page.goto(`${origin}/cloud/apps`);
+  await page.getByRole('heading', { level: 2, name: 'Whereday' }).waitFor();
+  assert.ok(
+    await page.getByText('Last run failed: signed out. Open Whereday to sign in.').isVisible(),
+  );
+  assert.ok(await page.getByText('Daily to myself.md · Every day at 07:00').isVisible());
+  assert.ok(await page.getByText('Included with your Health.md purchase.').isVisible());
+  assert.ok(await page.getByText('[AGENT ALLOWANCE]').isVisible());
+  await page.screenshot({ path: `.local/cloud-web/apps-${width}.png`, fullPage: true });
+
+  const disconnect = page.getByRole('button', {
+    name: 'Disconnect MacBook Pro from screentime.md',
+  });
+  await disconnect.click();
+  await page.getByRole('dialog', { name: 'Disconnect MacBook Pro?' }).waitFor();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  assert.ok(await disconnect.isVisible(), 'cancel keeps the connection');
+  await disconnect.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
+  await page.getByText('MacBook Pro is disconnected. Its data stays here.').waitFor();
+  assert.equal(await disconnect.count(), 0);
+  assert.ok(await page.getByText(/^Disconnected .*What it sent stays here\.$/).isVisible());
+
+  await page.getByRole('button', { name: 'Export all my data' }).click();
+  await page.getByText('Your export is ready.', { exact: false }).waitFor();
+
+  await page.getByRole('button', { name: 'By app or dates' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Delete data' });
+  await dialog.getByLabel('From').selectOption('whereday');
+  await dialog.getByLabel('First day').fill('2026-12-01');
+  assert.equal(await dialog.getByRole('button', { name: 'Delete' }).isDisabled(), true);
+  await dialog.getByLabel('First day').fill('');
+  assert.ok((await overflow(page)) <= 0, `delete dialog overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/apps-delete-${width}.png` });
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await page.getByText(/^Deleted\./).waitFor();
+  const whereday = page.getByRole('region', { name: 'Whereday' });
+  await whereday.getByText('0 MB').waitFor();
+
+  await page.getByRole('button', { name: 'Delete my account' }).click();
+  const account = page.getByRole('dialog', { name: 'Delete my account' });
+  const confirm = account.getByRole('button', { name: 'Delete my account' });
+  assert.equal(await confirm.isDisabled(), true);
+  await account.getByLabel('Type “delete my account” to confirm').fill('delete my account');
+  await confirm.click();
+  await page.getByText(/^Your account is being deleted\./).waitFor();
+  assert.ok((await overflow(page)) <= 0, `/cloud/apps overflows at ${width}px`);
+}
+
 /** @param {import('playwright').Browser} browser @param {number} width */
 async function verifyWidth(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme: 'dark' });
@@ -105,6 +156,7 @@ async function verifyWidth(browser, width) {
     "history.pushState(null, '', '/cloud/nope'); window.dispatchEvent(new Event('popstate'))",
   );
   await page.getByRole('heading', { level: 1, name: 'Page not found' }).waitFor();
+  await verifyApps(page, width);
   assert.deepEqual(problems, [], `no console errors at ${width}px`);
   await page.close();
 }

@@ -21,7 +21,7 @@ The web app is part of the existing dashboard single-page app (`dashboard/cloud/
 | `/cloud/sharing/new` | New share             | Placeholder |
 | `/cloud/family`      | Family                | Placeholder |
 | `/cloud/access`      | Who looked at my data | Placeholder |
-| `/cloud/apps`        | Apps and storage      | Placeholder |
+| `/cloud/apps`        | Apps and storage      | Built       |
 
 The side menu groups pages as Your data, People and Account. Below 768 px it collapses behind a
 Menu button. Placeholders such as `[INCLUDED STORAGE]` stay as written until pricing is set.
@@ -39,7 +39,11 @@ don't change.
 | ------------------------------------- | ---------------------------------------------------------------------------- |
 | `viewer()`                            | Signed-in account, plan, family (ingest: account; sharing: family directory) |
 | `series({owner, metric, start, end})` | Read API, per viewer, daily values (sharing: `docs/cloud/read-api.md`)       |
-| `uploads()`                           | `GET /api/cloud/apps` and plan/storage (ingest: `docs/cloud/storage-api.md`) |
+| `apps()`                              | `GET /api/cloud/apps` (ingest, built; same shape, `storage-api.md`)          |
+| `disconnect(id)`                      | `POST /api/cloud/connections/:id/disconnect` (ingest, built)                 |
+| `exportData()`, `job(id)`             | `POST /api/cloud/export`, `GET /api/cloud/jobs/:id` (ingest, designed)       |
+| `deleteData(selection)`               | `POST /api/cloud/delete` with `confirm: "delete"` (ingest, designed)         |
+| `deleteAccount()`                     | `POST /api/cloud/account/delete` (ingest, designed)                          |
 | `sharesOut()`                         | Owner's `healthmd.data_share` list (sharing)                                 |
 | `sharedWithMe()`                      | Owners who share with this viewer, categories only (sharing)                 |
 | `insights({limit})`                   | Weekly insights store (agents backend, not started)                          |
@@ -57,9 +61,12 @@ Rules the pages keep, whatever the source:
 - **Me:** daily series for one metric per app over 7 days, 30 days, 1 year or all history; the date
   of the first upload; per app the devices and last upload or failure; storage used and included;
   share counts in both directions; the latest two insights.
-- **Apps and storage:** per app the storage bytes and connections (device, automation summary,
-  last upload, last failure with reason), disconnect, plan and quota, export, delete by app, dates
-  or metrics, account deletion. Ingest has proposed this shape for `docs/cloud/storage-api.md`.
+- **Apps and storage:** the `GET /api/cloud/apps` overview as documented, used as is. The page shows
+  `profile_name · schedule` per connection, each `last_failure.reason` with its fix, disconnected
+  connections with "What it sent stays here", and the storage bar per app. `quota_bytes: null`
+  renders `[INCLUDED STORAGE]`; agent use renders `[AGENT ALLOWANCE]` until the agents work exists.
+  Delete offers all data, one app, or either limited to a date range (metric deletion stays on MCP
+  and the API; the page has no metric picker). Export and delete poll the job until it finishes.
 - **Sharing, New share, Shared with me, Compare, Family, Who looked at my data:** to be listed with
   their PRs, from the sharing workstream's Read API and share management routes.
 
@@ -83,19 +90,22 @@ Every web capability maps to an MCP operation or a documented handoff. Share cha
 family membership and account actions are human-only by contract (an agent credential may only
 `read`), so MCP links to the web page for those instead of performing them.
 
-| Web capability                   | MCP                                                         | Status            |
-| -------------------------------- | ----------------------------------------------------------- | ----------------- |
-| Me: series by range              | Agent-data record/catalog tools with owner filter (sharing) | Planned (sharing) |
-| Me: uploads and storage          | Apps/storage read tool (ingest)                             | Planned (ingest)  |
-| Me: sharing summary              | `myselfmd_shared_with_me` and owner share list (sharing)    | Planned (sharing) |
-| Me: insights                     | Insights read tool (agents)                                 | Not started       |
-| Create, change or stop a share   | Handoff: link to `/cloud/sharing`; owner signs in           | By contract       |
-| Export all my data               | Export tool (ingest)                                        | Planned (ingest)  |
-| Delete data, disconnect a device | Handoff: link to `/cloud/apps`; owner signs in              | By contract       |
-| Leave family, invites, guardian  | Handoff: link to `/cloud/family`; owner signs in            | By contract       |
+| Web capability                  | MCP                                                         | Status            |
+| ------------------------------- | ----------------------------------------------------------- | ----------------- |
+| Me: series by range             | Agent-data record/catalog tools with owner filter (sharing) | Planned (sharing) |
+| Me, Apps: uploads and storage   | `get_cloud_apps` (ingest)                                   | Built             |
+| Me: sharing summary             | `myselfmd_shared_with_me` and owner share list (sharing)    | Planned (sharing) |
+| Me: insights                    | Insights read tool (agents)                                 | Not started       |
+| Create, change or stop a share  | Handoff: link to `/cloud/sharing`; owner signs in           | By contract       |
+| Export all my data              | `export_cloud_data`, `get_cloud_job` (ingest)               | Planned (ingest)  |
+| Disconnect a device             | Handoff: `403 handoff_required` with `manage_url` (ingest)  | Built             |
+| Delete data, delete account     | Handoff: link to `/cloud/apps`; owner signs in              | By contract       |
+| Leave family, invites, guardian | Handoff: link to `/cloud/family`; owner signs in            | By contract       |
 
 ## Verification
 
 `npm run verify:cloud-web` builds the dashboard and drives every `/cloud` route in Chrome at 1440
 and 375 px: headings, current menu item, menu closing after navigation, range switching, no
-horizontal overflow and no console errors. Screenshots go to ignored `.local/cloud-web/`.
+horizontal overflow and no console errors. On Apps and storage it also checks failure wording,
+disconnect (cancel and confirm), export, delete by app with date validation and the typed
+account-deletion confirmation. Screenshots go to ignored `.local/cloud-web/`.

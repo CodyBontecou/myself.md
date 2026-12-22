@@ -1,3 +1,7 @@
+## myself.md Cloud web app: Apps and storage — 22 December 2026 (cloud branch)
+
+`/cloud/apps` shows the same body as MCP `get_cloud_apps` (`GET /api/cloud/apps`). Disconnect, delete and account deletion are owner-only by contract: agents get `handoff_required` with `manage_url` pointing at this page. Export gets `export_cloud_data`/`get_cloud_job` from the ingest workstream. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
+
 ## myself.md Cloud Apps and storage: overview and disconnect — 22 December 2026 (cloud branch)
 
 | Web capability (`/cloud/apps`)                          | MCP / handoff                         | Notes                                                                                                                                 |

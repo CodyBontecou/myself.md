@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createSyntheticSource } from './source.js';
 import { MePage } from './me.js';
+import { AppsPage } from './apps.js';
 import { CloudLink, PageHeader } from './ui.js';
 
 /** @typedef {import('./source.js').Viewer} Viewer */
@@ -219,6 +220,8 @@ export function CloudApp({ pathname }) {
           </p>
         ) : page?.path === '/cloud' ? (
           <MePage source={source} viewer={viewer} />
+        ) : page?.path === '/cloud/apps' ? (
+          <AppsPage source={source} />
         ) : page ? (
           <PageHeader title={page.label} description={`${page.description} This page is next.`} />
         ) : (

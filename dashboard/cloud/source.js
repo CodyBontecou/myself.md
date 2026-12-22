@@ -1,6 +1,7 @@
-/* The web app reads through one CloudSource. Until the Read API (docs/cloud/read-api.md) and the
-   account/app API (docs/cloud/app-api.md) land, the synthetic source below stands in for them with
-   the canvas family. It holds no real person's data. */
+/* The web app reads through one CloudSource. The synthetic source below stands in for the Read API
+   (docs/cloud/read-api.md) and the Apps and storage API (docs/cloud/storage-api.md) with the canvas
+   family until the live source is wired. It holds no real person's data. Shapes that already exist
+   on the server (CloudApps, CloudJob) are copied field for field from storage-api.md. */
 
 /** @typedef {'health_md'|'whereday'|'screentime_md'} AppId */
 /** @typedef {'7d'|'30d'|'1y'|'all'} RangeId */
@@ -8,9 +9,13 @@
 /** @typedef {{id:string,name:string,plan:string,since:string,family:{id:string,name:string,size:number}|null}} Viewer */
 /** @typedef {{date:string,value:number|null}} DayValue */
 /** @typedef {{owner:string,metric:string,label:string,app:AppId,unit:'minutes',per:'night'|'day',days:DayValue[]}} Series */
-/** @typedef {{name:string,lastUploadAt:string,status:'ok'|'signed_out'|'storage_full'}} Device */
-/** @typedef {{app:AppId,bytes:number,devices:Device[]}} AppUploads */
-/** @typedef {{apps:AppUploads[],usedBytes:number,includedBytes:number|null}} Uploads */
+/** @typedef {'signed_out'|'disconnected'|'wrong_app'|'storage_full'|'plan_inactive'|'app_plan_inactive'} FailureReason */
+/** @typedef {{connection_id:string,app:AppId,device_name:string,platform:string,profile_name:string,schedule:string,connected_at:string,disconnected_at:string|null,last_upload_at:string|null,last_failure:{reason:FailureReason,at:string}|null,days:number,first_date:string|null,last_date:string|null}} Connection */
+/** @typedef {{app:AppId,used_bytes:number,artifacts:number,first_date:string|null,last_date:string|null,connections:Connection[]}} StoredApp */
+/** @typedef {{tier:'included'|'plus'|'none',source_app:AppId|null,active:boolean,quota_bytes:number|null,used_bytes:number,apps:{app:AppId,active:boolean,expires_at:string|null}[]}} Plan */
+/** GET /api/cloud/apps. @typedef {{account:{region:'eu'|'us',earliest_owner_date:string|null}|null,plan:Plan,apps:StoredApp[],pending_connections:Connection[],manage_url:string}} CloudApps */
+/** GET /api/cloud/jobs/:id. @typedef {{job_id:string,status:'accepted'|'running'|'completed'|'failed',download_url?:string}} CloudJob */
+/** POST /api/cloud/delete selection. @typedef {{type:'all'}|{type:'app',app:AppId,start_date?:string,end_date?:string}|{type:'dates',start_date:string,end_date:string}} DeleteSelection */
 /** @typedef {{id:string,audience:{type:'person',person:Person}|{type:'family',name:string},categories:string[],expiresAt:string|null}} OutgoingShare */
 /** @typedef {{owner:Person,categories:string[],expiresAt:string|null}} IncomingShare */
 /** @typedef {{id:string,text:string,apps:AppId[],basis:string}} Insight */
@@ -21,7 +26,12 @@
  *   now:number,
  *   viewer:()=>Promise<Viewer>,
  *   series:(input:{owner:string,metric:string,start:string,end:string})=>Promise<Series>,
- *   uploads:()=>Promise<Uploads>,
+ *   apps:()=>Promise<CloudApps>,
+ *   disconnect:(connectionId:string)=>Promise<CloudApps>,
+ *   exportData:()=>Promise<CloudJob>,
+ *   deleteData:(selection:DeleteSelection)=>Promise<CloudJob>,
+ *   deleteAccount:()=>Promise<CloudJob>,
+ *   job:(jobId:string)=>Promise<CloudJob>,
  *   sharesOut:()=>Promise<OutgoingShare[]>,
  *   sharedWithMe:()=>Promise<IncomingShare[]>,
  *   insights:(input:{limit:number})=>Promise<Insight[]>,
@@ -69,6 +79,100 @@ export function createSyntheticSource(options = {}) {
   const historyStart = '2025-03-01';
   const now = Date.parse(`${today}T09:30:00Z`);
   const at = (/** @type {number} */ minutes) => new Date(now - minutes * 60000).toISOString();
+  /** @param {AppId} app @param {string} device @param {string} profile @param {string} schedule @param {number} minutesAgo @param {Connection['last_failure']} [failure] @returns {Connection} */
+  const connection = (app, device, profile, schedule, minutesAgo, failure = null) => ({
+    connection_id: `c_${app}_${device.replaceAll(' ', '_').toLowerCase()}`,
+    app,
+    device_name: device,
+    platform: device.startsWith('Mac') ? 'apple_desktop' : 'apple',
+    profile_name: profile,
+    schedule,
+    connected_at: '2026-12-01T08:00:00.000Z',
+    disconnected_at: null,
+    last_upload_at: at(minutesAgo),
+    last_failure: failure,
+    days: 296,
+    first_date: historyStart,
+    last_date: today,
+  });
+  /** @type {CloudApps} */
+  const overview = {
+    account: { region: 'us', earliest_owner_date: historyStart },
+    plan: {
+      tier: 'included',
+      source_app: 'health_md',
+      active: true,
+      quota_bytes: null,
+      used_bytes: 1.2e9,
+      apps: [{ app: 'health_md', active: true, expires_at: null }],
+    },
+    apps: [
+      {
+        app: 'health_md',
+        used_bytes: 700e6,
+        artifacts: 296,
+        first_date: historyStart,
+        last_date: today,
+        connections: [
+          connection(
+            'health_md',
+            'iPhone 17 Pro',
+            'Daily to myself.md',
+            'Every day at 07:00 · changed days only',
+            12,
+          ),
+        ],
+      },
+      {
+        app: 'whereday',
+        used_bytes: 190e6,
+        artifacts: 290,
+        first_date: historyStart,
+        last_date: addDays(today, -1),
+        connections: [
+          connection(
+            'whereday',
+            'iPhone 17 Pro',
+            'Automatic export',
+            'Daily · visits and outings',
+            26 * 60,
+            {
+              reason: 'signed_out',
+              at: at(60),
+            },
+          ),
+        ],
+      },
+      {
+        app: 'screentime_md',
+        used_bytes: 310e6,
+        artifacts: 340,
+        first_date: historyStart,
+        last_date: today,
+        connections: [
+          connection('screentime_md', 'iPhone 17 Pro', 'Scheduled export', 'Daily at 06:00', 34),
+          connection(
+            'screentime_md',
+            'MacBook Pro',
+            'Scheduled export',
+            'Weekly on Monday',
+            2 * 24 * 60,
+          ),
+        ],
+      },
+    ],
+    pending_connections: [],
+    manage_url: '/cloud/apps',
+  };
+  /** @type {Map<string, CloudJob>} */
+  const jobs = new Map();
+  /** @param {string} kind */
+  const startJob = (kind) => {
+    /** @type {CloudJob} */
+    const job = { job_id: `job_${kind}_${jobs.size + 1}`, status: 'accepted' };
+    jobs.set(job.job_id, job);
+    return { ...job };
+  };
   return {
     synthetic: true,
     today,
@@ -108,33 +212,37 @@ export function createSyntheticSource(options = {}) {
         days,
       };
     },
-    uploads: async () => ({
-      apps: [
-        {
-          app: 'health_md',
-          bytes: 700e6,
-          devices: [
-            { name: 'iPhone', lastUploadAt: at(12), status: 'ok' },
-            { name: 'Apple Watch', lastUploadAt: at(12), status: 'ok' },
-          ],
-        },
-        {
-          app: 'whereday',
-          bytes: 190e6,
-          devices: [{ name: 'iPhone', lastUploadAt: at(60), status: 'ok' }],
-        },
-        {
-          app: 'screentime_md',
-          bytes: 310e6,
-          devices: [
-            { name: 'iPhone', lastUploadAt: at(34), status: 'ok' },
-            { name: 'Mac', lastUploadAt: at(2 * 24 * 60), status: 'ok' },
-          ],
-        },
-      ],
-      usedBytes: 1.2e9,
-      includedBytes: null,
-    }),
+    apps: async () => structuredClone(overview),
+    disconnect: async (connectionId) => {
+      const found = overview.apps
+        .flatMap((entry) => entry.connections)
+        .find((item) => item.connection_id === connectionId);
+      if (!found) throw new Error('No such connection.');
+      found.disconnected_at ??= new Date(now).toISOString();
+      found.last_failure = null;
+      return structuredClone(overview);
+    },
+    exportData: async () => startJob('export'),
+    deleteData: async (selection) => {
+      // Deleting removes stored data at once; synthetic bytes shrink by the app's share.
+      for (const entry of overview.apps)
+        if (selection.type === 'all' || (selection.type === 'app' && selection.app === entry.app)) {
+          if (selection.type === 'app' && selection.start_date) continue;
+          overview.plan.used_bytes -= entry.used_bytes;
+          entry.used_bytes = 0;
+          entry.artifacts = 0;
+          entry.first_date = null;
+          entry.last_date = null;
+        }
+      return startJob('delete');
+    },
+    deleteAccount: async () => startJob('account'),
+    job: async (jobId) => {
+      const job = jobs.get(jobId);
+      if (!job) throw new Error('No such job.');
+      job.status = 'completed';
+      return { ...job };
+    },
     sharesOut: async () => [
       {
         id: 'share_family',
