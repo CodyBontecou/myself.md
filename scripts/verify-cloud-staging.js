@@ -1,0 +1,39 @@
+// The staging Worker can't reach production, and test purchases can't be accepted on myself.md
+// (docs/cloud/staging.md).
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { testPurchasesAllowed } from '../worker/cloud/test-purchases.js';
+
+execFileSync('node', ['scripts/staging.js', 'check'], { stdio: 'inherit' });
+
+/** @param {string} path */
+function vars(path) {
+  return JSON.parse(
+    readFileSync(path, 'utf8')
+      .replace(/^\s*\/\/.*$/gm, '')
+      .replace(/,\s*([}\]])/g, '$1'),
+  ).vars;
+}
+const production = vars('wrangler.jsonc');
+const staging = vars('wrangler.staging.jsonc');
+/** @param {Record<string,string>} value */
+const env = (value) => ({ PUBLIC_URL: '', PUBLIC_URL_ALIASES: '', ...value });
+
+assert.equal(testPurchasesAllowed(env(production)), false);
+assert.equal(
+  testPurchasesAllowed(env({ ...production, CLOUD_TEST_PURCHASES: '1', ALLOW_HTTP_DEV: '1' })),
+  false,
+  'never on myself.md, whatever the flags',
+);
+assert.equal(
+  testPurchasesAllowed(
+    env({ ...staging, PUBLIC_URL_ALIASES: 'https://myself.md', CLOUD_TEST_PURCHASES: '1' }),
+  ),
+  false,
+  'not when myself.md is an alias',
+);
+assert.equal(testPurchasesAllowed(env(staging)), true);
+assert.equal(testPurchasesAllowed(env({ ...staging, CLOUD_TEST_PURCHASES: '0' })), false);
+assert.equal(production.CLOUD_TEST_PURCHASES, undefined, 'production config has no test flag');
+console.log('staging isolation and test-purchase gate passed');

@@ -4,6 +4,7 @@ import process from 'node:process';
 import { z } from 'zod';
 import { cloudAppConfig } from '../../core/cloud-apps.js';
 import { appleRoots, googleCredentials } from '../../server/purchase-credentials.js';
+import { testPurchasesAllowed } from './test-purchases.js';
 
 /** @typedef {import('../../core/cloud-apps.js').CloudApp} CloudApp */
 /** @typedef {import('../../core/cloud-apps.js').PurchaseEvidence} PurchaseEvidence */
@@ -25,7 +26,8 @@ export const purchaseSchema = z.union([
       purchase_token: z.string().min(1).max(30000),
     })
     .strict(),
-  // Local and CI fixtures only (ALLOW_HTTP_DEV=1); never accepted in production.
+  // Local and CI fixtures (ALLOW_HTTP_DEV=1) and the synthetic staging Worker
+  // (CLOUD_TEST_PURCHASES=1); never accepted on myself.md (testPurchasesAllowed).
   z
     .object({
       store: z.literal('test'),
@@ -50,7 +52,7 @@ const appleAppIds = {
 /** @param {Env} env @param {CloudApp} app @param {PurchaseProof} proof @returns {Promise<PurchaseEvidence>} */
 export async function verifyPurchase(env, app, proof) {
   if (proof.store === 'test') {
-    if (env.ALLOW_HTTP_DEV !== '1') throw new PurchaseRejected('Test purchases are disabled.');
+    if (!testPurchasesAllowed(env)) throw new PurchaseRejected('Test purchases are disabled.');
     const appStore = cloudAppConfig[app].appStore.products;
     return {
       store: Object.hasOwn(appStore, proof.product_id) ? 'app_store' : 'google_play',

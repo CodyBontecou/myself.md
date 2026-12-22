@@ -24,6 +24,8 @@ jobs:
         run: npm run verify:cloud-crypto
       - name: Cloud app OAuth clients
         run: npm run verify:cloud-app-clients
+      - name: Staging isolation
+        run: npm run verify:cloud-staging
       - name: Agent Data record indexing matches the Health.md reference reader
         run: npm run verify:agent-data-records
       - name: Cloud app API end to end (local workerd, synthetic data)
