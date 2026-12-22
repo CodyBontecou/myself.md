@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react';
 import { addDays, strandMetrics } from './source.js';
 import {
   AppPill,
+  Avatar,
+  audienceName,
+  sharedLabel,
+  shortDay,
   Bars,
   CloudLink,
   Dot,
@@ -18,7 +22,7 @@ import {
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./source.js').RangeId} RangeId */
 /** @typedef {import('./source.js').Series} Series */
-/** @typedef {{series:Series[],cloud:import('./source.js').CloudApps,sharesOut:import('./source.js').OutgoingShare[],sharedWithMe:import('./source.js').IncomingShare[],insights:import('./source.js').Insight[]}} MeData */
+/** @typedef {{series:Series[],cloud:import('./source.js').CloudApps,shares:import('./source.js').Shares,sharedWithMe:import('./source.js').IncomingShare[],insights:import('./source.js').Insight[]}} MeData */
 
 const ranges = /** @type {const} */ ([
   { id: '7d', label: '7 days', days: 7, heading: 'Your last 7 days' },
@@ -69,12 +73,12 @@ export function MePage({ source, viewer }) {
         ),
       ),
       source.apps(),
-      source.sharesOut(),
+      source.shares(),
       source.sharedWithMe(),
       source.insights({ limit: 2 }),
     ])
-      .then(([series, cloud, sharesOut, sharedWithMe, insights]) => {
-        if (active) setData({ series, cloud, sharesOut, sharedWithMe, insights });
+      .then(([series, cloud, shares, sharedWithMe, insights]) => {
+        if (active) setData({ series, cloud, shares, sharedWithMe, insights });
         return undefined;
       })
       .catch(() => {
@@ -233,25 +237,18 @@ export function MePage({ source, viewer }) {
               action={<CloudLink href="/cloud/sharing">Manage</CloudLink>}
             >
               <p className="m-0 text-[#bcbcbc]">{sharingSummary(data)}</p>
-              {data.sharesOut.length > 0 && (
+              {data.shares.shares.length > 0 && (
                 <div className="flex flex-wrap gap-2">
-                  {data.sharesOut.map((share) => {
-                    const name =
-                      share.audience.type === 'family' ? 'Family' : share.audience.person.name;
+                  {data.shares.shares.map((share) => {
+                    const name = audienceName(share.audience);
                     return (
                       <span
-                        key={share.id}
+                        key={share.share_id}
                         className="flex items-center gap-1.5 rounded-full border border-border py-1 pr-2.5 pl-1"
                       >
-                        <span
-                          aria-hidden="true"
-                          className="flex size-[22px] items-center justify-center rounded-full bg-[#242424] text-[11px]"
-                        >
-                          {name.slice(0, 1)}
-                        </span>
-                        {name} · {share.categories.join(', ')}
-                        {share.expiresAt &&
-                          ` until ${new Date(share.expiresAt).toLocaleDateString('en', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`}
+                        <Avatar initial={name.slice(0, 1)} />
+                        {name} · {sharedLabel(share, data.shares.categories)}
+                        {share.intent.until && ` until ${shortDay(share.intent.until)}`}
                       </span>
                     );
                   })}
@@ -268,8 +265,8 @@ export function MePage({ source, viewer }) {
 
 /** @param {MeData} data */
 function sharingSummary(data) {
-  const family = data.sharesOut.some((share) => share.audience.type === 'family');
-  const persons = data.sharesOut.filter((share) => share.audience.type === 'person').length;
+  const family = data.shares.shares.some((share) => share.audience.type === 'family');
+  const persons = data.shares.shares.filter((share) => share.audience.type === 'person').length;
   const out = [
     family ? 'your family' : '',
     persons ? `${persons} other ${persons === 1 ? 'person' : 'people'}` : '',

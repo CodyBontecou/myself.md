@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { createSyntheticSource } from './source.js';
 import { MePage } from './me.js';
 import { AppsPage } from './apps.js';
+import { SharingPage } from './sharing.js';
+import { SharePage } from './share.js';
 import { CloudLink, PageHeader } from './ui.js';
 
 /** @typedef {import('./source.js').Viewer} Viewer */
@@ -222,6 +224,15 @@ export function CloudApp({ pathname }) {
           <MePage source={source} viewer={viewer} />
         ) : page?.path === '/cloud/apps' ? (
           <AppsPage source={source} />
+        ) : page?.path === '/cloud/sharing' ? (
+          <SharingPage source={source} family={viewer.family} />
+        ) : page?.path === '/cloud/sharing/new' ? (
+          <SharePage
+            key={pathname + location.search}
+            source={source}
+            family={viewer.family}
+            today={source.today}
+          />
         ) : page ? (
           <PageHeader title={page.label} description={`${page.description} This page is next.`} />
         ) : (

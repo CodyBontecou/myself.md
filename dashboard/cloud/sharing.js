@@ -1,0 +1,261 @@
+import { useEffect, useState } from 'react';
+import { Confirm, dangerClass } from './dialog.js';
+import {
+  Avatar,
+  CloudLink,
+  PageHeader,
+  Panel,
+  PrimaryLink,
+  audienceName,
+  shortDay,
+  takeFlash,
+} from './ui.js';
+
+/** @typedef {import('./source.js').CloudSource} CloudSource */
+/** @typedef {import('./source.js').Shares} Shares */
+/** @typedef {import('./synthetic-sharing.js').CategoryState} CategoryState */
+
+/** @param {{state:CategoryState}} props */
+function Cell({ state }) {
+  return state === 'off' ? (
+    <span className="text-[#8a8a8a]">Off</span>
+  ) : (
+    <span
+      className={`rounded-full px-2 py-px text-xs ${state === 'all' ? 'bg-[#ededed] text-[#111111]' : 'border border-[#5a5a5a] text-[#ededed]'}`}
+    >
+      {state === 'all' ? 'All' : 'Some'}
+    </span>
+  );
+}
+
+/** @param {{source:CloudSource,family:{name:string,size:number}|null}} props */
+export function SharingPage({ source, family }) {
+  const [shares, setShares] = useState(/** @type {Shares|null} */ (null));
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState(takeFlash);
+  const [stopping, setStopping] = useState(false);
+  useEffect(() => {
+    let active = true;
+    source
+      .shares()
+      .then((result) => {
+        if (active) setShares(result);
+        return undefined;
+      })
+      .catch(() => {
+        if (active) setError('Your sharing could not be loaded. Reload the page to try again.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [source]);
+  const header = (
+    <PageHeader
+      title="Sharing"
+      description="What each person can see of your data. When a person is covered by more than one share, they see everything any of them allows."
+      action={
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={dangerClass}
+            disabled={!shares || (shares.shares.length === 0 && shares.invites.length === 0)}
+            onClick={() => setStopping(true)}
+          >
+            Stop all sharing
+          </button>
+          <PrimaryLink href="/cloud/sharing/new">Share with someone</PrimaryLink>
+        </div>
+      }
+    />
+  );
+  if (error || !shares)
+    return (
+      <>
+        {header}
+        <p
+          role={error ? 'alert' : 'status'}
+          className={`m-0 ${error ? 'text-[#f08484]' : 'text-[#aaaaaa]'}`}
+        >
+          {error || 'Loading your sharing…'}
+        </p>
+      </>
+    );
+  const shareName = (/** @type {string} */ shareId) => {
+    const share = shares.shares.find((item) => item.share_id === shareId);
+    return !share
+      ? 'a share'
+      : share.audience.type === 'family'
+        ? 'Family share'
+        : `${audienceName(share.audience)}'s share`;
+  };
+  const rows = [
+    ...shares.shares.filter((share) => share.audience.type === 'family'),
+    ...shares.shares.filter((share) => share.audience.type !== 'family'),
+  ];
+  const withdraw = async (/** @type {string} */ inviteId) => {
+    setShares(await source.withdrawInvite(inviteId));
+    setNotice('The invite link no longer works.');
+  };
+  const open = shares.invites.filter((invite) => invite.status !== 'accepted');
+  return (
+    <>
+      {header}
+      {notice && (
+        <p role="status" className="m-0 rounded-lg border border-border bg-card px-3.5 py-2.5">
+          {notice}
+        </p>
+      )}
+      {rows.length === 0 && open.length === 0 ? (
+        <Panel id="none" title="You don’t share anything">
+          <p className="m-0 text-[#bcbcbc]">
+            Nobody can see your data. Share some of it with one person or with your whole family,
+            and stop whenever you like.
+          </p>
+        </Panel>
+      ) : (
+        <div
+          role="region"
+          aria-label="Sharing grid"
+          tabIndex={0}
+          className="relative overflow-x-auto rounded-xl border border-border bg-card"
+        >
+          <table className="w-full min-w-[960px] border-collapse text-left">
+            <thead>
+              <tr className="border-b border-border text-xs text-[#9a9a9a]">
+                <th scope="col" className="sticky left-0 bg-card px-4 py-3 font-medium">
+                  Who
+                </th>
+                {shares.categories.map((category) => (
+                  <th key={category.id} scope="col" className="px-2 py-3 font-medium">
+                    {category.label}
+                    {category.sensitive && (
+                      <span className="block text-[10px] text-[#f0b36a]">sensitive</span>
+                    )}
+                  </th>
+                ))}
+                <th scope="col" className="px-2 py-3 font-medium">
+                  Until
+                </th>
+                <th scope="col" className="px-4 py-3">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((share) => {
+                const name = audienceName(share.audience);
+                return (
+                  <tr key={share.share_id} className="border-b border-border last:border-0">
+                    <th scope="row" className="sticky left-0 bg-card px-4 py-3 font-normal">
+                      <div className="flex flex-col">
+                        <span className="font-medium">{name}</span>
+                        <span className="text-xs text-[#9a9a9a]">
+                          {share.audience.type === 'family'
+                            ? `Everyone in the ${share.audience.family.name}${family ? ` · ${family.size} people` : ''}`
+                            : 'Person'}
+                          {share.pending && ' · nothing to share yet'}
+                        </span>
+                      </div>
+                    </th>
+                    {shares.categories.map((category) => (
+                      <td key={category.id} className="px-2 py-3">
+                        <Cell state={share.grid[category.id]} />
+                      </td>
+                    ))}
+                    <td className="px-2 py-3 whitespace-nowrap">
+                      {share.intent.until ? shortDay(share.intent.until) : 'No end'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <CloudLink href={`/cloud/sharing/new?share=${share.share_id}`}>
+                        Edit<span className="sr-only"> what {name} sees</span>
+                      </CloudLink>
+                    </td>
+                  </tr>
+                );
+              })}
+              {open.map((invite) => (
+                <tr key={invite.invite_id} className="border-b border-border last:border-0">
+                  <th scope="row" className="sticky left-0 bg-card px-4 py-3 font-normal">
+                    <div className="flex flex-col">
+                      <span className="font-medium">Invite link</span>
+                      <span className="text-xs text-[#9a9a9a]">
+                        {invite.status === 'open'
+                          ? `Not accepted yet · expires ${shortDay(invite.expires)}`
+                          : invite.status === 'not_accepted'
+                            ? 'Not accepted'
+                            : 'Expired'}
+                      </span>
+                    </div>
+                  </th>
+                  <td colSpan={shares.categories.length + 1} className="px-2 py-3 text-[#9a9a9a]">
+                    Shares nothing until someone accepts it.
+                  </td>
+                  <td className="px-4 py-3">
+                    <button
+                      type="button"
+                      className="underline underline-offset-3 hover:text-white"
+                      onClick={() => void withdraw(invite.invite_id)}
+                    >
+                      Withdraw
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4">
+        <Panel id="effective" title="What each person ends up seeing">
+          {shares.effective.length === 0 ? (
+            <p className="m-0 text-[#bcbcbc]">Nobody sees anything of yours right now.</p>
+          ) : (
+            shares.effective.map((entry) => {
+              const on = shares.categories.filter((c) => entry.categories[c.id] !== 'off');
+              return (
+                <div key={entry.person.id} className="flex items-start gap-3">
+                  <Avatar initial={entry.person.initial} size="md" />
+                  <div className="flex min-w-0 flex-col">
+                    <span className="font-medium">{entry.person.name ?? 'Someone'}</span>
+                    <span className="text-xs text-[#9a9a9a]">
+                      {entry.share_ids.map(shareName).join(' + ')}:{' '}
+                      {on.map((c) => c.label.toLowerCase()).join(', ')}
+                    </span>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </Panel>
+        <Panel id="sensitive" title="Sensitive categories">
+          <p className="m-0 text-[#bcbcbc]">
+            {shares.categories
+              .filter((c) => c.sensitive)
+              .map((c) => c.label)
+              .join(', ')}{' '}
+            stay off even when you pick “Everything”. Turn each one on for one share at a time.
+          </p>
+        </Panel>
+        <Panel id="assistants" title="Their assistants can read it too">
+          <p className="m-0 text-[#bcbcbc]">
+            Anything you share with a person can also be read by the AI assistants they connect,
+            like ChatGPT or Claude. Stopping a share stops that at once, but what they already saw
+            can’t be called back.
+          </p>
+        </Panel>
+      </div>
+      {stopping && (
+        <Confirm
+          title="Stop all sharing?"
+          description="Everyone loses access on their next read, including their assistants, and open invite links stop working. Nobody is told. What they already saw can't be called back."
+          confirmLabel="Stop all sharing"
+          onClose={() => setStopping(false)}
+          onConfirm={async () => {
+            setShares(await source.stopAllSharing());
+            setNotice('You share nothing now.');
+          }}
+        />
+      )}
+    </>
+  );
+}

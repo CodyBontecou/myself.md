@@ -16,7 +16,8 @@
 /** GET /api/cloud/apps. @typedef {{account:{region:'eu'|'us',earliest_owner_date:string|null}|null,plan:Plan,apps:StoredApp[],pending_connections:Connection[],manage_url:string}} CloudApps */
 /** GET /api/cloud/jobs/:id. @typedef {{job_id:string,status:'accepted'|'running'|'completed'|'failed',download_url?:string}} CloudJob */
 /** POST /api/cloud/delete selection. @typedef {{type:'all'}|{type:'app',app:AppId,start_date?:string,end_date?:string}|{type:'dates',start_date:string,end_date:string}} DeleteSelection */
-/** @typedef {{id:string,audience:{type:'person',person:Person}|{type:'family',name:string},categories:string[],expiresAt:string|null}} OutgoingShare */
+/** @typedef {import('./synthetic-sharing.js').Shares} Shares */
+/** @typedef {import('./synthetic-sharing.js').WireIntent} WireIntent */
 /** @typedef {{owner:Person,categories:string[],expiresAt:string|null}} IncomingShare */
 /** @typedef {{id:string,text:string,apps:AppId[],basis:string}} Insight */
 /**
@@ -32,11 +33,19 @@
  *   deleteData:(selection:DeleteSelection)=>Promise<CloudJob>,
  *   deleteAccount:()=>Promise<CloudJob>,
  *   job:(jobId:string)=>Promise<CloudJob>,
- *   sharesOut:()=>Promise<OutgoingShare[]>,
+ *   shares:()=>Promise<Shares>,
+ *   contacts:()=>Promise<import('./synthetic-sharing.js').Contacts>,
+ *   saveShare:(audience:import('./synthetic-sharing.js').AudienceChoice,intent:WireIntent)=>Promise<Shares>,
+ *   createShareInvite:(intent:WireIntent)=>Promise<{invite_id:string,link:string,expires:string}>,
+ *   withdrawInvite:(inviteId:string)=>Promise<Shares>,
+ *   revokeShare:(shareId:string)=>Promise<Shares>,
+ *   stopAllSharing:()=>Promise<Shares>,
  *   sharedWithMe:()=>Promise<IncomingShare[]>,
  *   insights:(input:{limit:number})=>Promise<Insight[]>,
  * }} CloudSource
  */
+
+import { createSyntheticSharing } from './synthetic-sharing.js';
 
 /** Metrics on the Me page, one per app. Ids are placeholders until the metric registry names them. */
 export const strandMetrics = /** @type {const} */ ([
@@ -243,20 +252,7 @@ export function createSyntheticSource(options = {}) {
       job.status = 'completed';
       return { ...job };
     },
-    sharesOut: async () => [
-      {
-        id: 'share_family',
-        audience: { type: 'family', name: 'Lee family' },
-        categories: ['Sleep', 'Activity'],
-        expiresAt: null,
-      },
-      {
-        id: 'share_morgan',
-        audience: { type: 'person', person: people.morgan },
-        categories: ['Activity'],
-        expiresAt: '2027-03-01T00:00:00Z',
-      },
-    ],
+    ...createSyntheticSharing({ now }),
     sharedWithMe: async () => [
       { owner: people.riley, categories: ['Sleep', 'Steps', 'Screen time'], expiresAt: null },
       { owner: people.sam, categories: ['Sleep'], expiresAt: null },

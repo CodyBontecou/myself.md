@@ -106,6 +106,67 @@ async function verifyApps(page, width) {
   assert.ok((await overflow(page)) <= 0, `/cloud/apps overflows at ${width}px`);
 }
 
+/** Sharing and New share: grid, edit, share with a contact, invite, stop all.
+ * @param {import('playwright').Page} page @param {number} width */
+async function verifySharing(page, width) {
+  await page.goto(`${origin}/cloud/sharing`);
+  const grid = page.getByRole('region', { name: 'Sharing grid' });
+  await grid.waitFor();
+  const row = (/** @type {string} */ name) =>
+    grid
+      .getByRole('row')
+      .filter({ has: page.getByRole('rowheader', { name: new RegExp(`^${name}`) }) });
+  assert.equal(await row('Family').count(), 1);
+  // Riley: everything that isn't sensitive, plus Places; Cycle stays off.
+  const riley = await row('Riley').getByRole('cell').allTextContents();
+  assert.equal(riley[0], 'All');
+  assert.ok(riley.includes('Off'), 'a sensitive category stays off for Riley');
+  assert.ok(await page.getByText("Family share + Riley's share:").isVisible());
+  assert.ok((await overflow(page)) <= 0, `/cloud/sharing overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/sharing-${width}.png`, fullPage: true });
+
+  await grid.getByRole('link', { name: 'Edit what Morgan sees' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Edit what Morgan can see' }).waitFor();
+  const activity = page.getByRole('checkbox', { name: 'Activity' });
+  assert.equal(await activity.isChecked(), true);
+  await activity.uncheck();
+  assert.equal(
+    await page.getByRole('button', { name: 'Save' }).isDisabled(),
+    true,
+    'nothing chosen',
+  );
+  await page.getByRole('checkbox', { name: 'Sleep' }).check();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('Morgan can now see sleep.').waitFor();
+
+  await page.getByRole('link', { name: 'Share with someone' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Share your data' }).waitFor();
+  assert.ok(await page.getByRole('button', { name: /^Someone/ }).isVisible(), 'unnamed contact');
+  await page.getByRole('button', { name: /^Casey/ }).click();
+  await page.getByRole('checkbox', { name: 'Heart' }).check();
+  await page.getByText('Casey, and the AI assistants they connect').waitFor();
+  assert.ok((await overflow(page)) <= 0, `/cloud/sharing/new overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/share-${width}.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
+  await page.getByText('Casey can now see heart.').waitFor();
+  assert.equal(await row('Casey').count(), 1);
+
+  await page.getByRole('link', { name: 'Share with someone' }).click();
+  await page.getByRole('button', { name: /^Invite someone/ }).click();
+  await page.getByRole('checkbox', { name: 'Everything that isn’t sensitive' }).check();
+  await page.getByRole('button', { name: 'Create invite link' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Send this link yourself' }).waitFor();
+  await page.getByRole('link', { name: 'Done' }).click();
+  await row('Invite link').waitFor();
+  await page.getByRole('button', { name: 'Withdraw' }).click();
+  await page.getByText('The invite link no longer works.').waitFor();
+  assert.equal(await row('Invite link').count(), 0);
+
+  await page.getByRole('button', { name: 'Stop all sharing' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Stop all sharing' }).click();
+  await page.getByRole('heading', { name: 'You don’t share anything' }).waitFor();
+}
+
 /** @param {import('playwright').Browser} browser @param {number} width */
 async function verifyWidth(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme: 'dark' });
@@ -151,12 +212,13 @@ async function verifyWidth(browser, width) {
   await page.goBack();
   await page.getByRole('heading', { level: 1, name: 'Apps and storage' }).waitFor();
   await page.goto(`${origin}/cloud/sharing/new`);
-  await page.getByRole('heading', { level: 1, name: 'New share' }).waitFor();
+  await page.getByRole('heading', { level: 1, name: 'Share your data' }).waitFor();
   await page.evaluate(
     "history.pushState(null, '', '/cloud/nope'); window.dispatchEvent(new Event('popstate'))",
   );
   await page.getByRole('heading', { level: 1, name: 'Page not found' }).waitFor();
   await verifyApps(page, width);
+  await verifySharing(page, width);
   assert.deepEqual(problems, [], `no console errors at ${width}px`);
   await page.close();
 }

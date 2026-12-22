@@ -1,3 +1,7 @@
+## myself.md Cloud web app: Sharing and New share — 22 December 2026 (cloud branch)
+
+`/cloud/sharing` and `/cloud/sharing/new` use the sharing routes in `docs/cloud/sharing-api.md` (contacts, shares, invites, stop all). Agents get a read-only share view; creating, changing or stopping a share and invite links are owner-only by contract and hand off to these pages (`handoff_required` with `manage_url`). Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
+
 ## myself.md Cloud web app: Apps and storage — 22 December 2026 (cloud branch)
 
 `/cloud/apps` shows the same body as MCP `get_cloud_apps` (`GET /api/cloud/apps`). Disconnect, delete and account deletion are owner-only by contract: agents get `handoff_required` with `manage_url` pointing at this page. Export gets `export_cloud_data`/`get_cloud_job` from the ingest workstream. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).

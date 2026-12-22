@@ -16,9 +16,25 @@ function followCloudLink(event) {
   const destination = new URL(event.currentTarget.href);
   if (destination.origin !== location.origin || !destination.pathname.startsWith('/cloud')) return;
   event.preventDefault();
-  history.pushState(null, '', destination.pathname + destination.search);
+  navigate(destination.pathname + destination.search);
+}
+
+/** Go to another /cloud page without a reload. @param {string} path */
+export function navigate(path) {
+  history.pushState(null, '', path);
   window.dispatchEvent(new Event('popstate'));
   window.scrollTo(0, 0);
+}
+
+let flash = '';
+/** A one-time notice for the next page, e.g. after saving a share. @param {string} message */
+export function setFlash(message) {
+  flash = message;
+}
+export function takeFlash() {
+  const message = flash;
+  flash = '';
+  return message;
 }
 
 /** @param {{href:string,className?:string,children:import('react').ReactNode,'aria-current'?:'page'|undefined,onClick?:()=>void}} props */
@@ -225,4 +241,45 @@ export function StorageMeter({ overview, className = '' }) {
       </div>
     </div>
   );
+}
+
+/** @param {{initial:string,size?:'sm'|'md'}} props */
+export function Avatar({ initial, size = 'sm' }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`flex shrink-0 items-center justify-center rounded-full bg-[#242424] text-[#fafafa] ${size === 'sm' ? 'size-[22px] text-[11px]' : 'size-8 text-xs font-semibold'}`}
+    >
+      {initial}
+    </span>
+  );
+}
+
+/** A person's sharing name; "Someone" until they choose one.
+ * @param {import('./synthetic-sharing.js').Audience} audience */
+export function audienceName(audience) {
+  return audience.type === 'family' ? 'Family' : (audience.person.name ?? 'Someone');
+}
+
+/** "Activity, Sleep", "Everything" or "Nothing yet", from a share's grid.
+ * @param {{grid:import('./synthetic-sharing.js').Grid,intent:import('./synthetic-sharing.js').WireIntent,pending:boolean}} share
+ * @param {import('./synthetic-sharing.js').Shares['categories']} categories */
+export function sharedLabel(share, categories) {
+  if (share.pending) return 'Nothing yet';
+  const on = categories.filter((category) => share.grid[category.id] !== 'off');
+  const sensitive = on.filter((category) => category.sensitive);
+  if (share.intent.what.type === 'all')
+    return sensitive.length
+      ? `Everything, with ${sensitive.map((c) => c.label.toLowerCase()).join(', ')}`
+      : 'Everything';
+  return on.map((category) => category.label).join(', ');
+}
+
+/** Dec 21 (UTC). @param {string} instant */
+export function shortDay(instant) {
+  return new Date(instant).toLocaleDateString('en', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
 }
