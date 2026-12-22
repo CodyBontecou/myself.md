@@ -29,6 +29,13 @@ export const assets = new Map([
         [`geist-${weight}.ttf`, 'font/ttf'],
       ]),
   ),
+  ...['regular', 'medium'].map(
+    (weight) =>
+      /** @type {[string,[string,string]]} */ ([
+        `/dashboard/geist-mono-${weight}.woff2`,
+        [`geist-mono-${weight}.woff2`, 'font/woff2'],
+      ]),
+  ),
   ['/dashboard/geist-pixel-square.woff2', ['geist-pixel-square.woff2', 'font/woff2']],
   ['/dashboard/geist-pixel-license.txt', ['geist-pixel-license.txt', 'text/plain']],
   ...['sleep', 'activity', 'focus', 'location'].map(

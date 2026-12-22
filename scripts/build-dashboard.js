@@ -146,6 +146,8 @@ for (const asset of [
   'geist-regular.ttf',
   'geist-medium.ttf',
   'geist-semibold.ttf',
+  'geist-mono-regular.woff2',
+  'geist-mono-medium.woff2',
   'geist-license.txt',
   'geist-pixel-square.woff2',
   'geist-pixel-license.txt',
