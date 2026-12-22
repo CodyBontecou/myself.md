@@ -22,7 +22,7 @@ import {
   purchaseSchema,
   verifyPurchase,
 } from './purchases.js';
-import { sharingSummary } from './sharing.js';
+import { guardianConsentState, sharingSummary } from './sharing.js';
 import { identityJwks } from '../identity.js';
 import { readBytes } from '../request.js';
 
@@ -64,7 +64,7 @@ function apiError(error, message, status) {
   return json({ error, message }, status);
 }
 
-/** @param {Env} env @param {'unauthorized'|'quota_exceeded'} error @param {import('../../core/cloud-ingest.js').TransportReason} reason @param {Timer} [timer] */
+/** @param {Env} env @param {'unauthorized'|'quota_exceeded'|'consent_required'} error @param {import('../../core/cloud-ingest.js').TransportReason} reason @param {Timer} [timer] */
 function transport(env, error, reason, timer) {
   return json(
     transportError(error, reason, env.PUBLIC_URL),
@@ -129,7 +129,8 @@ async function credentialRoute(env, hash, now) {
     .prepare(
       `SELECT c.account_id, c.app, a.region,
          EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1)) plan_active,
-         EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.app=c.app AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1)) app_active
+         EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.app=c.app AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1)) app_active,
+         EXISTS(SELECT 1 FROM minor_ages y WHERE y.account_id=c.account_id) child_age_known
        FROM cloud_credentials c JOIN cloud_accounts a ON a.account_id=c.account_id WHERE c.hash=?2`,
     )
     .bind(now, hash)
@@ -141,7 +142,20 @@ async function credentialRoute(env, hash, now) {
     region: /** @type {Region} */ (String(row.region)),
     planActive: Boolean(row.plan_active),
     appPlanActive: Boolean(row.app_active),
+    childAgeKnown: Boolean(row.child_age_known),
   };
+}
+
+/** Whether storing this account's uploads needs a guardian's verified consent it doesn't have
+ * (docs/cloud/child-data-law.md; sharing owns the rule). Only accounts with a recorded child age
+ * pay for the extra lookup. @param {Env} env @param {string} accountId @param {number} now */
+async function consentBlocked(env, accountId, now) {
+  const state = await guardianConsentState(
+    env.DIRECTORY.withSession('first-primary'),
+    accountId,
+    now,
+  );
+  return !state.collection;
 }
 
 // ---------------------------------------------------------------- connect
@@ -241,6 +255,8 @@ async function connect(request, env) {
     (env.ALLOW_HTTP_DEV === '1' ? request.headers.get('x-myselfmd-test-country') : null) ??
     /** @type {{cf?:{country?:string}}} */ (request).cf?.country;
   const account = await accountOf(env, auth.subject, country);
+  if (await consentBlocked(env, account.accountId, now))
+    return transport(env, 'consent_required', 'guardian_consent_required', timer);
   const db = env.DIRECTORY.withSession('first-primary');
   await db
     .prepare(
@@ -346,6 +362,7 @@ async function ingest(request, env, timer) {
     quotaBytes,
     planActive: route.planActive,
     appPlanActive: route.appPlanActive,
+    consentBlocked: route.childAgeKnown && (await consentBlocked(env, route.accountId, now)),
     accountId: route.accountId,
     now,
   });

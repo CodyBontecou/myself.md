@@ -240,7 +240,7 @@ export class CloudStore extends DurableObject {
 
   /** Transport admission (contract classify_upload) for one upload. Bytes already stored by
    * this account cost no quota. Records the failure on the connection for the web.
-   * @param {{credentialHash:string,artifactApp:import('../../core/cloud-apps.js').CloudApp|null,byteCount:number,sha256:string|null,quotaBytes:number,planActive:boolean,appPlanActive:boolean,accountId:string,now:number}} input */
+   * @param {{credentialHash:string,artifactApp:import('../../core/cloud-apps.js').CloudApp|null,byteCount:number,sha256:string|null,quotaBytes:number,planActive:boolean,appPlanActive:boolean,consentBlocked?:boolean,accountId:string,now:number}} input */
   async admit(input) {
     const credential = this.credential(input.credentialHash);
     const stored =
@@ -271,6 +271,13 @@ export class CloudStore extends DurableObject {
       quota,
       input.now * 1000,
     );
+    if (decision.outcome === 'admit' && credential && input.consentBlocked) {
+      this.recordFailure(credential.connectionId, 'guardian_consent_required', input.now);
+      return {
+        outcome: /** @type {const} */ ('consent_required'),
+        reason: /** @type {const} */ ('guardian_consent_required'),
+      };
+    }
     if (decision.outcome === 'admit' && credential) {
       this.sql.exec(
         'UPDATE credentials SET last_used_at=? WHERE hash=?',

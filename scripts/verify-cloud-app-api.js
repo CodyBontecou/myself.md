@@ -803,6 +803,77 @@ try {
   });
   assert.deepEqual(datesDelete.value.notes, ['may_resend', 'undated_kept']);
   assert.equal(datesDelete.value.removed_records, 0);
+  // ------------------------------------------------------------ guardian consent (child-data-law.md)
+  // A synthetic child whose guardian recorded an under-13 age: nothing is stored until a
+  // verified collection consent exists. Rows are written directly; no route can verify consent.
+  const childToken = await accessToken('person-child', 'healthmd-phone');
+  const child = await connected201(
+    childToken,
+    healthConnect({ purchase: testPurchase('com.codybontecou.obsidianhealth.unlock', 'child-1') }),
+  );
+  const childAccount = (
+    await d1("SELECT account_id FROM cloud_accounts WHERE subject LIKE '%|person-child'")
+  )[0]?.account_id;
+  const guardianAccount = a?.account_id;
+  const thisYear = new Date().getUTCFullYear();
+  await d1(
+    `INSERT INTO families(family_id,organizer,created) VALUES('fam-fixture','${guardianAccount}',0);
+     INSERT INTO family_members(account_id,family_id,role,guardian,consent_age_reached,joined) VALUES('${childAccount}','fam-fixture','member','${guardianAccount}',0,0);
+     INSERT INTO minor_ages(account_id,birth_month,country) VALUES('${childAccount}','${thisYear - 9}-01','US');`,
+  );
+  const childDay = syntheticHealthDay('2026-03-20', 9);
+  const childBlocked = await upload(
+    child.upload_credential,
+    healthManifest(childDay, '2026-03-20'),
+    childDay,
+  );
+  assert.equal(childBlocked.status, 403, childBlocked.text);
+  assert.equal(childBlocked.value.error, 'consent_required');
+  assert.equal(childBlocked.value.reason, 'guardian_consent_required');
+  assert.equal(childBlocked.value.fix_url, `${origin}/cloud/family`);
+  assert.equal(
+    (await status(child.upload_credential)).value.storage.used_bytes,
+    0,
+    'nothing stored',
+  );
+  const reconnectChild = await connect(
+    childToken,
+    healthConnect({ purchase: testPurchase('com.codybontecou.obsidianhealth.unlock', 'child-1') }),
+  );
+  assert.equal(reconnectChild.status, 403);
+  assert.equal(/** @type {any} */ (reconnectChild.value).reason, 'guardian_consent_required');
+  const childApps = (
+    await bearer('/api/cloud/apps', await dashboardToken('person-child', 'myselfmd-dashboard'))
+  ).value;
+  assert.equal(childApps.pending_connections[0].last_failure.reason, 'guardian_consent_required');
+  // A pending (unverified) consent doesn't count; a verified collection consent does.
+  await d1(
+    `INSERT INTO guardian_consents(consent_id,child,guardian,purpose,notice_version,status,requested) VALUES('c-pending','${childAccount}','${guardianAccount}','collection','v1','pending',0);`,
+  );
+  assert.equal(
+    (await upload(child.upload_credential, healthManifest(childDay, '2026-03-20'), childDay))
+      .status,
+    403,
+  );
+  await d1(
+    `UPDATE guardian_consents SET status='verified',method='signed_form',evidence='fixture',verified=1 WHERE consent_id='c-pending';`,
+  );
+  const allowed = await upload(
+    child.upload_credential,
+    healthManifest(childDay, '2026-03-20'),
+    childDay,
+  );
+  assert.equal(allowed.value.outcome, 'accepted', allowed.text);
+  // Past the age, no consent is needed.
+  await d1(
+    `UPDATE minor_ages SET birth_month='${thisYear - 20}-01' WHERE account_id='${childAccount}'; DELETE FROM guardian_consents;`,
+  );
+  const adultDay = syntheticHealthDay('2026-03-21', 10);
+  assert.equal(
+    (await upload(child.upload_credential, healthManifest(adultDay, '2026-03-21'), adultDay)).value
+      .outcome,
+    'accepted',
+  );
 
   // ------------------------------------------------------------ timing sample (measure-first)
   // Sequential on purpose: each sample times one request on an otherwise idle Worker.
