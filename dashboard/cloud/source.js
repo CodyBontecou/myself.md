@@ -16,7 +16,12 @@
 /** @typedef {{tier:'included'|'plus'|'none',source_app:AppId|null,active:boolean,quota_bytes:number|null,used_bytes:number,apps:{app:AppId,active:boolean,expires_at:string|null}[]}} Plan */
 /** GET /api/cloud/apps. @typedef {{account:{region:'eu'|'us',earliest_owner_date:string|null}|null,plan:Plan,apps:StoredApp[],pending_connections:Connection[],manage_url:string}} CloudApps */
 /** A delete warning (ingest): `may_resend` for a dates or metrics delete, `undated_kept` for a dates delete. @typedef {'may_resend'|'undated_kept'} DeleteNote */
-/** GET /api/cloud/jobs/:id. @typedef {{job_id:string,status:'accepted'|'running'|'completed'|'failed',download_url?:string,notes?:DeleteNote[]}} CloudJob */
+/** One zip of a completed export; `url` is a signed link valid 15 minutes (empty in the preview).
+ * @typedef {{part:number,bytes:number,files:number,url:string}} ExportPart */
+/** GET /api/cloud/jobs/:id. An export adds its parts once completed, and becomes `expired` after 7 days.
+ * @typedef {{job_id:string,kind?:string,status:'accepted'|'running'|'completed'|'failed'|'expired',notes?:DeleteNote[],files?:number,bytes?:number,expires_at?:string,links_expire_at?:string,parts?:ExportPart[]}} CloudJob */
+/** POST /api/cloud/account/delete (202): the account deletion's status.
+ * @typedef {{state:'active'|'running'|'failed'|'completed'|'unavailable',error:string|null,statusUrl?:string,notice?:string}} AccountDeletion */
 /** POST /api/cloud/delete selection. @typedef {{type:'all'}|{type:'app',app:AppId,start_date?:string,end_date?:string}|{type:'dates',start_date:string,end_date:string}} DeleteSelection */
 /** @typedef {import('./synthetic-sharing.js').Shares} Shares */
 /** @typedef {import('./synthetic-family.js').FamilyState} FamilyState */
@@ -35,7 +40,7 @@
  *   disconnect:(connectionId:string)=>Promise<CloudApps>,
  *   exportData:()=>Promise<CloudJob>,
  *   deleteData:(selection:DeleteSelection)=>Promise<CloudJob>,
- *   deleteAccount:()=>Promise<CloudJob>,
+ *   deleteAccount:()=>Promise<AccountDeletion>,
  *   job:(jobId:string)=>Promise<CloudJob>,
  *   shares:(owner?:string)=>Promise<Shares>,
  *   contacts:(owner?:string)=>Promise<import('./synthetic-sharing.js').Contacts>,
@@ -345,7 +350,7 @@ export function createSyntheticSource(options = {}) {
         selection.type === 'dates' || Boolean(selection.type === 'app' && selection.start_date);
       return startJob('delete', ranged ? deleteNotes({ dates: true }) : []);
     },
-    deleteAccount: async () => startJob('account'),
+    deleteAccount: async () => ({ state: 'running', error: null }),
     consentNotice: async () => ({
       version: noticeVersion,
       status: noticeStatus,
@@ -356,6 +361,17 @@ export function createSyntheticSource(options = {}) {
       const job = jobs.get(jobId);
       if (!job) throw new Error('No such job.');
       job.status = 'completed';
+      if (job.job_id.startsWith('job_export_')) {
+        // A preview export has a part to show but no file: there's nothing real to download.
+        Object.assign(job, {
+          kind: 'export',
+          files: 412,
+          bytes: overview.plan.used_bytes,
+          expires_at: new Date(now + 7 * 86400000).toISOString(),
+          links_expire_at: new Date(now + 15 * 60000).toISOString(),
+          parts: [{ part: 1, bytes: overview.plan.used_bytes, files: 413, url: '' }],
+        });
+      }
       return { ...job };
     },
     ...sharing,

@@ -96,7 +96,12 @@ async function verifyApps(page, width) {
   assert.ok(await page.getByText(/^Disconnected .*What it sent stays here\.$/).isVisible());
 
   await page.getByRole('button', { name: 'Export all my data' }).click();
-  await page.getByText('Your export is ready.', { exact: false }).waitFor();
+  await page.getByText(/^Your export is ready: 412 files, .+ Kept until Dec 28\.$/).waitFor();
+  const parts = page.getByRole('list', { name: 'Export files' });
+  await parts.getByText('Part 1').waitFor();
+  await parts.getByText(/· 413 files$/).waitFor();
+  await page.getByText('This synthetic preview has no file to download.').waitFor();
+  await page.screenshot({ path: `.local/cloud-web/apps-export-${width}.png`, fullPage: true });
 
   await page.getByRole('button', { name: 'By app or dates' }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete data' });
@@ -126,6 +131,8 @@ async function verifyApps(page, width) {
   const account = page.getByRole('dialog', { name: 'Delete my account' });
   const confirm = account.getByRole('button', { name: 'Delete my account' });
   assert.equal(await confirm.isDisabled(), true);
+  // The account deletion notice (core/account-deletion.js) is shown before confirming.
+  await account.getByText(/^Permanently delete your myself\.md account/).waitFor();
   await account.getByLabel('Type “delete my account” to confirm').fill('delete my account');
   await confirm.click();
   await page.getByText(/^Your account is being deleted\./).waitFor();

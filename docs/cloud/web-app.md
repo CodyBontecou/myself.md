@@ -45,8 +45,6 @@ Gaps in the live source, for the owning sessions:
 
 - Whereday and screentime.md have no daily numeric metric yet, so "Away from home" and "Screen
   time" (placeholder ids without `#`) show no data and aren't requested.
-- `exportData` (`POST /api/cloud/export`) and `deleteAccount` (`POST /api/cloud/account/delete`)
-  are designed by ingest but not served yet; the page shows the route's error.
 - Insights: no backend yet, so the live source returns none.
 - The sharing name (`PUT /api/cloud/profile`) has no page yet; without one the menu shows "You".
 
@@ -56,9 +54,9 @@ Gaps in the live source, for the owning sessions:
 | `series({metric, owners, start, end})`                  | `GET /api/cloud/series`, repeated `owner` (null = you), up to 6 (sharing)                                |
 | `apps()`                                                | `GET /api/cloud/apps` (ingest, built; same shape, `storage-api.md`)                                      |
 | `disconnect(id)`                                        | `POST /api/cloud/connections/:id/disconnect` (ingest, built)                                             |
-| `exportData()`, `job(id)`                               | `POST /api/cloud/export`, `GET /api/cloud/jobs/:id` (ingest, designed)                                   |
-| `deleteData(selection)`                                 | `POST /api/cloud/delete` with `confirm: "delete"` (ingest, designed)                                     |
-| `deleteAccount()`                                       | `POST /api/cloud/account/delete` (ingest, designed)                                                      |
+| `exportData()`, `job(id)`                               | `POST /api/cloud/export`, `GET /api/cloud/jobs/:id` (ingest)                                             |
+| `deleteData(selection)`                                 | `POST /api/cloud/delete` with `confirm: "delete"` (ingest)                                               |
+| `deleteAccount()`                                       | `POST /api/cloud/account/delete {confirm:'delete my account'}` (ingest)                                  |
 | `shares(owner?)`                                        | `GET /api/cloud/shares[?owner=<ward>]` (sharing, `sharing-api.md`); `owner?` on every share method below |
 | `contacts(owner?)`                                      | `GET /api/cloud/contacts` (sharing)                                                                      |
 | `saveShare(audience, intent)`                           | `PUT /api/cloud/shares` (sharing)                                                                        |
@@ -97,7 +95,12 @@ Rules the pages keep, whatever the source:
   connections with "What it sent stays here", and the storage bar per app. `quota_bytes: null`
   renders `[INCLUDED STORAGE]`; agent use renders `[AGENT ALLOWANCE]` until the agents work exists.
   Delete offers all data, one app, or either limited to a date range (metric deletion stays on MCP
-  and the API; the page has no metric picker). Export and delete poll the job until it finishes. The delete dialog shows the owner-approved warnings for a
+  and the API; the page has no metric picker). Export and delete poll the job until it finishes.
+  A finished export lists its parts (size and files) with a Download link each; the links are
+  signed for 15 minutes, so "Get fresh links" reads the job again, and an `expired` export (after
+  7 days) offers a new one. "Delete my account" shows `accountDeletionNotice`
+  (`core/account-deletion.js`) and asks for "delete my account" typed out, then reports the
+  deletion's `state`. The delete dialog shows the owner-approved warnings for a
   date range ("Your apps may send this again…" and "Records without a date… aren't removed by a
   date range…"), and the notice after a delete repeats the job's `notes` (`may_resend`,
   `undated_kept`), so MCP clients and the page say the same thing.
@@ -272,3 +275,6 @@ pages on the Worker's origin, signs in as the reviewer, opens every page at 1440
 fails on a failed `/api/cloud` call, a console error, an error on the page or an overflow. Set
 `CLOUD_LIVE_ORIGIN` (staging, synthetic data only) and `CLOUD_LIVE_REVIEWER` (a JSON file with
 the reviewer's `password`, never printed). Screenshots go to ignored `.local/cloud-live/`.
+With `CLOUD_LIVE_EXPORT=1` it also exports from Apps and storage (the Worker keeps the zip 7 days),
+waits for it and checks the first part's link returns a zip, printing counts only. It never
+deletes the account (the reviewer is shared).

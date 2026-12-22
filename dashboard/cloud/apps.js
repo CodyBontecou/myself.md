@@ -1,6 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Confirm, buttonClass, dangerClass } from './dialog.js';
-import { Dot, PageHeader, Panel, StorageMeter, ago, apps, failure, formatBytes } from './ui.js';
+import {
+  Dot,
+  PageHeader,
+  Panel,
+  StorageMeter,
+  ago,
+  apps,
+  failure,
+  formatBytes,
+  shortDay,
+} from './ui.js';
+import { accountDeletionNotice } from '../../core/account-deletion.js';
 import { deleteNotes } from './source.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
@@ -127,13 +138,13 @@ export function DeleteData({
   );
 }
 
-/** @param {{source:CloudSource,onDone:(job:CloudJob)=>void,onClose:()=>void}} props */
+/** @param {{source:CloudSource,onDone:(result:import('./source.js').AccountDeletion)=>void,onClose:()=>void}} props */
 function DeleteAccount({ source, onDone, onClose }) {
   const [typed, setTyped] = useState('');
   return (
     <Confirm
       title="Delete my account"
-      description="Your data becomes unreadable at once and is erased within 30 days: every app's uploads, your shares, your family membership and your access log. Your app purchases stay yours. This can't be undone."
+      description={accountDeletionNotice}
       confirmLabel="Delete my account"
       ready={typed.trim().toLowerCase() === 'delete my account'}
       onClose={onClose}
@@ -211,7 +222,8 @@ export function AppsPage({ source }) {
   }, [source]);
   // Poll a running export about every 2 seconds until it completes or fails.
   useEffect(() => {
-    if (!exportJob || exportJob.status === 'completed' || exportJob.status === 'failed') return;
+    // An empty id is the placeholder while the export request is still on its way.
+    if (!exportJob?.job_id || ['completed', 'failed', 'expired'].includes(exportJob.status)) return;
     const timer = setTimeout(() => {
       source
         .job(exportJob.job_id)
@@ -334,20 +346,61 @@ export function AppsPage({ source }) {
               access log.
             </p>
             {exportJob?.status === 'completed' ? (
-              exportJob.download_url ? (
-                <a className={buttonClass} href={exportJob.download_url}>
-                  Download your export
-                </a>
-              ) : (
+              <div className="flex flex-col gap-2">
                 <p role="status" className="m-0">
-                  Your export is ready. This synthetic preview has no file to download.
+                  Your export is ready
+                  {exportJob.files === undefined
+                    ? '.'
+                    : `: ${exportJob.files.toLocaleString('en')} files, ${formatBytes(exportJob.bytes ?? 0)}.`}
+                  {exportJob.expires_at ? ` Kept until ${shortDay(exportJob.expires_at)}.` : ''}
                 </p>
-              )
+                <ul aria-label="Export files" className="m-0 flex list-none flex-col gap-1.5 p-0">
+                  {(exportJob.parts ?? []).map((part) => (
+                    <li key={part.part} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {part.url ? (
+                        <a className={buttonClass} href={part.url} download>
+                          Download part {part.part}
+                        </a>
+                      ) : (
+                        <span>Part {part.part}</span>
+                      )}
+                      <span className="font-mono text-xs text-[#9a9a9a]">
+                        {formatBytes(part.bytes)} · {part.files.toLocaleString('en')} files
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {source.synthetic ? (
+                  <span className="text-xs text-[#9a9a9a]">
+                    This synthetic preview has no file to download.
+                  </span>
+                ) : (
+                  <span className="text-xs text-[#9a9a9a]">
+                    Download links work for 15 minutes.{' '}
+                    <button
+                      type="button"
+                      className="underline underline-offset-3 hover:text-white"
+                      onClick={() =>
+                        void source
+                          .job(exportJob.job_id)
+                          .then(setExportJob)
+                          .catch(() => setExportJob({ ...exportJob, status: 'failed' }))
+                      }
+                    >
+                      Get fresh links
+                    </button>
+                  </span>
+                )}
+              </div>
             ) : (
               <button
                 type="button"
                 className={buttonClass}
-                disabled={exportJob !== null && exportJob.status !== 'failed'}
+                disabled={
+                  exportJob !== null &&
+                  exportJob.status !== 'failed' &&
+                  exportJob.status !== 'expired'
+                }
                 onClick={() => {
                   setExportJob({ job_id: '', status: 'accepted' });
                   source
@@ -356,10 +409,13 @@ export function AppsPage({ source }) {
                     .catch(() => setExportJob({ job_id: '', status: 'failed' }));
                 }}
               >
-                {exportJob && exportJob.status !== 'failed'
+                {exportJob && exportJob.status !== 'failed' && exportJob.status !== 'expired'
                   ? 'Preparing your export…'
                   : 'Export all my data'}
               </button>
+            )}
+            {exportJob?.status === 'expired' && (
+              <p className="m-0 text-[#bcbcbc]">That export was kept 7 days and has expired.</p>
             )}
             {exportJob?.status === 'failed' && (
               <p role="alert" className="m-0 text-[#f08484]">
@@ -424,9 +480,13 @@ export function AppsPage({ source }) {
         <DeleteAccount
           source={source}
           onClose={() => setPending(null)}
-          onDone={() =>
+          onDone={(result) =>
             setNotice(
-              'Your account is being deleted. Your data is unreadable now and erased within 30 days.',
+              result.state === 'failed'
+                ? `Your account couldn’t be deleted${result.error ? `: ${result.error}` : '.'} Try again.`
+                : result.state === 'completed'
+                  ? 'Your account is deleted.'
+                  : 'Your account is being deleted. Your data is unreadable now.',
             )
           }
         />
