@@ -375,6 +375,101 @@ const insight = (cites) => ({
   await assert.rejects(sees(viewer('parent_a'), []), /at least one input/);
 }
 
+// ---------------------------------------------------------------- 7. deleting data
+
+// A metric delete redacts the artifacts that also hold other metrics (ingest, storage-api.md).
+// What sharing needs from it: survivors keep their ids and values, shares and cursors move on,
+// findings citing a deleted record hide, and the same bytes sent again stay deleted.
+{
+  const { insightVisibleTo } = await workerModule('../worker/cloud/insights.js');
+  const stepsMetric = 'healthmd.health_data#/activity/steps';
+  const sleepMetric = 'healthmd.health_data#/sleep/total_hours';
+  /** @param {string} metric */
+  const ownIds = async (metric) =>
+    sorted(
+      (await read('parent_a', viewer('parent_a'), records('common')))
+        .filter((/** @type {any} */ i) => i.metric_ids.includes(metric))
+        .map((/** @type {any} */ i) => String(i.record_id)),
+    );
+  const sleepIds = await ownIds(sleepMetric);
+  const stepsIds = await ownIds(stepsMetric);
+  assert.ok(sleepIds.length >= 2 && stepsIds.length >= 2);
+  await manage('parent_a', 'parent_a', {
+    type: 'save',
+    intent: intent({ what: { type: 'some', categories: ['sleep', 'activity'], metricIds: [] } }),
+  });
+  const before = /** @type {any} */ (await manage('parent_a', 'parent_a', { type: 'list' }))
+    .shares[0];
+  // An open cursor from before the delete.
+  const page = /** @type {any} */ (
+    await storeOf('parent_a').readAs(viewer('parent_b'), {
+      owner: 'parent_a',
+      query: {
+        schema: 'healthmd.agent_data_query',
+        schema_version: 1,
+        operation: records('common'),
+        page: { max_items: 1, max_bytes: 1_048_576, cursor: null },
+      },
+    })
+  ).response;
+  assert.ok(page.next_cursor);
+  /** @param {string[]} ids */
+  const finding = (ids) =>
+    insightVisibleTo(env, viewer('parent_b'), {
+      insight_id: 'synthetic-finding',
+      inputs: [{ owner: 'parent_a', record_ids: ids }],
+    });
+  assert.equal(await finding(sleepIds), true);
+  assert.equal(await finding(stepsIds), true);
+
+  await storeOf('parent_a').deleteData(
+    { type: 'metrics', metricIds: [stepsMetric] },
+    'parent_a',
+    Date.now(),
+  );
+
+  // Survivors keep their ids and values, for the owner and for the person they're shared with.
+  assert.deepEqual(await ownIds(sleepMetric), sleepIds);
+  assert.deepEqual(await ownIds(stepsMetric), []);
+  {
+    const shared = await read('parent_a', viewer('parent_b'), records('common'));
+    const sleepItems = shared.filter((/** @type {any} */ i) => i.metric_ids.includes(sleepMetric));
+    assert.deepEqual(
+      sorted(sleepItems.map((/** @type {any} */ i) => String(i.record_id))),
+      sleepIds,
+    );
+    assert.ok(sleepItems.every((/** @type {any} */ i) => i.value === 7));
+    assert.ok(!shared.some((/** @type {any} */ i) => i.metric_ids.includes(stepsMetric)));
+  }
+  // The share was re-materialized without the deleted metric: a new revision, same share.
+  const after = /** @type {any} */ (await manage('parent_a', 'parent_a', { type: 'list' }))
+    .shares[0];
+  assert.equal(after.shareId, before.shareId);
+  assert.ok(after.revision > before.revision, `${before.revision} → ${after.revision}`);
+  // The old cursor is refused rather than continuing over changed data.
+  await assert.rejects(
+    storeOf('parent_a').readAs(viewer('parent_b'), {
+      owner: 'parent_a',
+      query: {
+        schema: 'healthmd.agent_data_query',
+        schema_version: 1,
+        operation: records('common'),
+        page: { max_items: 1, max_bytes: 1_048_576, cursor: page.next_cursor },
+      },
+    }),
+    (/** @type {any} */ error) => error.status === 400,
+  );
+  // Findings: citing survivors stays visible; citing a deleted record hides it, mixed or not.
+  assert.equal(await finding(sleepIds), true);
+  assert.equal(await finding(stepsIds), false);
+  assert.equal(await finding([...sleepIds, String(stepsIds[0])]), false);
+  // Sending the same day again is accepted but stays deleted.
+  await upload(health, manifestOf(day, '2026-03-15'), day);
+  assert.deepEqual(await ownIds(stepsMetric), []);
+  assert.deepEqual(await ownIds(sleepMetric), sleepIds);
+  await manage('parent_a', 'parent_a', { type: 'stop_all' });
+}
+
 console.log(
-  'read api on the real CloudStore: uploads, shares, strangers, agents, children, bulk, log, regions and insights passed',
+  'read api on the real CloudStore: uploads, shares, strangers, agents, children, bulk, log, regions, insights and deletes passed',
 );

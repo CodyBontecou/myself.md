@@ -114,10 +114,20 @@ export const env = {
       let store = stores.get(name);
       if (!store) {
         const db = new DatabaseSync(':memory:');
+        /** @type {number|null} */
+        let alarm = null;
         store = new CloudStore(
           /** @type {any} */ ({
             storage: {
               sql: sqlOf(db),
+              // Alarms are recorded, not run: R2 cleanup after a delete is ingest's suite.
+              getAlarm: () => alarm,
+              setAlarm: (/** @type {number} */ at) => {
+                alarm = at;
+              },
+              deleteAlarm: () => {
+                alarm = null;
+              },
               /** @template T @param {() => T} action */
               transactionSync(action) {
                 db.exec('SAVEPOINT tx');
