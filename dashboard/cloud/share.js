@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Confirm, buttonClass, dangerClass, primaryClass } from './dialog.js';
 import { addDays } from './source.js';
+import { ConsentNeeded, ownerQuery, useScope, wardName } from './sharing.js';
 import { CloudLink, navigate, setFlash, shortDay } from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
@@ -11,15 +12,20 @@ import { CloudLink, navigate, setFlash, shortDay } from './ui.js';
 /** @typedef {import('./synthetic-sharing.js').SensitiveClass} SensitiveClass */
 /** @typedef {{kind:'person',id:string}|{kind:'family'}|{kind:'invite'}|null} Choice */
 
-const relations = {
-  none: '',
-  you_share: 'You share with them',
-  shares_with_you: 'Shares with you',
-  both: 'You share with each other',
-};
-/** @param {Contacts['people'][number]} person */
-const relation = (person) =>
-  [person.family ? 'In your family' : '', relations[person.sharing]].filter(Boolean).join(' · ');
+/** How a contact relates to the owner: you, or the ward whose sharing you manage.
+ * @param {Contacts['people'][number]} person @param {string|null} name */
+const relation = (person, name) =>
+  [
+    person.family ? (name ? 'In the family' : 'In your family') : '',
+    {
+      none: '',
+      you_share: name ? `${name} shares with them` : 'You share with them',
+      shares_with_you: name ? `Shares with ${name}` : 'Shares with you',
+      both: name ? `They and ${name} share with each other` : 'You share with each other',
+    }[person.sharing],
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
 const fieldClass =
   'min-h-10 rounded-lg border border-[#454545] bg-[#080808] px-2.5 text-[#ededed] [color-scheme:dark]';
@@ -30,6 +36,15 @@ const cardClass = (on) =>
 /** @param {{source:CloudSource,family:{name:string}|null,today:string}} props */
 export function SharePage({ source, family, today }) {
   const shareId = new URLSearchParams(location.search).get('share');
+  const { scope, error: scopeError } = useScope(source);
+  const owner = scope?.owner ?? undefined;
+  const ward = scope?.owner ? scope.ward : null;
+  const me = scope?.owner ? scope.me : null;
+  const name = ward ? wardName(ward) : null;
+  const consented = !ward || ward.guardian_consent?.disclosure !== false;
+  const query = ownerQuery(owner ?? null);
+  const back = `/cloud/sharing${query ? `?${query}` : ''}`;
+  const whose = name ? `${name}’s` : 'your';
   const [loaded, setLoaded] = useState(
     /** @type {{shares:Shares,contacts:Contacts}|null} */ (null),
   );
@@ -46,8 +61,9 @@ export function SharePage({ source, family, today }) {
   const [invite, setInvite] = useState(/** @type {{link:string,expires:string}|null} */ (null));
   const [stopping, setStopping] = useState(false);
   useEffect(() => {
+    if (!scope) return undefined;
     let active = true;
-    Promise.all([source.shares(), source.contacts()])
+    Promise.all([source.shares(owner), source.contacts(owner)])
       .then(([shares, contacts]) => {
         if (!active) return undefined;
         setLoaded({ shares, contacts });
@@ -70,19 +86,19 @@ export function SharePage({ source, family, today }) {
         return undefined;
       })
       .catch(() => {
-        if (active) setError('Your sharing could not be loaded. Reload the page to try again.');
+        if (active) setError('This sharing could not be loaded. Reload the page to try again.');
       });
     return () => {
       active = false;
     };
-  }, [source, shareId]);
-  if (error || !loaded)
+  }, [source, shareId, scope, owner]);
+  if (scopeError || (error && !loaded) || !loaded)
     return (
       <p
-        role={error ? 'alert' : 'status'}
-        className={`m-0 ${error ? 'text-[#f08484]' : 'text-[#aaaaaa]'}`}
+        role={scopeError || error ? 'alert' : 'status'}
+        className={`m-0 ${scopeError || error ? 'text-[#f08484]' : 'text-[#aaaaaa]'}`}
       >
-        {error || 'Loading…'}
+        {scopeError || error || 'Loading…'}
       </p>
     );
   const existing = loaded.shares.shares.find((item) => item.share_id === shareId) ?? null;
@@ -91,14 +107,18 @@ export function SharePage({ source, family, today }) {
       ? (loaded.contacts.people.find((item) => item.id === choice.id) ??
         (existing?.audience.type === 'person' ? existing.audience.person : null))
       : null;
+  /** A contact's card label: "You" for the guardian on their ward's list. @param {{id:string,name:string|null}} item */
+  const nameOf = (item) => (me && item.id === me.id ? 'You' : (item.name ?? 'Someone'));
+  const familyName = name ? 'The family' : 'Your family';
   const who =
     choice?.kind === 'family'
-      ? 'Everyone in your family'
+      ? `Everyone in ${name ? 'the' : 'your'} family`
       : choice?.kind === 'invite'
         ? 'Whoever accepts the invite link'
         : person
           ? (person.name ?? 'This person')
           : null;
+  const whoShort = choice?.kind === 'family' ? familyName : who;
   const groups = {
     plain: loaded.shares.categories.filter((c) => !c.sensitive),
     sensitive: loaded.shares.categories.filter((c) => c.sensitive),
@@ -127,7 +147,7 @@ export function SharePage({ source, family, today }) {
     setError('');
     try {
       if (choice?.kind === 'invite') {
-        const created = await source.createShareInvite(intent);
+        const created = await source.createShareInvite(intent, owner);
         setInvite({ link: created.invite.link, expires: created.invite.expires });
         setSaving(false);
         return;
@@ -136,11 +156,10 @@ export function SharePage({ source, family, today }) {
       await source.saveShare(
         choice.kind === 'family' ? { type: 'family' } : { type: 'person', person: choice.id },
         intent,
+        owner,
       );
-      setFlash(
-        `${who === 'Everyone in your family' ? 'Your family' : who} can now see ${chosen.join(', ')}.`,
-      );
-      navigate('/cloud/sharing');
+      setFlash(`${whoShort} can now see ${chosen.join(', ')}${name ? ` of ${name}’s data` : ''}.`);
+      navigate(back);
     } catch (reason) {
       setSaving(false);
       setError(reason instanceof Error ? reason.message : 'The share could not be saved.');
@@ -149,7 +168,7 @@ export function SharePage({ source, family, today }) {
   if (invite)
     return (
       <>
-        <CloudLink href="/cloud/sharing">← Sharing</CloudLink>
+        <CloudLink href={back}>← {name ? `${name}’s sharing` : 'Sharing'}</CloudLink>
         <section className="flex max-w-[640px] flex-col gap-3 rounded-xl border border-border bg-card p-5">
           <h1 className="m-0 text-[22px] font-semibold">Send this link yourself</h1>
           <p className="m-0 text-[#bcbcbc]">
@@ -168,14 +187,15 @@ export function SharePage({ source, family, today }) {
             >
               Copy link
             </button>
-            <CloudLink href="/cloud/sharing">Done</CloudLink>
+            <CloudLink href={back}>Done</CloudLink>
           </div>
         </section>
       </>
     );
   return (
     <>
-      <CloudLink href="/cloud/sharing">← Sharing</CloudLink>
+      <CloudLink href={back}>← {name ? `${name}’s sharing` : 'Sharing'}</CloudLink>
+      {ward && !consented && <ConsentNeeded ward={ward} />}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-start gap-4">
         <form
           className="flex min-w-0 flex-col gap-5 rounded-xl border border-border bg-card p-5"
@@ -185,7 +205,9 @@ export function SharePage({ source, family, today }) {
           }}
         >
           <h1 className="m-0 text-[24px] font-semibold tracking-[-0.02em]">
-            {existing ? `Edit what ${who ?? 'they'} can see` : 'Share your data'}
+            {existing
+              ? `Edit what ${who ?? 'they'} can see${name ? ` of ${name}’s data` : ''}`
+              : `Share ${whose} data`}
           </h1>
           {!existing && (
             <fieldset className="m-0 flex flex-col gap-2.5 border-0 p-0">
@@ -198,7 +220,9 @@ export function SharePage({ source, family, today }) {
                     className={cardClass(choice?.kind === 'family')}
                     onClick={() => setChoice({ kind: 'family' })}
                   >
-                    <span className="font-medium">Your whole family</span>
+                    <span className="font-medium">
+                      {name ? 'The whole family' : 'Your whole family'}
+                    </span>
                     <span className="text-xs text-[#9a9a9a]">
                       Everyone in the {family.name} now, and anyone who joins later
                     </span>
@@ -212,8 +236,8 @@ export function SharePage({ source, family, today }) {
                     className={cardClass(choice?.kind === 'person' && choice.id === item.id)}
                     onClick={() => setChoice({ kind: 'person', id: item.id })}
                   >
-                    <span className="font-medium">{item.name ?? 'Someone'}</span>
-                    <span className="text-xs text-[#9a9a9a]">{relation(item)}</span>
+                    <span className="font-medium">{nameOf(item)}</span>
+                    <span className="text-xs text-[#9a9a9a]">{relation(item, name)}</span>
                   </button>
                 ))}
                 <button
@@ -307,7 +331,7 @@ export function SharePage({ source, family, today }) {
                   setFrom(/** @type {'all'|'today'|'date'} */ (event.target.value))
                 }
               >
-                <option value="all">All my history</option>
+                <option value="all">{name ? `All of ${name}’s history` : 'All my history'}</option>
                 <option value="today">From today</option>
                 <option value="date">From a date</option>
               </select>
@@ -374,10 +398,10 @@ export function SharePage({ source, family, today }) {
                 Stop sharing
               </button>
             )}
-            <CloudLink href="/cloud/sharing">Cancel</CloudLink>
+            <CloudLink href={back}>Cancel</CloudLink>
             <button
               type="submit"
-              disabled={!choice || nothing || !datesOk || saving}
+              disabled={!choice || nothing || !datesOk || saving || (!existing && !consented)}
               className={primaryClass}
             >
               {saving
@@ -396,7 +420,7 @@ export function SharePage({ source, family, today }) {
         >
           <h2 id="preview" className="m-0 text-[15px] font-semibold">
             {who
-              ? `What ${who === 'Everyone in your family' ? 'your family' : who} will see`
+              ? `What ${choice?.kind === 'family' ? familyName.toLowerCase() : who} will see`
               : 'Preview'}
           </h2>
           <p className="m-0 text-[#bcbcbc]">
@@ -407,7 +431,7 @@ export function SharePage({ source, family, today }) {
                 : `${chosen.join(', ').replace(/^./, (c) => c.toUpperCase())}, ${
                     intent.from
                       ? `from ${shortDay(`${intent.from}T00:00:00Z`)}`
-                      : 'all of your history'
+                      : `all of ${whose} history`
                   }, as ${detail === 'summary' ? 'daily summaries' : 'every sample'}.`}
           </p>
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -437,11 +461,9 @@ export function SharePage({ source, family, today }) {
           confirmLabel="Stop sharing"
           onClose={() => setStopping(false)}
           onConfirm={async () => {
-            await source.revokeShare(existing.share_id);
-            setFlash(
-              `${who === 'Everyone in your family' ? 'Your family' : who} no longer sees your data.`,
-            );
-            navigate('/cloud/sharing');
+            await source.revokeShare(existing.share_id, owner);
+            setFlash(`${whoShort} no longer sees ${whose} data.`);
+            navigate(back);
           }}
         />
       )}

@@ -237,7 +237,7 @@ export function CloudApp({ pathname }) {
         ) : page?.path === '/cloud/apps' ? (
           <AppsPage source={source} />
         ) : page?.path === '/cloud/sharing' ? (
-          <SharingPage source={source} />
+          <SharingPage key={location.search} source={source} />
         ) : page?.path === '/cloud/sharing/new' ? (
           <SharePage
             key={pathname + location.search}
