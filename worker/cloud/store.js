@@ -2,7 +2,8 @@
 // created in the EU jurisdiction for EU accounts). It is the only place that holds an
 // account's index and decides access. Artifact bytes live encrypted in the region's R2 bucket.
 import { DurableObject } from 'cloudflare:workers';
-import { manageShares, readAs } from './sharing.js';
+import { manageShares, readAs, sharingCatalogChanged } from './sharing.js';
+import * as ownerIndex from './owner-index.js';
 import { sharingSchema } from './sharing-schema.js';
 import { newWrappedDataKey } from './crypto.js';
 import { classifyUpload } from '../../core/data-share.js';
@@ -57,6 +58,25 @@ const migrations = [
    CREATE TABLE jobs(
      id TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL,
      updated INTEGER NOT NULL, detail TEXT);`,
+  // Owner index (docs/cloud/read-api.md). Records are indexed once per stored blob; a record is
+  // readable while some revision of its blob is authoritative in its partition.
+  `ALTER TABLE revisions ADD COLUMN authoritative INTEGER NOT NULL DEFAULT 0;
+   CREATE INDEX revisions_authoritative ON revisions(authoritative, sha256);
+   ALTER TABLE blobs ADD COLUMN index_state TEXT NOT NULL DEFAULT 'pending';
+   ALTER TABLE blobs ADD COLUMN record_count INTEGER NOT NULL DEFAULT 0;
+   CREATE TABLE records(
+     record_id TEXT PRIMARY KEY, artifact_id TEXT NOT NULL, app TEXT NOT NULL,
+     metric_ids TEXT NOT NULL, source_id TEXT NOT NULL, schema TEXT NOT NULL,
+     schema_version INTEGER, detail_level TEXT NOT NULL, owner_date TEXT, start_time TEXT,
+     end_time TEXT, capture_status TEXT NOT NULL, locator TEXT NOT NULL,
+     byte_length INTEGER NOT NULL);
+   CREATE INDEX records_artifact ON records(artifact_id);
+   CREATE INDEX records_date ON records(owner_date, record_id);
+   CREATE TABLE artifact_metrics(
+     artifact_id TEXT NOT NULL, metric_id TEXT NOT NULL, source_id TEXT NOT NULL,
+     detail_level TEXT NOT NULL, app TEXT NOT NULL, first_date TEXT, last_date TEXT,
+     records INTEGER NOT NULL,
+     PRIMARY KEY(artifact_id, metric_id, source_id, detail_level));`,
 ];
 
 export class CloudStore extends DurableObject {
@@ -64,6 +84,8 @@ export class CloudStore extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    /** @type {ownerIndex.ArtifactReader|undefined} */
+    this.artifactReader = undefined;
     ctx.blockConcurrencyWhile(async () => this.migrate());
   }
 
@@ -120,9 +142,13 @@ export class CloudStore extends DurableObject {
   /** Create or replace the connection for (app, device, profile) and its credential. The
    * previous credential of that connection stops working at once. Returns the hashes revoked,
    * so the caller can drop them from the directory.
-   * @param {{accountId:string,app:string,device:{id:string,name:string,platform:string},profile:{id:string,name:string,schedule:string},credentialHash:string,now:number}} input */
+   * @param {{accountId:string,region:'us'|'eu',app:string,device:{id:string,name:string,platform:string},profile:{id:string,name:string,schedule:string},credentialHash:string,now:number}} input */
   async connectApp(input) {
     await this.wrappedKey(input.accountId);
+    this.sql.exec(
+      "INSERT INTO meta(key,value) VALUES('region',?) ON CONFLICT(key) DO NOTHING",
+      input.region,
+    );
     return this.ctx.storage.transactionSync(() => {
       const existing = this.sql
         .exec(
@@ -308,7 +334,7 @@ export class CloudStore extends DurableObject {
    * again inside the transaction, so a revoke or a concurrent upload can't slip through.
    * Returns the partition view, or the transport error if the recheck fails. Any R2 object
    * written for bytes that end up unreferenced is queued for deletion.
-   * @param {{credentialHash:string,accountId:string,manifest:import('../../core/cloud-ingest.js').IngestManifest,app:string,r2Key:string|null,quotaBytes:number,now:number}} input */
+   * @param {{credentialHash:string,accountId:string,manifest:import('../../core/cloud-ingest.js').IngestManifest,app:string,r2Key:string|null,index:{state:'indexed'|'unindexable',records:number}|null,quotaBytes:number,now:number}} input */
   commit(input) {
     const { manifest } = input;
     return this.ctx.storage.transactionSync(() => {
@@ -320,24 +346,43 @@ export class CloudStore extends DurableObject {
         credential.app !== input.app
       ) {
         if (input.r2Key) this.queueGarbage(input.r2Key, input.now);
+        this.dropStaged(manifest.sha256);
         return { outcome: /** @type {const} */ ('unauthorized') };
       }
       const blob = this.sql
         .exec('SELECT r2_key FROM blobs WHERE sha256=?', manifest.sha256)
         .toArray()[0];
       if (!blob) {
-        if (!input.r2Key) return { outcome: /** @type {const} */ ('retry') };
+        const staged = Number(
+          this.sql.exec('SELECT COUNT(*) n FROM records WHERE artifact_id=?', manifest.sha256).one()
+            .n,
+        );
+        if (!input.r2Key || !input.index || staged !== input.index.records) {
+          if (input.r2Key) this.queueGarbage(input.r2Key, input.now);
+          this.dropStaged(manifest.sha256);
+          return { outcome: /** @type {const} */ ('retry') };
+        }
         if (this.usedBytes() + manifest.byte_count > input.quotaBytes) {
           this.queueGarbage(input.r2Key, input.now);
+          this.dropStaged(manifest.sha256);
           this.recordFailure(credential.connectionId, 'storage_full', input.now);
           return { outcome: /** @type {const} */ ('quota_exceeded') };
         }
         this.sql.exec(
-          'INSERT INTO blobs(sha256,byte_count,r2_key,created) VALUES(?,?,?,?)',
+          'INSERT INTO blobs(sha256,byte_count,r2_key,created,index_state,record_count) VALUES(?,?,?,?,?,?)',
           manifest.sha256,
           manifest.byte_count,
           input.r2Key,
           input.now,
+          input.index.state,
+          input.index.records,
+        );
+        this.sql.exec(
+          `INSERT OR IGNORE INTO artifact_metrics(artifact_id,metric_id,source_id,detail_level,app,first_date,last_date,records)
+           SELECT r.artifact_id, m.value, r.source_id, r.detail_level, r.app, MIN(r.owner_date), MAX(r.owner_date), COUNT(*)
+           FROM records r, json_each(r.metric_ids) m WHERE r.artifact_id=?
+           GROUP BY r.artifact_id, m.value, r.source_id, r.detail_level, r.app`,
+          manifest.sha256,
         );
       } else if (input.r2Key && input.r2Key !== String(blob.r2_key)) {
         this.queueGarbage(input.r2Key, input.now);
@@ -373,14 +418,69 @@ export class CloudStore extends DurableObject {
       const view = /** @type {import('../../core/cloud-ingest.js').PartitionView} */ (
         this.partition(credential.connectionId, manifest.artifact_kind, manifest.owner_date)
       );
-      if (JSON.stringify(before) !== JSON.stringify(view)) this.bumpRevision();
+      this.sql.exec(
+        'UPDATE revisions SET authoritative=(sha256 IS ?) WHERE connection_id=? AND artifact_kind=? AND owner_date=?',
+        view.authoritative?.revision_id ?? null,
+        credential.connectionId,
+        manifest.artifact_kind,
+        manifest.owner_date,
+      );
+      const changed = JSON.stringify(before) !== JSON.stringify(view);
+      if (changed) this.bumpRevision();
       this.sql.exec(
         'UPDATE connections SET last_upload_at=?,last_failure_reason=NULL,last_failure_at=NULL WHERE id=?',
         input.now,
         credential.connectionId,
       );
-      return { outcome: /** @type {const} */ ('accepted'), partition: view };
+      return { outcome: /** @type {const} */ ('accepted'), partition: view, changed };
     });
+  }
+
+  /** Index rows staged for a blob that never got stored. @param {string} sha256 */
+  dropStaged(sha256) {
+    if (this.sql.exec('SELECT 1 FROM blobs WHERE sha256=?', sha256).toArray().length) return;
+    this.sql.exec('DELETE FROM records WHERE artifact_id=?', sha256);
+    this.sql.exec('DELETE FROM artifact_metrics WHERE artifact_id=?', sha256);
+  }
+
+  /** Stage one batch of a new blob's records before commit (idempotent). Rows stay invisible
+   * until a revision of the blob is authoritative.
+   * @param {string} artifactId @param {string} app @param {import('./owner-index.js').StagedRecord[]} records */
+  stageRecords(artifactId, app, records) {
+    this.ctx.storage.transactionSync(() => {
+      for (const record of records)
+        this.sql.exec(
+          `INSERT OR IGNORE INTO records(record_id,artifact_id,app,metric_ids,source_id,schema,schema_version,detail_level,owner_date,start_time,end_time,capture_status,locator,byte_length)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          record.record_id,
+          artifactId,
+          app,
+          JSON.stringify(record.metric_ids),
+          record.source_id,
+          record.schema,
+          record.schema_version,
+          record.detail_level,
+          record.owner_date,
+          record.start_time,
+          record.end_time,
+          record.capture_status,
+          JSON.stringify(record.locator),
+          record.byte_length,
+        );
+    });
+  }
+
+  /** After an upload changed what the index returns: re-materialize shares against the new
+   * catalog (sharing). A failure leaves shares narrower, never wider, and is retried on the
+   * next change. @param {string} accountId */
+  async catalogChanged(accountId) {
+    try {
+      await sharingCatalogChanged(this, accountId);
+    } catch (error) {
+      console.error('Share catalog refresh failed.', {
+        errorType: /** @type {Error} */ (error)?.name,
+      });
+    }
   }
 
   /** @param {string} key @param {number} now */
@@ -447,6 +547,48 @@ export class CloudStore extends DurableObject {
       );
       return credential.connectionId;
     });
+  }
+
+  // ---------------------------------------------------------------- owner index (docs/cloud/read-api.md)
+
+  /** @param {import('../../core/data-share.js').RecordRequest|null} filter @param {string|null} after @param {number} limit */
+  scanRecords(filter, after, limit) {
+    return ownerIndex.scanRecords(this.sql, filter, after, limit);
+  }
+  /** @param {string} recordId */
+  getRecord(recordId) {
+    return ownerIndex.getRecord(this.sql, recordId);
+  }
+  /** @param {string} artifactId */
+  recordsOfArtifact(artifactId) {
+    return ownerIndex.recordsOfArtifact(this.sql, artifactId);
+  }
+  /** @param {string|null} after @param {number} limit */
+  scanArtifacts(after, limit) {
+    return ownerIndex.scanArtifacts(this.sql, after, limit);
+  }
+  /** @param {string} artifactId */
+  getArtifact(artifactId) {
+    return ownerIndex.getArtifact(this.sql, artifactId);
+  }
+  /** @param {readonly string[]} recordIds */
+  existing(recordIds) {
+    return ownerIndex.existing(this.sql, recordIds);
+  }
+  coverage() {
+    return ownerIndex.coverage(this.sql);
+  }
+  /** @param {string} recordId */
+  readValue(recordId) {
+    return this.reader().readValue(recordId);
+  }
+  /** @param {string} artifactId @param {number} offset @param {number} maxBytes */
+  readArtifactChunk(artifactId, offset, maxBytes) {
+    return this.reader().chunk(artifactId, offset, maxBytes);
+  }
+  reader() {
+    this.artifactReader ??= new ownerIndex.ArtifactReader({ env: this.env, sql: this.sql });
+    return this.artifactReader;
   }
 
   /** Per-viewer read, delegated to sharing. @param {unknown} viewer @param {unknown} operation */

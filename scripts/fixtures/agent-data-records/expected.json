@@ -1,0 +1,1562 @@
+{
+  "api-export.json": [
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.external_provider_daily",
+        "schema_version": 1
+      },
+      "capture_status": "complete",
+      "detail_level": "lossless",
+      "end_time": null,
+      "locator": {
+        "pointer": "/external_records/0/payloads/1",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.external_provider_daily#provider:fixtureprovider/payload:payload"],
+      "owner_date": "2026-03-16",
+      "record_id": "0db4befb17ac86930599db3f09334a2eccaf2a2cb7b481ba78b7ce72e7010fb2",
+      "source_id": "provider:fixtureprovider",
+      "start_time": null,
+      "value": {
+        "x": 1
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/0/activity/a~1b~0c",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/0/activity/a~1b~0c"],
+      "owner_date": "2026-03-16",
+      "record_id": "13ca48f329d225a7c34b8f867d92c639cb2e27c9e839994b68ddbcae3c1db626",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 1
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": "2026-03-15T06:00:00.000001Z",
+      "locator": {
+        "pointer": "/records/1/sleep/stages/2",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/1/sleep/stages"],
+      "owner_date": "2026-03-17",
+      "record_id": "1be85d7cc6e77f6610b592b24116fb2703461d0216dd2d83b67b5c2af41d0608",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": {
+        "endTime": "2026-03-15T06:00:00.000001Z",
+        "startTime": "not a time"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/1/activity/nested/y",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/1/activity/nested/y"],
+      "owner_date": "2026-03-17",
+      "record_id": "1cd842d1268fb495c9d779ee56f5fa1d86f3fa2afd635a29f48bb68c6533208a",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": true
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": "2026-03-15T06:00:00.000001Z",
+      "locator": {
+        "pointer": "/records/0/sleep/stages/2",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/0/sleep/stages"],
+      "owner_date": "2026-03-16",
+      "record_id": "1ce1721348d9e2640ca6686afc4805fecbf5004487531711856a14b870d702c8",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": {
+        "endTime": "2026-03-15T06:00:00.000001Z",
+        "startTime": "not a time"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/1/activity/steps",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/1/activity/steps"],
+      "owner_date": "2026-03-17",
+      "record_id": "2bbaa9230de9b048f693f13a60ec8ce50879dd230492687ecd08ba8b19e4df4d",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 3000
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/0/sleep/stages/1",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/0/sleep/stages"],
+      "owner_date": "2026-03-16",
+      "record_id": "34c8a44e62d1c2175d781e2a8a72dcc73bbe63297c5665e8cbf68a6a4508cc02",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-15T02:00:00.120Z",
+      "value": {
+        "stage": "rem",
+        "start_time": {
+          "epochSecond": 1773540000,
+          "nano": 120000000
+        }
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/1/activity/café",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/1/activity/café"],
+      "owner_date": "2026-03-17",
+      "record_id": "4144b5772cfe9488c0f89ac8e63ddcc2ba901ee8c557e82fd64e376b64d9458f",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 2
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/1/activity/a~1b~0c",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/1/activity/a~1b~0c"],
+      "owner_date": "2026-03-17",
+      "record_id": "514e6ce90edf22651e5fe9cd52c28daff1919aeab3d997a4dd18cf85814fccf5",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 1
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/0/activity/café",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/0/activity/café"],
+      "owner_date": "2026-03-16",
+      "record_id": "59ad1d9c937796954c27c45b489abe2cb9987f568a4a1746beb64f93f037b13f",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 2
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/0/activity/😀",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/0/activity/😀"],
+      "owner_date": "2026-03-16",
+      "record_id": "71bfe078eee40a6572daa42f62a6e92f61a0c156f253daeb793225c7849e4135",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 3
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/1/activity/nested/z",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/1/activity/nested/z"],
+      "owner_date": "2026-03-17",
+      "record_id": "79d34fca82d2fd661d4d451c5305d9d1f191a55f222717587eb8c91e970a8675",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": "text"
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/0/activity/steps",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/0/activity/steps"],
+      "owner_date": "2026-03-16",
+      "record_id": "8e36e6552ad055d90b12a2e15c3322832bc0a4f0e5511a100fd5fc166f46f9e3",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 2000
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/1/sleep/stages/1",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/1/sleep/stages"],
+      "owner_date": "2026-03-17",
+      "record_id": "8e3ce47b2d430a9117aad33f0683a6db9ec4520fb8a78f04460da94f10d7aaf1",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-15T02:00:00.120Z",
+      "value": {
+        "stage": "rem",
+        "start_time": {
+          "epochSecond": 1773540000,
+          "nano": 120000000
+        }
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/1/heart/samples/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/1/heart/samples"],
+      "owner_date": "2026-03-17",
+      "record_id": "93752f233e645cfc915e911b5aa2a33d7586d6907984b2314ed9f061d1d8d123",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-15T09:00:00.123456789Z",
+      "value": {
+        "timestamp": "2026-03-15t09:00:00.123456789z",
+        "v": 60
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/0/activity/nested/z",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/0/activity/nested/z"],
+      "owner_date": "2026-03-16",
+      "record_id": "a3edbda91e8b112da5ee799698be770543326ccd9df2017d69615ed1f5c27d81",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": "text"
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/1/heart/avg",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/1/heart/avg"],
+      "owner_date": "2026-03-17",
+      "record_id": "a7b3af3e2686509bb68846e9a27898d5037755628efe60075bb42d0312cd5d55",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 61.5
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/1/activity/😀",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/1/activity/😀"],
+      "owner_date": "2026-03-17",
+      "record_id": "a9e958985276690063c5ee64232735250fcb158708399d09f0be44fcbcbfe3c3",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 3
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": "2026-03-15T00:30:00.500Z",
+      "locator": {
+        "pointer": "/records/0/sleep/stages/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/0/sleep/stages"],
+      "owner_date": "2026-03-16",
+      "record_id": "be94e4c22414171ab3ed0c5afa094bf87c290ea1322eac9803b854665f922ace",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-14T23:00:00Z",
+      "value": {
+        "endDate": "2026-03-15T02:30:00.5+02:00",
+        "stage": "deep",
+        "startDate": "2026-03-15T01:00:00+02:00"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/0/heart/samples/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/0/heart/samples"],
+      "owner_date": "2026-03-16",
+      "record_id": "bf6f29b0d36e30322ce99fe1c6a966a7e344a3b72e92e31940439d5cb58a1abc",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-15T09:00:00.123456789Z",
+      "value": {
+        "timestamp": "2026-03-15t09:00:00.123456789z",
+        "v": 60
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/0/activity/nested/y",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/0/activity/nested/y"],
+      "owner_date": "2026-03-16",
+      "record_id": "c6bc6022750058b2d95732f7433f6f7e858306f7ecc0d70c854b2181bd93326e",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": true
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.external_provider_daily",
+        "schema_version": 1
+      },
+      "capture_status": "complete",
+      "detail_level": "lossless",
+      "end_time": null,
+      "locator": {
+        "pointer": "/external_records/0/payloads/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.external_provider_daily#provider:fixtureprovider/payload:recovery"],
+      "owner_date": "2026-03-16",
+      "record_id": "e4dbcf2d6b0826c6aed03213ed917c29a623e2c591ca7f23c729202dfb2bbb62",
+      "source_id": "provider:fixtureprovider",
+      "start_time": "2026-03-16T07:00:00Z",
+      "value": {
+        "fetched_at": "2026-03-16T07:00:00Z",
+        "name": "recovery",
+        "score": 50
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": "2026-03-15T00:30:00.500Z",
+      "locator": {
+        "pointer": "/records/1/sleep/stages/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/1/sleep/stages"],
+      "owner_date": "2026-03-17",
+      "record_id": "f598ae2fcd36bfff4732f1307d4abf9e7a3902a7c99da32045e80a60893662c0",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-14T23:00:00Z",
+      "value": {
+        "endDate": "2026-03-15T02:30:00.5+02:00",
+        "stage": "deep",
+        "startDate": "2026-03-15T01:00:00+02:00"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "b478e1640db63569920e4e48b40029befc47526f9e5a66c2992fde7774991757",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/0/heart/avg",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/records/0/heart/avg"],
+      "owner_date": "2026-03-16",
+      "record_id": "f5a43fccf4fe955a28f4a0c23483277dfe08fc16364a7d7d97750e25d0a8fa2c",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 61.5
+    }
+  ],
+  "daily-array.json": [
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "partial",
+      "detail_level": "common",
+      "end_time": "2026-03-15T00:30:00.500Z",
+      "locator": {
+        "pointer": "/1/sleep/stages/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/1/sleep/stages"],
+      "owner_date": "2026-03-19",
+      "record_id": "09969858b58ec301c715906a846250b023c3ad22cb358d6b3ea4796e9a1850bb",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-14T23:00:00Z",
+      "value": {
+        "endDate": "2026-03-15T02:30:00.5+02:00",
+        "stage": "deep",
+        "startDate": "2026-03-15T01:00:00+02:00"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/0/activity/steps",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/0/activity/steps"],
+      "owner_date": "2026-03-18",
+      "record_id": "1639185f17144291ca931fe51372af133b2c7ce133e8d91bc07be3c0605ccb66",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 4000
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "partial",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/1/activity/😀",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/1/activity/😀"],
+      "owner_date": "2026-03-19",
+      "record_id": "2d9b23988f5e6522d36462d4ab552211928bc91bc1c198bbd2d71cfa09df1a65",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 3
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "partial",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/1/activity/café",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/1/activity/café"],
+      "owner_date": "2026-03-19",
+      "record_id": "30b5c8285dea2b0f6ec24dbcb18776c3d6b68c477be122ad0b70fd718270c434",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 2
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "partial",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/1/heart/avg",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/1/heart/avg"],
+      "owner_date": "2026-03-19",
+      "record_id": "381b6e1aab890af1d6edea13549452ab166b746323f47095eac283fc61faac02",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 61.5
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/0/activity/café",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/0/activity/café"],
+      "owner_date": "2026-03-18",
+      "record_id": "3e2467ef4b365619a72d581fcb91cf3406c78f8d6f295a4448c4d7ac28f0e88f",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 2
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/0/heart/avg",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/0/heart/avg"],
+      "owner_date": "2026-03-18",
+      "record_id": "3e46a073dcc207d12b3fd1ff24a3b36b9af592c8ee639ec7bb81cc82618572c6",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 61.5
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "partial",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/1/sleep/stages/1",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/1/sleep/stages"],
+      "owner_date": "2026-03-19",
+      "record_id": "441a04cfc5069caabd1b91bfdd0c09e9e32094bbadbeda28b69d89fcb8b40c99",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-15T02:00:00.120Z",
+      "value": {
+        "stage": "rem",
+        "start_time": {
+          "epochSecond": 1773540000,
+          "nano": 120000000
+        }
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/0/activity/nested/y",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/0/activity/nested/y"],
+      "owner_date": "2026-03-18",
+      "record_id": "452e87787424bcb8a4dcae8e50ec1ba5418dd0dc589963e6a5fa26a2aeaefaf3",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": true
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "partial",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/1/activity/steps",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/1/activity/steps"],
+      "owner_date": "2026-03-19",
+      "record_id": "489f81b25664d4f8703a5a1396b11c988be4a64f6ee0879122abb23f6ab9b78c",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 5000
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/0/activity/😀",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/0/activity/😀"],
+      "owner_date": "2026-03-18",
+      "record_id": "6a764705f60ad6bd8d78c26c55d84e35a92c0b0316e78f0f778539d0d23e231d",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 3
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": "2026-03-15T06:00:00.000001Z",
+      "locator": {
+        "pointer": "/0/sleep/stages/2",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/0/sleep/stages"],
+      "owner_date": "2026-03-18",
+      "record_id": "72fe9811449f6abd679e32edd6529cb33ae34f812d0531765cb2ed63c9b4be8a",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": {
+        "endTime": "2026-03-15T06:00:00.000001Z",
+        "startTime": "not a time"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/0/activity/a~1b~0c",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/0/activity/a~1b~0c"],
+      "owner_date": "2026-03-18",
+      "record_id": "76209d2a5c609d208ff36e96651cf4d7d777c0dfba312f9b6c79e2e75ceac926",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 1
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/0/sleep/stages/1",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/0/sleep/stages"],
+      "owner_date": "2026-03-18",
+      "record_id": "8977827fccbcdfa47aab31b9fcbb3ed16a874a9a8c626f6b47d4936dd4aa2714",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-15T02:00:00.120Z",
+      "value": {
+        "stage": "rem",
+        "start_time": {
+          "epochSecond": 1773540000,
+          "nano": 120000000
+        }
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "partial",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/1/heart/samples/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/1/heart/samples"],
+      "owner_date": "2026-03-19",
+      "record_id": "992fa9822ff166f8b7a7fe44757944ec5ae45c44abaf04e54740408ab8c30555",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-15T09:00:00.123456789Z",
+      "value": {
+        "timestamp": "2026-03-15t09:00:00.123456789z",
+        "v": 60
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "partial",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/1/activity/a~1b~0c",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/1/activity/a~1b~0c"],
+      "owner_date": "2026-03-19",
+      "record_id": "9df1ec30068514ca12355294b1a5a12affa8069b27f803b4fc8d52a3763538df",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 1
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "partial",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/1/activity/nested/z",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/1/activity/nested/z"],
+      "owner_date": "2026-03-19",
+      "record_id": "a6a0ddf7557d9779dd2268598e07e2f8c3a22811013400f602543f368712f6c7",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": "text"
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/0/activity/nested/z",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/0/activity/nested/z"],
+      "owner_date": "2026-03-18",
+      "record_id": "b92d99e7caf2c2274b60eabd12c7a5a46641792355c5742a43e7f4950ef17cb0",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": "text"
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "partial",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/1/activity/nested/y",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/1/activity/nested/y"],
+      "owner_date": "2026-03-19",
+      "record_id": "d61ddea810247738e7c3a3165ecd1d140970d0b72fbd601420b81d259f4562a3",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": true
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "partial",
+      "detail_level": "common",
+      "end_time": "2026-03-15T06:00:00.000001Z",
+      "locator": {
+        "pointer": "/1/sleep/stages/2",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/1/sleep/stages"],
+      "owner_date": "2026-03-19",
+      "record_id": "deded86fb18540f71912292fc3e49436b7ce1bdfa949291d41aa2ff0a7b64b00",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": {
+        "endTime": "2026-03-15T06:00:00.000001Z",
+        "startTime": "not a time"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/0/heart/samples/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/0/heart/samples"],
+      "owner_date": "2026-03-18",
+      "record_id": "f12432f7dd1b90e757a78be3608feefb5e82e938de3fd78dfdfcb7a9f0dc837d",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-15T09:00:00.123456789Z",
+      "value": {
+        "timestamp": "2026-03-15t09:00:00.123456789z",
+        "v": 60
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "8df234cd7d2e1ec1757ff7e6b26596d28f7cb0bb959b4c92ec11b351a4301f3b",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": "2026-03-15T00:30:00.500Z",
+      "locator": {
+        "pointer": "/0/sleep/stages/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/0/sleep/stages"],
+      "owner_date": "2026-03-18",
+      "record_id": "f2112e57a7e97121dd2506be1fccaf76b623da022b0417b75ff178659a5a4834",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-14T23:00:00Z",
+      "value": {
+        "endDate": "2026-03-15T02:30:00.5+02:00",
+        "stage": "deep",
+        "startDate": "2026-03-15T01:00:00+02:00"
+      }
+    }
+  ],
+  "daily.json": [
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.healthkit_records",
+        "schema_version": 2
+      },
+      "capture_status": "partial",
+      "detail_level": "lossless",
+      "end_time": null,
+      "locator": {
+        "pointer": "/healthkit_record_archive/records/1",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.healthkit_records#kind:record"],
+      "owner_date": "2026-03-15",
+      "record_id": "1099b9271855c38d3d6bf0c6abd5d91a67e194fea7f6c3253962d29af5b7d291",
+      "source_id": "healthmd.healthkit_records",
+      "start_time": "2026-03-15T19:00:00Z",
+      "value": {
+        "kind": "unattributed",
+        "scheduledDate": "2026-03-15T12:00:00-07:00"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.healthkit_records",
+        "schema_version": 2
+      },
+      "capture_status": "partial",
+      "detail_level": "lossless",
+      "end_time": null,
+      "locator": {
+        "pointer": "/healthkit_record_archive/external_records/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.healthkit_records#kind:external_record"],
+      "owner_date": "2026-03-15",
+      "record_id": "2e2f764152f908a79127e41ab0c3ab440a8d14cd198ddfdbf6868d50e9343f59",
+      "source_id": "healthmd.healthkit_records",
+      "start_time": null,
+      "value": {
+        "provider": "synthetic"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": "2026-03-15T06:00:00.000001Z",
+      "locator": {
+        "pointer": "/sleep/stages/2",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/sleep/stages"],
+      "owner_date": "2026-03-15",
+      "record_id": "2f1fb5a122ed28424b1d24e53c54b5868397a35aefeafeacd683552dcdb742f9",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": {
+        "endTime": "2026-03-15T06:00:00.000001Z",
+        "startTime": "not a time"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/activity/a~1b~0c",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/activity/a~1b~0c"],
+      "owner_date": "2026-03-15",
+      "record_id": "437b15547b9bfaa010e236f0baa688760050d7b489c7b51a2f7de05a8bb5f76b",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 1
+    },
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/heart/avg",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/heart/avg"],
+      "owner_date": "2026-03-15",
+      "record_id": "524f0025da27a53256a3395453072351ed91ec942398833bb32a58f4e4643d07",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 61.5
+    },
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": "2026-03-15T00:30:00.500Z",
+      "locator": {
+        "pointer": "/sleep/stages/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/sleep/stages"],
+      "owner_date": "2026-03-15",
+      "record_id": "5809f30532c6d0c2209dc832c216afecbb6c5d25e0ffc4e2bee3df583412b582",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-14T23:00:00Z",
+      "value": {
+        "endDate": "2026-03-15T02:30:00.5+02:00",
+        "stage": "deep",
+        "startDate": "2026-03-15T01:00:00+02:00"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/activity/steps",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/activity/steps"],
+      "owner_date": "2026-03-15",
+      "record_id": "71ec6bcc6ac20f6d36b16f66436a0fb86f273a5f2693e4bf1b83691ffa9c895b",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 1234
+    },
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.healthkit_records",
+        "schema_version": 2
+      },
+      "capture_status": "partial",
+      "detail_level": "lossless",
+      "end_time": null,
+      "locator": {
+        "pointer": "/healthkit_record_archive/medication_inventory/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.healthkit_records#kind:medications"],
+      "owner_date": "2026-03-15",
+      "record_id": "7be47fd66da890b61e1fa3a01c7b33a4238a63ec880e3d8c41f34a0ba107c4df",
+      "source_id": "healthmd.healthkit_records",
+      "start_time": null,
+      "value": {
+        "name": "Fixture tablet"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.healthkit_records",
+        "schema_version": 2
+      },
+      "capture_status": "partial",
+      "detail_level": "lossless",
+      "end_time": "2026-03-15T09:01:00Z",
+      "locator": {
+        "pointer": "/healthkit_record_archive/records/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": [
+        "healthmd.healthkit_records#metric:a_metric",
+        "healthmd.healthkit_records#metric:b_metric",
+        "healthmd.healthkit_records#metric:heart_rate_avg"
+      ],
+      "owner_date": "2026-03-15",
+      "record_id": "7cafe166f9ef2acaae3e01a031b2ec431b8fd862f5f194a92c9ced6a0585d0fa",
+      "source_id": "healthmd.healthkit_records",
+      "start_time": "2026-03-15T09:00:00Z",
+      "value": {
+        "endDate": "2026-03-15T09:01:00Z",
+        "metric_attribution": {
+          "dependency_metric_ids": ["b_metric"],
+          "direct_metric_ids": ["heart_rate_avg", "heart_rate_avg"]
+        },
+        "selected_metric_ids": ["a_metric"],
+        "startDate": "2026-03-15T09:00:00Z",
+        "value": 60
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/activity/café",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/activity/café"],
+      "owner_date": "2026-03-15",
+      "record_id": "ca2dd0d53fa29231ab925f150f06032831a18e1f5c3c800091ea4fcfa8f66855",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 2
+    },
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/activity/😀",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/activity/😀"],
+      "owner_date": "2026-03-15",
+      "record_id": "d5b851ba385ae9e3db4a9cfd5361b3a67cae0d1954c12dcee119793cddbd6031",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 3
+    },
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/heart/samples/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/heart/samples"],
+      "owner_date": "2026-03-15",
+      "record_id": "da31fc2fc75504c8766a5a06bd85de7776e41fb1e6eba935d12e63f1e36d53e6",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-15T09:00:00.123456789Z",
+      "value": {
+        "timestamp": "2026-03-15t09:00:00.123456789z",
+        "v": 60
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/sleep/stages/1",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/sleep/stages"],
+      "owner_date": "2026-03-15",
+      "record_id": "db816805c61085ad1fa97e193984214134317b7466cfbb852e2cd082824fbaef",
+      "source_id": "healthmd.health_data",
+      "start_time": "2026-03-15T02:00:00.120Z",
+      "value": {
+        "stage": "rem",
+        "start_time": {
+          "epochSecond": 1773540000,
+          "nano": 120000000
+        }
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/activity/nested/z",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/activity/nested/z"],
+      "owner_date": "2026-03-15",
+      "record_id": "f805b9fb711431315c778ca1a7c85a3e1ba7b445adf1f8de84853d4745767eea",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": "text"
+    },
+    {
+      "artifact": {
+        "artifact_id": "6005ab2d756aec75c4553b8849db2a31d9113f299165b4ed4e02826114ab42ed",
+        "schema": "healthmd.health_data",
+        "schema_version": 8
+      },
+      "capture_status": "complete",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/activity/nested/y",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/activity/nested/y"],
+      "owner_date": "2026-03-15",
+      "record_id": "fefd8cf03387b7bfbf8de185c9689468b740da21c4c1245b14a26f1e7ee93b6e",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": true
+    }
+  ],
+  "legacy-daily.json": [
+    {
+      "artifact": {
+        "artifact_id": "b070fb7c54e5bd8e992153bbd6452413ca8b0dace9c051da0a7a0e20c0d5f723",
+        "schema": "healthmd.health_data",
+        "schema_version": 3
+      },
+      "capture_status": "legacy_unavailable",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/distance/value",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/distance/value"],
+      "owner_date": "2026-03-04",
+      "record_id": "8aab785deef4740fcfaf30af8f680e782f9edfcb29b947f8420efc999be5cd29",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 1.5
+    },
+    {
+      "artifact": {
+        "artifact_id": "b070fb7c54e5bd8e992153bbd6452413ca8b0dace9c051da0a7a0e20c0d5f723",
+        "schema": "healthmd.health_data",
+        "schema_version": 3
+      },
+      "capture_status": "legacy_unavailable",
+      "detail_level": "common",
+      "end_time": null,
+      "locator": {
+        "pointer": "/steps",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.health_data#/steps"],
+      "owner_date": "2026-03-04",
+      "record_id": "e0ae23ad2827f69ce57c7aa6681c0c033466853dd07016cf9a822ee147d7c514",
+      "source_id": "healthmd.health_data",
+      "start_time": null,
+      "value": 10
+    }
+  ],
+  "not-indexable.json": [],
+  "raw-changes.json": [
+    {
+      "artifact": {
+        "artifact_id": "d73870582eea732253df928c26a1b83714928436b3d88ccd7beba9d02fdb9cbd",
+        "schema": "healthmd.raw-changes",
+        "schema_version": 1
+      },
+      "capture_status": "complete",
+      "detail_level": "lossless",
+      "end_time": null,
+      "locator": {
+        "pointer": "/events/1",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.raw-changes#wire:weight"],
+      "owner_date": "2026-03-16",
+      "record_id": "5f9c7fb8ddd752d9530aeca381353f51db64de3ee7700dd0d294c757932e3595",
+      "source_id": "healthmd.raw-changes",
+      "start_time": "2026-03-16T00:00:00Z",
+      "value": {
+        "observedAt": "2026-03-16T00:00:00Z",
+        "op": "delete",
+        "wireType": "weight"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "d73870582eea732253df928c26a1b83714928436b3d88ccd7beba9d02fdb9cbd",
+        "schema": "healthmd.raw-changes",
+        "schema_version": 1
+      },
+      "capture_status": "complete",
+      "detail_level": "lossless",
+      "end_time": null,
+      "locator": {
+        "pointer": "/events/2",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.raw-changes#wire:unknown_deletion"],
+      "owner_date": "2026-03-15",
+      "record_id": "85736a1cf96e2aff4e406b5e80b1226f932859c09d9da0eed80afb3391447b71",
+      "source_id": "healthmd.raw-changes",
+      "start_time": "2026-03-15T18:40:00Z",
+      "value": {
+        "observedAt": {
+          "epochSecond": 1773600000
+        },
+        "op": "delete"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "d73870582eea732253df928c26a1b83714928436b3d88ccd7beba9d02fdb9cbd",
+        "schema": "healthmd.raw-changes",
+        "schema_version": 1
+      },
+      "capture_status": "complete",
+      "detail_level": "lossless",
+      "end_time": null,
+      "locator": {
+        "pointer": "/events/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.raw-changes#wire:steps"],
+      "owner_date": "2026-03-15",
+      "record_id": "da92455e2787865b767df91a50bfd2c46b466096ed4ff2e8ea9d6634b7c9510d",
+      "source_id": "healthmd.raw-changes",
+      "start_time": "2026-03-15T08:00:00Z",
+      "value": {
+        "op": "upsert",
+        "record": {
+          "count": 5,
+          "startTime": "2026-03-15T08:00:00Z",
+          "wireType": "steps"
+        }
+      }
+    }
+  ],
+  "raw-snapshot.json": [
+    {
+      "artifact": {
+        "artifact_id": "a3d9bee4248b5687d03d349bd334c561b2307b87e26e5cb9fdc4bd92f0ab180b",
+        "schema": "healthmd.raw-snapshot",
+        "schema_version": 1
+      },
+      "capture_status": "complete",
+      "detail_level": "lossless",
+      "end_time": null,
+      "locator": {
+        "pointer": "/records/1",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.raw-snapshot#wire:heart_rate"],
+      "owner_date": "2026-03-15",
+      "record_id": "0565749cce0d80cbeef343133e28c17ad89cebe4600e9ffe862a994b86d5e866",
+      "source_id": "healthmd.raw-snapshot",
+      "start_time": "2026-03-15T04:30:00Z",
+      "value": {
+        "bpm": 70,
+        "startTimeISO": "2026-03-14T23:30:00-05:00",
+        "wireType": "heart_rate"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "a3d9bee4248b5687d03d349bd334c561b2307b87e26e5cb9fdc4bd92f0ab180b",
+        "schema": "healthmd.raw-snapshot",
+        "schema_version": 1
+      },
+      "capture_status": "complete",
+      "detail_level": "lossless",
+      "end_time": "2026-03-15T01:00:00Z",
+      "locator": {
+        "pointer": "/records/0",
+        "type": "json_pointer"
+      },
+      "metric_ids": ["healthmd.raw-snapshot#wire:steps"],
+      "owner_date": "2026-03-15",
+      "record_id": "2aa41bb5815f5e584d570298de6358caff5ca0cb2cca90d57b6f89daa1044c06",
+      "source_id": "healthmd.raw-snapshot",
+      "start_time": "2026-03-15T02:00:00Z",
+      "value": {
+        "count": 12,
+        "endTime": "2026-03-15T01:00:00Z",
+        "startTime": {
+          "epochSecondExact": "1773540000",
+          "nano": 0
+        },
+        "wireType": "steps"
+      }
+    }
+  ],
+  "raw-snapshot.ndjson": [
+    {
+      "artifact": {
+        "artifact_id": "4aa43b60a0b874b4fe9d68b8fa109a3da9653ac79fa048a1a65cbacc21031593",
+        "schema": "healthmd.raw-snapshot",
+        "schema_version": 1
+      },
+      "capture_status": "complete",
+      "detail_level": "lossless",
+      "end_time": null,
+      "locator": {
+        "line": 4,
+        "type": "ndjson_line"
+      },
+      "metric_ids": ["healthmd.raw-snapshot#wire:sleep_session"],
+      "owner_date": "2026-03-15",
+      "record_id": "4f6597ff47b684800a10a4a199c1f1d405d4c29e5389ddb0ca54ed1886836c96",
+      "source_id": "healthmd.raw-snapshot",
+      "start_time": "2026-03-15T04:46:40.000000005Z",
+      "value": {
+        "startTime": {
+          "epochSecond": 1773550000,
+          "nano": 5
+        },
+        "wireType": "sleep_session"
+      }
+    },
+    {
+      "artifact": {
+        "artifact_id": "4aa43b60a0b874b4fe9d68b8fa109a3da9653ac79fa048a1a65cbacc21031593",
+        "schema": "healthmd.raw-snapshot",
+        "schema_version": 1
+      },
+      "capture_status": "complete",
+      "detail_level": "lossless",
+      "end_time": "2026-03-15T10:05:00Z",
+      "locator": {
+        "line": 2,
+        "type": "ndjson_line"
+      },
+      "metric_ids": ["healthmd.raw-snapshot#wire:steps"],
+      "owner_date": "2026-03-15",
+      "record_id": "9b1a5958757cc5134c3fa98475f3ad399698aa6a0080a7f465942dbc23a06ed5",
+      "source_id": "healthmd.raw-snapshot",
+      "start_time": "2026-03-15T10:00:00Z",
+      "value": {
+        "count": 7,
+        "endTime": "2026-03-15T10:05:00Z",
+        "startTime": "2026-03-15T10:00:00Z",
+        "wireType": "steps"
+      }
+    }
+  ]
+}

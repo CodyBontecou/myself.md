@@ -1,0 +1,5 @@
+{"kind":"header","header":{"schema":"healthmd.raw-snapshot","version":1,"snapshotId":"n1"}}
+{"kind":"record","record":{"wireType":"steps","startTime":"2026-03-15T10:00:00Z","endTime":"2026-03-15T10:05:00Z","count":7}}
+{"kind":"issue","issue":{"code":"synthetic"}}
+{"kind":"record","record":{"wireType":"sleep_session","startTime":{"epochSecond":1773550000,"nano":5}}}
+{"kind":"manifest","manifest":{"schema":"healthmd.raw-snapshot.manifest","version":1,"status":"COMPLETE","snapshotId":"n1","recordCount":2}}

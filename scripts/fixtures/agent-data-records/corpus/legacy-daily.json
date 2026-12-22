@@ -1,0 +1,9 @@
+{
+  "type": "health-data",
+  "date": "2026-3-4",
+  "schemaVersion": 3,
+  "steps": 10,
+  "distance": {
+    "value": 1.5
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "header": {
+    "schema": "healthmd.raw-changes",
+    "version": 1,
+    "archiveId": "a1",
+    "chainId": "c1",
+    "sequence": 3
+  },
+  "manifest": {
+    "schema": "healthmd.raw-changes.manifest",
+    "version": 1,
+    "status": "COMPLETE",
+    "archiveId": "a1",
+    "chainId": "c1",
+    "sequence": 3,
+    "eventCount": 3
+  },
+  "events": [
+    {
+      "op": "upsert",
+      "record": {
+        "wireType": "steps",
+        "startTime": "2026-03-15T08:00:00Z",
+        "count": 5
+      }
+    },
+    {
+      "op": "delete",
+      "wireType": "weight",
+      "observedAt": "2026-03-16T00:00:00Z"
+    },
+    {
+      "op": "delete",
+      "observedAt": {
+        "epochSecond": 1773600000
+      }
+    }
+  ]
+}

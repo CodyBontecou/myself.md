@@ -1,0 +1,118 @@
+[
+  {
+    "schema": "healthmd.health_data",
+    "schema_version": 8,
+    "date": "2026-03-18",
+    "raw_capture_status": "complete",
+    "units": {
+      "distance": "km"
+    },
+    "metadata": {
+      "note": "synthetic"
+    },
+    "time_context": {
+      "tz": "Etc/UTC"
+    },
+    "activity": {
+      "steps": 4000,
+      "a/b~c": 1,
+      "café": 2,
+      "😀": 3,
+      "nested": {
+        "x": null,
+        "y": true,
+        "z": "text"
+      }
+    },
+    "sleep": {
+      "stages": [
+        {
+          "startDate": "2026-03-15T01:00:00+02:00",
+          "endDate": "2026-03-15T02:30:00.5+02:00",
+          "stage": "deep"
+        },
+        {
+          "start_time": {
+            "epochSecond": 1773540000,
+            "nano": 120000000
+          },
+          "stage": "rem"
+        },
+        {
+          "startTime": "not a time",
+          "endTime": "2026-03-15T06:00:00.000001Z"
+        }
+      ]
+    },
+    "heart": {
+      "samples": [
+        {
+          "timestamp": "2026-03-15t09:00:00.123456789z",
+          "v": 60
+        }
+      ],
+      "avg": 61.5,
+      "empty": [],
+      "none": null
+    },
+    "workouts": []
+  },
+  {
+    "schema": "healthmd.health_data",
+    "schema_version": 8,
+    "date": "2026-03-19",
+    "raw_capture_status": "partial",
+    "units": {
+      "distance": "km"
+    },
+    "metadata": {
+      "note": "synthetic"
+    },
+    "time_context": {
+      "tz": "Etc/UTC"
+    },
+    "activity": {
+      "steps": 5000,
+      "a/b~c": 1,
+      "café": 2,
+      "😀": 3,
+      "nested": {
+        "x": null,
+        "y": true,
+        "z": "text"
+      }
+    },
+    "sleep": {
+      "stages": [
+        {
+          "startDate": "2026-03-15T01:00:00+02:00",
+          "endDate": "2026-03-15T02:30:00.5+02:00",
+          "stage": "deep"
+        },
+        {
+          "start_time": {
+            "epochSecond": 1773540000,
+            "nano": 120000000
+          },
+          "stage": "rem"
+        },
+        {
+          "startTime": "not a time",
+          "endTime": "2026-03-15T06:00:00.000001Z"
+        }
+      ]
+    },
+    "heart": {
+      "samples": [
+        {
+          "timestamp": "2026-03-15t09:00:00.123456789z",
+          "v": 60
+        }
+      ],
+      "avg": 61.5,
+      "empty": [],
+      "none": null
+    },
+    "workouts": []
+  }
+]
