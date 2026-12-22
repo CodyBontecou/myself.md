@@ -36,25 +36,43 @@ const measured = {
 /** One app's daily uploads: records and bytes per upload, uploads per day. */
 /** @typedef {{label:string, records:number, bytes:number, perDay:number}} Stream */
 
-/** @type {Record<string, Stream[]>} */
+/** Sizes measured by the app sessions on 22 December 2026 with their real artifact builders and
+ * synthetic days; Health.md by detail level (Summary is the default).
+ * @type {Record<string, Stream[]>} */
 const profiles = {
   light: [
-    { label: 'Health.md phone only', records: 600, bytes: 76_000, perDay: 1 },
+    { label: 'Health.md Summary, phone only', records: 13, bytes: 1_312, perDay: 1 },
     { label: 'Whereday visits (quiet, partial+complete)', records: 12, bytes: 1_927, perDay: 2 },
     { label: 'screentime.md phone (light)', records: 140, bytes: 53_000, perDay: 1 },
   ],
   typical: [
-    { label: 'Health.md phone + Watch', records: 4000, bytes: 507_000, perDay: 1 },
+    {
+      label: 'Health.md Detailed time-series, phone + Watch',
+      records: 666,
+      bytes: 63_609,
+      perDay: 1,
+    },
     { label: 'Whereday visits (busy, partial+complete)', records: 34, bytes: 6_582, perDay: 2 },
     { label: 'Whereday points 500/day (partial+complete)', records: 500, bytes: 96_177, perDay: 2 },
     { label: 'screentime.md phone + Mac', records: 500, bytes: 190_000, perDay: 1 },
   ],
   heavy: [
+    { label: 'Health.md Lossless, phone + Watch', records: 5_781, bytes: 11_276_076, perDay: 1 },
+    { label: 'Whereday visits (busy, partial+complete)', records: 34, bytes: 6_582, perDay: 2 },
     {
-      label: 'Health.md heavy (workouts, high-rate HR), twice a day',
-      records: 12000,
-      bytes: 1_520_000,
+      label: 'Whereday points 1,500/day (partial+complete)',
+      records: 1500,
+      bytes: 288_050,
       perDay: 2,
+    },
+    { label: 'screentime.md phone + Mac', records: 500, bytes: 190_000, perDay: 1 },
+  ],
+  extreme: [
+    {
+      label: 'Health.md Lossless with a daily workout and route',
+      records: 10_824,
+      bytes: 28_309_918,
+      perDay: 1,
     },
     { label: 'Whereday visits (busy, partial+complete)', records: 34, bytes: 6_582, perDay: 2 },
     {
@@ -139,6 +157,8 @@ for (const [name, streams] of Object.entries(profiles)) {
       month_12_total: dollars(afterYear),
       month_36_total: dollars(m.computeTotal + 36 * m.storagePerMonthOfHistory),
       backfill_one_year_once: dollars(month(streams, 365).computeTotal),
+      quota_10gb_reached_after_months: Math.round((10 / (m.r2Gb || 1e-9)) * 10) / 10,
+      index_10gb_reached_after_months: Math.round((10 / (m.sqliteGb || 1e-9)) * 10) / 10,
     }),
   );
 }
