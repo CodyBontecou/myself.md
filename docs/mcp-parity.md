@@ -8,9 +8,9 @@ Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:clo
 
 ## myself.md Cloud web app: a ward's sharing — 22 December 2026 (cloud branch)
 
-| Web capability                                                          | MCP / handoff                            | Notes                                                                                                                                      |
-| ----------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| A guardian views and manages a ward's sharing (`/cloud/sharing?owner=`) | Handoff: `/cloud/sharing?owner=<handle>` | Share changes are human-only by contract, and the store lets an agent read only its own person's sharing, so there is no read tool either. |
+| Web capability                                                          | MCP / handoff                                                                                           | Notes                                                                                                                                               |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A guardian views and manages a ward's sharing (`/cloud/sharing?owner=`) | Read: `myselfmd_get_sharing {owner}` (sharing #46); changes hand off to `/cloud/sharing?owner=<handle>` | The read is for the ward's guardian's assistant only, while the ward is under the age of digital consent. Share changes are human-only by contract. |
 
 Same routes as the guardian's own sharing, with `?owner=`. Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
 
