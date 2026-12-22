@@ -228,7 +228,10 @@ none ([child-data-law.md](child-data-law.md)).
 
 **Acting for a child.** `GET/PUT /api/cloud/shares`, its sub-routes and `GET /api/cloud/contacts`
 take `?owner=<handle>`, naming one of the caller's wards. The store's rules decide what the
-guardian may do. Handles stay the caller's own.
+guardian may do. Handles stay the caller's own: in the ward's contacts the guardian appears
+under the same handle as their own member entry in `GET /api/cloud/family` (handles depend
+only on the viewer and the account). The guardian's agents may `GET /api/cloud/shares?owner=`
+(read only) while the ward is under the age of digital consent; no other agent may.
 
 Agents: `GET /api/cloud/family` only. Every change is a handoff to `/cloud/family`.
 
@@ -239,15 +242,15 @@ Agents: `GET /api/cloud/family` only. Every change is a handoff to `/cloud/famil
 tool calls the route above as an agent caller, with the token's OAuth client as the access-log
 name. A token for the web client arriving over MCP is still treated as an agent.
 
-| Tool                                                   | Route                           | Notes                                 |
-| ------------------------------------------------------ | ------------------------------- | ------------------------------------- |
-| `myselfmd_shared_with_me`                              | `GET /api/cloud/shared-with-me` | Same body as the page.                |
-| `myselfmd_set_shared_hidden` `{person, hidden}`        | `PUT …/:handle/hidden`          | Viewer-only.                          |
-| `myselfmd_read_shared_data` `{person?, query}`         | `POST /api/cloud/read`          | Agent Data v1; logged for the owner.  |
-| `myselfmd_daily_series` `{metric, start, end, people}` | `GET /api/cloud/series`         | `"me"` for yourself; up to 6.         |
-| `myselfmd_get_sharing`                                 | `GET /api/cloud/shares`         | Adds `manage_url` (`/cloud/sharing`). |
-| `myselfmd_get_family`                                  | `GET /api/cloud/family`         | Adds `manage_url` (`/cloud/family`).  |
-| `myselfmd_access_log` `{person?, limit?, before?}`     | `GET /api/cloud/access-log`     |                                       |
+| Tool                                                   | Route                                  | Notes                                                                                                |
+| ------------------------------------------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `myselfmd_shared_with_me`                              | `GET /api/cloud/shared-with-me`        | Same body as the page.                                                                               |
+| `myselfmd_set_shared_hidden` `{person, hidden}`        | `PUT …/:handle/hidden`                 | Viewer-only.                                                                                         |
+| `myselfmd_read_shared_data` `{person?, query}`         | `POST /api/cloud/read`                 | Agent Data v1; logged for the owner.                                                                 |
+| `myselfmd_daily_series` `{metric, start, end, people}` | `GET /api/cloud/series`                | `"me"` for yourself; up to 6.                                                                        |
+| `myselfmd_get_sharing {owner?}`                        | `GET /api/cloud/shares[?owner=<ward>]` | Adds `manage_url` (`/cloud/sharing[?owner=]`). A ward's sharing for their guardian's assistant only. |
+| `myselfmd_get_family`                                  | `GET /api/cloud/family`                | Adds `manage_url` (`/cloud/family`).                                                                 |
+| `myselfmd_access_log` `{person?, limit?, before?}`     | `GET /api/cloud/access-log`            |                                                                                                      |
 
 There are no tools for creating, changing or stopping shares, for invites, or for family
 changes. These are owner-only by contract: the tools return `manage_url` and the person acts on

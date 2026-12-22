@@ -98,6 +98,7 @@ function store(catalog) {
   };
 }
 const person = (/** @type {string} */ account) => ({ account, principal: 'person' });
+const agent = (/** @type {string} */ account) => ({ account, principal: 'agent' });
 /** @param {Record<string, unknown>} overrides */
 const intent = (overrides) => ({
   audience: { type: 'person', account: 'parent_b' },
@@ -347,6 +348,25 @@ await refused(
   }),
   403,
 );
+// The guardian's assistant reads the child's sharing, as the guardian does on the web; it can't
+// change it. No other adult's assistant, and not the child's own (under the consent age).
+{
+  const listed = await manageShares(child, agent('parent_a'), { owner: 'child_d', type: 'list' });
+  assert.deepEqual(
+    listed,
+    await manageShares(child, person('parent_a'), { owner: 'child_d', type: 'list' }),
+  );
+  await refused(manageShares(child, agent('parent_b'), { owner: 'child_d', type: 'list' }), 403);
+  await refused(manageShares(child, agent('child_d'), { owner: 'child_d', type: 'list' }), 403);
+  await refused(
+    manageShares(child, agent('parent_a'), { owner: 'child_d', type: 'access_log' }),
+    403,
+  );
+  await refused(
+    manageShares(child, agent('parent_a'), { owner: 'child_d', type: 'stop_all' }),
+    403,
+  );
+}
 state = await manageShares(child, person('child_d'), { owner: 'child_d', type: 'stop_all' });
 assert.equal(state.shares.length, 0);
 
@@ -358,6 +378,14 @@ await refused(
 );
 await manageShares(teen, person('teen_c'), { owner: 'teen_c', type: 'save', intent: intent({}) });
 await refused(manageShares(teen, person('parent_a'), { owner: 'teen_c', type: 'list' }), 403);
+await refused(
+  manageShares(
+    teen,
+    { account: 'parent_a', principal: 'agent' },
+    { owner: 'teen_c', type: 'list' },
+  ),
+  403,
+);
 
 // ---------------------------------------------------------------- access log
 

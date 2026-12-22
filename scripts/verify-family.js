@@ -256,6 +256,12 @@ assert.deepEqual(
   { required: true, collection: false, disclosure: true },
   'the child sees it too',
 );
+// In the ward's contacts the guardian has the same handle as in the family (the web relies on it).
+{
+  const alexId = member(state, 'Alex').id;
+  const wardContacts = (await call('alex', 'GET', `/api/cloud/contacts?owner=${kit}`)).body.people;
+  assert.ok(wardContacts.some((/** @type {any} */ p) => p.id === alexId));
+}
 const afterConsent = await call('alex', 'PUT', `/api/cloud/shares?owner=${kit}`, kidShare);
 assert.equal(afterConsent.status, 200, JSON.stringify(afterConsent.body));
 assert.equal(afterConsent.body.shares[0].audience.family.size, 3);

@@ -139,13 +139,25 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
     'myselfmd_get_sharing',
     {
       title: 'See what you share in myself.md Cloud',
-      description: `Read your shares (who, which categories, sensitive categories, dates, detail, bulk download), open invite links and the share categories. Creating, changing or stopping a share, and invites, need you on the web: ${manage}. Not available to the assistant of a child under the age of digital consent.`,
-      inputSchema: z.object({}).strict(),
+      description: `Read your shares (who, which categories, sensitive categories, dates, detail, bulk download), open invite links and the share categories. A guardian's assistant can read a child's sharing too: pass owner, the child's id from myselfmd_get_family. Creating, changing or stopping a share, and invites, need you on the web: ${manage}. Not available to the assistant of a child under the age of digital consent.`,
+      inputSchema: z
+        .object({
+          owner: z
+            .string()
+            .regex(/^[A-Za-z0-9_-]{22}$/)
+            .optional()
+            .describe('A child you are the guardian of (their id from myselfmd_get_family).'),
+        })
+        .strict(),
       annotations: Object.assign({ title: 'See what you share in myself.md Cloud' }, readOnly),
     },
-    async () => {
-      const result = await route('GET', '/api/cloud/shares');
-      if (!result.isError) Object.assign(result.structuredContent, { manage_url: manage });
+    async ({ owner }) => {
+      const result = await route(
+        'GET',
+        owner === undefined ? '/api/cloud/shares' : `/api/cloud/shares?owner=${owner}`,
+      );
+      const page = owner === undefined ? manage : `${manage}?owner=${owner}`;
+      if (!result.isError) Object.assign(result.structuredContent, { manage_url: page });
       result.content[0] = { type: 'text', text: JSON.stringify(result.structuredContent) };
       return result;
     },
