@@ -38,6 +38,7 @@ export const assets = new Map([
   ),
   ['/dashboard/geist-pixel-square.woff2', ['geist-pixel-square.woff2', 'font/woff2']],
   ['/dashboard/geist-pixel-license.txt', ['geist-pixel-license.txt', 'text/plain']],
+  ['/dashboard/select-chevron.svg', ['select-chevron.svg', 'image/svg+xml']],
   ...['sleep', 'activity', 'focus', 'location'].map(
     (name) =>
       /** @type {[string,[string,string]]} */ ([
@@ -140,3 +141,12 @@ export const assets = new Map([
   ['/dashboard/store-badges/google-play.png', ['store-badges/google-play.png', 'image/png']],
   ['/dashboard/store-badges/github.svg', ['store-badges/github.svg', 'image/svg+xml']],
 ]);
+
+/**
+ * The dashboard pages' Content-Security-Policy, shared by the Node server and the Worker.
+ * `font-src 'self'` lets the pages load the Geist fonts they ship in /dashboard.
+ * @param {string} nonce @param {string} issuerOrigin
+ */
+export function dashboardPolicy(nonce, issuerOrigin) {
+  return `default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; font-src 'self'; connect-src 'self' ${issuerOrigin} https://cloudflareinsights.com; img-src 'self' https:; media-src 'self'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`;
+}

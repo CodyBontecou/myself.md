@@ -151,6 +151,7 @@ for (const asset of [
   'geist-license.txt',
   'geist-pixel-square.woff2',
   'geist-pixel-license.txt',
+  'select-chevron.svg',
 ])
   copyFileSync(`dashboard/${asset}`, `dashboard/dist/${asset}`);
 
