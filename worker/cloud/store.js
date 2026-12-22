@@ -1006,8 +1006,66 @@ export class CloudStore extends DurableObject {
     return this.job(jobId);
   }
 
+  /** Account deletion (docs/cloud/storage-api.md). Everything in SQLite goes at once, the wrapped
+   * data key with it, so every stored object is unreadable from this moment. The R2 objects under
+   * `acct/<account>/` are then removed by the alarm, and the object ends empty. Safe to repeat.
+   * @param {string} accountId @param {'us'|'eu'} region @param {number} now */
+  async destroyAccount(accountId, region, now) {
+    const pending = /** @type {{accountId:string}|undefined} */ (this.ctx.storage.kv.get('purge'));
+    if (pending) return { status: 'running' };
+    // An export still uploading would leave an incomplete multipart upload behind.
+    const uploads = this.sql
+      .exec("SELECT name FROM sqlite_master WHERE type='table' AND name='export_state'")
+      .toArray().length
+      ? this.sql
+          .exec('SELECT job_id, part, upload_id FROM export_state WHERE upload_id IS NOT NULL')
+          .toArray()
+      : [];
+    const bucket = region === 'eu' ? this.env.CLOUD_EU : this.env.CLOUD_US;
+    await Promise.all(
+      uploads.map((row) =>
+        bucket
+          .resumeMultipartUpload(
+            `acct/${accountId}/exports/${String(row.job_id)}/part-${Number(row.part)}.zip`,
+            String(row.upload_id),
+          )
+          .abort()
+          .catch(() => undefined),
+      ),
+    );
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    this.ctx.storage.kv.put('purge', { accountId, region, since: now });
+    await this.ctx.storage.setAlarm(now);
+    return { status: 'running' };
+  }
+
+  /** One step of removing a deleted account's R2 objects; empties the object when done.
+   * @param {{accountId:string,region:'us'|'eu'}} purge */
+  async purgeStep(purge) {
+    const bucket = purge.region === 'eu' ? this.env.CLOUD_EU : this.env.CLOUD_US;
+    const prefix = `acct/${purge.accountId}/`;
+    const started = Date.now();
+    /** @returns {Promise<boolean>} whether objects remain */
+    const sweep = async () => {
+      const page = await bucket.list({ prefix, limit: 1000 });
+      if (page.objects.length) await bucket.delete(page.objects.map((object) => object.key));
+      if (!page.truncated && page.objects.length < 1000) return false;
+      return Date.now() - started < 15_000 ? sweep() : true;
+    };
+    if (await sweep()) {
+      await this.ctx.storage.setAlarm(Date.now());
+      return;
+    }
+    await this.ctx.storage.deleteAll();
+  }
+
   /** The store's background work: export steps, then garbage, then export expiry. */
   async alarm() {
+    const purge = /** @type {{accountId:string,region:'us'|'eu'}|undefined} */ (
+      this.ctx.storage.kv.get('purge')
+    );
+    if (purge) return this.purgeStep(purge);
     const now = Date.now();
     const host = {
       sql: this.sql,

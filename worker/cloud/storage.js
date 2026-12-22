@@ -4,7 +4,8 @@
 import { z } from 'zod';
 import { includedQuotaAnnounced, includedQuotaBytes } from '../../core/cloud-apps.js';
 import { parseDeleteSelection } from '../../core/data-share.js';
-import { bucketFor, existingAccount, planOf, storeIn } from './accounts.js';
+import { bucketFor, deleteCloudAccount, existingAccount, planOf, storeIn } from './accounts.js';
+import { digest } from '../tickets.js';
 
 /** Clients whose tokens act for the person at the web page; every other OAuth client is an agent. */
 const personClients = new Set(['myselfmd-dashboard']);
@@ -121,6 +122,35 @@ export async function cloudStorageRequest(request, env, caller) {
     if (!account) return json({ error: 'Nothing is stored.' }, 404);
     const store = storeIn(env, account.accountId, account.region);
     return json(await store.deleteData(selection, account.accountId, Date.now()));
+  }
+  if (pathname === '/api/cloud/account/delete') {
+    // The whole myself.md account, through the same deletion as DELETE /api/account. Person
+    // only; agents get the existing account-deletion handoff.
+    if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405);
+    if (!caller.client || !personClients.has(caller.client))
+      return json(
+        {
+          error: 'handoff_required',
+          message: 'Deleting the account needs the owner on the web.',
+          manage_url: `${env.PUBLIC_URL}/delete-account`,
+        },
+        403,
+      );
+    const body = /** @type {{confirm?:unknown}|null} */ (await request.json().catch(() => null));
+    if (body?.confirm !== 'delete my account')
+      return json(
+        { error: 'invalid_request', message: 'Send {"confirm": "delete my account"}.' },
+        400,
+      );
+    // Local fixtures have no identity service to delete; they check the Cloud part alone.
+    if (env.IDENTITY_ENABLED !== '1' && env.ALLOW_HTTP_DEV === '1') {
+      const existed = await deleteCloudAccount(env, caller.subject, Date.now());
+      return json({ state: existed ? 'completed' : 'active', scope: 'cloud_fixture' }, 202);
+    }
+    const accounts = /** @type {{deleteAccount:(s:string)=>Promise<Record<string,unknown>>}} */ (
+      /** @type {unknown} */ (env.ACCOUNTS.getByName(digest(caller.subject)))
+    );
+    return json(await accounts.deleteAccount(caller.subject), 202);
   }
   if (pathname === '/api/cloud/export') {
     // The owner's own data, read-only: the person and their agents may both export.

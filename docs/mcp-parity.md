@@ -1,9 +1,10 @@
 ## myself.md Cloud Apps and storage: export — 22 December 2026 (cloud branch)
 
-| Web capability (`/cloud/apps`) | MCP / handoff                                           | Notes                                                                          |
-| ------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Export everything              | `export_cloud_data`                                     | Same `POST /api/cloud/export` and job; agents may export the owner's own data. |
-| Follow the export, download it | `get_cloud_job` (status, parts, signed 15-minute links) | Links download without sign-in; read the job again for new ones. Kept 7 days.  |
+| Web capability (`/cloud/apps`)    | MCP / handoff                                           | Notes                                                                                                                    |
+| --------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Export everything                 | `export_cloud_data`                                     | Same `POST /api/cloud/export` and job; agents may export the owner's own data.                                           |
+| Follow the export, download it    | `get_cloud_job` (status, parts, signed 15-minute links) | Links download without sign-in; read the job again for new ones. Kept 7 days.                                            |
+| Delete account (Apps and storage) | `get_account_deletion` handoff                          | `POST /api/cloud/account/delete` runs the same account deletion as `DELETE /api/account`; agents get `handoff_required`. |
 
 Verified in local workerd by `npm run verify:cloud-app-api`:
 

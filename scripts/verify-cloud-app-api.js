@@ -963,6 +963,77 @@ try {
     'accepted',
   );
 
+  // ------------------------------------------------------------ account deletion (storage-api.md)
+  // A fresh person stores a day and an export, then deletes the account: everything goes at
+  // once, the stored objects are removed, and the purchase can be bound again.
+  const leaver = await connected201(await accessToken('person-leaving', 'healthmd-phone'), {
+    ...healthConnect(),
+    purchase: testPurchase('com.codybontecou.obsidianhealth.unlock', 'leaving-1'),
+  });
+  const leaverDay = syntheticHealthDay('2026-04-01', 5);
+  assert.equal(
+    (await upload(leaver.upload_credential, healthManifest(leaverDay, '2026-04-01'), leaverDay))
+      .value.outcome,
+    'accepted',
+  );
+  const leaverWeb = await dashboardToken('person-leaving', 'myselfmd-dashboard');
+  let leaverExport = (await bearer('/api/cloud/export', leaverWeb, 'POST')).value;
+  for (let attempt = 0; attempt < 80 && leaverExport.status === 'running'; attempt++) {
+    // oxlint-disable-next-line no-await-in-loop -- polling the store's alarm
+    await new Promise((done) => setTimeout(done, 250));
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    leaverExport = (await bearer(`/api/cloud/jobs/${leaverExport.job_id}`, leaverWeb)).value;
+  }
+  assert.equal(leaverExport.status, 'completed');
+  const leaverLink = leaverExport.parts[0].url;
+  assert.equal((await fetch(leaverLink)).status, 200);
+  /** @param {string} authorization @param {unknown} body */
+  const deleteAccount = async (authorization, body) => {
+    const response = await fetch(`${origin}/api/cloud/account/delete`, {
+      method: 'POST',
+      headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, value: /** @type {any} */ (await response.json()) };
+  };
+  const agentAccountDelete = await deleteAccount(
+    await dashboardToken('person-leaving', 'fixture-assistant'),
+    { confirm: 'delete my account' },
+  );
+  assert.equal(agentAccountDelete.status, 403);
+  assert.equal(agentAccountDelete.value.error, 'handoff_required');
+  assert.equal((await deleteAccount(leaverWeb, { confirm: 'delete' })).status, 400);
+  const deleted = await deleteAccount(leaverWeb, { confirm: 'delete my account' });
+  assert.equal(deleted.status, 202, JSON.stringify(deleted.value));
+  assert.equal(deleted.value.state, 'completed');
+  // At once: the account, its credentials and its data are gone.
+  assert.equal((await bearer('/api/cloud/apps', leaverWeb)).value.account, null);
+  const afterDelete = await status(leaver.upload_credential);
+  assert.equal(afterDelete.status, 401);
+  assert.equal(afterDelete.value.reason, 'signed_out', JSON.stringify(afterDelete.value));
+  // The stored objects follow in the background: the export link stops working.
+  let linkStatus = 200;
+  for (let attempt = 0; attempt < 80 && linkStatus === 200; attempt++) {
+    // oxlint-disable-next-line no-await-in-loop -- polling the store's alarm
+    await new Promise((done) => setTimeout(done, 250));
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    linkStatus = (await fetch(leaverLink)).status;
+  }
+  assert.equal(linkStatus, 410, 'the export was removed from storage');
+  // The app purchase may be bound again, and signing in again starts an empty account.
+  const rejoined = await connected201(await accessToken('person-leaving', 'healthmd-phone'), {
+    ...healthConnect(),
+    purchase: testPurchase('com.codybontecou.obsidianhealth.unlock', 'leaving-1'),
+  });
+  assert.equal(rejoined.status.storage.used_bytes, 0);
+  assert.equal(
+    (await bearer('/api/cloud/export', leaverWeb, 'POST')).value.files ?? 0,
+    0,
+    'nothing from before',
+  );
+  // Repeating is harmless.
+  assert.equal((await deleteAccount(leaverWeb, { confirm: 'delete my account' })).status, 202);
+
   // ------------------------------------------------------------ timing sample (measure-first)
   // Sequential on purpose: each sample times one request on an otherwise idle Worker.
   await sample(0, 20);
