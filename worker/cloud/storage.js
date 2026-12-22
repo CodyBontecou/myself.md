@@ -4,7 +4,7 @@
 import { z } from 'zod';
 import { includedQuotaAnnounced, includedQuotaBytes } from '../../core/cloud-apps.js';
 import { parseDeleteSelection } from '../../core/data-share.js';
-import { existingAccount, planOf, storeIn } from './accounts.js';
+import { bucketFor, existingAccount, planOf, storeIn } from './accounts.js';
 
 /** Clients whose tokens act for the person at the web page; every other OAuth client is an agent. */
 const personClients = new Set(['myselfmd-dashboard']);
@@ -122,19 +122,125 @@ export async function cloudStorageRequest(request, env, caller) {
     const store = storeIn(env, account.accountId, account.region);
     return json(await store.deleteData(selection, account.accountId, Date.now()));
   }
+  if (pathname === '/api/cloud/export') {
+    // The owner's own data, read-only: the person and their agents may both export.
+    if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405);
+    const account = await existingAccount(env, caller.subject);
+    if (!account) return json({ error: 'Nothing is stored.' }, 404);
+    const store = /** @type {{exportData:(a:string,n:number)=>Promise<Record<string,unknown>>}} */ (
+      /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
+    );
+    const started = await store.exportData(account.accountId, Date.now());
+    return json(await jobView(env, account, started, Date.now()), 202);
+  }
   const job = /^\/api\/cloud\/jobs\/(job_[A-Za-z0-9_-]{1,40})$/.exec(pathname);
   if (job) {
     if (request.method !== 'GET') return json({ error: 'Use GET.' }, 405);
-    const account = await existingAccount(env, caller.subject);
-    const store = account
-      ? /** @type {{job:(id:string)=>Promise<Record<string,unknown>|null>}} */ (
-          /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
-        )
-      : null;
-    const found = store ? await store.job(/** @type {string} */ (job[1])) : null;
+    const found = await readJob(env, caller.subject, /** @type {string} */ (job[1]));
     return found ? json(found) : json({ error: 'Job not found.' }, 404);
   }
   return null;
+}
+
+/** @param {Env} env @param {string} subject @param {string} jobId */
+async function readJob(env, subject, jobId) {
+  const account = await existingAccount(env, subject);
+  if (!account) return null;
+  const store = /** @type {{job:(id:string)=>Promise<Record<string,unknown>|null>}} */ (
+    /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
+  );
+  const found = await store.job(jobId);
+  return found ? jobView(env, account, found, Date.now()) : null;
+}
+
+const linkMs = 15 * 60_000;
+
+/** @param {Env} env @param {string} message */
+async function signature(env, message) {
+  const secret = /** @type {{CLOUD_READ_SECRET?:string, IDENTITY_SECRET?:string}} */ (env);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(String(secret.CLOUD_READ_SECRET ?? secret.IDENTITY_SECRET)),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
+  return btoa(String.fromCharCode(...new Uint8Array(mac)))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '');
+}
+
+/** @param {string} region @param {string} accountId @param {string} jobId @param {number} part @param {number} expires */
+const linkMessage = (region, accountId, jobId, part, expires) =>
+  `myselfmd.export.v1\n${region}\n${accountId}\n${jobId}\n${part}\n${expires}`;
+
+/** A completed export gets fresh 15-minute download links each time it's read.
+ * @param {Env} env @param {{accountId:string, region:string}} account
+ * @param {Record<string, any>} job @param {number} now */
+async function jobView(env, account, job, now) {
+  if (job.kind !== 'export' || job.status !== 'completed') return job;
+  const expires = Math.min(now + linkMs, Date.parse(String(job.expires_at)));
+  const parts = await Promise.all(
+    (job.parts ?? []).map(async (/** @type {{part:number, bytes:number, files:number}} */ item) => {
+      const path = `/api/cloud/exports/${account.region}/${account.accountId}/${job.job_id}/part-${item.part}.zip`;
+      const sig = await signature(
+        env,
+        linkMessage(account.region, account.accountId, job.job_id, item.part, expires),
+      );
+      return {
+        part: item.part,
+        bytes: item.bytes,
+        files: item.files,
+        url: `${env.PUBLIC_URL}${path}?expires=${expires}&sig=${sig}`,
+      };
+    }),
+  );
+  return { ...job, parts, links_expire_at: new Date(expires).toISOString() };
+}
+
+/** `GET /api/cloud/exports/...`: a signed, short-lived link; no sign-in (browsers and agents
+ * download directly). @param {Request} request @param {Env} env */
+export async function cloudExportDownload(request, env) {
+  const url = new URL(request.url);
+  const match =
+    /^\/api\/cloud\/exports\/(us|eu)\/([A-Za-z0-9_-]{1,64})\/(job_[A-Za-z0-9_-]{1,40})\/part-(\d{1,4})\.zip$/.exec(
+      url.pathname,
+    );
+  if (!match) return json({ error: 'Not found.' }, 404);
+  if (request.method !== 'GET') return json({ error: 'Use GET.' }, 405);
+  const [, region, accountId, jobId, part] = /** @type {string[]} */ (match);
+  const expires = Number(url.searchParams.get('expires'));
+  const given = url.searchParams.get('sig') ?? '';
+  const expected = await signature(
+    env,
+    linkMessage(String(region), String(accountId), String(jobId), Number(part), expires),
+  );
+  const same =
+    given.length === expected.length &&
+    crypto.subtle.timingSafeEqual(
+      new TextEncoder().encode(given),
+      new TextEncoder().encode(expected),
+    );
+  if (!same || !Number.isFinite(expires) || expires < Date.now())
+    return json(
+      { error: 'This download link has expired. Open the export again for a new one.' },
+      403,
+    );
+  const object = await bucketFor(env, /** @type {'us'|'eu'} */ (region)).get(
+    `acct/${accountId}/exports/${jobId}/part-${part}.zip`,
+  );
+  if (!object) return json({ error: 'This export has expired.' }, 410);
+  return new Response(object.body, {
+    headers: {
+      'Content-Type': 'application/zip',
+      'Content-Length': String(object.size),
+      'Content-Disposition': `attachment; filename="myself-md-export-${object.uploaded.toISOString().slice(0, 10)}-part-${part}.zip"`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
 }
 
 const day = z.iso.date();
@@ -204,6 +310,64 @@ export function registerCloudAppTools(env, mcp, subject) {
         content: [{ type: 'text', text: JSON.stringify(overview) }],
         structuredContent: overview,
       };
+    },
+  );
+  mcp.registerTool(
+    'export_cloud_data',
+    {
+      title: 'Export everything stored in myself.md Cloud',
+      description:
+        'Start an export of everything the owner stored in myself.md Cloud: a zip of every file their apps uploaded, as uploaded, plus manifest.json (connections, every revision, coverage). It runs in the background; poll get_cloud_job with the returned job_id until status is completed, then download the parts from their links (valid 15 minutes; read the job again for new ones). The export is kept 7 days. Starting again while one runs returns the running job.',
+      inputSchema: z.object({}).strict(),
+      annotations: {
+        title: 'Export everything stored in myself.md Cloud',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async () => {
+      const account = await existingAccount(env, subject);
+      if (!account)
+        return {
+          content: [
+            { type: 'text', text: 'Nothing is stored in myself.md Cloud for this account.' },
+          ],
+          isError: true,
+        };
+      const store =
+        /** @type {{exportData:(a:string,n:number)=>Promise<Record<string,unknown>>}} */ (
+          /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
+        );
+      const job = await jobView(
+        env,
+        account,
+        await store.exportData(account.accountId, Date.now()),
+        Date.now(),
+      );
+      return { content: [{ type: 'text', text: JSON.stringify(job) }], structuredContent: job };
+    },
+  );
+  mcp.registerTool(
+    'get_cloud_job',
+    {
+      title: 'Check a myself.md Cloud job',
+      description:
+        'Read an export or delete job by job_id: status (running, completed, failed, expired), counts, and for a completed export the download links of its zip parts (valid 15 minutes).',
+      inputSchema: z.object({ job_id: z.string().regex(/^job_[A-Za-z0-9_-]{1,40}$/) }).strict(),
+      annotations: {
+        title: 'Check a myself.md Cloud job',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ job_id }) => {
+      const job = await readJob(env, subject, job_id);
+      if (!job) return { content: [{ type: 'text', text: 'Job not found.' }], isError: true };
+      return { content: [{ type: 'text', text: JSON.stringify(job) }], structuredContent: job };
     },
   );
 }

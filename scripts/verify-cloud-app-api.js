@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { createHash, randomBytes } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import {
@@ -642,6 +642,81 @@ try {
     'MCP and web read the same overview',
   );
   await mcp.close();
+
+  // ------------------------------------------------------------ export (storage-api.md)
+  // Person and agent may export; one export at a time; signed, short-lived download links; the
+  // zip holds every stored artifact byte-for-byte plus manifest.json.
+  const exportStart = await bearer('/api/cloud/export', agentToken, 'POST');
+  assert.equal(exportStart.status, 202, JSON.stringify(exportStart.value));
+  assert.equal(exportStart.value.kind, 'export');
+  const secondStart = (await bearer('/api/cloud/export', web, 'POST')).value;
+  const firstNow = (await bearer(`/api/cloud/jobs/${exportStart.value.job_id}`, web)).value;
+  if (secondStart.job_id !== exportStart.value.job_id)
+    assert.notEqual(firstNow.status, 'running', 'one export at a time');
+  let exported = exportStart.value;
+  for (let attempt = 0; attempt < 80 && exported.status === 'running'; attempt++) {
+    // oxlint-disable-next-line no-await-in-loop -- polling the store's alarm
+    await new Promise((done) => setTimeout(done, 250));
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    exported = (await bearer(`/api/cloud/jobs/${exportStart.value.job_id}`, web)).value;
+  }
+  assert.equal(exported.status, 'completed', JSON.stringify(exported));
+  assert.equal(exported.parts.length, 1);
+  const exportLink = new URL(exported.parts[0].url);
+  assert.equal(exportLink.origin, origin);
+  const zipResponse = await fetch(exportLink);
+  assert.equal(zipResponse.status, 200);
+  assert.equal(zipResponse.headers.get('content-type'), 'application/zip');
+  const zipBytes = new Uint8Array(await zipResponse.arrayBuffer());
+  assert.equal(zipBytes.length, exported.parts[0].bytes);
+  const zipPath = join(state, 'export.zip');
+  writeFileSync(zipPath, zipBytes);
+  const zipListing = JSON.parse(
+    execFileSync('python3', [
+      '-I',
+      '-c',
+      'import sys,zipfile,json,hashlib\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint(json.dumps({"files":{i.filename:hashlib.sha256(z.read(i)).hexdigest() for i in z.infolist()},"manifest":json.loads(z.read("manifest.json"))}))',
+      zipPath,
+    ]).toString(),
+  );
+  const artifactFiles = Object.entries(zipListing.files).filter(
+    ([name]) => name !== 'manifest.json',
+  );
+  assert.equal(artifactFiles.length, exported.files, 'files counts stored artifacts');
+  for (const [name, digest] of artifactFiles)
+    assert.ok(name.endsWith(`/${digest}.json`), `${name} holds the bytes its name says`);
+  assert.ok(artifactFiles.some(([name]) => name.startsWith('health_md/health_data_daily/')));
+  assert.ok(artifactFiles.some(([name]) => name.startsWith('whereday/whereday_visits_daily/')));
+  const exportManifest = zipListing.manifest;
+  assert.equal(exportManifest.schema, 'myselfmd.cloud_export');
+  assert.ok(exportManifest.revisions.length >= artifactFiles.length);
+  assert.ok(
+    exportManifest.revisions.every(
+      (/** @type {any} */ revision) => revision.file in zipListing.files,
+    ),
+  );
+  assert.ok(!JSON.stringify(exportManifest.connections).includes('hash'), 'no credentials');
+  // Links are signed and short-lived; tampering fails, and they work without signing in.
+  const tampered = new URL(exportLink);
+  tampered.searchParams.set('expires', String(Number(tampered.searchParams.get('expires')) + 1));
+  assert.equal((await fetch(tampered)).status, 403);
+  const otherJob = new URL(
+    exportLink.href.replace(exportStart.value.job_id, 'job_AAAAAAAAAAAAAAAA'),
+  );
+  assert.equal((await fetch(otherJob)).status, 403);
+  // A later export of the same data is a new job.
+  assert.equal(
+    (
+      await bearer(
+        '/api/cloud/export',
+        await dashboardToken('nobody', 'myselfmd-dashboard'),
+        'POST',
+      )
+    ).status,
+    404,
+  );
+  const nextExport = await bearer('/api/cloud/export', web, 'POST');
+  assert.notEqual(nextExport.value.job_id, exportStart.value.job_id);
 
   // ------------------------------------------------------------ delete (storage-api.md)
   const live = await connected201(healthToken, healthConnect());

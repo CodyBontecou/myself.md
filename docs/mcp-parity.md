@@ -1,3 +1,20 @@
+## myself.md Cloud Apps and storage: export — 22 December 2026 (cloud branch)
+
+| Web capability (`/cloud/apps`) | MCP / handoff                                           | Notes                                                                          |
+| ------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Export everything              | `export_cloud_data`                                     | Same `POST /api/cloud/export` and job; agents may export the owner's own data. |
+| Follow the export, download it | `get_cloud_job` (status, parts, signed 15-minute links) | Links download without sign-in; read the job again for new ones. Kept 7 days.  |
+
+Verified in local workerd by `npm run verify:cloud-app-api`:
+
+- an agent starts the export and the person reads it;
+- the downloaded zip passes Python's `zipfile.testzip`;
+- every file's SHA-256 matches its name, and the manifest lists every revision's file, with no credentials;
+- tampered links are refused;
+- an account with nothing stored gets 404.
+
+`npm run verify:zip` checks the zip writer against Python's zipfile and `unzip`.
+
 ## myself.md Cloud web app: Who looked at my data — 22 December 2026 (cloud branch)
 
 | Web capability (`/cloud/access`)             | MCP                                              | Notes                                           |

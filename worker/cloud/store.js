@@ -7,6 +7,7 @@ import * as ownerIndex from './owner-index.js';
 import { sharingSchema } from './sharing-schema.js';
 import { encryptArtifact, newWrappedDataKey, sha256Hex, unwrapDataKey } from './crypto.js';
 import { redactArtifact } from '../../core/artifact-redaction.js';
+import { expireExports, exportStep, runningExport, startExport } from './export.js';
 import { classifyUpload } from '../../core/data-share.js';
 import { partitionView, unauthorizedReason } from '../../core/cloud-ingest.js';
 
@@ -92,6 +93,17 @@ const migrations = [
   // Delete (docs/cloud/storage-api.md): hashes of deleted or redacted bytes. The same bytes sent
   // again are accepted but not stored, so a deletion holds against re-sent history.
   `CREATE TABLE deleted_blobs(sha256 TEXT PRIMARY KEY, deleted INTEGER NOT NULL);`,
+  // Export (docs/cloud/storage-api.md): a running export's position between alarm steps, and the
+  // zip entries of its current part (for the central directory). Emptied when the export ends.
+  `CREATE TABLE export_state(
+     job_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, after TEXT NOT NULL DEFAULT '',
+     part INTEGER NOT NULL DEFAULT 1, part_offset INTEGER NOT NULL DEFAULT 0, upload_id TEXT,
+     uploaded_parts TEXT NOT NULL DEFAULT '[]', pending BLOB);
+   CREATE TABLE export_entries(
+     job_id TEXT NOT NULL, part INTEGER NOT NULL, seq INTEGER NOT NULL, name TEXT NOT NULL,
+     crc INTEGER NOT NULL, compressed INTEGER NOT NULL, size INTEGER NOT NULL,
+     offset INTEGER NOT NULL, modified INTEGER NOT NULL,
+     PRIMARY KEY(job_id, part, seq)) WITHOUT ROWID;`,
 ];
 
 /** Staging-only (COST_TRACE=1, docs/cloud/cost-per-user.md): counts the SQLite rows each request
@@ -981,11 +993,39 @@ export class CloudStore extends DurableObject {
 
   async scheduleGarbage() {
     if (!this.sql.exec('SELECT 1 FROM object_garbage LIMIT 1').toArray().length) return;
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now());
+    // An export's expiry alarm may be days away; garbage goes now.
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null || alarm > Date.now()) await this.ctx.storage.setAlarm(Date.now());
+  }
+
+  /** Export everything (docs/cloud/storage-api.md): starts a job the alarm runs in steps, or
+   * returns the export already running. @param {string} accountId @param {number} now */
+  async exportData(accountId, now) {
+    const jobId = startExport(this.sql, `job_${randomId()}`, accountId, now);
+    await this.ctx.storage.setAlarm(now);
+    return this.job(jobId);
+  }
+
+  /** The store's background work: export steps, then garbage, then export expiry. */
+  async alarm() {
+    const now = Date.now();
+    const host = {
+      sql: this.sql,
+      bucket: () => this.bucket(),
+      dataKey: (/** @type {string} */ accountId) => this.dataKey(accountId),
+      meta: (/** @type {string} */ key) => this.meta(key),
+    };
+    if (runningExport(this.sql)) await exportStep(host, now);
+    await this.collectGarbage();
+    const nextExpiry = await expireExports(host, now);
+    if (runningExport(this.sql)) await this.ctx.storage.setAlarm(Date.now());
+    else if (this.sql.exec('SELECT 1 FROM object_garbage LIMIT 1').toArray().length)
+      await this.ctx.storage.setAlarm(Date.now());
+    else if (nextExpiry !== null) await this.ctx.storage.setAlarm(nextExpiry);
   }
 
   /** Delete queued R2 objects, skipping any key a stored blob still uses. */
-  async alarm() {
+  async collectGarbage() {
     const keys = this.sql
       .exec(
         `SELECT g.r2_key FROM object_garbage g
@@ -1001,7 +1041,6 @@ export class CloudStore extends DurableObject {
         JSON.stringify(keys),
       );
     }
-    await this.scheduleGarbage();
   }
 
   // ---------------------------------------------------------------- owner index (docs/cloud/read-api.md)

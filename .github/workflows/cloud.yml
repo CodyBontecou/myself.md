@@ -26,6 +26,8 @@ jobs:
         run: npm run verify:cloud-app-clients
       - name: Artifact redaction (partial delete)
         run: npm run verify:artifact-redaction
+      - name: Zip writer opens in standard tools
+        run: npm run verify:zip
       - name: Staging isolation
         run: npm run verify:cloud-staging
       - name: Agent Data record indexing matches the Health.md reference reader
