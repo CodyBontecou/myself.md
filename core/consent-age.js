@@ -76,3 +76,77 @@ export function consentAgeFrom(birthMonth, country) {
 export function consentAgeReached(birthMonth, country, nowMs) {
   return nowMs >= consentAgeFrom(birthMonth, country);
 }
+
+// ---------------------------------------------------------------- guardian consent the law requires
+// docs/cloud/child-data-law.md. Not legal advice: a lawyer must confirm these rules.
+
+/** EU/EEA countries, where GDPR Art. 8 (applied conservatively to Art. 9 health data) sets the age. */
+const gdprCountries = new Set([
+  'AT',
+  'BE',
+  'BG',
+  'CY',
+  'CZ',
+  'DE',
+  'DK',
+  'EE',
+  'ES',
+  'FI',
+  'FR',
+  'GR',
+  'HR',
+  'HU',
+  'IE',
+  'IS',
+  'IT',
+  'LI',
+  'LT',
+  'LU',
+  'LV',
+  'MT',
+  'NL',
+  'NO',
+  'PL',
+  'PT',
+  'RO',
+  'SE',
+  'SI',
+  'SK',
+]);
+/** COPPA's age, which applies to a known child anywhere (the operator is US-based). */
+const coppaAge = 13;
+
+/**
+ * Below this age, a guardian's verified consent is required before the child's data is collected
+ * or shared: the national age in the EU/EEA, otherwise COPPA's 13 (also the UK's age). This is
+ * narrower than `consentAge`, which decides who *manages* a child's sharing (a product rule).
+ * @param {string} country ISO 3166-1 alpha-2
+ */
+function guardianConsentAge(country) {
+  const code = country.toUpperCase();
+  return gdprCountries.has(code) ? consentAge(code) : coppaAge;
+}
+
+/** @param {string} birthMonth `YYYY-MM` @param {string} country @param {number} nowMs */
+export function guardianConsentRequired(birthMonth, country, nowMs) {
+  const [year, month] = birthMonth.split('-').map(Number);
+  return nowMs < Date.UTC(Number(year) + guardianConsentAge(country), Number(month), 1);
+}
+
+/**
+ * Verification methods (16 CFR 312.5(b)(2)). A consent counts only once one of these has been
+ * completed and recorded by the server, never on the guardian's word.
+ */
+export const consentMethods = /** @type {const} */ ([
+  'signed_form',
+  'payment_transaction',
+  'toll_free_call',
+  'video_call',
+  'government_id',
+  'knowledge_based',
+  'face_match_id',
+  'email_plus',
+  'text_plus',
+]);
+/** Methods COPPA allows only when the child's data is never disclosed: not for sharing. */
+export const collectionOnlyMethods = new Set(['email_plus', 'text_plus']);

@@ -13,7 +13,10 @@ CREATE TABLE IF NOT EXISTS family_invites(invite_id TEXT PRIMARY KEY, token_hash
 CREATE TABLE IF NOT EXISTS family_names(family_id TEXT PRIMARY KEY, name TEXT NOT NULL);
 -- Kept only while the child is under the age of digital consent (core/consent-age.js).
 CREATE TABLE IF NOT EXISTS minor_ages(account_id TEXT PRIMARY KEY, birth_month TEXT NOT NULL, country TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS guardian_consents(child TEXT NOT NULL, guardian TEXT NOT NULL, method TEXT NOT NULL, notice_version TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (child, at));
+-- Guardian consent for a child's data (docs/cloud/child-data-law.md). A row counts only when
+-- status is 'verified', set by the server after a completed verification, never by a request.
+CREATE TABLE IF NOT EXISTS guardian_consents(consent_id TEXT PRIMARY KEY, child TEXT NOT NULL, guardian TEXT NOT NULL, purpose TEXT NOT NULL CHECK (purpose IN ('collection', 'disclosure')), notice_version TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending', 'verified', 'withdrawn')), method TEXT, evidence TEXT, requested INTEGER NOT NULL, verified INTEGER);
+CREATE INDEX IF NOT EXISTS guardian_consents_child ON guardian_consents(child, purpose, status);
 CREATE TABLE IF NOT EXISTS share_edges(owner TEXT NOT NULL, audience_type TEXT NOT NULL CHECK (audience_type IN ('person', 'family')), audience_id TEXT NOT NULL, share_id TEXT NOT NULL, revision INTEGER NOT NULL, expires INTEGER, apps TEXT NOT NULL, PRIMARY KEY (owner, audience_type, audience_id));
 CREATE INDEX IF NOT EXISTS share_edges_audience ON share_edges(audience_type, audience_id);
 

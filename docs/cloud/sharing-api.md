@@ -162,7 +162,7 @@ One family per account. Roles: `organizer`, `member`. A member below the age of 
 has a `guardian`.
 
 - `GET /api/cloud/family` →
-  `{"family": null | {"id","name","members":[person + {"you","role","guardian": person|null, "under_consent_age", "storage_bytes": null}], "invites":[{"invite_id","role","created","expires"}]}, "you": {"role","under_consent_age","guardian": person|null}}`.
+  `{"family": null | {"id","name","members":[person + {"you","role","guardian": person|null, "under_consent_age", "guardian_consent", "storage_bytes": null}], "invites":[{"invite_id","role","created","expires"}]}, "you": {"role","under_consent_age","guardian": person|null}}`.
   Open invites are listed for the organizer only. `storage_bytes` stays null until family plans
   exist.
 - `POST /api/cloud/family` `{"name"}` creates a family with you as organizer (1–60 characters).
@@ -189,15 +189,26 @@ has a `guardian`.
   - A guardian can't leave or be removed while their children are in the family (409).
 - `DELETE /api/cloud/family/members/:handle` (organizer, or the guardian for their child). The
   member's own family shares end.
-- `POST /api/cloud/family/consents` `{"child":"<handle>","method","notice_version"}` (that child's
-  guardian, while the child is under the consent age) records guardian consent
-  (`guardian_consents`). A child's sharing can't widen until this exists, not even by the
-  guardian. **Ingest decides** whether storing a child's data needs it as well.
+- `POST /api/cloud/family/consents` `{"child":"<handle>","purpose":"collection"|"disclosure","notice_version"}`
+  (that child's guardian, after showing the notice) starts a guardian consent. It returns 202 with
+  `"consent":{"consent_id","status":"pending","verification":"unavailable"}`. It returns 409 if
+  the child needs no consent or it's already verified.
+  - Consent counts only once the server records a completed verification. No verification
+    provider is connected yet.
+  - Who needs it, and what it gates (uploads; sharing, not even by the guardian), is in
+    [child-data-law.md](child-data-law.md).
+  - Members carry `guardian_consent: {"required","collection","disclosure"}`, visible to the
+    child and their guardian only, otherwise null. The guardian's copy also has
+    `"records":[{"purpose","status","notice_version","method","requested","verified"}]`, newest
+    first.
 
 **Coming of age.** A child's birth month and country are kept (`minor_ages`) only while they're
 under the age. Every directory read computes it from the date. From that day the teen manages
 their own sharing and the guardian no longer can, with no one having to act. The row is
-dropped the next time the family is read.
+dropped the next time the family or the child's consent state is read. Leaving or being removed
+from the family does **not** drop it: what we know about the child's age stays, so a removed
+child under the legal age still needs a guardian's verified consent and, with no guardian, has
+none ([child-data-law.md](child-data-law.md)).
 
 **Acting for a child.** `GET/PUT /api/cloud/shares`, its sub-routes and `GET /api/cloud/contacts`
 take `?owner=<handle>`, naming one of the caller's wards. The store's rules decide what the
