@@ -2,7 +2,7 @@
 // created in the EU jurisdiction for EU accounts). It is the only place that holds an
 // account's index and decides access. Artifact bytes live encrypted in the region's R2 bucket.
 import { DurableObject } from 'cloudflare:workers';
-import { manageShares, readAs, sharingCatalogChanged } from './sharing.js';
+import { citedVisible, manageShares, readAs, sharingCatalogChanged } from './sharing.js';
 import * as ownerIndex from './owner-index.js';
 import { sharingSchema } from './sharing-schema.js';
 import { newWrappedDataKey } from './crypto.js';
@@ -680,6 +680,12 @@ export class CloudStore extends DurableObject {
   /** Per-viewer read, delegated to sharing. @param {unknown} viewer @param {unknown} operation */
   async readAs(viewer, operation) {
     return readAs(this, viewer, operation);
+  }
+
+  /** Whether a viewer may read all these records now (insights), delegated to sharing.
+   * @param {unknown} viewer @param {{owner:string, recordIds:readonly string[]}} input */
+  async citedVisible(viewer, input) {
+    return citedVisible(this, viewer, input);
   }
 
   /** Share management by a signed-in person, delegated to sharing. @param {unknown} actor @param {unknown} action */

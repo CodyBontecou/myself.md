@@ -18,6 +18,7 @@ import {
   upload,
   visits,
   visitsManifest,
+  workerModule,
 } from './cloud-world.js';
 
 // ---------------------------------------------------------------- reading
@@ -308,6 +309,72 @@ for (const who of ['parent_b', 'teen_c', 'child_d'])
   assert.deepEqual(await metrics('friend_e', viewer('child_d')), []);
 }
 
+// ---------------------------------------------------------------- 6. insights across owners
+
+/** @param {Array<[string, string[]]>} cites */
+const insight = (cites) => ({
+  insight_id: 'synthetic-insight',
+  inputs: cites.map(([owner, ids]) => ({ owner, record_ids: ids })),
+});
+
+{
+  const { insightVisibleTo } = await workerModule('../worker/cloud/insights.js');
+  /** Record ids of one owner's records carrying `metric`. @param {string} owner @param {string} metric */
+  const idsOf = async (owner, metric) =>
+    (await read(owner, viewer(owner), records('common')))
+      .filter((/** @type {any} */ i) => i.metric_ids.includes(metric))
+      .map((/** @type {any} */ i) => String(i.record_id));
+  const sleepMetric = 'healthmd.health_data#/sleep/total_hours';
+  const aSleep = await idsOf('parent_a', sleepMetric);
+  const aSteps = await idsOf('parent_a', 'healthmd.health_data#/activity/steps');
+  const eSleep = await idsOf('friend_e', sleepMetric);
+  assert.ok(aSleep.length > 0 && aSteps.length > 0 && eSleep.length > 0);
+  /** @param {ReturnType<typeof viewer>} who @param {Array<[string, string[]]>} cites */
+  const sees = (who, cites) => insightVisibleTo(env, who, insight(cites));
+
+  await manage('parent_a', 'parent_a', { type: 'save', intent: intent({}) });
+  assert.equal(await sees(viewer('parent_b'), [['parent_a', aSleep]]), true);
+  assert.equal(await sees(viewer('parent_b', 'agent', 'mcp'), [['parent_a', aSleep]]), true);
+  assert.equal(
+    await sees(viewer('parent_b'), [['parent_a', [...aSleep, ...aSteps]]]),
+    false,
+    'one uncovered citation hides the whole finding',
+  );
+  assert.equal(await sees(viewer('stranger_g'), [['parent_a', aSleep]]), false);
+  assert.equal(
+    await sees(viewer('parent_b'), [['parent_a', [...aSleep, 'r_no_such_record']]]),
+    false,
+    'a citation that no longer exists hides it',
+  );
+  // Two owners: parent_a sees it (own sleep, and friend_e shares sleep with them); parent_b
+  // doesn't (friend_e shares nothing with them).
+  const both = /** @type {Array<[string, string[]]>} */ ([
+    ['parent_a', aSleep],
+    ['friend_e', eSleep],
+  ]);
+  assert.equal(await sees(viewer('parent_a'), both), true);
+  assert.equal(await sees(viewer('parent_b'), both), false);
+  // Children: the child sees a family finding; the child's assistant doesn't.
+  await manage('parent_a', 'parent_a', {
+    type: 'save',
+    intent: intent({ audience: { type: 'family', familyId: 'fam1' }, what: { type: 'all' } }),
+  });
+  assert.equal(await sees(viewer('child_d'), [['parent_a', aSteps]]), true);
+  assert.equal(await sees(viewer('child_d', 'agent', 'mcp'), [['parent_a', aSteps]]), false);
+  // Stopping sharing hides it at once; the owner still sees their own.
+  await manage('parent_a', 'parent_a', { type: 'stop_all' });
+  assert.equal(await sees(viewer('parent_b'), [['parent_a', aSleep]]), false);
+  assert.equal(await sees(viewer('child_d'), [['parent_a', aSteps]]), false);
+  assert.equal(await sees(viewer('parent_a'), [['parent_a', [...aSleep, ...aSteps]]]), true);
+  await assert.rejects(
+    sees({ ...viewer('parent_a'), principal: /** @type {any} */ ('upload_token') }, [
+      ['parent_a', aSleep],
+    ]),
+    (/** @type {any} */ error) => error.status === 403,
+  );
+  await assert.rejects(sees(viewer('parent_a'), []), /at least one input/);
+}
+
 console.log(
-  'read api on the real CloudStore: uploads, shares, strangers, agents, children, bulk, log and regions passed',
+  'read api on the real CloudStore: uploads, shares, strangers, agents, children, bulk, log, regions and insights passed',
 );
