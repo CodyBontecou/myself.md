@@ -141,18 +141,98 @@ for (const bad of [
 ])
   assert.throws(() => intent(/** @type {any} */ (bad)), share.DataShareError, JSON.stringify(bad));
 assert.ok(intent({ bulkDownload: true, detail: 'full' }).bulkDownload);
-// Too many metrics for one explicit grant.
-const many = Array.from({ length: 513 }, (_, i) => `healthmd.health_data#/activity/m${i}`);
-assert.throws(
-  () =>
+// No limit on how many metrics one share names (owner decision; contract vector too).
+const many = Array.from({ length: 2000 }, (_, i) => `healthmd.health_data#/activity/m${i}`);
+{
+  const document = /** @type {any} */ (
     materializeShare(intent({ what: /** @type {any} */ (activity) }), {
       shareId: 's',
       owner: 'parent_a',
       revision: 1,
       catalog: many,
-    }),
-  share.DataShareError,
-);
+    })
+  );
+  assert.equal(document.grant.metrics.metric_ids.length, 2000);
+  share.parseDataShare(document);
+}
+
+// Every metric can be shared (owner decision): each one through the way the design offers for
+// it. A category for ordinary metrics, the class switch for sensitive ones, and naming it for
+// unclassified ones. Checked end to end: intent → contract share → the record is visible.
+{
+  const { appleRegistryCategories, androidRegistryCategories } =
+    await import('../core/metric-registry-data.js');
+  const catalog = [
+    ...Object.keys(appleRegistryCategories).map((id) => `healthmd.healthkit_records#metric:${id}`),
+    ...Object.keys(androidRegistryCategories).map((id) => `healthmd.raw-snapshot#wire:${id}`),
+    ...[
+      '/activity/steps',
+      '/sleep/total_hours',
+      '/heart/resting',
+      '/vitals/blood_glucose',
+      '/body/weight',
+      '/nutrition/protein',
+      '/mindfulness/minutes',
+      '/mindfulness/daily_mood',
+      '/reproductiveHealth/flow',
+      '/symptoms/headache',
+      '/medications/doses',
+      '/workouts/0/route',
+      '/unknownSection/x',
+    ].map((pointer) => `healthmd.health_data#${pointer}`),
+    'whereday.visits#visit',
+    'whereday.points#point',
+    'screentime.md.device-day#total',
+    'provider:whoop#/recovery/score',
+  ];
+  const classOfCategory = new Map(shareCategories.map((c) => [c.id, c.sensitive]));
+  const now = Date.parse('2026-03-19T12:00:00Z') * 1000;
+  let sensitiveCount = 0;
+  let unclassifiedCount = 0;
+  for (const metricId of catalog) {
+    const category = metricCategory(metricId);
+    const sensitive = category === null ? null : (classOfCategory.get(category) ?? null);
+    if (sensitive) sensitiveCount += 1;
+    if (category === null) unclassifiedCount += 1;
+    const chosen = intent({
+      what: /** @type {any} */ ({
+        type: 'some',
+        categories: category !== null && !sensitive ? [category] : [],
+        metricIds: category === null ? [metricId] : [],
+      }),
+      sensitive: sensitive ? [sensitive] : [],
+      detail: 'full',
+    });
+    const document = materializeShare(chosen, {
+      shareId: 's_every',
+      owner: 'parent_a',
+      revision: 1,
+      catalog,
+    });
+    assert.ok(document, metricId);
+    const parsed = share.parseDataShare(document);
+    /** @type {share.ShareRecord} */
+    const record = {
+      recordId: 'r_every',
+      artifactId: 'a_every',
+      metricIds: [metricId],
+      sourceId: 'healthmd.health_data',
+      detailLevel: 'common',
+      ownerDate: '2026-03-15',
+      startTime: null,
+      endTime: null,
+      sensitivity: recordSensitivity([metricId]),
+    };
+    assert.ok(
+      share.recordVisible(record, 'parent_a', 'parent_b', [parsed], directory, now),
+      `${metricId} (${category ?? 'unclassified'}) can be shared`,
+    );
+  }
+  assert.ok(
+    sensitiveCount > 20 && unclassifiedCount >= 2,
+    `${sensitiveCount} ${unclassifiedCount}`,
+  );
+}
 
 // Grid and "what each person ends up seeing" over the vectors' shares.
 const shares = /** @type {unknown[]} */ (vectors.world.shares).map(share.parseDataShare);

@@ -198,8 +198,7 @@ account, 500 store/owner mismatch).
 
 **Ingest calls `sharingCatalogChanged(store, accountId)` after promotion or deletion changes
 the catalog** (the metric ids in `coverage()`). It re-materializes every share; a share whose
-granted metrics change gets a new revision. A share that would exceed the contract's 512-metric
-limit keeps its previous, narrower document.
+granted metrics change gets a new revision. A share may name any number of metrics.
 
 `sharingSummary(env, accountId, app)` returns `{people, family}` for the app's "what's shared"
 line, from `share_edges` (unexpired, and family edges only while the owner is in that family).
@@ -236,8 +235,8 @@ Built on top:
   - The owner always sees findings from their own records.
   - The answer is one boolean, the same for "not shared" and "no such record", and isn't
     logged: no data leaves the store.
-  - Call it before showing or returning any stored insight, on every view. Up to 2,000 cited
-    records per owner.
+  - Call it before showing or returning any stored insight, on every view. Up to 512 cited
+    records per owner (the contract's limit).
 
 Rules, all checked by `scripts/verify-read-api.js`:
 
