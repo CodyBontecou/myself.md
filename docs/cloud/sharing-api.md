@@ -1,7 +1,8 @@
 # myself.md Cloud: sharing and family API
 
-Status: **step 1 built** (`worker/cloud/sharing-routes.js`, checked by
-`scripts/verify-sharing-routes.js`); family (step 2) and MCP (step 3) are the agreed shapes.
+Status: **steps 1 and 2 built** (`worker/cloud/sharing-routes.js`, checked by
+`scripts/verify-sharing-routes.js` and `scripts/verify-family.js`); MCP (step 3) is the agreed
+shape.
 Owner: the sharing workstream (branch `cloud`). Pages:
 Sharing, New share, Shared with me, Compare, Family, Who looked at my data
 ([web-app.md](web-app.md)). Parts marked **Built** are live on `cloud`; the rest is the shape
@@ -59,7 +60,7 @@ named people first by name, then unnamed ones.
   logs); the web page `/cloud/invite` reads it and calls the two routes below. Single use, valid 7 days, stored as a
   hash. Shares nothing until accepted.
 - `GET /api/cloud/invites/:token` (signed in) →
-  `{"kind":"share","from": person, "categories": grid, "expires"}`. What the recipient would
+  `{"kind":"share","from": person, "categories": grid, "labels": [categories], "expires"}`. What the recipient would
   see, before accepting.
 - `POST /api/cloud/invites/:token/accept` → `{"status":"accepted"}`. This becomes a person share
   from the owner to the recipient, with the owner's intent as they saved it. If the contract
@@ -162,27 +163,48 @@ One family per account. Roles: `organizer`, `member`. A member below the age of 
 has a `guardian`.
 
 - `GET /api/cloud/family` →
-  `{"family": null | {"id","name","members":[person + {"role","guardian": person|null, "under_consent_age": bool, "storage_bytes": number|null}], "invites":[…]}, "you": {"role","under_consent_age"}}`.
-  `storage_bytes` is set only for the organizer viewing members on the organizer's plan.
-- `POST /api/cloud/family` `{"name"}` creates a family with you as organizer. 409 if you're
-  already in one.
-- `POST /api/cloud/family/invites` `{"role":"member"}` or
-  `{"role":"child","birth_month":"2015-04","country":"DE"}` (organizer) → `{"invite_id","link","expires"}`.
-  The link is single use and valid 7 days. A child invite records the organizer as guardian. The
-  age of digital consent comes from the country (13 to 16; `core/consent-age.js`), and the
-  child's account switches to teen control by itself on reaching it. The birth month is kept
-  only while the child is under that age.
-- `GET /api/cloud/invites/:token` → `{"kind":"family","family":{"name"},"from": person,"role"}`.
-  `POST …/accept` joins. 409 if already in a family.
-- `POST /api/cloud/family/leave` `{"confirm":"leave"}`. Your family shares end, your person shares
-  stay. A member under the consent age can't leave on their own: their guardian removes them.
+  `{"family": null | {"id","name","members":[person + {"you","role","guardian": person|null, "under_consent_age", "storage_bytes": null}], "invites":[{"invite_id","role","created","expires"}]}, "you": {"role","under_consent_age","guardian": person|null}}`.
+  Open invites are listed for the organizer only. `storage_bytes` stays null until family plans
+  exist.
+- `POST /api/cloud/family` `{"name"}` creates a family with you as organizer (1–60 characters).
+  409 if you're already in one.
+- `POST /api/cloud/family/invites` (organizer) with `{"role":"member"}` or
+  `{"role":"child","birth_month":"2015-04","country":"DE"}` → the family state plus
+  `{"invite":{"invite_id","link","expires"}}`.
+  - The link is `/cloud/invite#<token>`, single use, valid 7 days.
+  - A child invite makes the organizer the child's guardian.
+  - The age of digital consent comes from the country (`core/consent-age.js`: 13 to 16 under
+    GDPR Art. 8, 13 in the UK and US, 16 for any other country). It counts as reached on the
+    first day of the month after the birthday month.
+  - A child who has already reached it is invited as a member (400).
+- `DELETE /api/cloud/family/invites/:id` (organizer) withdraws one.
+- `GET /api/cloud/invites/:token` →
+  `{"kind":"family","family":{"name"},"from": person,"role","guardian": person|null}`.
+- `POST /api/cloud/invites/:token/accept` joins. Joining as a child hands the inviter guardian
+  rights, so the body must be `{"confirm_role":"child"}` (400 otherwise). 409 if you're already
+  in a family.
+- `POST /api/cloud/family/leave` `{"confirm":"leave"}`.
+  - Your own family shares end; your person shares stay.
+  - A member under the consent age can't leave: their guardian removes them (403).
+  - The organizer leaves last (409 while others remain), and the family is then deleted.
+  - A guardian can't leave or be removed while their children are in the family (409).
 - `DELETE /api/cloud/family/members/:handle` (organizer, or the guardian for their child). The
-  member's family shares end both ways.
-- `POST /api/cloud/family/consents` `{"child":"<handle>","method":"…","notice_version":"…"}`
-  (guardian) records verifiable guardian consent (`guardian_consents`). Needed before a child
-  member's data is stored or shared.
+  member's own family shares end.
+- `POST /api/cloud/family/consents` `{"child":"<handle>","method","notice_version"}` (that child's
+  guardian, while the child is under the consent age) records guardian consent
+  (`guardian_consents`). A child's sharing can't widen until this exists, not even by the
+  guardian. **Ingest decides** whether storing a child's data needs it as well.
 
-Agents: `GET /api/cloud/family` only; the rest are handoffs to `/cloud/family`.
+**Coming of age.** A child's birth month and country are kept (`minor_ages`) only while they're
+under the age. Every directory read computes it from the date. From that day the teen manages
+their own sharing and the guardian no longer can, with no one having to act. The row is
+dropped the next time the family is read.
+
+**Acting for a child.** `GET/PUT /api/cloud/shares`, its sub-routes and `GET /api/cloud/contacts`
+take `?owner=<handle>`, naming one of the caller's wards. The store's rules decide what the
+guardian may do. Handles stay the caller's own.
+
+Agents: `GET /api/cloud/family` only. Every change is a handoff to `/cloud/family`.
 
 ## Build order
 

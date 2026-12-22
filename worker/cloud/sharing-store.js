@@ -6,6 +6,7 @@
 // contract shares). This file stores shares in the owner's CloudStore and keeps the D1 hints
 // (share_edges) in step. Health values never pass through it.
 import { sorted } from '../../core/collections.js';
+import { consentAgeReached } from '../../core/consent-age.js';
 import {
   activeShares,
   mayManage,
@@ -31,7 +32,8 @@ import {
 /** What sharing needs from CloudStore.
  * @typedef {{sql:SqlLike, ctx:{storage:{transactionSync<T>(action:()=>T):T}}, env:{DIRECTORY:D1Like}, coverage?:()=>Array<{metric_id:string}>}} SharingHost */
 /** The signed-in caller, resolved by the Worker from the session, never from a request body.
- * @typedef {{account:string, principal:'person'|'agent'|'upload_token'}} Actor */
+ * `system` is the Worker itself acting on a membership change; clients never reach the store.
+ * @typedef {{account:string, principal:'person'|'agent'|'upload_token'|'system'}} Actor */
 
 /** A refusal the Worker turns into an HTTP or MCP error. `status` follows HTTP. */
 export class SharingError extends Error {
@@ -89,8 +91,10 @@ export async function readDirectory(db, owner, others) {
   const marks = ids.map(() => '?').join(',');
   const rows = await db
     .prepare(
-      `SELECT a.account_id, m.family_id, m.guardian, m.consent_age_reached FROM cloud_accounts a
+      `SELECT a.account_id, m.family_id, m.guardian, m.consent_age_reached, y.birth_month, y.country
+       FROM cloud_accounts a
        LEFT JOIN family_members m ON m.account_id=a.account_id
+       LEFT JOIN minor_ages y ON y.account_id=a.account_id
        WHERE a.account_id IN (${marks})
           OR m.family_id=(SELECT family_id FROM family_members WHERE account_id=?)`,
     )
@@ -103,7 +107,13 @@ export async function readDirectory(db, owner, others) {
       familyId: row.family_id === null ? null : String(row.family_id),
       guardian: row.guardian === null || row.guardian === undefined ? null : String(row.guardian),
       // No family row: an adult account on its own. Children always have a family row.
-      consentAgeReached: row.family_id === null ? true : Number(row.consent_age_reached) === 1,
+      // A child with a recorded birth month reaches it by date, without anyone acting.
+      consentAgeReached:
+        row.family_id === null
+          ? true
+          : row.birth_month !== null && row.birth_month !== undefined
+            ? consentAgeReached(String(row.birth_month), String(row.country), Date.now())
+            : Number(row.consent_age_reached) === 1,
     });
   return directory;
 }
@@ -311,6 +321,16 @@ export async function manageShares(store, actorInput, actionInput) {
   if (!actor || typeof actor.account !== 'string' || !action || typeof action.owner !== 'string')
     throw new SharingError(400, 'Invalid sharing request.');
   const owner = action.owner;
+  // Membership changed (the Worker, after a leave or removal): the owner's family shares end.
+  // Only Worker code reaches the store, so the `system` principal can't come from a client.
+  if (action.type === 'family_left') {
+    if (actor.principal !== /** @type {string} */ ('system') || actor.account !== owner)
+      throw new SharingError(403, 'Not allowed.');
+    bindOwner(host.sql, owner);
+    host.sql.exec("DELETE FROM sharing_shares WHERE audience_key LIKE 'family:%'");
+    await reconcileEdges(host.env.DIRECTORY, owner, shareRows(host.sql));
+    return { status: 'ok' };
+  }
   // Reads of the owner's own sharing (list, access log) are open to the owner's agents too;
   // a viewer's own view of someone's store needs no management right at all.
   const ownRead =
@@ -346,6 +366,15 @@ export async function manageShares(store, actorInput, actionInput) {
         ownRead && kind === 'share_narrow' && directory.get(owner)?.consentAgeReached !== false
       : mayManage(actor.account, actor.principal, kind, owner, directory);
   const denied = () => new SharingError(403, 'You cannot change this person’s sharing.');
+  /** Below the consent age, nothing is shared until a guardian has recorded consent. */
+  const consentRecorded = async () =>
+    directory.get(owner)?.consentAgeReached !== false ||
+    (await db
+      .prepare('SELECT 1 AS ok FROM guardian_consents WHERE child=? LIMIT 1')
+      .bind(owner)
+      .first()) !== null;
+  const needsConsent = () =>
+    new SharingError(403, 'A guardian’s consent is needed before this child shares anything.');
 
   switch (action.type) {
     case 'list': {
@@ -359,6 +388,7 @@ export async function manageShares(store, actorInput, actionInput) {
       const narrowing =
         intentSelectsNothing(chosen) || intentNarrows(previous?.intent ?? null, chosen);
       if (!allowed(narrowing ? 'share_narrow' : 'share_widen')) throw denied();
+      if (!narrowing && !(await consentRecorded())) throw needsConsent();
       const ownerFamily = directory.get(owner)?.familyId ?? null;
       if (chosen.audience.type === 'family' && chosen.audience.familyId !== ownerFamily)
         throw new SharingError(400, 'You can only share with your own family.');
@@ -373,6 +403,7 @@ export async function manageShares(store, actorInput, actionInput) {
     }
     case 'invite_create': {
       if (!allowed('share_widen')) throw denied();
+      if (!(await consentRecorded())) throw needsConsent();
       /** @type {ShareIntent} */
       let chosen;
       try {
