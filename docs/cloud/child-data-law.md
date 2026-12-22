@@ -129,6 +129,10 @@ an owner decision** (see the end).
 - a DPIA and written retention and security policies, which are documents for the owner and a
   lawyer, not code.
 
+**Leaving the family.** A child's recorded age stays when they leave or are removed, so
+`required` stays true and, with no guardian, nothing is consented. The age is dropped only at the
+age of digital consent.
+
 **Actual knowledge after the fact.** A child may be invited as a child after they already uploaded
 data. The gate then stops further uploads at once. What to do with the existing data (delete it,
 or keep it until consent is verified) is open question 9.

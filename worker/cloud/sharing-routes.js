@@ -11,7 +11,7 @@ import { shareCategories } from '../../core/metric-registry.js';
 import { accountOf, existingAccount, regionOf, storeIn } from './accounts.js';
 import { readDirectory, SharingError, tokenHash } from './sharing-store.js';
 import { consentAgeReached, isBirthMonth, isCountry } from '../../core/consent-age.js';
-import { guardianConsentState, requestConsent } from './guardian-consent.js';
+import { consentRecords, guardianConsentState, requestConsent } from './guardian-consent.js';
 
 /** Clients whose tokens act for the person at the web page; every other OAuth client is an agent. */
 const personClients = new Set(['myselfmd-dashboard']);
@@ -828,6 +828,19 @@ async function familyState(env, me) {
       .bind(mine.familyId)
       .all()
   ).results;
+  const records = new Map(
+    await Promise.all(
+      rows
+        .filter((row) => row.guardian === me.accountId)
+        .map(
+          async (row) =>
+            /** @type {const} */ ([
+              String(row.account_id),
+              await consentRecords(db, String(row.account_id), me.accountId),
+            ]),
+        ),
+    ),
+  );
   const consents = new Map(
     await Promise.all(
       rows.map(
@@ -883,7 +896,14 @@ async function familyState(env, me) {
           // Only the child and their guardian see it.
           guardian_consent:
             row.account_id === me.accountId || row.guardian === me.accountId
-              ? (consents.get(String(row.account_id)) ?? null)
+              ? Object.assign(
+                  {},
+                  consents.get(String(row.account_id)),
+                  // The guardian also sees the consent history.
+                  row.guardian === me.accountId
+                    ? { records: records.get(String(row.account_id)) ?? [] }
+                    : {},
+                )
               : null,
           // Storage per member arrives with family plans; never another member's data.
           storage_bytes: null,
@@ -1079,7 +1099,7 @@ async function familyChange(request, env, me, path, method) {
     if (wards) return conflict('A guardian stays while their children are in the family.');
     await db.batch([
       db.prepare('DELETE FROM family_members WHERE account_id=?').bind(account),
-      db.prepare('DELETE FROM minor_ages WHERE account_id=?').bind(account),
+      // The child's age stays (minor_ages): leaving doesn't end what we know (child-data-law.md).
     ]);
     await familySharesEnd(env, account);
     return null;

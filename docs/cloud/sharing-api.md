@@ -198,12 +198,17 @@ has a `guardian`.
   - Who needs it, and what it gates (uploads; sharing, not even by the guardian), is in
     [child-data-law.md](child-data-law.md).
   - Members carry `guardian_consent: {"required","collection","disclosure"}`, visible to the
-    child and their guardian only, otherwise null.
+    child and their guardian only, otherwise null. The guardian's copy also has
+    `"records":[{"purpose","status","notice_version","method","requested","verified"}]`, newest
+    first.
 
 **Coming of age.** A child's birth month and country are kept (`minor_ages`) only while they're
 under the age. Every directory read computes it from the date. From that day the teen manages
 their own sharing and the guardian no longer can, with no one having to act. The row is
-dropped the next time the family is read.
+dropped the next time the family or the child's consent state is read. Leaving or being removed
+from the family does **not** drop it: what we know about the child's age stays, so a removed
+child under the legal age still needs a guardian's verified consent and, with no guardian, has
+none ([child-data-law.md](child-data-law.md)).
 
 **Acting for a child.** `GET/PUT /api/cloud/shares`, its sub-routes and `GET /api/cloud/contacts`
 take `?owner=<handle>`, naming one of the caller's wards. The store's rules decide what the

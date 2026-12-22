@@ -6,6 +6,7 @@
 // that: until a verification provider is connected, a child who needs consent stays blocked.
 import {
   collectionOnlyMethods,
+  consentAgeReached,
   consentMethods,
   guardianConsentRequired,
 } from '../../core/consent-age.js';
@@ -16,34 +17,63 @@ import {
 
 /**
  * Whether `account` needs a guardian's verified consent now, and whether it has one, per purpose.
- * Accounts with no recorded child age need none.
+ * The recorded age alone decides `required`: leaving or being removed from the family doesn't
+ * end what we know. Without a guardian, nothing is consented. Accounts with no recorded child age
+ * need none. The age row is dropped once the child reaches the age of digital consent.
  * @param {Db} db @param {string} account @param {number} nowMs
  */
 export async function guardianConsentState(db, account, nowMs) {
   const age = await db
     .prepare(
       `SELECT y.birth_month, y.country, m.guardian FROM minor_ages y
-       JOIN family_members m ON m.account_id=y.account_id WHERE y.account_id=?`,
+       LEFT JOIN family_members m ON m.account_id=y.account_id WHERE y.account_id=?`,
     )
     .bind(account)
     .first();
+  if (age !== null && consentAgeReached(String(age.birth_month), String(age.country), nowMs))
+    await db.prepare('DELETE FROM minor_ages WHERE account_id=?').bind(account).run();
   const required =
     age !== null && guardianConsentRequired(String(age.birth_month), String(age.country), nowMs);
-  const rows = required
-    ? (
-        await db
-          .prepare(
-            "SELECT purpose FROM guardian_consents WHERE child=? AND guardian=? AND status='verified'",
-          )
-          .bind(account, String(age?.guardian))
-          .all()
-      ).results.map((/** @type {any} */ row) => String(row.purpose))
-    : [];
+  const guardian =
+    age?.guardian === null || age?.guardian === undefined ? null : String(age.guardian);
+  const rows =
+    required && guardian !== null
+      ? (
+          await db
+            .prepare(
+              "SELECT purpose FROM guardian_consents WHERE child=? AND guardian=? AND status='verified'",
+            )
+            .bind(account, guardian)
+            .all()
+        ).results.map((/** @type {any} */ row) => String(row.purpose))
+      : [];
   return {
     required,
     collection: !required || rows.includes('collection'),
     disclosure: !required || rows.includes('disclosure'),
   };
+}
+
+/**
+ * A child's consent records with their current guardian, newest first, for the guardian's view.
+ * @param {Db} db @param {string} child @param {string} guardian
+ */
+export async function consentRecords(db, child, guardian) {
+  const rows = await db
+    .prepare(
+      `SELECT purpose, status, notice_version, method, requested, verified FROM guardian_consents
+       WHERE child=? AND guardian=? ORDER BY requested DESC`,
+    )
+    .bind(child, guardian)
+    .all();
+  return rows.results.map((/** @type {any} */ row) => ({
+    purpose: String(row.purpose),
+    status: String(row.status),
+    notice_version: String(row.notice_version),
+    method: row.method === null ? null : String(row.method),
+    requested: new Date(Number(row.requested)).toISOString(),
+    verified: row.verified === null ? null : new Date(Number(row.verified)).toISOString(),
+  }));
 }
 
 /**

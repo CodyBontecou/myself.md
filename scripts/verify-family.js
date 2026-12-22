@@ -189,6 +189,7 @@ assert.deepEqual(member(state, 'Kit').guardian_consent, {
   required: true,
   collection: false,
   disclosure: false,
+  records: [],
 });
 const blairKit = member((await call('blair', 'GET', '/api/cloud/family')).body, 'Kit').id;
 assert.equal(
@@ -240,6 +241,15 @@ assert.equal(
   await assert.rejects(verify('payment_transaction'), /No pending consent/);
 }
 assert.equal((await consent('alex', kit, 'disclosure')).status, 409, 'already verified');
+{
+  const [record] = member((await call('alex', 'GET', '/api/cloud/family')).body, 'Kit')
+    .guardian_consent.records;
+  assert.deepEqual(
+    [record.purpose, record.status, record.method, record.notice_version],
+    ['disclosure', 'verified', 'payment_transaction', 'v1'],
+  );
+  assert.ok(record.verified && record.requested);
+}
 assert.deepEqual(
   member((await call('kid', 'GET', '/api/cloud/family')).body, 'Kit').guardian_consent,
   { required: true, collection: false, disclosure: true },
@@ -300,7 +310,12 @@ assert.equal(
   });
   const jun = member((await call('alex', 'GET', '/api/cloud/family')).body, 'Jun');
   assert.equal(jun.under_consent_age, true);
-  assert.deepEqual(jun.guardian_consent, { required: false, collection: true, disclosure: true });
+  assert.deepEqual(jun.guardian_consent, {
+    required: false,
+    collection: true,
+    disclosure: true,
+    records: [],
+  });
   assert.equal(
     (await call('alex', 'PUT', `/api/cloud/shares?owner=${jun.id}`, kidShare)).status,
     200,
@@ -368,11 +383,19 @@ assert.equal(
 );
 state = (await call('alex', 'DELETE', `/api/cloud/family/members/${tay.id}`)).body;
 assert.equal(member(state, 'Tay'), undefined);
-assert.equal(
-  directoryDb.prepare('SELECT COUNT(*) AS n FROM minor_ages').get()?.n,
-  0,
-  'a removed child’s birth month goes with them',
-);
+// Removing a child doesn't end what we know: Tay still needs a guardian's consent, and with no
+// guardian there is none (ingest refuses uploads; sharing is refused).
+{
+  const { guardianConsentState } = await workerModule('../worker/cloud/guardian-consent.js');
+  const tayAccount = String(
+    directoryDb.prepare("SELECT account_id FROM cloud_profiles WHERE name='Tay'").get()?.account_id,
+  );
+  assert.deepEqual(await guardianConsentState(env.DIRECTORY, tayAccount, Date.now()), {
+    required: true,
+    collection: false,
+    disclosure: false,
+  });
+}
 // Agents read the family and are handed off for every change.
 for (const [method, path, body] of /** @type {Array<[string, string, unknown]>} */ ([
   ['POST', '/api/cloud/family/invites', { role: 'member' }],
