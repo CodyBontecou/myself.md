@@ -14,6 +14,78 @@ import {
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./source.js').Shares} Shares */
 /** @typedef {import('./synthetic-sharing.js').CategoryState} CategoryState */
+/** @typedef {import('./synthetic-family.js').Member} Member */
+/** Whose sharing a page manages: yours, or a ward's, as their guardian (`?owner=<handle>`).
+ * @typedef {{owner:null}|{owner:string,ward:Member,me:Member|null}} Scope */
+
+/** The `?owner=` query for links that stay on a ward's sharing. @param {string|null} owner */
+export const ownerQuery = (owner) => (owner ? `owner=${encodeURIComponent(owner)}` : '');
+
+/**
+ * Reads `?owner=` and, when it is set, the family, to name the ward and check their consent. A
+ * handle that isn't one of your wards is an error, as the routes answer 404 for it.
+ * @param {CloudSource} source @returns {{scope:Scope|null,error:string}}
+ */
+export function useScope(source) {
+  const owner = new URLSearchParams(location.search).get('owner');
+  const [loaded, setLoaded] = useState(
+    /** @type {{scope:Scope|null,error:string}} */ ({
+      scope: owner ? null : { owner: null },
+      error: '',
+    }),
+  );
+  useEffect(() => {
+    if (!owner) return undefined;
+    let active = true;
+    source
+      .family()
+      .then((state) => {
+        const members = state.family?.members ?? [];
+        const me = members.find((member) => member.you) ?? null;
+        const ward = members.find(
+          (member) =>
+            member.id === owner && member.under_consent_age && member.guardian?.id === me?.id,
+        );
+        if (active)
+          setLoaded(
+            ward
+              ? { scope: { owner, ward, me }, error: '' }
+              : {
+                  scope: null,
+                  error: 'You can only manage the sharing of a child whose guardian you are.',
+                },
+          );
+        return undefined;
+      })
+      .catch(() => {
+        if (active) setLoaded({ scope: null, error: 'Your family could not be loaded.' });
+      });
+    return () => {
+      active = false;
+    };
+  }, [source, owner]);
+  return loaded;
+}
+
+/** @param {Member} ward */
+export const wardName = (ward) => ward.name ?? 'this child';
+
+/** Shown on a ward's sharing pages until the guardian's consent to sharing is verified.
+ * @param {{ward:Member}} props */
+export function ConsentNeeded({ ward }) {
+  const name = wardName(ward);
+  return (
+    <Panel id="consent-needed" title="Sharing needs your verified consent">
+      <p className="m-0 text-[#bcbcbc]">
+        {name} shares nothing until your consent to sharing {name}’s data is verified. Until then
+        you can still narrow or stop any share.
+      </p>
+      <CloudLink href={`/cloud/family#guardian-${ward.id}`}>
+        Give consent on the Family page
+      </CloudLink>
+    </Panel>
+  );
+}
 
 /** @param {{state:CategoryState}} props */
 function Cell({ state }) {
@@ -30,53 +102,71 @@ function Cell({ state }) {
 
 /** @param {{source:CloudSource}} props */
 export function SharingPage({ source }) {
+  const { scope, error: scopeError } = useScope(source);
+  const owner = scope?.owner ?? null;
   const [shares, setShares] = useState(/** @type {Shares|null} */ (null));
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(takeFlash);
   const [stopping, setStopping] = useState(false);
   useEffect(() => {
+    if (!scope) return undefined;
     let active = true;
     source
-      .shares()
+      .shares(scope.owner ?? undefined)
       .then((result) => {
         if (active) setShares(result);
         return undefined;
       })
       .catch(() => {
-        if (active) setError('Your sharing could not be loaded. Reload the page to try again.');
+        if (active) setError('This sharing could not be loaded. Reload the page to try again.');
       });
     return () => {
       active = false;
     };
-  }, [source]);
+  }, [source, scope]);
+  const ward = scope?.owner ? scope.ward : null;
+  const name = ward ? wardName(ward) : null;
+  const consented = !ward || ward.guardian_consent?.disclosure !== false;
+  const query = ownerQuery(owner);
   const header = (
-    <PageHeader
-      title="Sharing"
-      description="What each person can see of your data. When a person is covered by more than one share, they see everything any of them allows."
-      action={
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={dangerClass}
-            disabled={!shares || (shares.shares.length === 0 && shares.invites.length === 0)}
-            onClick={() => setStopping(true)}
-          >
-            Stop all sharing
-          </button>
-          <PrimaryLink href="/cloud/sharing/new">Share with someone</PrimaryLink>
-        </div>
-      }
-    />
+    <>
+      {ward && <CloudLink href="/cloud/family">← Family</CloudLink>}
+      <PageHeader
+        title={name ? `${name}’s sharing` : 'Sharing'}
+        description={
+          name
+            ? `What each person can see of ${name}’s data. As ${name}’s guardian you manage it until ${name} reaches the age of digital consent. ${name} can see it too, and can narrow or stop any share.`
+            : 'What each person can see of your data. When a person is covered by more than one share, they see everything any of them allows.'
+        }
+        action={
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={dangerClass}
+              disabled={!shares || (shares.shares.length === 0 && shares.invites.length === 0)}
+              onClick={() => setStopping(true)}
+            >
+              Stop all sharing
+            </button>
+            {consented && (
+              <PrimaryLink href={`/cloud/sharing/new${query ? `?${query}` : ''}`}>
+                Share with someone
+              </PrimaryLink>
+            )}
+          </div>
+        }
+      />
+    </>
   );
-  if (error || !shares)
+  if (scopeError || error || !shares)
     return (
       <>
         {header}
         <p
-          role={error ? 'alert' : 'status'}
-          className={`m-0 ${error ? 'text-[#f08484]' : 'text-[#aaaaaa]'}`}
+          role={scopeError || error ? 'alert' : 'status'}
+          className={`m-0 ${scopeError || error ? 'text-[#f08484]' : 'text-[#aaaaaa]'}`}
         >
-          {error || 'Loading your sharing…'}
+          {scopeError || error || 'Loading sharing…'}
         </p>
       </>
     );
@@ -86,14 +176,14 @@ export function SharingPage({ source }) {
       ? 'a share'
       : share.audience.type === 'family'
         ? 'Family share'
-        : `${audienceName(share.audience)}'s share`;
+        : `${audienceName(share.audience)}’s share`;
   };
   const rows = [
     ...shares.shares.filter((share) => share.audience.type === 'family'),
     ...shares.shares.filter((share) => share.audience.type !== 'family'),
   ];
   const withdraw = async (/** @type {string} */ inviteId) => {
-    setShares(await source.withdrawInvite(inviteId));
+    setShares(await source.withdrawInvite(inviteId, owner ?? undefined));
     setNotice('The invite link no longer works.');
   };
   const open = shares.invites.filter((invite) => invite.status !== 'accepted');
@@ -105,11 +195,16 @@ export function SharingPage({ source }) {
           {notice}
         </p>
       )}
+      {ward && !consented && <ConsentNeeded ward={ward} />}
       {rows.length === 0 && open.length === 0 ? (
-        <Panel id="none" title="You don’t share anything">
+        <Panel
+          id="none"
+          title={name ? `${name} doesn’t share anything` : 'You don’t share anything'}
+        >
           <p className="m-0 text-[#bcbcbc]">
-            Nobody can see your data. Share some of it with one person or with your whole family,
-            and stop whenever you like.
+            {name
+              ? `Nobody can see ${name}’s data.`
+              : 'Nobody can see your data. Share some of it with one person or with your whole family, and stop whenever you like.'}
           </p>
         </Panel>
       ) : (
@@ -143,15 +238,15 @@ export function SharingPage({ source }) {
             </thead>
             <tbody>
               {rows.map((share) => {
-                const name = audienceName(share.audience);
+                const label = audienceName(share.audience);
                 return (
                   <tr key={share.share_id} className="border-b border-border last:border-0">
                     <th scope="row" className="sticky left-0 bg-card px-4 py-3 font-normal">
                       <div className="flex flex-col">
-                        <span className="font-medium">{name}</span>
+                        <span className="font-medium">{label}</span>
                         <span className="text-xs text-[#9a9a9a]">
                           {share.audience.type === 'family'
-                            ? `Everyone in ${share.audience.family.name ? `the ${share.audience.family.name}` : 'your family'} · ${share.audience.family.size} ${share.audience.family.size === 1 ? 'person' : 'people'}`
+                            ? `Everyone in ${share.audience.family.name ? `the ${share.audience.family.name}` : 'the family'} · ${share.audience.family.size} ${share.audience.family.size === 1 ? 'person' : 'people'}`
                             : 'Person'}
                           {share.pending && ' · nothing to share yet'}
                         </span>
@@ -166,8 +261,10 @@ export function SharingPage({ source }) {
                       {share.intent.until ? shortDay(share.intent.until) : 'No end'}
                     </td>
                     <td className="px-4 py-3">
-                      <CloudLink href={`/cloud/sharing/new?share=${share.share_id}`}>
-                        Edit<span className="sr-only"> what {name} sees</span>
+                      <CloudLink
+                        href={`/cloud/sharing/new?share=${share.share_id}${query ? `&${query}` : ''}`}
+                      >
+                        Edit<span className="sr-only"> what {label} sees</span>
                       </CloudLink>
                     </td>
                   </tr>
@@ -208,7 +305,9 @@ export function SharingPage({ source }) {
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4">
         <Panel id="effective" title="What each person ends up seeing">
           {shares.effective.length === 0 ? (
-            <p className="m-0 text-[#bcbcbc]">Nobody sees anything of yours right now.</p>
+            <p className="m-0 text-[#bcbcbc]">
+              Nobody sees anything of {name ? `${name}’s` : 'yours'} right now.
+            </p>
           ) : (
             shares.effective.map((entry) => {
               const on = shares.categories.filter((c) => entry.categories[c.id] !== 'off');
@@ -233,26 +332,26 @@ export function SharingPage({ source }) {
               .filter((c) => c.sensitive)
               .map((c) => c.label)
               .join(', ')}{' '}
-            stay off even when you pick “Everything”. Turn each one on for one share at a time.
+            stay off even when “Everything” is chosen. Turn each one on for one share at a time.
           </p>
         </Panel>
         <Panel id="assistants" title="Their assistants can read it too">
           <p className="m-0 text-[#bcbcbc]">
-            Anything you share with a person can also be read by the AI assistants they connect,
-            like ChatGPT or Claude. Stopping a share stops that at once, but what they already saw
-            can’t be called back.
+            Anything shared with a person can also be read by the AI assistants they connect, like
+            ChatGPT or Claude. Stopping a share stops that at once, but what they already saw can’t
+            be called back.
           </p>
         </Panel>
       </div>
       {stopping && (
         <Confirm
-          title="Stop all sharing?"
-          description="Everyone loses access on their next read, including their assistants, and open invite links stop working. Nobody is told. What they already saw can't be called back."
+          title={name ? `Stop all of ${name}’s sharing?` : 'Stop all sharing?'}
+          description="Everyone loses access on their next read, including their assistants, and open invite links stop working. Nobody is told. What they already saw can’t be called back."
           confirmLabel="Stop all sharing"
           onClose={() => setStopping(false)}
           onConfirm={async () => {
-            setShares(await source.stopAllSharing());
-            setNotice('You share nothing now.');
+            setShares(await source.stopAllSharing(owner ?? undefined));
+            setNotice(name ? `${name} shares nothing now.` : 'You share nothing now.');
           }}
         />
       )}

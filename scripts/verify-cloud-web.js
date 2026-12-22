@@ -139,7 +139,7 @@ async function verifySharing(page, width) {
   const riley = await row('Riley').getByRole('cell').allTextContents();
   assert.equal(riley[0], 'All');
   assert.ok(riley.includes('Off'), 'a sensitive category stays off for Riley');
-  assert.ok(await page.getByText("Family share + Riley's share:").isVisible());
+  assert.ok(await page.getByText('Family share + Riley’s share:').isVisible());
   assert.ok((await overflow(page)) <= 0, `/cloud/sharing overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/sharing-${width}.png`, fullPage: true });
 
@@ -318,6 +318,41 @@ async function verifyFamily(page, width) {
     .waitFor();
 }
 
+/** A guardian managing a ward's sharing (`?owner=`), before consent to sharing is verified.
+ * @param {import('playwright').Page} page @param {number} width */
+async function verifyGuardian(page, width) {
+  await page.goto(`${origin}/cloud/family`);
+  await page.getByRole('link', { name: 'Manage Ava’s sharing' }).click();
+  await page.waitForURL(`${origin}/cloud/sharing?owner=h_ava`);
+  await page.getByRole('heading', { level: 1, name: 'Ava’s sharing' }).waitFor();
+  await page.getByRole('heading', { name: 'Sharing needs your verified consent' }).waitFor();
+  await page.getByRole('heading', { name: 'Ava doesn’t share anything' }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Share with someone' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Stop all sharing' }).isDisabled(), true);
+  assert.ok((await overflow(page)) <= 0, `ward sharing overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/sharing-ward-${width}.png`, fullPage: true });
+
+  // The form names Ava's people (her family only, and you), and can't widen without consent.
+  await page.goto(`${origin}/cloud/sharing/new?owner=h_ava`);
+  await page.getByRole('heading', { level: 1, name: 'Share Ava’s data' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /^Morgan/ }).count(), 0, 'family only');
+  await page.getByRole('button', { name: /^You In the family/ }).click();
+  await page.getByRole('checkbox', { name: 'Sleep' }).check();
+  await page.getByRole('heading', { name: 'What Jordan will see' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Share', exact: true }).isDisabled(), true);
+  assert.ok((await overflow(page)) <= 0, `ward share form overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/share-ward-${width}.png`, fullPage: true });
+  await page.getByRole('link', { name: 'Give consent on the Family page' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Lee family' }).waitFor();
+
+  // Someone who isn't your ward: refused, as the routes answer 404.
+  await page.goto(`${origin}/cloud/sharing?owner=h_riley`);
+  await page
+    .getByRole('alert')
+    .filter({ hasText: 'You can only manage the sharing of a child whose guardian you are.' })
+    .waitFor();
+}
+
 /** @param {import('playwright').Browser} browser @param {number} width */
 async function verifyWidth(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme: 'dark' });
@@ -379,6 +414,7 @@ async function verifyWidth(browser, width) {
   await verifyApps(page, width);
   await verifySharing(page, width);
   await verifyPeople(page, width);
+  await verifyGuardian(page, width);
   await verifyFamily(page, width);
   assert.deepEqual(problems, [], `no console errors at ${width}px`);
   await page.close();

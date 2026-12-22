@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Confirm, buttonClass, primaryClass } from './dialog.js';
-import { PageHeader, Panel, PrimaryLink, shortDay, takeFlash } from './ui.js';
+import { CloudLink, PageHeader, Panel, PrimaryLink, shortDay, takeFlash } from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./synthetic-family.js').FamilyState} FamilyState */
@@ -429,6 +429,9 @@ export function FamilyPage({ source }) {
                 })}
               </ul>
             )}
+            <CloudLink href={`/cloud/sharing?owner=${encodeURIComponent(ward.id)}`}>
+              Manage {nameOf(ward)}’s sharing
+            </CloudLink>
           </Panel>
         ))}
         {state.you.under_consent_age && state.you.guardian && (
