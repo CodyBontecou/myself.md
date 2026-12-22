@@ -12,6 +12,13 @@ import { accountOf, existingAccount, regionOf, storeIn } from './accounts.js';
 import { readDirectory, SharingError, tokenHash } from './sharing-store.js';
 import { consentAgeReached, isBirthMonth, isCountry } from '../../core/consent-age.js';
 import { consentRecords, guardianConsentState, requestConsent } from './guardian-consent.js';
+import {
+  CardCheckRefused,
+  CardCheckUnavailable,
+  cardCheckAvailable,
+  completeCardCheck,
+  startCardCheck,
+} from './guardian-card-check.js';
 
 /** Clients whose tokens act for the person at the web page; every other OAuth client is an agent. */
 const personClients = new Set(['myselfmd-dashboard']);
@@ -34,6 +41,14 @@ const notFound = () => json({ error: 'not_found' }, 404);
 /** @param {Env} env @param {string} page @param {string} message */
 function handoff(env, page, message) {
   return json({ error: 'handoff_required', message, manage_url: `${env.PUBLIC_URL}${page}` }, 403);
+}
+/** @param {unknown} error */
+function cardCheckRefusal(error) {
+  if (error instanceof CardCheckRefused)
+    return json({ error: 'card_check_refused', message: error.message }, 409);
+  if (error instanceof CardCheckUnavailable)
+    return json({ error: 'unavailable', message: error.message }, 503);
+  throw error;
 }
 /** @param {unknown} error */
 function refusal(error) {
@@ -901,7 +916,10 @@ async function familyState(env, me) {
                   consents.get(String(row.account_id)),
                   // The guardian also sees the consent history.
                   row.guardian === me.accountId
-                    ? { records: records.get(String(row.account_id)) ?? [] }
+                    ? {
+                        records: records.get(String(row.account_id)) ?? [],
+                        verification: cardCheckAvailable(env) ? 'card_check' : 'unavailable',
+                      }
                     : {},
                 )
               : null,
@@ -1181,14 +1199,77 @@ async function familyChange(request, env, me, path, method) {
       noticeVersion: input.data.notice_version,
       nowMs: now,
     });
-    // Consent counts once a verification method completes (docs/cloud/child-data-law.md). No
-    // verification provider is connected yet, so it stays pending: say so plainly.
+    // Consent counts once a verification method completes (docs/cloud/child-data-law.md): a card
+    // check (POST /api/cloud/family/consents/card-check) when Stripe is configured.
     return json(
       Object.assign(await familyState(env, me), {
-        consent: { consent_id: consentId, status: 'pending', verification: 'unavailable' },
+        consent: {
+          consent_id: consentId,
+          status: 'pending',
+          verification: cardCheckAvailable(env) ? 'card_check' : 'unavailable',
+        },
       }),
       202,
     );
+  }
+
+  if (path === '/api/cloud/family/consents/card-check' && method === 'POST') {
+    const input = z
+      .object({ child: z.string().length(handleLength) })
+      .strict()
+      .safeParse(await readJson(request));
+    if (!input.success) return invalid('Give the child.');
+    if (!cardCheckAvailable(env))
+      return json({ error: 'unavailable', message: 'Card checks are not available yet.' }, 503);
+    const family = (
+      await db
+        .prepare('SELECT account_id FROM family_members WHERE family_id=?')
+        .bind(mine.familyId)
+        .all()
+    ).results.map((row) => String(row.account_id));
+    const child = await (await people(env, me.accountId)).resolve(input.data.child, family);
+    if (!child) return notFound();
+    const theirs = await membershipOf(env, child);
+    if (theirs?.guardian !== me.accountId) return notAllowed('Only the child’s guardian consents.');
+    const age = await db
+      .prepare('SELECT country FROM minor_ages WHERE account_id=?')
+      .bind(child)
+      .first();
+    if (!age || !(await guardianConsentState(db, child, now)).required)
+      return conflict('This child doesn’t need a guardian’s consent.');
+    try {
+      const check = await startCardCheck(env, db, {
+        child,
+        childHandle: input.data.child,
+        guardian: me.accountId,
+        country: String(age.country),
+        nowMs: now,
+      });
+      return json({ card_check: check }, 201);
+    } catch (error) {
+      return cardCheckRefusal(error);
+    }
+  }
+
+  if (path === '/api/cloud/family/consents/card-check/complete' && method === 'POST') {
+    const input = z
+      .object({ session_id: z.string().min(1).max(250) })
+      .strict()
+      .safeParse(await readJson(request));
+    if (!input.success) return invalid('Give the card check’s session_id.');
+    try {
+      const done = await completeCardCheck(env, db, input.data.session_id, {
+        guardian: me.accountId,
+        nowMs: now,
+      });
+      return json(
+        Object.assign(await familyState(env, me), {
+          card_check: { status: 'verified', refunded: true, purposes: done.verified },
+        }),
+      );
+    } catch (error) {
+      return cardCheckRefusal(error);
+    }
   }
   return json({ error: 'Unknown family request.' }, 404);
 }

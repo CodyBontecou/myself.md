@@ -190,6 +190,7 @@ assert.deepEqual(member(state, 'Kit').guardian_consent, {
   collection: false,
   disclosure: false,
   records: [],
+  verification: 'unavailable',
 });
 const blairKit = member((await call('blair', 'GET', '/api/cloud/family')).body, 'Kit').id;
 assert.equal(
@@ -266,6 +267,194 @@ assert.equal(
   'the child sees their own sharing',
 );
 
+// ---------------------------------------------------------------- the guardian's card check
+
+/** The newest collection consent row. */
+const collectionRow = () =>
+  directoryDb
+    .prepare(
+      "SELECT * FROM guardian_consents WHERE purpose='collection' ORDER BY requested DESC LIMIT 1",
+    )
+    .get();
+
+// Owner decision: verify a guardian with a small charge on their card, refunded at once (Stripe,
+// test mode only). A fake Stripe answers here: synthetic sessions, no network, no card data.
+{
+  const { stripeWebhook } = await workerModule('../worker/cloud/guardian-card-check.js');
+  const { createHmac } = await import('node:crypto');
+  /** @type {Map<string, any>} */
+  const sessions = new Map();
+  /** @type {Array<{payment_intent:string|null, key:string|null}>} */
+  const refunds = [];
+  const fake = { liveSession: false, refund: 'succeeded', gets: 0 };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = /** @type {any} */ (
+    async (/** @type {string} */ url, /** @type {any} */ init) => {
+      const path = new URL(url).pathname;
+      assert.equal(new URL(url).origin, 'https://api.stripe.com');
+      assert.equal(init.headers.Authorization, 'Bearer sk_test_synthetic');
+      const form = new URLSearchParams(init.body ?? '');
+      if (path === '/v1/checkout/sessions' && init.method === 'POST') {
+        const id = `cs_test_${sessions.size + 1}`;
+        const metadata = Object.fromEntries(
+          [...form].filter(([k]) => k.startsWith('metadata[')).map(([k, v]) => [k.slice(9, -1), v]),
+        );
+        const session = {
+          id,
+          url: `https://checkout.stripe.test/${id}`,
+          livemode: false,
+          status: 'open',
+          payment_status: 'unpaid',
+          amount_total: Number(form.get('line_items[0][price_data][unit_amount]')),
+          currency: form.get('line_items[0][price_data][currency]'),
+          expires_at: Number(form.get('expires_at')),
+          // Older Stripe API versions set it before payment: don't rely on it being null.
+          payment_intent: `pi_test_${id.slice(8)}`,
+          success_url: form.get('success_url'),
+          metadata,
+        };
+        sessions.set(id, session);
+        return Response.json(session);
+      }
+      const read = /^\/v1\/checkout\/sessions\/(cs_test_\d+)$/.exec(path);
+      if (read && init.method === 'GET') {
+        fake.gets += 1;
+        const session = sessions.get(String(read[1]));
+        if (!session) return Response.json({ error: {} }, { status: 404 });
+        return Response.json({ ...session, livemode: fake.liveSession });
+      }
+      if (path === '/v1/refunds' && init.method === 'POST') {
+        if (fake.refund === 'error') return Response.json({ error: {} }, { status: 500 });
+        if (fake.refund !== 'succeeded')
+          return Response.json({ id: 're_test', status: fake.refund, livemode: false });
+        refunds.push({
+          payment_intent: form.get('payment_intent'),
+          key: init.headers['Idempotency-Key'] ?? null,
+        });
+        return Response.json({ id: 're_test', status: 'succeeded', livemode: false });
+      }
+      throw new Error(`unexpected Stripe call ${init.method} ${path}`);
+    }
+  );
+  const pay = (/** @type {string} */ id) =>
+    Object.assign(/** @type {any} */ (sessions.get(id)), {
+      status: 'complete',
+      payment_status: 'paid',
+    });
+  const check = (/** @type {string} */ who, /** @type {string} */ child) =>
+    call(who, 'POST', '/api/cloud/family/consents/card-check', { child });
+  const complete = (/** @type {string} */ who, /** @type {string} */ id) =>
+    call(who, 'POST', '/api/cloud/family/consents/card-check/complete', { session_id: id });
+  const kitConsent = async () =>
+    member((await call('alex', 'GET', '/api/cloud/family')).body, 'Kit').guardian_consent;
+
+  // No key, or a live key: nothing can be charged.
+  assert.equal((await check('alex', kit)).status, 503, 'no Stripe key');
+  env.STRIPE_SECRET_KEY = 'sk_live_synthetic';
+  assert.equal((await check('alex', kit)).status, 503, 'a live key is refused');
+  assert.equal((await kitConsent()).verification, 'unavailable');
+  env.STRIPE_SECRET_KEY = 'sk_test_synthetic';
+  env.STRIPE_WEBHOOK_SECRET = 'whsec_synthetic';
+  assert.equal((await kitConsent()).verification, 'card_check');
+
+  assert.equal((await check('alex', kit)).status, 409, 'nothing pending to verify');
+  const requested = await consent('alex', kit, 'collection');
+  assert.equal(requested.status, 202);
+  assert.equal(requested.body.consent.verification, 'card_check');
+  assert.equal((await check('blair', blairKit)).status, 403, 'only the guardian starts it');
+  const checkStarted = await check('alex', kit);
+  assert.equal(checkStarted.status, 201, JSON.stringify(checkStarted.body));
+  const { id, url, amount, currency } = checkStarted.body.card_check;
+  assert.deepEqual([amount, currency], [50, 'eur'], 'Kit lives in Germany: 0.50 EUR');
+  assert.equal(url, `https://checkout.stripe.test/${id}`);
+  assert.deepEqual(
+    new Set(Object.keys(sessions.get(id).metadata)),
+    new Set(['child', 'consents', 'guardian', 'kind']),
+  );
+  assert.equal(sessions.get(id).metadata.consents, requested.body.consent.consent_id);
+  assert.match(sessions.get(id).success_url, /\/cloud\/family\?card_check=\{CHECKOUT_SESSION_ID\}/);
+
+  // Not paid, someone else's, a live session, the wrong amount, a failed refund: nothing counts.
+  assert.equal((await complete('alex', id)).status, 409, 'not paid yet');
+  pay(id);
+  assert.equal((await complete('blair', id)).status, 409, 'another adult can’t finish it');
+  assert.equal((await complete('alex', 'cs_live_1')).status, 409, 'live sessions are refused');
+  fake.liveSession = true;
+  assert.equal((await complete('alex', id)).status, 503, 'Stripe says it is live');
+  fake.liveSession = false;
+  sessions.get(id).amount_total = 5000;
+  assert.equal((await complete('alex', id)).status, 409, 'only the check amount counts');
+  sessions.get(id).amount_total = 50;
+  fake.refund = 'error';
+  assert.equal((await complete('alex', id)).status, 503, 'no refund, no record');
+  fake.refund = 'failed';
+  assert.equal((await complete('alex', id)).status, 503, 'a failed refund, no record');
+  fake.refund = 'succeeded';
+  assert.equal(refunds.length, 0);
+  assert.equal(collectionRow()?.status, 'pending');
+  assert.equal((await kitConsent()).collection, false);
+
+  // A webhook signed with another secret, or too old, is refused.
+  const event = JSON.stringify({
+    type: 'checkout.session.completed',
+    livemode: false,
+    data: { object: { id } },
+  });
+  const signed = (
+    /** @type {string} */ body,
+    /** @type {number} */ t,
+    secret = 'whsec_synthetic',
+  ) =>
+    stripeWebhook(
+      new Request('https://cloud.test/api/cloud/stripe/webhook', {
+        method: 'POST',
+        body,
+        headers: {
+          'stripe-signature': `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`,
+        },
+      }),
+      env,
+    );
+  const nowS = Math.floor(Date.now() / 1000);
+  const gets = fake.gets;
+  assert.equal((await signed(event, nowS, 'whsec_other')).status, 400, 'wrong secret');
+  assert.equal((await signed(event, nowS - 3600)).status, 400, 'replayed');
+  assert.equal(fake.gets, gets, 'an unsigned call doesn’t reach Stripe');
+
+  // Paid: the webhook refunds and verifies; the guardian's return finds it done.
+  assert.equal((await signed(event, nowS)).status, 200);
+  assert.deepEqual(refunds, [
+    { payment_intent: `pi_test_${id.slice(8)}`, key: `guardian-check-refund-${id}` },
+  ]);
+  const done = await complete('alex', id);
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.deepEqual(done.body.card_check, {
+    status: 'verified',
+    refunded: true,
+    purposes: ['collection'],
+  });
+  assert.equal(refunds.at(-1)?.key, `guardian-check-refund-${id}`, 'the refund is idempotent');
+  const row = /** @type {any} */ (collectionRow());
+  assert.deepEqual(
+    [row.status, row.method, row.evidence],
+    ['verified', 'payment_transaction', `stripe_test:pi_test_${id.slice(8)}`],
+    'only the result and a Stripe reference are kept',
+  );
+  const { required, collection, disclosure } = await kitConsent();
+  assert.deepEqual(
+    { required, collection, disclosure },
+    {
+      required: true,
+      collection: true,
+      disclosure: true,
+    },
+  );
+  assert.equal((await consent('alex', kit, 'collection')).status, 409, 'already verified');
+  delete env.STRIPE_SECRET_KEY;
+  delete env.STRIPE_WEBHOOK_SECRET;
+  globalThis.fetch = realFetch;
+}
+
 // ---------------------------------------------------------------- the age of digital consent arrives
 
 // Time passes: Kit's birth month now puts them past the German age of 16.
@@ -315,6 +504,7 @@ assert.equal(
     collection: true,
     disclosure: true,
     records: [],
+    verification: 'unavailable',
   });
   assert.equal(
     (await call('alex', 'PUT', `/api/cloud/shares?owner=${jun.id}`, kidShare)).status,
@@ -420,5 +610,5 @@ assert.equal(
 assert.equal((await call('alex', 'GET', '/api/cloud/family')).body.family, null);
 
 console.log(
-  'family: consent ages, create, invites, children, guardians, consent, coming of age, leaving and removal passed',
+  'family: consent ages, create, invites, children, guardians, consent, card check, coming of age, leaving and removal passed',
 );

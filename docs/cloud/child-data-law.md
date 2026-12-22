@@ -86,7 +86,7 @@ Labels: **[Source]** is what the cited text says. **[Inference]** is our reading
 - **[Inference]** None of these adds a gate beyond COPPA. A consumer health data privacy policy is
   needed regardless.
 
-## What is built (`core/consent-age.js`, `worker/cloud/guardian-consent.js`)
+## What is built (`core/consent-age.js`, `worker/cloud/guardian-consent.js`, `worker/cloud/guardian-card-check.js`)
 
 **Who needs consent.** `guardianConsentRequired(birthMonth, country, now)` is true while the child
 is under:
@@ -117,9 +117,28 @@ verified consent for them.
 - No route can mark a consent verified, and a guardian's own claim of a method is refused.
 - Email-plus and text-plus can't verify consent to sharing.
 
-**Not connected yet:** a verification provider. Until one is chosen and connected, the routes
-answer `"verification": "unavailable"`. A child who needs consent can't upload or share. **This is
-an owner decision** (see the end).
+**Verification: a card check** (owner decision, 22 December 2026; `worker/cloud/guardian-card-check.js`).
+The guardian pays a small charge on their card (0.50 USD, or 0.50 EUR for a child in the EU/EEA)
+on Stripe's hosted Checkout page, and it is refunded at once. One check verifies all of the
+guardian's pending consents for that child (collection, disclosure or both).
+
+- The card never reaches us. We keep only the result: method `payment_transaction` and evidence
+  `stripe_test:<payment intent id>`. No card number, brand, last four or billing details.
+- The server re-reads the session from Stripe; it never trusts the browser or the webhook body.
+  It requires a paid session for exactly the check amount, made for this guardian.
+- The refund happens before anything is recorded. If the refund fails, nothing is recorded and
+  the step can be retried.
+- Stripe's webhook (`checkout.session.completed`, signed) also finishes the check. So a guardian
+  who closes the tab after paying is still refunded and verified.
+- **Test mode only** until launch. A key other than `sk_test_…`, or a session Stripe reports as
+  live, is refused, so no real card can be charged. Without a key the routes answer
+  `"verification": "unavailable"` and a child who needs consent stays blocked.
+- **For the lawyer:** 312.5(b)(2)(ii) accepts a payment card "in connection with a monetary
+  transaction" that "provides notification of each discrete transaction to the primary account
+  holder". We charge and then refund. Two things need confirming: that a refunded charge still
+  counts, and that card issuers notify the holder of it (question 11).
+- **Placeholder:** the parental consent notice text. The page sends a `notice_version`; the final
+  notice (what we collect, why, who sees it, the guardian's rights, contact) needs the lawyer.
 
 **Not built.** These were recommended by the research but go beyond what we found to be required:
 
@@ -155,6 +174,9 @@ or keep it until consent is verified) is open question 9.
 9. A child who uploaded before we knew their age: may we keep the data while consent is sought, or
    must we delete it?
 10. Verify every national Art. 8 age in `core/consent-age.js` against primary text.
+11. Does a confirmation charge that we refund at once satisfy 312.5(b)(2)(ii)? Is it also an
+    acceptable verification of parental responsibility under GDPR Art. 8(2) for an EU guardian?
+    (Question 1 still covers App Store and Play purchases.)
 
 ## Sources
 
