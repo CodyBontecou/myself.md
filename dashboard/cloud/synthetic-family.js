@@ -207,6 +207,10 @@ export function createSyntheticFamily({ now }) {
         },
       });
     },
+    /** Whether a ward's guardian consent to sharing is verified, for the synthetic sharing routes.
+     * @param {string} handle */
+    disclosureVerified: (handle) =>
+      family?.members.find((member) => member.id === handle)?.guardian_consent?.disclosure === true,
     /** Family invite previews, for the invite page. @param {string} token @returns {FamilyInvitePreview|null} */
     familyInvitePreview: (token) =>
       token === 'synthetic-family-invite'

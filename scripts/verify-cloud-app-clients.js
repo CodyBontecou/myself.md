@@ -21,6 +21,10 @@ assert.equal(
 
 const db = new DatabaseSync(':memory:');
 db.exec(readFileSync('worker/identity.sql', 'utf8'));
+// As on D1: foreign keys are enforced, and the migration runs before the sign-in server has
+// served a request (so before it creates its own resource rows).
+db.exec('PRAGMA foreign_keys = ON');
+db.exec(migration);
 const secret = randomBytes(32).toString('hex');
 const auth = createIdentity(db, {
   issuer,

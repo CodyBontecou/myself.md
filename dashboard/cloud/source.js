@@ -35,13 +35,13 @@
  *   deleteData:(selection:DeleteSelection)=>Promise<CloudJob>,
  *   deleteAccount:()=>Promise<CloudJob>,
  *   job:(jobId:string)=>Promise<CloudJob>,
- *   shares:()=>Promise<Shares>,
- *   contacts:()=>Promise<import('./synthetic-sharing.js').Contacts>,
- *   saveShare:(audience:import('./synthetic-sharing.js').AudienceChoice,intent:WireIntent)=>Promise<Shares>,
- *   createShareInvite:(intent:WireIntent)=>Promise<Shares&{invite:{invite_id:string,link:string,expires:string}}>,
- *   withdrawInvite:(inviteId:string)=>Promise<Shares>,
- *   revokeShare:(shareId:string)=>Promise<Shares>,
- *   stopAllSharing:()=>Promise<Shares>,
+ *   shares:(owner?:string)=>Promise<Shares>,
+ *   contacts:(owner?:string)=>Promise<import('./synthetic-sharing.js').Contacts>,
+ *   saveShare:(audience:import('./synthetic-sharing.js').AudienceChoice,intent:WireIntent,owner?:string)=>Promise<Shares>,
+ *   createShareInvite:(intent:WireIntent,owner?:string)=>Promise<Shares&{invite:{invite_id:string,link:string,expires:string}}>,
+ *   withdrawInvite:(inviteId:string,owner?:string)=>Promise<Shares>,
+ *   revokeShare:(shareId:string,owner?:string)=>Promise<Shares>,
+ *   stopAllSharing:(owner?:string)=>Promise<Shares>,
  *   sharedWithMe:()=>Promise<{owners:import('./synthetic-sharing.js').Incoming[]}>,
  *   setHidden:(handle:string,hidden:boolean)=>Promise<void>,
  *   invitePreview:(token:string)=>Promise<import('./synthetic-sharing.js').InvitePreview|import('./synthetic-family.js').FamilyInvitePreview>,
@@ -251,8 +251,12 @@ export function createSyntheticSource(options = {}) {
     jobs.set(job.job_id, job);
     return { ...job };
   };
-  const sharing = createSyntheticSharing({ now });
+
   const familyRoutes = createSyntheticFamily({ now });
+  const sharing = createSyntheticSharing({
+    now,
+    disclosureVerified: (handle) => familyRoutes.disclosureVerified(handle),
+  });
   return {
     synthetic: true,
     today,

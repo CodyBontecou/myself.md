@@ -6,6 +6,7 @@ import { parseDataShare } from '../../core/data-share.js';
 import { shareCategories } from '../../core/metric-registry.js';
 import {
   effectiveAccess,
+  intentNarrows,
   intentSelectsNothing,
   materializeShare,
   parseShareIntent,
@@ -29,6 +30,8 @@ import {
 /** PUT /api/cloud/shares audience. @typedef {{type:'person',person:string}|{type:'family'}} AudienceChoice */
 
 const owner = 'acct_jordan';
+/** The viewer as their own contacts list shows them to a ward's guardian. */
+const self = { account: owner, handle: 'h_jordan', name: 'Jordan', family: true, guardian: null };
 const family = { id: 'fam_lee', name: 'Lee family', size: 5 };
 const catalog = [
   ...[
@@ -135,16 +138,28 @@ function wire(fields) {
   };
 }
 
+/** A route error with the server's status and message. */
+class SharingError extends Error {
+  /** @param {number} status @param {string} message */
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
 /** @param {boolean} out @param {string} handle @returns {Contacts['people'][number]['sharing']} */
 function sharingRelation(out, handle) {
   const back = incoming.some((item) => item.handle === handle);
   return out && back ? 'both' : out ? 'you_share' : back ? 'shares_with_you' : 'none';
 }
 
-/** @param {{now:number}} clock */
-export function createSyntheticSharing({ now }) {
+/**
+ * @param {{now:number, disclosureVerified:(handle:string)=>boolean}} options `disclosureVerified`
+ *   says whether a ward's guardian consent to sharing is verified (the family routes own it).
+ */
+export function createSyntheticSharing({ now, disclosureVerified }) {
   /** Keyed by audience: `family` or the account id. @type {Map<string,{shareId:string,intent:WireIntent,revision:number}>} */
-  const stored = new Map([
+  const jordanStored = new Map([
     [
       'family',
       {
@@ -173,8 +188,39 @@ export function createSyntheticSharing({ now }) {
       },
     ],
   ]);
-  /** @type {ShareInvite[]} */
-  const invites = [];
+  /** Each owner's shares and open invites: Jordan's own, and Ava's, which Jordan manages as guardian.
+   * Ava shares nothing: her guardian's consent to sharing isn't verified. */
+  const stores = new Map([
+    [owner, { stored: jordanStored, invites: /** @type {ShareInvite[]} */ ([]) }],
+    [
+      'acct_ava',
+      {
+        stored: /** @type {typeof jordanStored} */ (new Map()),
+        invites: /** @type {ShareInvite[]} */ ([]),
+      },
+    ],
+  ]);
+  /** The account `?owner=<handle>` names: the viewer, or one of their wards (404 otherwise).
+   * @param {string|undefined} handle */
+  const storeOf = (handle) => {
+    const account = handle
+      ? accounts.find((entry) => entry.handle === handle && entry.guardian === owner)?.account
+      : owner;
+    const store = account ? stores.get(account) : undefined;
+    if (!account || !store) throw new SharingError(404, 'Not found.');
+    return { account, handle: handle ?? null, ...store };
+  };
+  /** Who an owner can share with, as the viewer's handles: a ward sees the viewer, not themself. @param {string} account */
+  const peopleOf = (account) => [self, ...accounts].filter((entry) => entry.account !== account);
+  /** Widening a ward's sharing needs the guardian's verified consent to sharing.
+   * @param {{account:string,handle:string|null}} store */
+  const needConsent = (store) => {
+    if (store.account !== owner && store.handle && !disclosureVerified(store.handle))
+      throw new SharingError(
+        403,
+        'A guardian’s verified consent is needed before this child shares anything.',
+      );
+  };
   /** Owners the viewer hid from their own view. @type {Set<string>} */
   const hidden = new Set();
   const directory = new Map([
@@ -191,8 +237,10 @@ export function createSyntheticSharing({ now }) {
         ]),
     ),
   ]);
-  /** @returns {Shares} */
-  const list = () => {
+  /** @param {string|undefined} [handle] @returns {Shares} */
+  const list = (handle) => {
+    const { account: ownerAccount, stored, invites } = storeOf(handle);
+    const known = peopleOf(ownerAccount);
     /** @type {Share[]} */
     const shares = [];
     /** @type {import('../../core/data-share.js').DataShare[]} */
@@ -204,13 +252,13 @@ export function createSyntheticSharing({ now }) {
           : /** @type {const} */ ({ type: 'person', account: key });
       const document = materializeShare(toCore(entry.intent, audience), {
         shareId: entry.shareId,
-        owner,
+        owner: ownerAccount,
         revision: entry.revision,
         catalog,
       });
       const parsed = document ? parseDataShare(document) : null;
       if (parsed) documents.push(parsed);
-      const who = accounts.find((item) => item.account === key);
+      const who = known.find((item) => item.account === key);
       shares.push({
         share_id: entry.shareId,
         audience: who ? { type: 'person', person: personOf(who) } : { type: 'family', family },
@@ -224,10 +272,10 @@ export function createSyntheticSharing({ now }) {
     }
     return {
       shares,
-      invites: invites.map((invite) => ({ ...invite })),
-      effective: effectiveAccess(owner, documents, directory, catalog, now * 1000).flatMap(
+      invites: structuredClone(invites),
+      effective: effectiveAccess(ownerAccount, documents, directory, catalog, now * 1000).flatMap(
         (entry) => {
-          const who = accounts.find((item) => item.account === entry.viewer);
+          const who = known.find((item) => item.account === entry.viewer);
           return who
             ? [{ person: personOf(who), categories: entry.categories, share_ids: entry.shareIds }]
             : [];
@@ -236,13 +284,27 @@ export function createSyntheticSharing({ now }) {
       categories: shareCategories.map(({ id, label, sensitive }) => ({ id, label, sensitive })),
     };
   };
-  /** @param {string} shareId */
-  const keyOfShare = (shareId) =>
-    [...stored].find(([, entry]) => entry.shareId === shareId)?.[0] ?? null;
   return {
-    shares: async () => list(),
-    /** @returns {Promise<Contacts>} */
-    contacts: async () => {
+    /** @param {string} [handle] A ward's handle, to act as their guardian. */
+    shares: async (handle) => list(handle),
+    /** @param {string} [handle] @returns {Promise<Contacts>} */
+    contacts: async (handle) => {
+      const store = storeOf(handle);
+      if (store.account !== owner)
+        // A child under the consent age receives and shares within their own family only.
+        return {
+          people: peopleOf(store.account)
+            .filter((entry) => entry.family)
+            .map((entry) =>
+              Object.assign(personOf(entry), {
+                family: true,
+                sharing: store.stored.has(entry.account)
+                  ? /** @type {const} */ ('you_share')
+                  : /** @type {const} */ ('none'),
+              }),
+            ),
+        };
+      const { stored } = store;
       const people = accounts
         .filter(
           (entry) =>
@@ -308,12 +370,15 @@ export function createSyntheticSharing({ now }) {
         throw new Error('This invite can’t be used with your account.');
       return { status: /** @type {const} */ ('accepted') };
     },
-    /** "None" deletes; anything else creates or replaces. @param {AudienceChoice} audience @param {WireIntent} intent */
-    saveShare: async (audience, intent) => {
+    /** "None" deletes; anything else creates or replaces.
+     * @param {AudienceChoice} audience @param {WireIntent} intent @param {string} [handle] */
+    saveShare: async (audience, intent, handle) => {
+      const store = storeOf(handle);
+      const { stored } = store;
       const key =
         audience.type === 'family'
           ? 'family'
-          : accounts.find((entry) => entry.handle === audience.person)?.account;
+          : peopleOf(store.account).find((entry) => entry.handle === audience.person)?.account;
       if (!key) throw new Error('Choose someone from your people.');
       const core = toCore(
         intent,
@@ -322,6 +387,12 @@ export function createSyntheticSharing({ now }) {
           : { type: 'person', account: key },
       );
       const existing = stored.get(key);
+      const audienceOf = /** @type {CoreIntent['audience']} */ (core.audience);
+      if (
+        !intentSelectsNothing(core) &&
+        !intentNarrows(existing ? toCore(existing.intent, audienceOf) : null, core)
+      )
+        needConsent(store);
       if (intentSelectsNothing(core)) stored.delete(key);
       else
         stored.set(key, {
@@ -329,11 +400,14 @@ export function createSyntheticSharing({ now }) {
           intent,
           revision: (existing?.revision ?? 0) + 1,
         });
-      return list();
+      return list(handle);
     },
-    /** @param {WireIntent} intent */
-    createShareInvite: async (intent) => {
+    /** @param {WireIntent} intent @param {string} [handle] */
+    createShareInvite: async (intent, handle) => {
+      const store = storeOf(handle);
+      const { invites } = store;
       toCore(intent, { type: 'person', account: 'acct_invite' });
+      needConsent(store);
       const invite = {
         invite_id: `inv_${invites.length + 1}`,
         intent,
@@ -343,7 +417,7 @@ export function createSyntheticSharing({ now }) {
       };
       invites.push(invite);
       return {
-        ...list(),
+        ...list(handle),
         invite: {
           invite_id: invite.invite_id,
           link: `https://myself.md/cloud/invite#[INVITE CODE ${invites.length}]`,
@@ -351,22 +425,26 @@ export function createSyntheticSharing({ now }) {
         },
       };
     },
-    /** @param {string} inviteId */
-    withdrawInvite: async (inviteId) => {
+    /** @param {string} inviteId @param {string} [handle] */
+    withdrawInvite: async (inviteId, handle) => {
+      const { invites } = storeOf(handle);
       const index = invites.findIndex((invite) => invite.invite_id === inviteId);
       if (index >= 0) invites.splice(index, 1);
-      return list();
+      return list(handle);
     },
-    /** @param {string} shareId */
-    revokeShare: async (shareId) => {
-      const key = keyOfShare(shareId);
+    /** @param {string} shareId @param {string} [handle] */
+    revokeShare: async (shareId, handle) => {
+      const { stored } = storeOf(handle);
+      const key = [...stored].find(([, entry]) => entry.shareId === shareId)?.[0];
       if (key) stored.delete(key);
-      return list();
+      return list(handle);
     },
-    stopAllSharing: async () => {
+    /** @param {string} [handle] */
+    stopAllSharing: async (handle) => {
+      const { stored, invites } = storeOf(handle);
       stored.clear();
       invites.length = 0;
-      return list();
+      return list(handle);
     },
   };
 }

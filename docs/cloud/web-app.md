@@ -36,27 +36,27 @@ Casey, Morgan) with deterministic made-up values, and every page shows "Preview 
 data". When the sibling APIs land, a live source replaces it behind the same interface; the pages
 don't change.
 
-| `CloudSource` method                                    | Real backend (owner)                                                                 |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `viewer()`                                              | Signed-in account, plan, family (ingest: account; sharing: family directory)         |
-| `series({metric, owners, start, end})`                  | `GET /api/cloud/series`, repeated `owner` (null = you), up to 6 (sharing)            |
-| `apps()`                                                | `GET /api/cloud/apps` (ingest, built; same shape, `storage-api.md`)                  |
-| `disconnect(id)`                                        | `POST /api/cloud/connections/:id/disconnect` (ingest, built)                         |
-| `exportData()`, `job(id)`                               | `POST /api/cloud/export`, `GET /api/cloud/jobs/:id` (ingest, designed)               |
-| `deleteData(selection)`                                 | `POST /api/cloud/delete` with `confirm: "delete"` (ingest, designed)                 |
-| `deleteAccount()`                                       | `POST /api/cloud/account/delete` (ingest, designed)                                  |
-| `shares()`                                              | `GET /api/cloud/shares` (sharing, `sharing-api.md`)                                  |
-| `contacts()`                                            | `GET /api/cloud/contacts` (sharing)                                                  |
-| `saveShare(audience, intent)`                           | `PUT /api/cloud/shares` (sharing)                                                    |
-| `revokeShare(id)`, `stopAllSharing()`                   | `DELETE /api/cloud/shares/:id`, `POST /api/cloud/shares/stop-all` (sharing)          |
-| `createShareInvite(intent)`, `withdrawInvite(id)`       | `POST`/`DELETE /api/cloud/shares/invites` (sharing)                                  |
-| `sharedWithMe()`, `setHidden(handle, hidden)`           | `GET /api/cloud/shared-with-me`, `PUT …/:handle/hidden` (sharing)                    |
-| `invitePreview(token)`, `acceptInvite(token, body)`     | `GET /api/cloud/invites/:token`, `POST …/accept` (share or family; sharing)          |
-| `family()`, `createFamily(name)`                        | `GET`/`POST /api/cloud/family` (sharing)                                             |
-| `createFamilyInvite(input)`, `withdrawFamilyInvite(id)` | `POST /api/cloud/family/invites`, `DELETE …/:id` (sharing)                           |
-| `leaveFamily()`, `removeMember(handle)`                 | `POST /api/cloud/family/leave`, `DELETE /api/cloud/family/members/:handle` (sharing) |
-| `requestConsent({child, purpose, notice_version})`      | `POST /api/cloud/family/consents` (sharing)                                          |
-| `insights({limit})`                                     | Weekly insights store (agents backend, not started)                                  |
+| `CloudSource` method                                    | Real backend (owner)                                                                                     |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `viewer()`                                              | Signed-in account, plan, family (ingest: account; sharing: family directory)                             |
+| `series({metric, owners, start, end})`                  | `GET /api/cloud/series`, repeated `owner` (null = you), up to 6 (sharing)                                |
+| `apps()`                                                | `GET /api/cloud/apps` (ingest, built; same shape, `storage-api.md`)                                      |
+| `disconnect(id)`                                        | `POST /api/cloud/connections/:id/disconnect` (ingest, built)                                             |
+| `exportData()`, `job(id)`                               | `POST /api/cloud/export`, `GET /api/cloud/jobs/:id` (ingest, designed)                                   |
+| `deleteData(selection)`                                 | `POST /api/cloud/delete` with `confirm: "delete"` (ingest, designed)                                     |
+| `deleteAccount()`                                       | `POST /api/cloud/account/delete` (ingest, designed)                                                      |
+| `shares(owner?)`                                        | `GET /api/cloud/shares[?owner=<ward>]` (sharing, `sharing-api.md`); `owner?` on every share method below |
+| `contacts(owner?)`                                      | `GET /api/cloud/contacts` (sharing)                                                                      |
+| `saveShare(audience, intent)`                           | `PUT /api/cloud/shares` (sharing)                                                                        |
+| `revokeShare(id)`, `stopAllSharing()`                   | `DELETE /api/cloud/shares/:id`, `POST /api/cloud/shares/stop-all` (sharing)                              |
+| `createShareInvite(intent)`, `withdrawInvite(id)`       | `POST`/`DELETE /api/cloud/shares/invites` (sharing)                                                      |
+| `sharedWithMe()`, `setHidden(handle, hidden)`           | `GET /api/cloud/shared-with-me`, `PUT …/:handle/hidden` (sharing)                                        |
+| `invitePreview(token)`, `acceptInvite(token, body)`     | `GET /api/cloud/invites/:token`, `POST …/accept` (share or family; sharing)                              |
+| `family()`, `createFamily(name)`                        | `GET`/`POST /api/cloud/family` (sharing)                                                                 |
+| `createFamilyInvite(input)`, `withdrawFamilyInvite(id)` | `POST /api/cloud/family/invites`, `DELETE …/:id` (sharing)                                               |
+| `leaveFamily()`, `removeMember(handle)`                 | `POST /api/cloud/family/leave`, `DELETE /api/cloud/family/members/:handle` (sharing)                     |
+| `requestConsent({child, purpose, notice_version})`      | `POST /api/cloud/family/consents` (sharing)                                                              |
+| `insights({limit})`                                     | Weekly insights store (agents backend, not started)                                                      |
 
 The synthetic sharing source (`dashboard/cloud/synthetic-sharing.js`) returns the same JSON as
 `sharing-api.md`, with per-viewer handles and no account ids. It keeps intents like the owner store
@@ -126,8 +126,19 @@ notice_version: "1"}`. The page never records consent itself: it counts only onc
   - A child under the consent age sees who their guardian is, and that their apps can't upload
     while collection consent is missing.
   - Not built yet: the canvas's per-member storage column (`storage_bytes` is null until family
-    plans exist), the invite QR code, and "Manage Ava's sharing" (the guardian's
-    `?owner=<child>` share views), which is the next PR.
+    plans exist) and the invite QR code.
+  - "Manage Ava's sharing" in the guardian panel opens the ward's sharing (below).
+- **A ward's sharing (guardian):** `/cloud/sharing?owner=<handle>` and `/cloud/sharing/new?owner=`
+  call the same routes with `?owner=` (`sharing-api.md`, "Acting for a child"). The page reads
+  the family to name the ward and check that you're their guardian; any other handle shows an
+  error, as the routes answer 404. Titles and notices name the ward ("Ava’s sharing", "Share
+  Ava’s data"), and on the ward's contact list (their family only) you show as "You".
+  - Until `guardian_consent.disclosure` is verified, the ward shares nothing: a panel says so and
+    links to the Family page, "Share with someone" is hidden and a new share can't be sent. Stop
+    and narrowing edits stay available, as the store allows them. If the server still refuses a
+    widening (403, "A guardian’s verified consent is needed…"), the form shows its message.
+  - Agents can't read a ward's sharing (the store lets an agent read its own person's sharing
+    only), so this is a handoff to the page.
 - **Invite page, family invites:** shows the family and inviter; a child invite states who will be
   their guardian and needs the joiner to confirm it before "Join family" sends
   `{"confirm_role":"child"}`. 409 ("already in a family") is shown as the server sends it.
@@ -175,6 +186,7 @@ family membership and account actions are human-only by contract (an agent crede
 | Disconnect a device             | Handoff: `403 handoff_required` with `manage_url` (ingest)       | Built            |
 | Delete data, delete account     | Handoff: link to `/cloud/apps`; owner signs in                   | By contract      |
 | Leave family, invites, guardian | Handoff: `manage_url` `/cloud/family`                            | By contract      |
+| A ward's sharing (guardian)     | Handoff: `/cloud/sharing?owner=<handle>`; agents can't read it   | By contract      |
 
 The sharing tools are listed with their routes in [sharing-api.md](sharing-api.md#mcp). They call
 the same routes as these pages, so validation, grants and the access log are the same on both.
