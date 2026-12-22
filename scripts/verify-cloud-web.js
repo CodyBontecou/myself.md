@@ -259,13 +259,23 @@ async function verifyFamily(page, width) {
   assert.ok((await overflow(page)) <= 0, `/cloud/family overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/family-${width}.png`, fullPage: true });
 
-  await page.getByText('No parental consent recorded yet.', { exact: false }).waitFor();
-  await page.getByRole('button', { name: 'Record parental consent' }).click();
-  const consent = page.getByRole('dialog', { name: 'Parental consent for Ava' });
-  assert.equal(await consent.getByRole('button', { name: 'Record consent' }).isDisabled(), true);
+  // Ava: collection verified, disclosure not yet. A request stays pending: no verifier yet.
+  await page
+    .getByText('Parental consent verified Dec 2 · signed form · notice version 1')
+    .waitFor();
+  await page
+    .getByText('Needs your verified consent. Until then, nobody', { exact: false })
+    .waitFor();
+  await page.getByRole('button', { name: 'Give consent to sharing their data' }).click();
+  const consent = page.getByRole('dialog', { name: 'Consent to sharing Ava’s data' });
+  const proceed = consent.getByRole('button', { name: 'Continue to verification' });
+  assert.equal(await proceed.isDisabled(), true);
   await consent.getByRole('checkbox').check();
-  await consent.getByRole('button', { name: 'Record consent' }).click();
-  await page.getByText('Parental consent recorded Dec 21 · notice version 1').waitFor();
+  await proceed.click();
+  await page
+    .getByText('Requested Dec 21. Verification isn’t available yet', { exact: false })
+    .waitFor();
+  assert.equal(await page.getByRole('button', { name: /^Give consent/ }).count(), 0);
 
   await page.getByRole('radio', { name: /^A child/ }).check();
   await page.getByLabel('Birth month').fill('2008-01');

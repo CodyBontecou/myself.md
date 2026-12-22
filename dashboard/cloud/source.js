@@ -52,7 +52,7 @@
  *   withdrawFamilyInvite:(inviteId:string)=>Promise<FamilyState>,
  *   leaveFamily:()=>Promise<FamilyState>,
  *   removeMember:(handle:string)=>Promise<FamilyState>,
- *   recordConsent:(input:{child:string,method:string,notice_version:string})=>Promise<FamilyState>,
+ *   requestConsent:(input:{child:string,purpose:import('./synthetic-family.js').ConsentPurpose,notice_version:string})=>Promise<FamilyState&{consent:{consent_id:string,status:'pending',verification:'unavailable'}}>,
  *   insights:(input:{limit:number})=>Promise<Insight[]>,
  * }} CloudSource
  */

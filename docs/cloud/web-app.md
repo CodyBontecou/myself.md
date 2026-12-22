@@ -55,7 +55,7 @@ don't change.
 | `family()`, `createFamily(name)`                        | `GET`/`POST /api/cloud/family` (sharing)                                             |
 | `createFamilyInvite(input)`, `withdrawFamilyInvite(id)` | `POST /api/cloud/family/invites`, `DELETE …/:id` (sharing)                           |
 | `leaveFamily()`, `removeMember(handle)`                 | `POST /api/cloud/family/leave`, `DELETE /api/cloud/family/members/:handle` (sharing) |
-| `recordConsent(input)`                                  | `POST /api/cloud/family/consents` (sharing)                                          |
+| `requestConsent({child, purpose, notice_version})`      | `POST /api/cloud/family/consents` (sharing)                                          |
 | `insights({limit})`                                     | Weekly insights store (agents backend, not started)                                  |
 
 The synthetic sharing source (`dashboard/cloud/synthetic-sharing.js`) returns the same JSON as
@@ -114,11 +114,17 @@ Rules the pages keep, whatever the source:
   - Remove (organizer, or a guardian for their child) and Leave confirm first and show the
     server's reason when refused: a child under the consent age can't leave, the organizer
     leaves last, a guardian stays while their children are in the family.
-  - A guardian sees a panel per child and records parental consent there. The notice text is a
-    placeholder, `[PARENTAL CONSENT NOTICE]`, for the owner to write; it is sent as
-    `notice_version: "1"`, `method: "guardian_attestation_web"`.
-  - Consent status needs `consent: {at, method, notice_version} | null` on a child's member entry,
-    visible to their guardian (asked of sharing; the stub has it).
+  - A guardian sees a panel per child. When `guardian_consent.required`, it lists the two
+    consents the law separates ([child-data-law.md](child-data-law.md), pending a lawyer):
+    storing their data (`collection`: without it their apps can't upload) and sharing it
+    (`disclosure`: without it nobody, not even the guardian, can widen their sharing). Each shows
+    the verified record (date, method, notice version), a pending request ("Verification isn't
+    available yet"), or "Give consent". That opens the notice, still the placeholder
+    `[PARENTAL CONSENT NOTICE]` for the owner to write, and sends `{child, purpose,
+notice_version: "1"}`. The page never records consent itself: it counts only once the server
+    records a completed verification, and no verification provider is connected yet.
+  - A child under the consent age sees who their guardian is, and that their apps can't upload
+    while collection consent is missing.
   - Not built yet: the canvas's per-member storage column (`storage_bytes` is null until family
     plans exist), the invite QR code, and "Manage Ava's sharing" (the guardian's
     `?owner=<child>` share views), which is the next PR.

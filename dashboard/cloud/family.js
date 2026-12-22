@@ -6,8 +6,21 @@ import { PageHeader, Panel, PrimaryLink, shortDay, takeFlash } from './ui.js';
 /** @typedef {import('./synthetic-family.js').FamilyState} FamilyState */
 /** @typedef {import('./synthetic-family.js').Member} Member */
 
-/** The consent notice a guardian confirms. Its text is the owner's to write. */
-const consentNotice = { version: '1', method: 'guardian_attestation_web' };
+/** The consent notice version a guardian is shown. Its text is the owner's to write. */
+const noticeVersion = '1';
+/** What each guardian consent covers (docs/cloud/child-data-law.md). */
+const purposes = /** @type {const} */ ([
+  {
+    id: 'collection',
+    title: 'Storing their data',
+    without: 'their apps can’t upload to myself.md',
+  },
+  {
+    id: 'disclosure',
+    title: 'Sharing their data',
+    without: 'nobody, not even you, can widen what they share',
+  },
+]);
 const fieldClass =
   'min-h-10 rounded-lg border border-[#454545] bg-[#080808] px-2.5 text-[#ededed] [color-scheme:dark]';
 
@@ -165,7 +178,7 @@ export function FamilyPage({ source }) {
   const [notice, setNotice] = useState(takeFlash);
   const [name, setName] = useState('');
   const [dialog, setDialog] = useState(
-    /** @type {{kind:'leave'}|{kind:'remove',member:Member}|{kind:'consent',member:Member}|null} */ (
+    /** @type {{kind:'leave'}|{kind:'remove',member:Member}|{kind:'consent',member:Member,purpose:'collection'|'disclosure'}|null} */ (
       null
     ),
   );
@@ -368,28 +381,53 @@ export function FamilyPage({ source }) {
               connect to {nameOf(ward)}’s account. When {nameOf(ward)} reaches the age of digital
               consent, they manage it themselves.
             </p>
-            {ward.consent ? (
-              <span className="text-xs text-[#9a9a9a]">
-                Parental consent recorded {shortDay(ward.consent.at)} · notice version{' '}
-                {ward.consent.notice_version}
-              </span>
-            ) : (
-              <>
-                <span className="text-xs text-[#f0b36a]">
-                  No parental consent recorded yet. {nameOf(ward)}’s sharing can’t widen until you
-                  record it.
-                </span>
-                <button
-                  type="button"
-                  className={buttonClass}
-                  onClick={() => {
-                    setAgreed(false);
-                    setDialog({ kind: 'consent', member: ward });
-                  }}
-                >
-                  Record parental consent
-                </button>
-              </>
+            {ward.guardian_consent?.required && (
+              <ul className="m-0 flex list-none flex-col gap-3 border-t border-border p-0 pt-3">
+                {purposes.map((purpose) => {
+                  const given = ward.guardian_consent?.[purpose.id] === true;
+                  const latest = ward.guardian_consent?.records?.find(
+                    (record) => record.purpose === purpose.id,
+                  );
+                  const verified = ward.guardian_consent?.records?.find(
+                    (record) => record.purpose === purpose.id && record.status === 'verified',
+                  );
+                  return (
+                    <li key={purpose.id} className="flex flex-col gap-1.5">
+                      <span className="font-medium">{purpose.title}</span>
+                      {given ? (
+                        <span className="text-xs text-[#9a9a9a]">
+                          Parental consent verified
+                          {verified?.verified ? ` ${shortDay(verified.verified)}` : ''}
+                          {verified?.method ? ` · ${verified.method.replaceAll('_', ' ')}` : ''}
+                          {verified ? ` · notice version ${verified.notice_version}` : ''}
+                        </span>
+                      ) : latest?.status === 'pending' ? (
+                        <span className="text-xs text-[#f0b36a]">
+                          Requested {shortDay(latest.requested)}. Verification isn’t available yet,
+                          so until it is, {purpose.without}.
+                        </span>
+                      ) : (
+                        <>
+                          <span className="text-xs text-[#f0b36a]">
+                            Needs your verified consent. Until then, {purpose.without}.
+                          </span>
+                          <button
+                            type="button"
+                            className={buttonClass}
+                            onClick={() => {
+                              setAgreed(false);
+                              setDialog({ kind: 'consent', member: ward, purpose: purpose.id });
+                            }}
+                          >
+                            Give consent
+                            <span className="sr-only"> to {purpose.title.toLowerCase()}</span>
+                          </button>
+                        </>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </Panel>
         ))}
@@ -402,6 +440,12 @@ export function FamilyPage({ source }) {
               Until you reach the age of digital consent, your guardian decides what your devices
               upload and who in the family sees it. After that, you manage it yourself.
             </p>
+            {me?.guardian_consent?.required && !me.guardian_consent.collection && (
+              <span className="text-xs text-[#f0b36a]">
+                Your guardian hasn’t verified consent to storing your data yet, so your apps can’t
+                upload.
+              </span>
+            )}
           </Panel>
         )}
         {plan}
@@ -432,20 +476,22 @@ export function FamilyPage({ source }) {
       )}
       {dialog?.kind === 'consent' && (
         <Confirm
-          title={`Parental consent for ${nameOf(dialog.member)}`}
+          title={`Consent to ${dialog.purpose === 'collection' ? 'storing' : 'sharing'} ${nameOf(dialog.member)}’s data`}
           description="[PARENTAL CONSENT NOTICE]"
-          confirmLabel="Record consent"
+          confirmLabel="Continue to verification"
           ready={agreed}
           onClose={() => setDialog(null)}
           onConfirm={async () => {
             setState(
-              await source.recordConsent({
+              await source.requestConsent({
                 child: dialog.member.id,
-                method: consentNotice.method,
-                notice_version: consentNotice.version,
+                purpose: dialog.purpose,
+                notice_version: noticeVersion,
               }),
             );
-            setNotice(`Consent recorded. You can now choose what ${nameOf(dialog.member)} shares.`);
+            setNotice(
+              'Your consent request is saved. It counts once you complete a verification, which isn’t available yet.',
+            );
           }}
         >
           <label className="flex min-h-10 items-center gap-2.5">
@@ -455,7 +501,7 @@ export function FamilyPage({ source }) {
               checked={agreed}
               onChange={(event) => setAgreed(event.target.checked)}
             />
-            I’m {nameOf(dialog.member)}’s parent or legal guardian and I agree to this notice
+            I’m {nameOf(dialog.member)}’s parent or legal guardian and I’ve read this notice
           </label>
         </Confirm>
       )}
