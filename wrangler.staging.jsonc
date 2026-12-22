@@ -1,0 +1,90 @@
+{
+  // Synthetic-data staging Worker for myself.md Cloud (docs/cloud/staging.md). Its own Worker,
+  // databases, buckets, Durable Objects and secrets: nothing here is shared with production.
+  // Deploy with `npm run staging:deploy`, never with the production config.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "myself-md-staging",
+  "main": "worker/index.js",
+  "alias": { "node-fetch": "./worker/node-fetch.js" },
+  "account_id": "e4265f322e6380ee832b83ad45e3e8c0",
+  "compatibility_date": "2026-10-09",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "persist": true, "invocation_logs": false },
+  },
+  "assets": {
+    "directory": "dashboard/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+  },
+  "r2_buckets": [
+    { "binding": "EXPORTS", "bucket_name": "myself-md-staging-exports" },
+    { "binding": "CLOUD_US", "bucket_name": "myself-md-staging-cloud" },
+    { "binding": "CLOUD_EU", "bucket_name": "myself-md-staging-cloud-eu", "jurisdiction": "eu" },
+  ],
+  "ratelimits": [
+    {
+      "name": "ANALYTICS_LIMITER",
+      "namespace_id": "1002",
+      "simple": { "limit": 60, "period": 60 },
+    },
+  ],
+  "d1_databases": [
+    {
+      "binding": "ANALYTICS",
+      "database_name": "myself-md-staging-analytics",
+      "database_id": "d6542c26-d9b3-4807-ace4-18a8d8acc6bd",
+      "migrations_dir": "worker/analytics-migrations",
+    },
+    {
+      "binding": "IDENTITY",
+      "database_name": "myself-md-staging-identity",
+      "database_id": "7d3f0671-fe5c-4db5-9238-a9d383dd357e",
+    },
+    {
+      "binding": "DIRECTORY",
+      "database_name": "myself-md-staging-directory",
+      "database_id": "7508e101-a4bb-4ffe-b1d4-72c421af856f",
+    },
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "ACCOUNTS", "class_name": "MyselfAccount" },
+      { "name": "PURCHASES", "class_name": "MyselfPurchase" },
+      { "name": "CLOUD_STORES", "class_name": "CloudStore" },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "staging-v1",
+      "new_sqlite_classes": ["MyselfAccount", "MyselfPurchase", "CloudStore"],
+    },
+  ],
+  "vars": {
+    "ANALYTICS_OPERATORS": "",
+    "ANALYTICS_OPERATOR_GITHUB_ID": "",
+    "ANALYTICS_INTERNAL_SUBJECTS": "",
+    "ANALYTICS_INTERNAL_KEYS": "",
+    "ANALYTICS_INTERNAL_ANONYMOUS_IDS": "",
+    "PUBLIC_URL": "https://myself-md-staging.costream.workers.dev",
+    "PUBLIC_URL_ALIASES": "",
+    "OAUTH_ISSUER": "https://myself-md-staging.costream.workers.dev/auth/realms/myselfmd",
+    "ACCOUNT_NAMESPACE": "https://myself-md-staging.costream.workers.dev/auth/realms/myselfmd",
+    "AUTH_ORIGIN": "https://myself-md-staging.costream.workers.dev",
+    "IOS_APP_ID": "",
+    "ALLOW_HTTP_DEV": "0",
+    "MIGRATION_ENABLED": "0",
+    // Sign-in is the password login of the fictional reviewer account only (no Apple/Google/GitHub).
+    "REVIEWER_LOGIN_ENABLED": "1",
+    "IDENTITY_ENABLED": "1",
+    // Apps send {"store":"test",...} purchases here; refused on myself.md whatever this says.
+    "CLOUD_TEST_PURCHASES": "1",
+    "GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT": "",
+  },
+}
