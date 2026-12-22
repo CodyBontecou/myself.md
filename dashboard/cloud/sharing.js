@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Confirm, dangerClass } from './dialog.js';
+import { Confirm, buttonClass, dangerClass } from './dialog.js';
 import {
   Avatar,
   CloudLink,
@@ -97,6 +97,96 @@ function Cell({ state }) {
     >
       {state === 'all' ? 'All' : 'Some'}
     </span>
+  );
+}
+
+/** The menu re-reads the viewer when this event fires (the sharing name changed). */
+export const viewerChanged = 'myselfmd-cloud-viewer';
+
+/** Your sharing name: what the people you have a relationship with see. @param {{source:CloudSource}} props */
+function SharingName({ source }) {
+  const [saved, setSaved] = useState(/** @type {string|null|undefined} */ (undefined));
+  const [draft, setDraft] = useState('');
+  const [message, setMessage] = useState({ text: '', failed: false });
+  useEffect(() => {
+    let active = true;
+    source
+      .profile()
+      .then(({ name }) => {
+        if (active) {
+          setSaved(name);
+          setDraft(name ?? '');
+        }
+        return undefined;
+      })
+      .catch(() => {
+        if (active) setSaved(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [source]);
+  const trimmed = draft.trim();
+  return (
+    <Panel id="sharing-name" title="Your sharing name">
+      <p className="m-0 text-[#bcbcbc]">
+        Your family, the people you share with and the people who share with you see this name.
+        Nobody else does, and your sign-in name and email are never shown.
+        {saved === null && ' Until you choose one, they see “Someone”.'}
+      </p>
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          source
+            .setProfileName(trimmed)
+            .then(({ name }) => {
+              setSaved(name);
+              setDraft(name);
+              setMessage({ text: `People now see you as ${name}.`, failed: false });
+              window.dispatchEvent(new Event(viewerChanged));
+              return undefined;
+            })
+            .catch((/** @type {unknown} */ reason) =>
+              setMessage({
+                text:
+                  reason instanceof Error ? reason.message : 'Your name wasn’t saved. Try again.',
+                failed: true,
+              }),
+            );
+        }}
+      >
+        <label className="flex min-w-0 flex-[1_1_180px] flex-col gap-1.5">
+          <span className="text-xs text-[#aaaaaa]">Name</span>
+          <input
+            className="min-h-10 min-w-0 rounded-lg border border-[#454545] bg-[#080808] px-2.5 text-[#ededed]"
+            value={draft}
+            maxLength={40}
+            autoComplete="nickname"
+            disabled={saved === undefined}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setMessage({ text: '', failed: false });
+            }}
+          />
+        </label>
+        <button
+          type="submit"
+          className={buttonClass}
+          disabled={!trimmed || trimmed === saved || saved === undefined}
+        >
+          Save name
+        </button>
+      </form>
+      {message.text && (
+        <p
+          role={message.failed ? 'alert' : 'status'}
+          className={`m-0 ${message.failed ? 'text-[#f08484]' : ''}`}
+        >
+          {message.text}
+        </p>
+      )}
+    </Panel>
   );
 }
 
@@ -335,6 +425,7 @@ export function SharingPage({ source }) {
             stay off even when “Everything” is chosen. Turn each one on for one share at a time.
           </p>
         </Panel>
+        {!ward && <SharingName source={source} />}
         <Panel id="assistants" title="Their assistants can read it too">
           <p className="m-0 text-[#bcbcbc]">
             Anything shared with a person can also be read by the AI assistants they connect, like

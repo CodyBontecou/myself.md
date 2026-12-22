@@ -5,7 +5,7 @@ import { hasSession, initializeSession, signIn, signOut } from '../session.js';
 import { primaryClass } from './dialog.js';
 import { MePage } from './me.js';
 import { AppsPage } from './apps.js';
-import { SharingPage } from './sharing.js';
+import { SharingPage, viewerChanged } from './sharing.js';
 import { SharePage } from './share.js';
 import { SharedPage } from './shared.js';
 import { ComparePage } from './compare.js';
@@ -349,12 +349,17 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
   const page = pageFor(pathname);
   useEffect(() => {
     let active = true;
-    void source.viewer().then((result) => {
-      if (active) setViewer(result);
-      return undefined;
-    });
+    const read = () =>
+      void source.viewer().then((result) => {
+        if (active) setViewer(result);
+        return undefined;
+      });
+    read();
+    // The sharing name can change on the Sharing page; the menu shows it.
+    window.addEventListener(viewerChanged, read);
     return () => {
       active = false;
+      window.removeEventListener(viewerChanged, read);
     };
   }, [source]);
   useEffect(() => {
