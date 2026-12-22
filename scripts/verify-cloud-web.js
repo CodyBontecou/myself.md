@@ -406,6 +406,32 @@ async function verifyAccess(page, width) {
   await page.getByRole('heading', { name: 'Nobody has read anything' }).waitFor();
 }
 
+/** Agents and insights, against the stub: ask, the answer with what it read, insights, assistants.
+ * @param {import('playwright').Page} page @param {number} width */
+async function verifyAgents(page, width) {
+  await page.goto(`${origin}/cloud/agents`);
+  await page.getByRole('heading', { level: 1, name: 'Agents and insights' }).waitFor();
+  await page.getByText('Reads as Jordan').waitFor();
+  const weekly = page.getByRole('region', { name: 'Weekly insights' });
+  await weekly.getByText('You and Riley both sleep less on Sunday nights.').waitFor();
+  assert.equal(await weekly.locator('article').count(), 4);
+  const assistants = page.getByRole('list', { name: 'Connected assistants' });
+  await assistants.getByText('Used 2 h ago').waitFor();
+  await page.getByText(`${origin}/mcp`).waitFor();
+  const send = page.getByRole('button', { name: 'Send' });
+  assert.equal(await send.isDisabled(), true);
+  await page.getByRole('textbox', { name: 'Message' }).fill('Why was I so tired last week?');
+  await send.click();
+  const log = page.getByRole('log', { name: 'Conversation' });
+  await log.getByText('Why was I so tired last week?').waitFor();
+  await log.getByText(/^You slept 6 h 14 min a night/).waitFor();
+  await log.getByRole('list', { name: 'What it read' }).getByText('visits · 23').waitFor();
+  await log.getByText(/talk to a doctor/).waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Message' }).inputValue(), '');
+  assert.ok((await overflow(page)) <= 0, `/cloud/agents overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/agents-${width}.png`, fullPage: true });
+}
+
 /** Across apps: two of your own measures over time, each day as a point, and the comparison.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifyAcross(page, width) {
@@ -541,6 +567,7 @@ async function verifyWidth(browser, width) {
   await verifyCardReturn(page);
   await verifyAccess(page, width);
   await verifyAcross(page, width);
+  await verifyAgents(page, width);
   assert.deepEqual(problems, [], `no console errors at ${width}px`);
   await page.close();
 }

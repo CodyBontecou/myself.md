@@ -13,6 +13,7 @@ import { InvitePage } from './invite.js';
 import { FamilyPage } from './family.js';
 import { AccessPage } from './access.js';
 import { AcrossPage } from './across.js';
+import { AgentsPage } from './agents.js';
 import { CloudLink, PageHeader } from './ui.js';
 
 /** @typedef {import('./source.js').Viewer} Viewer */
@@ -413,6 +414,8 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
           <ComparePage key={location.search} source={source} today={source.today} />
         ) : page?.path === '/cloud/family' ? (
           <FamilyPage source={source} />
+        ) : page?.path === '/cloud/agents' ? (
+          <AgentsPage source={source} viewer={viewer} />
         ) : page?.path === '/cloud/across' ? (
           <AcrossPage source={source} today={source.today} />
         ) : page?.path === '/cloud/access' ? (

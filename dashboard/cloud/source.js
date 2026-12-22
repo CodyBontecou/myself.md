@@ -21,7 +21,7 @@
 /** @typedef {import('./synthetic-sharing.js').Shares} Shares */
 /** @typedef {import('./synthetic-family.js').FamilyState} FamilyState */
 /** @typedef {import('./synthetic-sharing.js').WireIntent} WireIntent */
-/** @typedef {{id:string,text:string,apps:AppId[],basis:string}} Insight */
+/** @typedef {import('./synthetic-agents.js').Insight} Insight */
 /**
  * @typedef {{
  *   synthetic:boolean,
@@ -57,12 +57,15 @@
  *   startCardCheck:(child:string)=>Promise<import('./synthetic-family.js').CardCheckStart>,
  *   completeCardCheck:(sessionId:string)=>Promise<FamilyState&import('./synthetic-family.js').CardCheckDone>,
  *   insights:(input:{limit:number})=>Promise<Insight[]>,
+ *   askAgent:(input:{question:string})=>Promise<import('./synthetic-agents.js').AgentAnswer>,
+ *   assistants:()=>Promise<import('./synthetic-agents.js').Assistant[]|null>,
  * }} CloudSource
  */
 
 import { createSyntheticFamily } from './synthetic-family.js';
 import { createSyntheticSharing, sharesWithViewer } from './synthetic-sharing.js';
 import { createSyntheticAccess } from './synthetic-access.js';
+import { createSyntheticAgents } from './synthetic-agents.js';
 
 /** Daily numeric metrics the pages chart. Health.md ids come from the metric registry; the Whereday
    and screentime.md ids are placeholders until those apps name their daily metrics. `unit` and
@@ -341,26 +344,12 @@ export function createSyntheticSource(options = {}) {
     ...sharing,
     ...familyRoutes,
     ...createSyntheticAccess({ now, today }),
+    ...createSyntheticAgents({ now }),
     invitePreview: async (token) =>
       familyRoutes.familyInvitePreview(token) ?? sharing.invitePreview(token),
     acceptInvite: async (token, body) =>
       familyRoutes.familyInvitePreview(token)
         ? familyRoutes.acceptFamilyInvite(token, body)
         : sharing.acceptInvite(token),
-    insights: async ({ limit }) =>
-      [
-        {
-          id: 'ins_late_phone_sleep',
-          text: 'On nights after more than an hour of phone use past 11 pm, you slept 40 minutes less.',
-          apps: /** @type {AppId[]} */ (['health_md', 'screentime_md']),
-          basis: 'Based on 9 of the last 30 nights · 18 records cited',
-        },
-        {
-          id: 'ins_away_steps',
-          text: 'Days with more than 3 hours away from home averaged 4,100 more steps.',
-          apps: /** @type {AppId[]} */ (['whereday', 'health_md']),
-          basis: 'Based on 30 days · 60 records cited',
-        },
-      ].slice(0, limit),
   };
 }

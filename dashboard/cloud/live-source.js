@@ -130,7 +130,12 @@ export function createLiveSource() {
       if (limit !== undefined) query.set('limit', String(limit));
       return call(`/api/cloud/access-log?${query}`);
     },
-    // The insights backend hasn't started (docs/cloud/web-app.md): nothing to show yet.
+    // The agents and insights backend hasn't started (docs/cloud/web-app.md, "Agents and
+    // insights"): no insights, no agent, and the connected assistants aren't listed yet.
     insights: async () => [],
+    askAgent: async () => {
+      throw Object.assign(new Error('Your agent isn’t available yet.'), { status: 501 });
+    },
+    assistants: async () => null,
   };
 }
