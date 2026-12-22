@@ -15,7 +15,8 @@
 /** @typedef {{app:AppId,used_bytes:number,artifacts:number,first_date:string|null,last_date:string|null,connections:Connection[]}} StoredApp */
 /** @typedef {{tier:'included'|'plus'|'none',source_app:AppId|null,active:boolean,quota_bytes:number|null,used_bytes:number,apps:{app:AppId,active:boolean,expires_at:string|null}[]}} Plan */
 /** GET /api/cloud/apps. @typedef {{account:{region:'eu'|'us',earliest_owner_date:string|null}|null,plan:Plan,apps:StoredApp[],pending_connections:Connection[],manage_url:string}} CloudApps */
-/** GET /api/cloud/jobs/:id. @typedef {{job_id:string,status:'accepted'|'running'|'completed'|'failed',download_url?:string}} CloudJob */
+/** A delete warning (ingest): `may_resend` for a dates or metrics delete, `undated_kept` for a dates delete. @typedef {'may_resend'|'undated_kept'} DeleteNote */
+/** GET /api/cloud/jobs/:id. @typedef {{job_id:string,status:'accepted'|'running'|'completed'|'failed',download_url?:string,notes?:DeleteNote[]}} CloudJob */
 /** POST /api/cloud/delete selection. @typedef {{type:'all'}|{type:'app',app:AppId,start_date?:string,end_date?:string}|{type:'dates',start_date:string,end_date:string}} DeleteSelection */
 /** @typedef {import('./synthetic-sharing.js').Shares} Shares */
 /** @typedef {import('./synthetic-sharing.js').WireIntent} WireIntent */
@@ -107,6 +108,14 @@ export function fillDays(days, start, end) {
   for (let date = start; date <= end; date = addDays(date, 1))
     out.push({ date, value: known.get(date) ?? null });
   return out;
+}
+
+/** The warnings a delete carries, as the delete job returns them (ingest). @param {{dates:boolean,metrics?:boolean}} kind @returns {DeleteNote[]} */
+export function deleteNotes({ dates, metrics: byMetric = false }) {
+  return [
+    ...(dates || byMetric ? /** @type {const} */ (['may_resend']) : []),
+    ...(dates ? /** @type {const} */ (['undated_kept']) : []),
+  ];
 }
 
 /** Stable pseudo-random number in [0, 1) for a key. @param {string} key */
@@ -226,9 +235,10 @@ export function createSyntheticSource(options = {}) {
   /** @type {Map<string, CloudJob>} */
   const jobs = new Map();
   /** @param {string} kind */
-  const startJob = (kind) => {
+  const startJob = (kind, /** @type {DeleteNote[]} */ notes = []) => {
     /** @type {CloudJob} */
     const job = { job_id: `job_${kind}_${jobs.size + 1}`, status: 'accepted' };
+    if (notes.length) job.notes = notes;
     jobs.set(job.job_id, job);
     return { ...job };
   };
@@ -298,7 +308,9 @@ export function createSyntheticSource(options = {}) {
           entry.first_date = null;
           entry.last_date = null;
         }
-      return startJob('delete');
+      const ranged =
+        selection.type === 'dates' || Boolean(selection.type === 'app' && selection.start_date);
+      return startJob('delete', ranged ? deleteNotes({ dates: true }) : []);
     },
     deleteAccount: async () => startJob('account'),
     job: async (jobId) => {

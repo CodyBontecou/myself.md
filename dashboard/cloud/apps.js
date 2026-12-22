@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Confirm, buttonClass, dangerClass } from './dialog.js';
 import { Dot, PageHeader, Panel, StorageMeter, ago, apps, failure, formatBytes } from './ui.js';
+import { deleteNotes } from './source.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./source.js').CloudApps} CloudApps */
@@ -24,6 +25,28 @@ function shortDate(instant) {
   });
 }
 
+/** The delete warnings the owner approved, keyed like the delete job's `notes`. */
+const deleteNoteText = {
+  may_resend:
+    'Your apps may send this again. To stop it, change what the app sends in its myself.md automation.',
+  undated_kept:
+    'Records without a date (for example some place details) aren’t removed by a date range; delete by app or metric to remove them.',
+};
+
+/** @param {{notes:import('./source.js').DeleteNote[]}} props */
+function DeleteNotes({ notes }) {
+  return notes.length ? (
+    <ul
+      role="note"
+      className="m-0 flex list-none flex-col gap-1.5 rounded-lg border border-[#5a4526] bg-[#1c160d] p-3 text-[#f0d3a8]"
+    >
+      {notes.map((note) => (
+        <li key={note}>{deleteNoteText[note]}</li>
+      ))}
+    </ul>
+  ) : null;
+}
+
 /** @param {{source:CloudSource,overview:CloudApps,onDone:(job:CloudJob)=>void,onClose:()=>void}} props */
 function DeleteData({ source, overview, onDone, onClose }) {
   const [app, setApp] = useState(/** @type {AppId|'all'} */ ('all'));
@@ -37,7 +60,7 @@ function DeleteData({ source, overview, onDone, onClose }) {
   return (
     <Confirm
       title="Delete data"
-      description="Removes it everywhere at once: from your store, from everyone you shared with, and from any insight that cited it. Apps that send the same days again won't bring them back. This can't be undone."
+      description="Removes it everywhere at once: from your store, from everyone you shared with, and from any insight that cited it. This can’t be undone."
       confirmLabel="Delete"
       ready={ready}
       onClose={onClose}
@@ -90,6 +113,7 @@ function DeleteData({ source, overview, onDone, onClose }) {
         </label>
       </fieldset>
       {!ready && <p className="m-0 text-xs text-[#f0b36a]">Pick a first and last day, in order.</p>}
+      <DeleteNotes notes={deleteNotes({ dates: dated })} />
     </Confirm>
   );
 }
@@ -376,9 +400,12 @@ export function AppsPage({ source }) {
           source={source}
           overview={overview}
           onClose={() => setPending(null)}
-          onDone={() => {
+          onDone={(job) => {
             setNotice(
-              'Deleted. It no longer shows anywhere; stored copies are erased within 24 hours.',
+              [
+                'Deleted. It no longer shows anywhere; stored copies are erased within 24 hours.',
+                ...(job.notes ?? []).map((note) => deleteNoteText[note]),
+              ].join(' '),
             );
             void source.apps().then(setOverview);
           }}
