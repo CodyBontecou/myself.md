@@ -268,7 +268,8 @@ before.exec(`INSERT INTO "user" VALUES ('old','Old Person','old@example.test',1,
   INSERT INTO account (id,accountId,providerId,userId,createdAt,updatedAt) VALUES ('a1','gh-old','github','old',${now},${now});
   INSERT INTO session VALUES ('s1',${now + 86400000},'token-1',${now},${now},'${ip}','Old Browser','old');
   INSERT INTO oauthClient (id,clientId,userId,redirectUris) VALUES ('c1','client-1','old','[]');
-  INSERT INTO verification VALUES ('v1','auth-state:x','{}',${now + 60000},${now},${now});`);
+  INSERT INTO verification VALUES ('v1','auth-state:x','{}',${now + 60000},${now},${now});
+  INSERT INTO rateLimit VALUES ('r1','${ip}|/token',1,${now}), ('r2','hashed-key',1,${now});`);
 /** @param {DatabaseSync} db */
 const reader = (db) => async (/** @type {string} */ sql) =>
   /** @type {Record<string, unknown>[]} */ (db.prepare(sql).all());
@@ -296,6 +297,14 @@ assert.deepEqual(
 );
 assert.equal(before.prepare('SELECT COUNT(*) n FROM account').get()?.n, 0);
 assert.equal(before.prepare('SELECT COUNT(*) n FROM verification').get()?.n, 0);
+assert.deepEqual(
+  before
+    .prepare('SELECT id FROM rateLimit')
+    .all()
+    .map((row) => row.id),
+  ['r2'],
+  'scrub drops plain-IP rate limits',
+);
 assert.equal(before.prepare('SELECT COUNT(*) n FROM oauthClient').get()?.n, 1, 'scrub keeps apps');
 // Copying again after the scrub adds nothing (stand-ins are never copied).
 assert.deepEqual(await copyPeople(reader(before), writer(after)), {
