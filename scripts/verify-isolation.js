@@ -11,6 +11,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { addChildren, createCast } from './isolation/cast.js';
 import { credentialCases } from './isolation/credentials.js';
+import { euCases } from './isolation/eu.js';
 import { exportCases } from './isolation/exports.js';
 import { familyCases } from './isolation/family.js';
 import { localTarget } from './isolation/local.js';
@@ -57,6 +58,8 @@ async function runArea(area) {
     } else {
       const children = await addChildren(cast);
       refusalCases(cast, children);
+      // Before the family cases, which take the families apart.
+      if (!target.local) euCases(cast, children);
       familyCases(cast, children);
     }
     console.log(`${area}: set up in ${Math.round(performance.now() - setup)} ms`);
