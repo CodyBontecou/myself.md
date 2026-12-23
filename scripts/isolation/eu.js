@@ -42,9 +42,16 @@ async function holding(database, names, accounts) {
     const needles = all.some((column) => detailColumns.has(column))
       ? [...names, ...accounts]
       : names;
-    const found = all.flatMap((column) =>
-      needles.map((needle) => `instr(CAST("${column}" AS TEXT), '${needle}')`),
+    // Sixteen columns at a time: D1 limits how deep an expression and how long a call may be.
+    const texts = Array.from(
+      { length: Math.ceil(all.length / 16) },
+      (_, index) =>
+        `json_array(${all
+          .slice(index * 16, index * 16 + 16)
+          .map((column) => `CAST("${column}" AS TEXT)`)
+          .join(', ')})`,
     );
+    const found = texts.flatMap((row) => needles.map((needle) => `instr(${row}, '${needle}')`));
     return `EXISTS(SELECT 1 FROM "${table}" WHERE ${found.join(' OR ')}) AS "${table}"`;
   });
   if (!checks.length) return [];
