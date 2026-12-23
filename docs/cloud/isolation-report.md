@@ -3,8 +3,17 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 23 December 2026: every case passes on staging (98 of 98, build 8d7e003), and no finding
-is open. The gate is not complete:** the EU requirement isn't met yet (see "Not covered yet").
+**Status, 23 December 2026: every case passes on staging (100 of 100, build 8d7e003), and no finding
+is open. The family beta is not cleared yet:**
+
+| Needed before the beta                         | Status                                                                |
+| ---------------------------------------------- | --------------------------------------------------------------------- |
+| Guardian consent cases                         | Pass. To be run again once the store-held upload gate (#116) is there |
+| Insights and "Ask your data" with a real model | **Not run:** staging can't call Claude yet. They pass with a stand-in |
+| Family and sharing details only in the EU      | **Not met:** needed before EU families join (see "Not covered yet")   |
+
+The consent cases pay with Stripe test cards. The card check has no live mode yet, so a real child who
+needs consent stays blocked. That is safe, but they can't take part.
 
 ## Running it
 
