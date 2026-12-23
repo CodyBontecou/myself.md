@@ -141,11 +141,9 @@ export function createLiveSource() {
     profile: () => call('/api/cloud/profile'),
     setProfileName: (name) => call('/api/cloud/profile', 'PUT', { name }),
     insights: ({ limit }) => call(`/api/cloud/insights?limit=${limit}`),
-    // Not built yet (docs/cloud/web-app.md, "Agents and insights"): the in-app agent and the
-    // list of connected assistants.
-    askAgent: async () => {
-      throw Object.assign(new Error('Your agent isn’t available yet.'), { status: 501 });
-    },
+    // Refusals carry a message written for the page (docs/cloud/agents.md).
+    askAgent: ({ question }) => call('/api/cloud/agent/ask', 'POST', { question }),
+    // Not built yet (docs/cloud/web-app.md, "Agents and insights"): connected assistants.
     assistants: async () => null,
   };
 }

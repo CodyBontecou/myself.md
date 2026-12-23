@@ -209,11 +209,13 @@ Rules the pages keep, whatever the source:
 
 `/cloud/agents` is built against a stub (`dashboard/cloud/synthetic-agents.js`): the preview shows
 the canvas's answer to every question, four insights and two assistants. The live source returns
-weekly insights from `GET /api/cloud/insights`, answers asks with "Your agent isn't available yet." and shows the MCP address with a
-note that connected assistants aren't listed yet. The shapes below are the page's proposal; the
-backend may change them, and the page follows.
+weekly insights from `GET /api/cloud/insights`, sends asks to `POST /api/cloud/agent/ask` and shows
+the MCP address with a note that connected assistants aren't listed yet. Shapes not yet built
+are the page's proposal; the backend may change them, and the page follows.
 
-1. **Ask your data (route built, [agents.md](agents.md); the page isn't connected yet):** `POST /api/cloud/agent/ask {question}` for the signed-in viewer, reading
+1. **Ask your data (built, [agents.md](agents.md)):** the page caps a question at 500 characters
+   and says each one stands alone (no follow-up context). A refusal (`{error, message}`: 400,
+   403, 404, 429, 503) shows its `message` in the conversation. `POST /api/cloud/agent/ask {question}` for the signed-in viewer, reading
    only through the per-viewer Read API (own data plus what is shared with them), so every read of
    someone else's data lands in their access log as `in_app_agent`. Returns (or streams)
    `{paragraphs:string[], items:string[], citations:[{app, label}], caveat}`: `citations` say what

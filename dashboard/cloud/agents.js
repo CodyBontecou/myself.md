@@ -125,7 +125,8 @@ export function AgentsPage({ source, viewer }) {
               <div className="flex flex-col gap-2.5">
                 <p className="m-0 text-[#bcbcbc]">
                   Ask about your sleep, places or screen time. Answers say what they read, and point
-                  out patterns, never diagnoses.
+                  out patterns, never diagnoses. Each question is answered on its own, so say which
+                  days you mean.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {examples.map((text) => (
@@ -181,6 +182,7 @@ export function AgentsPage({ source, viewer }) {
                 <input
                   className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#454545] bg-[#080808] px-3.5 text-[#ededed]"
                   placeholder="Ask about your sleep, places or screen time"
+                  maxLength={500}
                   value={question}
                   onChange={(event) => setQuestion(event.target.value)}
                 />
