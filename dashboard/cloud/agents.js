@@ -7,6 +7,7 @@ import { PageHeader, Panel, ago, apps } from './ui.js';
 /** @typedef {import('./synthetic-agents.js').AgentAnswer} AgentAnswer */
 /** @typedef {import('./synthetic-agents.js').Assistant} Assistant */
 /** @typedef {import('./source.js').InsightList} InsightList */
+/** @typedef {import('./synthetic-agents.js').AgentPermission} AgentPermission */
 /** @typedef {{id:number,role:'you',text:string}|{id:number,role:'agent',answer:AgentAnswer}|{id:number,role:'error',text:string}} Message */
 
 const examples = ['Why was I so tired last week?', 'Do I sleep better on days I walk more?'];
@@ -45,6 +46,47 @@ function Answer({ answer }) {
   );
 }
 
+/** The one-time permission, word for word as the server sends it: its version is stored with the
+ * person's answer (docs/cloud/agents.md, "The one-time permission").
+ * @param {{permission:AgentPermission,busy:boolean,notice:string,onAgree:()=>void,onDecline:()=>void}} props */
+function Permission({ permission, busy, notice, onAgree, onDecline }) {
+  const { text } = permission;
+  return (
+    <div
+      role="group"
+      aria-labelledby="permission-title"
+      className="flex flex-col gap-2.5 rounded-lg border border-border bg-[#0d0d0d] p-4"
+    >
+      <h3 id="permission-title" className="m-0 text-[15px] font-semibold">
+        {text.title}
+      </h3>
+      {notice && (
+        <p role="alert" className="m-0 text-[#f0b884]">
+          {notice}
+        </p>
+      )}
+      {text.body.map((paragraph) => (
+        <p key={paragraph} className="m-0 text-pretty text-[#bcbcbc]">
+          {paragraph}
+        </p>
+      ))}
+      <p className="m-0 text-xs text-[#9a9a9a]">
+        <a className="underline" href="/privacy">
+          Privacy policy
+        </a>
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={primaryClass} disabled={busy} onClick={onAgree}>
+          {text.agree}
+        </button>
+        <button type="button" className={buttonClass} disabled={busy} onClick={onDecline}>
+          {text.decline}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** @param {{source:CloudSource,viewer:Viewer|null}} props */
 export function AgentsPage({ source, viewer }) {
   const [messages, setMessages] = useState(/** @type {Message[]} */ ([]));
@@ -55,8 +97,17 @@ export function AgentsPage({ source, viewer }) {
     /** @type {Assistant[]|null|undefined} */ (undefined),
   );
   const [copied, setCopied] = useState(false);
+  // undefined while loading; null when it couldn't be read: the question box shows, and asking
+  // gives the server's reason.
+  const [permission, setPermission] = useState(
+    /** @type {AgentPermission|null|undefined} */ (undefined),
+  );
+  const [declined, setDeclined] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const [notice, setNotice] = useState('');
   // Who answers: "Anthropic", or null when fixed words answer and nothing is sent.
-  const [provider, setProvider] = useState(/** @type {string|null} */ (null));
+  const provider = permission?.provider ?? null;
+  const status = permission?.status ?? 'ready';
   const mcpUrl = `${location.origin}/mcp`;
   useEffect(() => {
     let active = true;
@@ -70,12 +121,14 @@ export function AgentsPage({ source, viewer }) {
         if (active) setInsights({ insights: [], note: '' });
       });
     source
-      .agentUse()
-      .then((use) => {
-        if (active) setProvider(use.provider ?? null);
+      .agentPermission()
+      .then((result) => {
+        if (active) setPermission(result);
         return undefined;
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setPermission(null);
+      });
     source
       .assistants()
       .then((result) => {
@@ -89,6 +142,27 @@ export function AgentsPage({ source, viewer }) {
       active = false;
     };
   }, [source]);
+  /** @param {import('./synthetic-agents.js').PermissionChoice} choice */
+  const choose = async (choice) => {
+    setChanging(true);
+    setNotice('');
+    try {
+      setPermission(await source.setAgentPermission(choice));
+      // Turned off: a short line with a way back, not the whole text again.
+      setDeclined(!choice.allow);
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : 'That didn’t work. Try again.';
+      // 409: the company or the words changed since they were read. Show the new ones.
+      if (/** @type {{status?:number}} */ (reason).status === 409)
+        await source
+          .agentPermission()
+          .then(setPermission)
+          .catch(() => undefined);
+      setNotice(message);
+    } finally {
+      setChanging(false);
+    }
+  };
   const ask = async (/** @type {string} */ text) => {
     const trimmed = text.trim();
     if (!trimmed || asking) return;
@@ -130,7 +204,51 @@ export function AgentsPage({ source, viewer }) {
             <span className="text-xs text-[#9a9a9a]">Reads as {viewer?.name ?? 'you'}</span>
           </div>
           <div className="flex flex-col gap-4 p-5">
-            {messages.length === 0 && (
+            {permission === undefined && (
+              <p role="status" className="m-0 text-[#aaaaaa]">
+                Loading…
+              </p>
+            )}
+            {status === 'not_in_region' && (
+              <p className="m-0 text-[#bcbcbc]">
+                Insights and Ask your data aren’t available yet for accounts whose data is stored in
+                the EU.
+              </p>
+            )}
+            {status === 'not_available' && (
+              <p className="m-0 text-[#bcbcbc]">
+                Insights and Ask your data aren’t available for your account.
+              </p>
+            )}
+            {permission && status === 'needs_permission' && !declined && (
+              <Permission
+                permission={permission}
+                busy={changing}
+                notice={notice}
+                onAgree={() =>
+                  void choose({
+                    allow: true,
+                    provider: permission.provider,
+                    version: permission.version,
+                  })
+                }
+                onDecline={() => {
+                  setDeclined(true);
+                  setNotice('');
+                }}
+              />
+            )}
+            {permission && status === 'needs_permission' && declined && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="m-0 text-[#bcbcbc]">
+                  Insights and Ask your data are off. Nothing is sent.
+                </p>
+                <button type="button" className={buttonClass} onClick={() => setDeclined(false)}>
+                  Turn on…
+                </button>
+              </div>
+            )}
+            {permission !== undefined && status === 'ready' && messages.length === 0 && (
               <div className="flex flex-col gap-2.5">
                 <p className="m-0 text-[#bcbcbc]">
                   Ask about your sleep, places or screen time. Answers say what they read, and point
@@ -179,28 +297,34 @@ export function AgentsPage({ source, viewer }) {
                 Preview: every question gets the same sample answer.
               </p>
             )}
-            <form
-              className="flex gap-2 border-t border-border pt-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void ask(question);
-              }}
-            >
-              <label className="flex min-w-0 flex-1">
-                <span className="sr-only">Message</span>
-                <input
-                  className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#454545] bg-[#080808] px-3.5 text-[#ededed]"
-                  placeholder="Ask about your sleep, places or screen time"
-                  maxLength={500}
-                  value={question}
-                  onChange={(event) => setQuestion(event.target.value)}
-                />
-              </label>
-              <button type="submit" className={primaryClass} disabled={!question.trim() || asking}>
-                Send
-              </button>
-            </form>
-            {provider && (
+            {permission !== undefined && status === 'ready' && (
+              <form
+                className="flex gap-2 border-t border-border pt-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void ask(question);
+                }}
+              >
+                <label className="flex min-w-0 flex-1">
+                  <span className="sr-only">Message</span>
+                  <input
+                    className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#454545] bg-[#080808] px-3.5 text-[#ededed]"
+                    placeholder="Ask about your sleep, places or screen time"
+                    maxLength={500}
+                    value={question}
+                    onChange={(event) => setQuestion(event.target.value)}
+                  />
+                </label>
+                <button
+                  type="submit"
+                  className={primaryClass}
+                  disabled={!question.trim() || asking}
+                >
+                  Send
+                </button>
+              </form>
+            )}
+            {status === 'ready' && provider && (
               <p className="m-0 text-xs text-[#9a9a9a]">
                 To answer, myself.md sends your question and the data it needs, including daily
                 values, dates and what others share with you, to {provider}
@@ -209,6 +333,19 @@ export function AgentsPage({ source, viewer }) {
                   Privacy policy
                 </a>
               </p>
+            )}
+            {permission?.allowed && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9a9a9a]">
+                <span>Insights and Ask your data are on.</span>
+                <button
+                  type="button"
+                  className={buttonClass}
+                  disabled={changing}
+                  onClick={() => void choose({ allow: false })}
+                >
+                  Turn off
+                </button>
+              </div>
             )}
           </div>
         </section>

@@ -81,25 +81,102 @@ async function exportOnce(page) {
 
 /** Asks the in-app agent one question about sleep (staging's stand-in model matches measure
  * names) and checks an answer or a plain refusal shows. Counts toward the month's questions.
- * @param {import('playwright').Page} page */
+ * Returns whether the permission was off at the start.
+ * @param {import('playwright').Page} page @returns {Promise<boolean>} */
 async function askOnce(page) {
-  await page.getByRole('textbox', { name: 'Message' }).fill('How did I sleep last week?');
-  await page.getByRole('button', { name: 'Send' }).click();
-  const log = page.getByRole('log', { name: 'Conversation' });
-  await page
-    .getByRole('status')
-    .filter({ hasText: 'Reading your data' })
-    .waitFor({ state: 'detached', timeout: 60000 });
-  const refused = await log.getByRole('alert').count();
-  // Your question is a div; any paragraph in the log is the answer.
-  const paragraphs = await log.locator('p').count();
-  await page.screenshot({ path: '.local/cloud-live/cloud-agents-ask-1440.png', fullPage: true });
-  assert.ok(refused > 0 || paragraphs > 0, 'an answer or a refusal shows');
-  console.log(
-    refused > 0
-      ? `Ask refused: ${await log.getByRole('alert').first().innerText()}`
-      : 'Ask answered.',
+  // Off until the person turns it on. If it was off, turn it on for this question (the stand-in
+  // sends nothing) and off again after, so the shared reviewer is left as it was.
+  const consent = page.getByRole('group', { name: /^Turn on insights/ });
+  const wasOff = (await consent.count()) > 0;
+  // Turned off again even when a step below fails, so the next run starts from the same state.
+  try {
+    if (wasOff) {
+      await consent.getByRole('button', { name: 'Turn on', exact: true }).click();
+      await page.getByText('Insights and Ask your data are on.').waitFor();
+    }
+    await page.getByRole('textbox', { name: 'Message' }).fill('How did I sleep last week?');
+    await page.getByRole('button', { name: 'Send' }).click();
+    const log = page.getByRole('log', { name: 'Conversation' });
+    await page
+      .getByRole('status')
+      .filter({ hasText: 'Reading your data' })
+      .waitFor({ state: 'detached', timeout: 60000 });
+    const refused = await log.getByRole('alert').count();
+    // Your question is a div; any paragraph in the log is the answer.
+    const paragraphs = await log.locator('p').count();
+    await page.screenshot({ path: '.local/cloud-live/cloud-agents-ask-1440.png', fullPage: true });
+    assert.ok(refused > 0 || paragraphs > 0, 'an answer or a refusal shows');
+    console.log(
+      refused > 0
+        ? `Ask refused: ${await log.getByRole('alert').first().innerText()}`
+        : 'Ask answered.',
+    );
+  } finally {
+    const off = page.getByRole('button', { name: 'Turn off' });
+    if (wasOff && (await off.count()) > 0) {
+      await off.click();
+      await page.getByText('Insights and Ask your data are off. Nothing is sent.').waitFor();
+      console.log('Turned on for the question, then off again.');
+    }
+  }
+  return wasOff;
+}
+
+/** A stubbed permission read. @param {string} status @param {string} title @param {string} version */
+const read = (status, title, version) => ({
+  allowed: false,
+  status,
+  provider: null,
+  version,
+  text: { title, body: ['Synthetic words for a test.'], agree: 'Turn on', decline: 'Not now' },
+  agreed_at: null,
+  turned_off_at: null,
+});
+
+/** The answers staging's reviewer can't give: an account stored in the EU, and words that changed
+ * between the read and "Turn on" (409). Served here, in the route's shapes; the POST never reaches
+ * the server. @param {import('playwright').Page} page @param {number} width */
+async function stubbedPermission(page, width) {
+  const path = `${origin}/api/cloud/agent/permission`;
+  await page.route(path, (route) =>
+    route.fulfill({ json: read('not_in_region', 'Turn on insights?', 'v1') }),
   );
+  await visit(page, width, 'Me', '/cloud');
+  await visit(page, width, 'Agents and insights', '/cloud/agents');
+  await page
+    .getByText('aren’t available yet for accounts whose data is stored in the EU')
+    .waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Message' }).count(), 0);
+  await page.screenshot({ path: `.local/cloud-live/cloud-agents-eu-${width}.png`, fullPage: true });
+  await page.unroute(path);
+  let changed = false;
+  await page.route(path, (route) => {
+    if (route.request().method() === 'POST') {
+      changed = true;
+      return route.fulfill({
+        status: 409,
+        json: {
+          error: 'changed',
+          message: 'This text has changed. Read it again before you turn it on.',
+        },
+      });
+    }
+    return route.fulfill({
+      json: changed
+        ? read('needs_permission', 'Turn on insights, version two?', 'v2')
+        : read('needs_permission', 'Turn on insights?', 'v1'),
+    });
+  });
+  // Through the menu, not a reload: one sign-in per width.
+  await visit(page, width, 'Me', '/cloud');
+  await visit(page, width, 'Agents and insights', '/cloud/agents');
+  await page
+    .getByRole('group', { name: 'Turn on insights?' })
+    .getByRole('button', { name: 'Turn on', exact: true })
+    .click();
+  const fresh = page.getByRole('group', { name: 'Turn on insights, version two?' });
+  await fresh.getByRole('alert').getByText('This text has changed.', { exact: false }).waitFor();
+  await page.unroute(path);
 }
 
 /** @param {import('playwright').Browser} browser @param {number} width */
@@ -108,7 +185,9 @@ async function check(browser, width) {
   /** @type {string[]} */
   const problems = [];
   page.on('console', (message) => {
-    if (message.type() === 'error') problems.push(message.text());
+    // The stubbed "words changed" answer logs its 409 as a failed load.
+    if (message.type() === 'error' && !/status of 409/.test(message.text()))
+      problems.push(message.text());
   });
   page.on('pageerror', (error) => problems.push(error.message));
   /** @type {Set<string>} */
@@ -118,7 +197,10 @@ async function check(browser, width) {
     if (response.status() < 400) answered.add(url.pathname);
     // The agent's plain refusals (no plan, no app, month used, no model) are answers, not failures.
     const refusal =
-      url.pathname === '/api/cloud/agent/ask' && [403, 404, 429, 503].includes(response.status());
+      (url.pathname === '/api/cloud/agent/ask' &&
+        [403, 404, 429, 503].includes(response.status())) ||
+      // The stubbed "words changed" answer.
+      (url.pathname === '/api/cloud/agent/permission' && response.status() === 409);
     if (url.pathname.startsWith('/api/cloud') && response.status() >= 400 && !refusal)
       problems.push(`${response.request().method()} ${url.pathname} → ${response.status()}`);
   });
@@ -155,11 +237,31 @@ async function check(browser, width) {
   if (process.env.CLOUD_LIVE_EXPORT === '1' && width === 1440) await exportOnce(page);
   if (process.env.CLOUD_LIVE_ASK === '1' && width === 1440) {
     await visit(page, width, 'Agents and insights', '/cloud/agents');
-    await askOnce(page);
+    const wasOff = await askOnce(page);
+    await stubbedPermission(page, width);
+    // The real state after everything: the reviewer is left as it was (ingest's post-deploy check
+    // expects needs_permission).
+    await visit(page, width, 'Me', '/cloud');
+    const final = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/cloud/agent/permission' &&
+        response.request().method() === 'GET',
+    );
+    await visit(page, width, 'Agents and insights', '/cloud/agents');
+    const { status } = /** @type {{status:string}} */ (await (await final).json());
+    console.log(`Reviewer's agent permission at the end: ${status}.`);
+    if (wasOff) assert.equal(status, 'needs_permission', 'the reviewer is left off');
+  } else {
+    await stubbedPermission(page, width);
   }
   assert.deepEqual(problems, [], `no failed calls or console errors at ${width}px`);
   // Me, Agents and Apps read the live agent routes, not a stand-in.
-  ['/api/cloud/insights', '/api/cloud/assistants', '/api/cloud/agent/use'].forEach((path) =>
+  [
+    '/api/cloud/insights',
+    '/api/cloud/assistants',
+    '/api/cloud/agent/use',
+    '/api/cloud/agent/permission',
+  ].forEach((path) =>
     assert.ok(
       answered.has(path),
       `${path} answered at ${width}px; answered: ${[...answered].filter((p) => p.startsWith('/api/')).join(', ')}`,

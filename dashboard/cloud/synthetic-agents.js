@@ -1,6 +1,7 @@
 /* Synthetic stand-in for the agents and insights backend, which hasn't started (see "Agents and
    insights" in docs/cloud/web-app.md for what it needs). Shapes are the page's proposal, not a
    contract yet. No real person's data. */
+import { permissionText, permissionVersion } from '../../core/agent-permission.js';
 
 /** @typedef {import('./source.js').AppId} AppId */
 /** A weekly insight, shown only while every record it cites is still readable by the viewer
@@ -14,7 +15,13 @@
 /** Questions asked of the in-app agent this UTC month. `questions_included` is a placeholder until
  * pricing is set, so pages don't show it as a limit. `provider` names who answers ("Anthropic"); null
  * means fixed words with nothing sent (staging's stand-in, and children).
- * @typedef {{month:string,questions_used:number,questions_included:number,provider?:string|null}} AgentUse */
+ * `status` says whether it can be used (`needs_permission`, `not_in_region` for data stored in the EU).
+ * @typedef {{month:string,questions_used:number,questions_included:number,status?:AgentStatus,provider?:string|null}} AgentUse */
+/** @typedef {'ready'|'needs_permission'|'not_in_region'|'not_available'} AgentStatus */
+/** The one-time permission to send data to the model provider (GET /api/cloud/agent/permission,
+ * docs/cloud/agents.md). `text` is shown as written: its version is stored with the answer.
+ * @typedef {{allowed:boolean,status:AgentStatus,provider:string|null,version:string,text:{title:string,body:string[],agree:string,decline:string},agreed_at:string|null,turned_off_at:string|null}} AgentPermission */
+/** Turn it on with what was shown, or off. @typedef {{allow:true,provider:string|null,version:string}|{allow:false}} PermissionChoice */
 
 /** @type {Omit<Insight,'created_at'>[]} */
 const insights = [
@@ -60,6 +67,23 @@ export function createSyntheticAgents({ now }) {
       6,
     ),
   ).toISOString();
+  const provider = 'Anthropic';
+  // Off until the person turns it on, as on the server.
+  const given = {
+    agreed: /** @type {number|null} */ (null),
+    ended: /** @type {number|null} */ (null),
+  };
+  const allowed = () => given.agreed !== null && given.ended === null;
+  /** @returns {AgentPermission} */
+  const permission = () => ({
+    allowed: allowed(),
+    status: allowed() ? 'ready' : 'needs_permission',
+    provider,
+    version: permissionVersion,
+    text: permissionText(provider),
+    agreed_at: given.agreed === null ? null : new Date(given.agreed).toISOString(),
+    turned_off_at: given.ended === null ? null : new Date(given.ended).toISOString(),
+  });
   return {
     /** @param {{limit:number}} input @returns {Promise<InsightList>} */
     insights: async ({ limit }) => ({
@@ -72,6 +96,13 @@ export function createSyntheticAgents({ now }) {
      * @param {{question:string}} input @returns {Promise<AgentAnswer>} */
     askAgent: async ({ question }) => {
       if (!question.trim()) throw new Error('Ask a question.');
+      if (!allowed())
+        throw Object.assign(
+          new Error('Turn on Ask your data first. Nothing is sent until you do.'),
+          {
+            status: 403,
+          },
+        );
       return {
         paragraphs: ['Three things stand out in Dec 8–14, compared with your previous four weeks:'],
         items: [
@@ -102,7 +133,25 @@ export function createSyntheticAgents({ now }) {
       month: new Date(now).toISOString().slice(0, 7),
       questions_used: 12,
       questions_included: 100,
-      provider: 'Anthropic',
+      status: permission().status,
+      provider,
     }),
+    /** @returns {Promise<AgentPermission>} */
+    agentPermission: async () => permission(),
+    /** @param {PermissionChoice} choice @returns {Promise<AgentPermission>} */
+    setAgentPermission: async (choice) => {
+      if (!choice.allow) {
+        if (given.agreed !== null) given.ended = Date.now();
+        return permission();
+      }
+      if (choice.provider !== provider || choice.version !== permissionVersion)
+        throw Object.assign(
+          new Error('This text has changed. Read it again before you turn it on.'),
+          { status: 409 },
+        );
+      given.agreed = Date.now();
+      given.ended = null;
+      return permission();
+    },
   };
 }

@@ -486,6 +486,28 @@ async function verifyAgents(page, width) {
   await weekly
     .getByText('Written with Claude by Anthropic, from your data and what others share with you.')
     .waitFor();
+  // Off until the person agrees once: the server's words in place of the question box.
+  const consent = page.getByRole('group', { name: 'Turn on insights and Ask your data?' });
+  await consent
+    .getByText(/^To write your weekly insights .+ to Anthropic, which runs the AI model/)
+    .waitFor();
+  await consent.getByText(/^This is about your own agent\./).waitFor();
+  assert.equal(
+    await consent.getByRole('link', { name: 'Privacy policy' }).getAttribute('href'),
+    '/privacy',
+  );
+  assert.equal(await page.getByRole('textbox', { name: 'Message' }).count(), 0);
+  assert.ok((await overflow(page)) <= 0, `/cloud/agents overflows at ${width}px`);
+  await page.screenshot({
+    path: `.local/cloud-web/agents-permission-${width}.png`,
+    fullPage: true,
+  });
+  await consent.getByRole('button', { name: 'Not now' }).click();
+  await page.getByText('Insights and Ask your data are off. Nothing is sent.').waitFor();
+  await page.getByRole('button', { name: 'Turn on…' }).click();
+  await consent.getByRole('button', { name: 'Turn on', exact: true }).click();
+  await page.getByText('Insights and Ask your data are on.').waitFor();
+  assert.equal(await consent.count(), 0);
   await page.getByText(/sends your question and the data it needs, .+ to Anthropic/).waitFor();
   assert.equal(
     await page.getByRole('link', { name: 'Privacy policy' }).getAttribute('href'),
@@ -506,6 +528,11 @@ async function verifyAgents(page, width) {
   assert.equal(await page.getByRole('textbox', { name: 'Message' }).inputValue(), '');
   assert.ok((await overflow(page)) <= 0, `/cloud/agents overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/agents-${width}.png`, fullPage: true });
+  // The off switch: the question box goes, insights already written stay.
+  await page.getByRole('button', { name: 'Turn off' }).click();
+  await page.getByText('Insights and Ask your data are off. Nothing is sent.').waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Message' }).count(), 0);
+  assert.equal(await weekly.locator('article').count(), 4);
 }
 
 /** Across apps: two of your own measures over time, each day as a point, and the comparison.
