@@ -148,5 +148,7 @@ export function createLiveSource() {
         await call('/api/cloud/assistants')
       ).assistants,
     agentUse: () => call('/api/cloud/agent/use'),
+    agentPermission: () => call('/api/cloud/agent/permission'),
+    setAgentPermission: (choice) => call('/api/cloud/agent/permission', 'POST', choice),
   };
 }
