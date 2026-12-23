@@ -161,14 +161,15 @@ async function list(account) {
   );
   return (await response.json()).insights;
 }
+let runs = 0;
 /** What was logged and what the model was sent, during one run. @param {string} account */
-async function run(account, at = now) {
+async function run(account, week = `test-${(runs += 1)}`) {
   /** @type {string[]} */
   const lines = [];
   const original = console.log;
   console.log = (/** @type {unknown} */ line) => lines.push(String(line));
   try {
-    return { report: await runWeeklyInsights(env, account, at), lines };
+    return { report: await runWeeklyInsights(env, account, now, week), lines };
   } finally {
     console.log = original;
   }
@@ -323,6 +324,97 @@ directoryDb.exec('DELETE FROM shared_hidden');
   assert.equal(await peopleRead(), 1);
   assert.equal((await log('child_d')).length, before, 'and nothing of theirs is read');
 }
+
+// ---------------------------------------------------------------- once a week, through the queue
+
+const { queueWeeklyInsights, runQueuedInsights } = await workerModule(
+  '../worker/cloud/insights-schedule.js',
+);
+const monday = Date.parse('2026-12-21T03:17:00Z');
+/** @type {any[]} */
+const queued = [];
+assert.equal(await queueWeeklyInsights(env, monday), 0, 'no queue: nothing happens');
+env.INSIGHTS_QUEUE = {
+  sendBatch: async (/** @type {any[]} */ messages) => {
+    assert.ok(messages.length <= 100);
+    queued.push(...messages);
+  },
+};
+assert.equal(await queueWeeklyInsights(env, monday + 86_400_000), 0, 'Mondays only');
+// Several pages, one message each, only active purchases, only an id and the week.
+const buy = directoryDb.prepare(
+  "INSERT INTO cloud_purchases(store,reference,account_id,app,kind,expires_at,revoked,verified_at) VALUES('test',?1,?1,'health_md','subscription',?2,?3,0)",
+);
+for (let index = 0; index < 250; index += 1) buy.run(`many_${index}`, monday + 1, 0);
+buy.run('refunded', null, 1);
+buy.run('lapsed', monday - 1, 0);
+await queueWeeklyInsights(env, monday);
+const accounts = queued.map(({ body }) => body.account);
+assert.equal(accounts.length, 253);
+assert.equal(new Set(accounts).size, 253);
+assert.ok(!accounts.includes('refunded') && !accounts.includes('lapsed'));
+assert.deepEqual(
+  queued.find(({ body }) => body.account === 'parent_a'),
+  { body: { account: 'parent_a', week: '2026-12-21' } },
+);
+/** What the consumer did with one message. @param {unknown} body */
+async function deliver(body) {
+  /** @type {unknown[]} */
+  const done = [];
+  const original = console.log;
+  console.log = () => {};
+  try {
+    await runQueuedInsights(env, {
+      messages: [
+        {
+          body,
+          ack: () => done.push('ack'),
+          retry: (/** @type {any} */ options) => done.push(options?.delaySeconds ?? 'retry'),
+        },
+      ],
+    });
+  } finally {
+    console.log = original;
+  }
+  return done;
+}
+{
+  const body = { account: 'parent_a', week: '2026-12-21' };
+  const count = async () => (await list('parent_a')).length;
+  const before = await count();
+  // A failed model gives the week back; then it runs, and a second delivery does nothing.
+  const model = await modelFor(env, 'parent_a');
+  const { ask } = model;
+  model.ask = async () => {
+    throw new Error('down');
+  };
+  assert.deepEqual(await deliver(body), ['retry']);
+  model.ask = ask;
+  assert.equal(await count(), before);
+  assert.deepEqual(await deliver(body), ['ack']);
+  const after = await count();
+  assert.ok(after > before);
+  assert.deepEqual(await deliver(body), ['ack']);
+  assert.equal(await count(), after, 'delivered twice, written once');
+  // A run that is still going is waited for; one that died is taken over after half an hour.
+  const store = storeOf('parent_a');
+  assert.equal(store.claimInsightRun('parent_a', 'w', Date.now()), 'claimed');
+  assert.deepEqual(await deliver({ ...body, week: 'w' }), [1800]);
+  assert.equal(store.claimInsightRun('parent_a', 'w', Date.now() + 31 * 60_000), 'claimed');
+  assert.deepEqual(await deliver({ nonsense: true }), ['ack']);
+}
+// Asking for a run by hand exists only behind the synthetic gate, which myself.md never opens.
+const gate = { SYNTHETIC_LOGIN_ENABLED: '1', SYNTHETIC_PASSWORD: 'x'.repeat(24) };
+for (const closed of [env, { ...env, ...gate, PUBLIC_URL: 'https://myself.md' }])
+  assert.equal(
+    // oxlint-disable-next-line eslint/no-await-in-loop -- two checks
+    await cloudInsightsRequest(
+      new Request('https://cloud.test/api/cloud/insights/run', { method: 'POST' }),
+      closed,
+      { subject: 'subject-parent_a', client: 'myselfmd-dashboard' },
+    ),
+    null,
+  );
 console.log(
   'insights job verified: scheduled reads, checked wording, no values in logs or prompts',
 );

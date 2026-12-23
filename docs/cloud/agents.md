@@ -11,7 +11,8 @@ tables, and it can't share, delete or change anything.
 | ------------------------------------------------------------ | ----------- |
 | Stored insights, `GET /api/cloud/insights`, MCP list tool    | Built       |
 | Weekly run for one person, against a stand-in for the model  | Built       |
-| Its schedule, a real model, cost per run                     | Not started |
+| Its schedule; production has no queue yet (owner step)       | Built       |
+| A real model, cost per run                                   | Not started |
 | Ask your data (`POST /api/cloud/agent/ask`)                  | Not started |
 | Connected assistants (`GET /api/cloud/assistants`), MCP read | Not started |
 | Agent allowance used this month, cost per user               | Not started |
@@ -22,8 +23,8 @@ listed, and turns on by itself when the person reaches that age.
 
 ## The weekly run
 
-`runWeeklyInsights(env, account, now)` (`worker/cloud/insights-job.js`) writes one person's
-insights. Nothing calls it on a schedule yet.
+`runWeeklyInsights(env, account, now, week)` (`worker/cloud/insights-job.js`) writes one person's
+insights.
 
 1. **Who:** an existing account, past the age of digital consent, with an active plan.
 2. **Reads** the last 56 days, up to yesterday, as the person's `scheduled` agent through `readAs`:
@@ -54,6 +55,23 @@ together; so the count in "records cited" is lower than the number of records re
 
 Each run logs one line, `{"insight_run":{outcome, people, records, patterns, refused, stored, model,
 input_tokens, output_tokens, ms}}`: no ids, text or values, and no provider error messages.
+
+## The schedule
+
+`worker/cloud/insights-schedule.js`. On Mondays the daily cron queues one message per account with
+an active paid app, holding only the account id and the week. The queue `INSIGHTS_QUEUE` runs one
+account per message, at most 10 at once.
+
+- **Once a week:** the person's store claims the week (`insight_runs`), so a message delivered
+  twice writes once. A run that dies gives its week up after 30 minutes.
+- **Retries:** a failed model gives the week back and is tried again after 10 minutes, up to 3
+  times. After that the week is skipped.
+- **Production:** `wrangler.jsonc` has no queue binding, so Mondays do nothing there. Turning it
+  on is an owner step: create the queue, then add the binding and consumer as in
+  `wrangler.staging.jsonc`.
+- **Staging** has the queue `myself-md-staging-insights` (created by `staging:deploy`) and no cron.
+  `POST /api/cloud/insights/run` queues a run for the signed-in synthetic account. It exists only
+  where `syntheticLoginAllowed`, so never on myself.md.
 
 ## The model
 

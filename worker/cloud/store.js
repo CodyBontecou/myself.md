@@ -8,6 +8,8 @@ import { sharingSchema } from './sharing-schema.js';
 import { bindOwner, refusalAsData } from './sharing-store.js';
 import {
   deleteInsightsOfMissingRecords,
+  claimInsightRun,
+  endInsightRun,
   insightsSchema,
   saveInsights,
   storedInsights,
@@ -1275,6 +1277,16 @@ export class CloudStore extends DurableObject {
   saveInsights(accountId, insights, now) {
     bindOwner(this.sql, accountId);
     this.ctx.storage.transactionSync(() => saveInsights(this.sql, insights, now));
+  }
+  /** @param {string} accountId @param {string} week @param {number} now */
+  claimInsightRun(accountId, week, now) {
+    bindOwner(this.sql, accountId);
+    return this.ctx.storage.transactionSync(() => claimInsightRun(this.sql, week, now));
+  }
+  /** @param {string} accountId @param {string} week @param {boolean} finished @param {number} now */
+  endInsightRun(accountId, week, finished, now) {
+    bindOwner(this.sql, accountId);
+    endInsightRun(this.sql, week, finished, now);
   }
   /** This account's own insights, not yet checked for visibility: only insights.js calls it.
    * @param {string} accountId */

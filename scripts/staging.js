@@ -55,6 +55,8 @@ function checkIsolation() {
     assert.match(b.bucket_name, /staging/);
     assert.ok(!productionNames.has(b.bucket_name));
   }
+  for (const { queue } of [...staging.queues.producers, ...staging.queues.consumers])
+    assert.match(queue, /-staging-/, 'only staging queues');
   assert.equal(staging.send_email, undefined, 'staging sends no email');
 }
 
@@ -161,6 +163,13 @@ function firstPartyClientsSql() {
   ].join('\n');
 }
 
+/** The deploy fails without its queues, so they come first. */
+function setUpQueues() {
+  const listed = wrangler(['queues', 'list']);
+  for (const { queue } of staging.queues.producers)
+    if (!listed.includes(queue)) wrangler(['queues', 'create', queue]);
+}
+
 async function setUpDatabases() {
   const identity = 'myself-md-staging-identity';
   if (!hasTable(identity, 'user')) d1(identity, readFileSync('worker/identity.sql', 'utf8'));
@@ -255,6 +264,7 @@ if (command === 'deploy') {
     stripeKey === undefined || String(stripeKey).startsWith('sk_test_'),
     'staging refuses a Stripe key that is not test mode (sk_test_…)',
   );
+  setUpQueues();
   // Durable Objects and buckets need the Worker; databases are set up before traffic matters.
   wrangler(['deploy', '--secrets-file', secretsFile]);
   await setUpDatabases();

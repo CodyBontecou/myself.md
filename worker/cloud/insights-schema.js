@@ -12,6 +12,8 @@ const migrations = [
      insight_id TEXT PRIMARY KEY, created INTEGER NOT NULL, position INTEGER NOT NULL,
      finding TEXT NOT NULL, inputs TEXT NOT NULL);
    CREATE INDEX insights_created ON insights(created DESC, position);`,
+  // One row per weekly run, so a message delivered twice doesn't write (or pay) twice.
+  `CREATE TABLE insight_runs(week TEXT PRIMARY KEY, started INTEGER NOT NULL, finished INTEGER);`,
 ];
 
 /** @param {SqlLike} sql */
@@ -46,6 +48,33 @@ export function saveInsights(sql, insights, now) {
       JSON.stringify(insight.finding),
       JSON.stringify(insight.inputs),
     );
+}
+
+/** A run that hasn't finished after this long has died, and its week may be tried again. */
+const runMs = 30 * 60_000;
+
+/** Claim one week's run. Call inside a transaction.
+ * @param {SqlLike} sql @param {string} week @param {number} now @returns {'claimed'|'running'|'finished'} */
+export function claimInsightRun(sql, week, now) {
+  sql.exec('DELETE FROM insight_runs WHERE started<?', now - keptMs);
+  const row = sql
+    .exec('SELECT started, finished FROM insight_runs WHERE week=?', week)
+    .toArray()[0];
+  if (row && row.finished !== null) return 'finished';
+  if (row && Number(row.started) > now - runMs) return 'running';
+  sql.exec(
+    'INSERT OR REPLACE INTO insight_runs(week,started,finished) VALUES(?,?,NULL)',
+    week,
+    now,
+  );
+  return 'claimed';
+}
+
+/** Close a claimed run, or give the week back so it can be tried again.
+ * @param {SqlLike} sql @param {string} week @param {boolean} finished @param {number} now */
+export function endInsightRun(sql, week, finished, now) {
+  if (finished) sql.exec('UPDATE insight_runs SET finished=? WHERE week=?', now, week);
+  else sql.exec('DELETE FROM insight_runs WHERE week=?', week);
 }
 
 /** Newest first. Not yet checked for visibility. @param {SqlLike} sql @returns {StoredInsight[]} */

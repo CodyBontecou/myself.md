@@ -22,7 +22,7 @@ import { readDirectory, refusalThrown, SharingError } from './sharing-store.js';
 
 /** @typedef {import('../../core/insight-patterns.js').RecordItem} RecordItem */
 /** @typedef {import('../../core/insight-patterns.js').Pattern} Pattern */
-/** Counts only, for the log. @typedef {{outcome:'done'|'no_account'|'child'|'no_plan'|'no_model'|'no_patterns'|'model_failed', people:number, records:number, patterns:number, refused:number, stored:number, model:string|null, input_tokens:number, output_tokens:number, ms:number}} RunReport */
+/** Counts only, for the log. @typedef {{outcome:'done'|'no_account'|'child'|'no_plan'|'no_model'|'no_patterns'|'model_failed'|'running'|'already_ran', people:number, records:number, patterns:number, refused:number, stored:number, model:string|null, input_tokens:number, output_tokens:number, ms:number}} RunReport */
 
 const maxPeople = 6;
 const maxPatterns = 12;
@@ -63,9 +63,10 @@ const answerSchema = {
 
 /**
  * Write this week's insights for one person, and log counts (never values, text or ids).
- * @param {Env} env @param {string} account @param {number} now @returns {Promise<RunReport>}
+ * `week` names the run: each is done once per account, however often it is asked for.
+ * @param {Env} env @param {string} account @param {number} now @param {string} week @returns {Promise<RunReport>}
  */
-export async function runWeeklyInsights(env, account, now) {
+export async function runWeeklyInsights(env, account, now, week) {
   const started = Date.now();
   /** @type {RunReport} */
   const report = {
@@ -80,14 +81,14 @@ export async function runWeeklyInsights(env, account, now) {
     output_tokens: 0,
     ms: 0,
   };
-  report.outcome = await run(env, account, now, report);
+  report.outcome = await run(env, account, now, week, report);
   report.ms = Date.now() - started;
   console.log(JSON.stringify({ insight_run: report }));
   return report;
 }
 
-/** @param {Env} env @param {string} account @param {number} now @param {RunReport} report @returns {Promise<RunReport['outcome']>} */
-async function run(env, account, now, report) {
+/** @param {Env} env @param {string} account @param {number} now @param {string} week @param {RunReport} report @returns {Promise<RunReport['outcome']>} */
+async function run(env, account, now, week, report) {
   const region = await regionOf(env, account);
   if (!region) return 'no_account';
   // Decided before anything is read.
@@ -96,6 +97,23 @@ async function run(env, account, now, report) {
   const model = await modelFor(env, account);
   if (!model) return 'no_model';
 
+  const own = storeIn(env, account, region);
+  const claim = await own.claimInsightRun(account, week, now);
+  if (claim !== 'claimed') return claim === 'finished' ? 'already_ran' : 'running';
+  let finished = false;
+  try {
+    const outcome = await write(env, { accountId: account, region }, now, model, report);
+    finished = outcome !== 'model_failed';
+    return outcome;
+  } finally {
+    await own.endInsightRun(account, week, finished, now);
+  }
+}
+
+/** @param {Env} env @param {{accountId:string, region:'us'|'eu'}} me @param {number} now @param {import('./model.js').Model} model @param {RunReport} report @returns {Promise<RunReport['outcome']>} */
+async function write(env, { accountId: account, region }, now, model, report) {
+  const own = storeIn(env, account, region);
+
   const viewer = scheduledViewer(account);
   // Yesterday at the latest: today isn't over.
   const end = shiftDate(new Date(now).toISOString().slice(0, 10), -1);
@@ -103,7 +121,6 @@ async function run(env, account, now, report) {
   // One day more, for nights filed under the day they end.
   const range = /** @type {const} */ ([start, shiftDate(end, 1)]);
   const others = await peopleSharing(env, account);
-  const own = storeIn(env, account, region);
   const weeks = Array.from({ length: patternDays / 7 }, (_, index) => shiftDate(start, index * 7));
   const reads = await Promise.all([
     readRange(own, viewer, account, ownMetricIds, ...range),
