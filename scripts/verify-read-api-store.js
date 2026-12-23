@@ -9,6 +9,7 @@ import { Buffer } from 'node:buffer';
 import { sorted } from '../core/collections.js';
 import {
   connect,
+  callerSide,
   env,
   healthDay,
   manifestOf,
@@ -124,7 +125,7 @@ assert.deepEqual(await metrics('parent_a', viewer('parent_b')), [
 
 // ---------------------------------------------------------------- 2. strangers learn nothing
 
-const empty = env.CLOUD_STORES.getByName('empty/parent_a');
+const empty = callerSide(env.CLOUD_STORES.getByName('empty/parent_a'));
 for (const operation of [{ type: 'catalog' }, records('common'), { type: 'artifacts' }]) {
   for (const who of [viewer('stranger_g'), viewer('friend_e'), viewer('not_an_account')]) {
     const query = {
