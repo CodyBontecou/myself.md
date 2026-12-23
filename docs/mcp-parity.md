@@ -35,7 +35,7 @@ Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:clo
 | Questions used this month        | `myselfmd_agent_use`       | Built; same `GET /api/cloud/agent/use`.                                 |
 | Copy the MCP address             | Not needed                 | The agent is already connected to it.                                   |
 
-The backend this needs is listed in [docs/cloud/web-app.md](cloud/web-app.md#agents-and-insights-backend-in-progress). Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`.
+The backend this needs is listed in [docs/cloud/web-app.md](cloud/web-app.md#agents-and-insights-backend). Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`.
 
 ## myself.md Cloud web app: Across apps — 22 December 2026 (cloud branch)
 

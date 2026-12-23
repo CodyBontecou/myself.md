@@ -9,7 +9,11 @@
 /** @typedef {{insights:Insight[],note:string}} InsightList */
 /** What an answer read, by app: "sleep · 7 nights". @typedef {{app:AppId,label:string}} Citation */
 /** @typedef {{paragraphs:string[],items:string[],citations:Citation[],caveat:string|null}} AgentAnswer */
-/** An assistant connected over MCP (OAuth client). @typedef {{client_id:string,name:string,last_used:string|null}} Assistant */
+/** An assistant connected over MCP (OAuth client). `last_used` is when it last connected or renewed
+ * its access, not each read. It names itself. @typedef {{client_id:string,name:string,last_used:string}} Assistant */
+/** Questions asked of the in-app agent this UTC month. `questions_included` is a placeholder until
+ * pricing is set, so pages don't show it as a limit.
+ * @typedef {{month:string,questions_used:number,questions_included:number}} AgentUse */
 
 /** @type {Omit<Insight,'created_at'>[]} */
 const insights = [
@@ -92,5 +96,11 @@ export function createSyntheticAgents({ now }) {
       },
       { client_id: 'client_chatgpt', name: 'ChatGPT', last_used: '2026-12-18T20:10:00Z' },
     ],
+    /** @returns {Promise<AgentUse>} */
+    agentUse: async () => ({
+      month: new Date(now).toISOString().slice(0, 7),
+      questions_used: 12,
+      questions_included: 100,
+    }),
   };
 }

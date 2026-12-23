@@ -43,6 +43,12 @@ async function visit(page, width, label, path) {
   await page.waitForURL(`${origin}${path}`);
   await page.waitForLoadState('networkidle');
   await page.getByRole('heading', { level: 1 }).first().waitFor();
+  // networkidle doesn't wait again after an in-app navigation: wait for the page's own loading
+  // text to go, so its calls have answered before the checks.
+  await page
+    .getByText(/^Loading/)
+    .first()
+    .waitFor({ state: 'detached', timeout: 30000 });
   assert.equal(await page.getByRole('alert').count(), 0, `${path} shows an error at ${width}px`);
   const overflow = Number(
     await page.evaluate('document.documentElement.scrollWidth - window.innerWidth'),
@@ -85,8 +91,10 @@ async function askOnce(page) {
     .filter({ hasText: 'Reading your data' })
     .waitFor({ state: 'detached', timeout: 60000 });
   const refused = await log.getByRole('alert').count();
+  // Your question is a div; any paragraph in the log is the answer.
   const paragraphs = await log.locator('p').count();
-  assert.ok(refused > 0 || paragraphs > 1, 'an answer or a refusal shows');
+  await page.screenshot({ path: '.local/cloud-live/cloud-agents-ask-1440.png', fullPage: true });
+  assert.ok(refused > 0 || paragraphs > 0, 'an answer or a refusal shows');
   console.log(
     refused > 0
       ? `Ask refused: ${await log.getByRole('alert').first().innerText()}`
@@ -150,8 +158,13 @@ async function check(browser, width) {
     await askOnce(page);
   }
   assert.deepEqual(problems, [], `no failed calls or console errors at ${width}px`);
-  // Me and Agents read the live insights route, not a stand-in.
-  assert.ok(answered.has('/api/cloud/insights'), `insights read at ${width}px`);
+  // Me, Agents and Apps read the live agent routes, not a stand-in.
+  ['/api/cloud/insights', '/api/cloud/assistants', '/api/cloud/agent/use'].forEach((path) =>
+    assert.ok(
+      answered.has(path),
+      `${path} answered at ${width}px; answered: ${[...answered].filter((p) => p.startsWith('/api/')).join(', ')}`,
+    ),
+  );
   await page.close();
 }
 

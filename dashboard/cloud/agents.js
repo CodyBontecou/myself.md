@@ -249,25 +249,28 @@ export function AgentsPage({ source, viewer }) {
             </div>
             {assistants === null ? (
               <p className="m-0 text-xs text-[#9a9a9a]">
-                The assistants you’ve connected aren’t listed here yet. Each of their reads of
-                someone else’s data shows in that person’s “Who looked at my data”.
+                The assistants you’ve connected couldn’t be listed. Reload the page to try again.
               </p>
             ) : assistants?.length ? (
-              <ul aria-label="Connected assistants" className="m-0 flex list-none flex-col p-0">
-                {assistants.map((assistant) => (
-                  <li
-                    key={assistant.client_id}
-                    className="flex min-h-9 items-center justify-between border-t border-border first:border-0"
-                  >
-                    <span>{assistant.name}</span>
-                    <span className="text-xs text-[#9a9a9a]">
-                      {assistant.last_used
-                        ? `Used ${ago(assistant.last_used, source.now)}`
-                        : 'Not used yet'}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <ul aria-label="Connected assistants" className="m-0 flex list-none flex-col p-0">
+                  {assistants.map((assistant) => (
+                    <li
+                      key={assistant.client_id}
+                      className="flex min-h-9 items-center justify-between border-t border-border first:border-0"
+                    >
+                      <span>{assistant.name}</span>
+                      <span className="text-xs text-[#9a9a9a]">
+                        Last connected {ago(assistant.last_used, source.now)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="m-0 text-xs text-[#9a9a9a]">
+                  Each assistant chooses the name shown here. Their reads of someone else’s data
+                  show in that person’s “Who looked at my data”.
+                </p>
+              </>
             ) : (
               assistants && <p className="m-0 text-[#9a9a9a]">No assistants connected yet.</p>
             )}
