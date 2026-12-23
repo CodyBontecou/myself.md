@@ -2,6 +2,7 @@
 // Ingest's deleteCloudAccount calls it after the account's store is destroyed and before its own
 // directory rows go. It never waits on anyone else, and every step is safe to repeat.
 import { guardianConsentState } from './guardian-consent.js';
+import { refreshGates, tightenGates } from './consent-gate.js';
 import { readDirectory, refusalThrown } from './sharing-store.js';
 
 /**
@@ -59,8 +60,10 @@ export async function sharingAccountDeleted(env, accountId, nowMs, stores) {
   const wards = (
     await all('SELECT account_id FROM family_members WHERE guardian=?', accountId)
   ).map((row) => String(row.account_id));
-  // Consents first, then the children's sharing, then the guardian link: a retry after a
-  // failure part-way still finds the children.
+  // Their store-held consent gates stop counting consent first (consent-gate.js). Then consents,
+  // the children's sharing, then the guardian link: a retry after a failure part-way still finds
+  // the children.
+  await tightenGates(env, stores, wards, nowMs);
   await db
     .prepare('DELETE FROM guardian_consents WHERE guardian=? OR child=?')
     .bind(accountId, accountId)
@@ -72,6 +75,7 @@ export async function sharingAccountDeleted(env, accountId, nowMs, stores) {
     .prepare('UPDATE family_members SET guardian=NULL WHERE guardian=?')
     .bind(accountId)
     .run();
+  await refreshGates(env, stores, wards, nowMs);
 
   // The family: hand over, or end it.
   const family = await db
@@ -94,6 +98,8 @@ export async function sharingAccountDeleted(env, accountId, nowMs, stores) {
         db.prepare("UPDATE family_members SET role='organizer' WHERE account_id=?").bind(next),
       ]);
     else {
+      // The children leave, and without a guardian no consent counts: gates tighten first.
+      await tightenGates(env, stores, ids, nowMs);
       await db.batch([
         db
           .prepare('DELETE FROM family_members WHERE family_id=? AND account_id<>?')
@@ -105,6 +111,7 @@ export async function sharingAccountDeleted(env, accountId, nowMs, stores) {
       for (const child of ids)
         // oxlint-disable-next-line no-await-in-loop -- each child's store
         await systemAction(env, stores, child, { type: 'family_left' });
+      await refreshGates(env, stores, ids, nowMs);
     }
   }
 
@@ -121,5 +128,6 @@ export async function sharingAccountDeleted(env, accountId, nowMs, stores) {
     db.prepare('DELETE FROM shared_hidden WHERE viewer=? OR owner=?').bind(accountId, accountId),
     db.prepare('DELETE FROM minor_ages WHERE account_id=?').bind(accountId),
     db.prepare('DELETE FROM family_members WHERE account_id=?').bind(accountId),
+    db.prepare('DELETE FROM consent_gates WHERE account_id=?').bind(accountId),
   ]);
 }

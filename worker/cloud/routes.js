@@ -137,7 +137,8 @@ async function credentialRoute(env, hash, now) {
       `SELECT c.account_id, c.app, a.region, a.created,
          EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1)) plan_active,
          EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.app=c.app AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1)) app_active,
-         EXISTS(SELECT 1 FROM minor_ages y WHERE y.account_id=c.account_id) child_age_known
+         EXISTS(SELECT 1 FROM minor_ages y WHERE y.account_id=c.account_id) child_age_known,
+         EXISTS(SELECT 1 FROM consent_gates g WHERE g.account_id=c.account_id) gated
        FROM cloud_credentials c JOIN cloud_accounts a ON a.account_id=c.account_id WHERE c.hash=?2`,
     )
     .bind(now, hash)
@@ -151,12 +152,14 @@ async function credentialRoute(env, hash, now) {
     planActive: Boolean(row.plan_active),
     appPlanActive: Boolean(row.app_active),
     childAgeKnown: Boolean(row.child_age_known),
+    gated: Boolean(row.gated),
   };
 }
 
 /** Whether storing this account's uploads needs a guardian's verified consent it doesn't have
- * (docs/cloud/child-data-law.md; sharing owns the rule). Only accounts with a recorded child age
- * pay for the extra lookup. @param {Env} env @param {string} accountId @param {number} now */
+ * (docs/cloud/child-data-law.md; sharing owns the rule), read from the family directory. Only
+ * for a recorded child age without a store-held gate (consent-gate.js), until every account
+ * has one. @param {Env} env @param {string} accountId @param {number} now */
 async function consentBlocked(env, accountId, now) {
   const state = await guardianConsentState(
     env.DIRECTORY.withSession('first-primary'),
@@ -263,7 +266,18 @@ async function connect(request, env) {
     (env.ALLOW_HTTP_DEV === '1' ? request.headers.get('x-myselfmd-test-country') : null) ??
     /** @type {{cf?:{country?:string}}} */ (request).cf?.country;
   const account = await accountOf(env, auth.subject, country);
-  if (await consentBlocked(env, account.accountId, now))
+  const gate = await env.DIRECTORY.withSession('first-primary')
+    .prepare(
+      `SELECT EXISTS(SELECT 1 FROM consent_gates WHERE account_id=?1) gated,
+         EXISTS(SELECT 1 FROM minor_ages WHERE account_id=?1) child_age_known`,
+    )
+    .bind(account.accountId)
+    .first();
+  if (
+    gate?.gated
+      ? await storeIn(env, account.accountId, account.region).consentGateRefuses(now)
+      : gate?.child_age_known && (await consentBlocked(env, account.accountId, now))
+  )
     return transport(env, 'consent_required', 'guardian_consent_required', timer);
   const db = env.DIRECTORY.withSession('first-primary');
   await db
@@ -370,7 +384,10 @@ async function ingest(request, env, timer) {
     quotaBytes,
     planActive: route.planActive,
     appPlanActive: route.appPlanActive,
-    consentBlocked: route.childAgeKnown && (await consentBlocked(env, route.accountId, now)),
+    // The store-held gate decides when the marker is set; otherwise the directory (transitional).
+    gated: route.gated,
+    consentBlocked:
+      !route.gated && route.childAgeKnown && (await consentBlocked(env, route.accountId, now)),
     accountId: route.accountId,
     now,
   });

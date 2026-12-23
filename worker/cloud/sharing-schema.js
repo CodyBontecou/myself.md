@@ -24,6 +24,11 @@ const migrations = [
   `CREATE TABLE sharing_invites(
      invite_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, intent TEXT NOT NULL,
      created INTEGER NOT NULL, expires INTEGER NOT NULL, status TEXT NOT NULL);`,
+  // The store-held consent gate (consent-gate.js): one row, no birth month or country. Not
+  // exported, and kept when the owner deletes their data.
+  `CREATE TABLE sharing_consent_gate(
+     id INTEGER PRIMARY KEY CHECK (id = 1), required_until INTEGER,
+     collection INTEGER NOT NULL CHECK (collection IN (0, 1)), updated INTEGER NOT NULL);`,
 ];
 
 /** @param {SqlLike} sql */

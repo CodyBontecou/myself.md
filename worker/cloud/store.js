@@ -6,6 +6,7 @@ import { citedVisible, lateUseAs, manageShares, readAs, sharingCatalogChanged } 
 import * as ownerIndex from './owner-index.js';
 import { sharingSchema } from './sharing-schema.js';
 import { bindOwner, refusalAsData } from './sharing-store.js';
+import { gateRefuses, writeGate } from './consent-gate.js';
 import {
   asksUsed,
   deleteInsightsOfMissingRecords,
@@ -312,7 +313,7 @@ export class CloudStore extends DurableObject {
 
   /** Transport admission (contract classify_upload) for one upload. Bytes already stored by
    * this account cost no quota. Records the failure on the connection for the web.
-   * @param {{credentialHash:string,artifactApp:import('../../core/cloud-apps.js').CloudApp|null,byteCount:number,sha256:string|null,quotaBytes:number,planActive:boolean,appPlanActive:boolean,consentBlocked?:boolean,accountId:string,now:number}} input */
+   * @param {{credentialHash:string,artifactApp:import('../../core/cloud-apps.js').CloudApp|null,byteCount:number,sha256:string|null,quotaBytes:number,planActive:boolean,appPlanActive:boolean,consentBlocked?:boolean,gated?:boolean,accountId:string,now:number}} input */
   async admit(input) {
     const credential = this.credential(input.credentialHash);
     const stored =
@@ -344,7 +345,11 @@ export class CloudStore extends DurableObject {
       quota,
       input.now * 1000,
     );
-    if (decision.outcome === 'admit' && credential && input.consentBlocked) {
+    if (
+      decision.outcome === 'admit' &&
+      credential &&
+      (input.consentBlocked || (input.gated && gateRefuses(this.sql, input.now)))
+    ) {
       this.recordFailure(credential.connectionId, 'guardian_consent_required', input.now);
       return {
         outcome: /** @type {const} */ ('consent_required'),
@@ -1293,6 +1298,18 @@ export class CloudStore extends DurableObject {
   reader() {
     this.artifactReader ??= new ownerIndex.ArtifactReader({ env: this.env, sql: this.sql });
     return this.artifactReader;
+  }
+
+  /** The consent gate copy (consent-gate.js): whether it refuses an upload now. @param {number} now */
+  consentGateRefuses(now) {
+    return gateRefuses(this.sql, now);
+  }
+  /** Replace the consent gate copy. A store being deleted takes none.
+   * @param {import('./consent-gate.js').ConsentGate} gate @param {number} now */
+  setConsentGate(gate, now) {
+    if (this.ctx.storage.kv.get('purge')) return false;
+    writeGate(this.sql, gate, now);
+    return true;
   }
 
   /** Per-viewer read, delegated to sharing. @param {unknown} viewer @param {unknown} operation */

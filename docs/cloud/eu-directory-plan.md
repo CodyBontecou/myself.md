@@ -2,8 +2,8 @@
 
 Status: **approved by the owner, 23 December 2026** (option A, as written; sharing with ingest).
 Owner decision 9: the EU promise covers family details too (membership, sharing names, children's
-birth month and country). Step 1 (the schema, `worker/sharing-directory.sql`) is in; the rest is
-not built yet.
+birth month and country). Step 1 (the schema, `worker/sharing-directory.sql`) is in. The step 2
+consent gate is built (below); batching is next.
 
 ## Today
 
@@ -123,6 +123,39 @@ Each step is its own PR, with numbers before and after.
    details, one EU database for everyone is the simple route. Every authenticated request checks
    a session there, so this needs its own measurement and plan (session caching, round trips)
    before it's built. Not started; the code isn't in the sharing workstream.
+
+## The store-held consent gate (step 2, built)
+
+`worker/cloud/consent-gate.js`. Uploads judge a child's guardian consent to storing from the
+child's own store, so they make no query to the family directory:
+
+- **The copy:** `sharing_consent_gate` in the account's store, with one row:
+  - `required_until`: the instant consent stops being required, or null;
+  - `collection`: whether a verified consent to storing counts.
+
+  It holds no birth month or country. It isn't exported, and it stays when the owner deletes
+  their data.
+
+- **The marker:** `consent_gates(account_id)` in the global `DIRECTORY`, routing only. Every
+  family member gets one, the organizer and adults included, so a marker reveals no child.
+  `credentialRoute` reads it in its one existing query.
+- **Fail closed:**
+  - A marker without a copy refuses.
+  - Changes that can only tighten write the tighter copy _before_ their directory commit, then
+    refresh it from the directory: a child joining, a consent to storing withdrawn, a member
+    leaving or removed, a guardian's account deleted, a family ending.
+  - A verified consent (the card check) loosens the copy only _after_ its commit.
+  - If a copy write fails, the change stops before the directory changes.
+- **Routes:**
+  - `/v1/ingest` passes `gated` to `admit`, and the store decides.
+  - `POST /v1/connections` reads the marker and asks the store.
+  - `PUT /v1/connection/purchase` checks no consent, as before.
+- **Transitional:** an account with a recorded child age and no marker still uses the directory
+  check, as before. The backfill (step 3) gives every family member a marker and copy, with
+  `refreshGates`, before the tables move. After that, `child_age_known` leaves `credentialRoute`.
+
+Measured in the Node test world (`verify-consent-gate.js`): a refused child upload makes 1
+directory query instead of 3. Adults outside a family are unchanged (1).
 
 ## Owner answers (23 December 2026)
 
