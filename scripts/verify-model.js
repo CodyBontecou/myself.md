@@ -45,8 +45,10 @@ const message = (changes) => () =>
     ...changes,
   });
 
-// Claude wins over the stand-in when both are set, as on staging.
-const model = await modelFor({ ...staging, MODEL_STAND_IN: '1' }, 'parent_a');
+// The stand-in wins when both are set, so staging can hold a key without using it.
+const standIn = await modelFor({ ...staging, MODEL_STAND_IN: '1' }, 'parent_a');
+assert.equal(standIn.provider, null);
+const model = await modelFor(staging, 'parent_a');
 assert.equal(model.provider, 'Anthropic');
 const schema = { type: 'object', properties: {}, additionalProperties: false };
 const ask = () => model.ask({ system: 'Rules', input: '{"q":1}', schema, maxOutputTokens: 4000 });

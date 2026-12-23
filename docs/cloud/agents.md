@@ -127,10 +127,10 @@ December 2026: myself.md pays, on its own Claude key, with a monthly question al
 both the weekly insights and Ask your data may send daily values and dates to Anthropic, including
 what others share with the person.
 
-**Claude** (`worker/cloud/claude.js`) answers wherever the `ANTHROPIC_API_KEY` secret is set, except
-on myself.md: `modelFor` refuses it there until the isolation tests pass with the real model, and
-turning it on is a code change. On staging the key goes in `.local/staging/secrets.json` and takes
-effect at the next deploy.
+**Claude** (`worker/cloud/claude.js`) answers wherever the `ANTHROPIC_API_KEY` secret is set and
+`MODEL_STAND_IN` isn't, except on myself.md: `modelFor` refuses it there until the isolation tests pass with the real model, and
+turning it on is a code change. On staging the key goes in `.local/staging/secrets.json`. Staging
+uses it once `MODEL_STAND_IN` is removed from `wrangler.staging.jsonc` and deployed.
 
 - Claude Opus 5.6 at medium effort, structured output, no tools, one message. To be measured
   against cheaper models and lower effort before launch.
@@ -145,7 +145,7 @@ effect at the next deploy.
   sent, the provider or the retention changes.
 - A child's shared data is still never sent: their guardian's notice names no model provider.
 
-Without a key, `MODEL_STAND_IN=1` gives a stand-in that returns the patterns in fixed words. It is for local
+`MODEL_STAND_IN=1` wins over a key and gives a stand-in that returns the patterns in fixed words. It is for local
 fixtures and synthetic staging, and is refused on myself.md.
 
 ## Stored insights

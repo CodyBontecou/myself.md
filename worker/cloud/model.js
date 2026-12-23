@@ -21,9 +21,11 @@ export async function modelFor(env, _account) {
   if (isMyself(env)) return null;
   const { ANTHROPIC_API_KEY: key, MODEL_STAND_IN: standIn } =
     /** @type {{ANTHROPIC_API_KEY?:string, MODEL_STAND_IN?:string}} */ (env);
+  // Before the key, so staging can hold a key without using it.
+  if (standIn === '1') return standInModel;
   // Loaded on first use: the SDK would add about 90 ms to every cold start, uploads included.
   if (key) return (await import('./claude.js')).claudeModel(key);
-  return standIn === '1' ? standInModel : null;
+  return null;
 }
 
 /** @param {Env} env */
