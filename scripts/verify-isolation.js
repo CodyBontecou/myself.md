@@ -24,6 +24,7 @@ import { oauthCases } from './isolation/oauth.js';
 import { permissionCases } from './isolation/permission.js';
 import { refusalCases } from './isolation/refusals.js';
 import { shareCases } from './isolation/shares.js';
+import { signInEuCases } from './isolation/sign-in-eu.js';
 import { stagingTarget } from './isolation/staging.js';
 import { createWorld } from './isolation/world.js';
 
@@ -67,6 +68,7 @@ async function runArea(area) {
         assistantCases(cast, target.oauth);
       }
       shareCases(cast);
+      if (!target.local) signInEuCases(cast);
       exportCases(cast);
     } else {
       const children = await addChildren(cast);
