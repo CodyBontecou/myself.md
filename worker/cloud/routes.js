@@ -71,7 +71,7 @@ function apiError(error, message, status) {
   return json({ error, message }, status);
 }
 
-/** @param {Env} env @param {'unauthorized'|'quota_exceeded'|'consent_required'} error @param {import('../../core/cloud-ingest.js').TransportReason} reason @param {Timer} [timer] */
+/** @param {Env} env @param {'unauthorized'|'quota_exceeded'|'consent_required'|'history_limit'} error @param {import('../../core/cloud-ingest.js').TransportReason} reason @param {Timer} [timer] */
 function transport(env, error, reason, timer) {
   return json(
     transportError(error, reason, env.PUBLIC_URL),
@@ -405,13 +405,14 @@ async function ingest(request, env, timer) {
   // The owner deleted these exact bytes: accept them so the app stops resending, store nothing.
   // With nothing left for that day, the receipt echoes the upload (docs/cloud/app-api.md §8).
   // History before the plan's limit (owner decision, 23 December 2026): new bytes for such a
-  // day are refused; bytes already stored or deleted keep their answer.
+  // day are refused; bytes already stored or deleted keep their answer. A myself.md transport
+  // error (403), not a receipt: agent-data v1 receipts have exactly four rejection codes.
   if (
     !admitted.stored &&
     !admitted.deleted &&
     manifest.owner_date < historyEarliestDate(route.created, historyDays(env, includedHistoryDays))
   )
-    return json(rejectedReceipt('history_limit'), 200, timer);
+    return transport(env, 'history_limit', 'history_limit', timer);
   if (admitted.deleted)
     return json(
       acceptedReceipt(

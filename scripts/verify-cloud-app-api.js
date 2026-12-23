@@ -480,9 +480,11 @@ try {
     healthManifest(ancient, '2020-06-01'),
     ancient,
   );
-  assert.equal(tooOld.status, 200, tooOld.text);
-  assert.equal(tooOld.value.outcome, 'rejected');
-  assert.equal(tooOld.value.rejection.code, 'history_limit');
+  assert.equal(tooOld.status, 403, tooOld.text);
+  assert.equal(tooOld.value.schema, 'myselfmd.transport_error');
+  assert.equal(tooOld.value.error, 'history_limit');
+  assert.equal(tooOld.value.reason, 'history_limit');
+  assert.equal(tooOld.value.fix_url, `${origin}/cloud/apps`);
   const edge = syntheticHealthDay(earliest, 2);
   assert.equal(
     (await upload(historyConnection.upload_credential, healthManifest(edge, earliest), edge)).value
