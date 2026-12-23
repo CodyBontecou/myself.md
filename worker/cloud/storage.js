@@ -3,6 +3,7 @@
 // Changes (disconnect, delete) need a signed-in person on the web; agents get a handoff link.
 import { z } from 'zod';
 import { includedQuotaAnnounced, includedQuotaBytes } from '../../core/cloud-apps.js';
+import { consentAgeReached } from '../../core/consent-age.js';
 import { parseDeleteSelection } from '../../core/data-share.js';
 import { bucketFor, deleteCloudAccount, existingAccount, planOf, storeIn } from './accounts.js';
 import { digest } from '../tickets.js';
@@ -11,6 +12,32 @@ import { digest } from '../tickets.js';
 const personClients = new Set(['myselfmd-dashboard']);
 
 /** @typedef {{subject:string, client:string|null}} Caller */
+
+const childAssistantMessage =
+  'Not available to the assistant of a child under the age of digital consent (docs/cloud/read-api.md).';
+
+/** The MCP answer for a child's assistant. */
+const refused = () => ({
+  content: [{ type: /** @type {const} */ ('text'), text: childAssistantMessage }],
+  isError: true,
+});
+
+/** Whether an outside assistant acts for a child below the age of digital consent. Such an
+ * assistant gets nothing, not even the child's own data (read-api.md). The recorded age decides,
+ * so a child who left or was removed from their family still counts.
+ * @param {Env} env @param {string} subject @param {string|null} client */
+async function childAssistant(env, subject, client) {
+  if (client && personClients.has(client)) return false;
+  const account = await existingAccount(env, subject);
+  if (!account) return false;
+  const age = await env.DIRECTORY.withSession('first-primary')
+    .prepare('SELECT birth_month, country FROM minor_ages WHERE account_id=?')
+    .bind(account.accountId)
+    .first();
+  return (
+    age !== null && !consentAgeReached(String(age.birth_month), String(age.country), Date.now())
+  );
+}
 
 /** The owner's apps, connections, plan and storage. Health-free.
  * @param {Env} env @param {string} subject @param {number} [now] */
@@ -69,6 +96,13 @@ function json(body, status = 200) {
  * Returns null for other paths. @param {Request} request @param {Env} env @param {Caller} caller */
 export async function cloudStorageRequest(request, env, caller) {
   const { pathname } = new URL(request.url);
+  if (
+    (pathname === '/api/cloud/apps' ||
+      pathname === '/api/cloud/export' ||
+      pathname.startsWith('/api/cloud/jobs/')) &&
+    (await childAssistant(env, caller.subject, caller.client))
+  )
+    return json({ error: 'child_assistant', message: childAssistantMessage }, 403);
   if (pathname === '/api/cloud/apps') {
     if (request.method !== 'GET') return json({ error: 'Use GET.' }, 405);
     return json(await appsOverview(env, caller.subject));
@@ -317,8 +351,8 @@ export function deleteRequest(body) {
 }
 
 /** MCP: the read side of Apps and storage. Changes are handoffs to the web page.
- * @param {Env} env @param {import('@modelcontextprotocol/server').McpServer} mcp @param {string} subject */
-export function registerCloudAppTools(env, mcp, subject) {
+ * @param {Env} env @param {import('@modelcontextprotocol/server').McpServer} mcp @param {string} subject @param {string|null} [client] */
+export function registerCloudAppTools(env, mcp, subject, client = null) {
   mcp.registerTool(
     'get_cloud_apps',
     {
@@ -335,6 +369,7 @@ export function registerCloudAppTools(env, mcp, subject) {
       },
     },
     async () => {
+      if (await childAssistant(env, subject, client)) return refused();
       const overview = await appsOverview(env, subject);
       return {
         content: [{ type: 'text', text: JSON.stringify(overview) }],
@@ -358,6 +393,7 @@ export function registerCloudAppTools(env, mcp, subject) {
       },
     },
     async () => {
+      if (await childAssistant(env, subject, client)) return refused();
       const account = await existingAccount(env, subject);
       if (!account)
         return {
@@ -395,6 +431,7 @@ export function registerCloudAppTools(env, mcp, subject) {
       },
     },
     async ({ job_id }) => {
+      if (await childAssistant(env, subject, client)) return refused();
       const job = await readJob(env, subject, job_id);
       if (!job) return { content: [{ type: 'text', text: 'Job not found.' }], isError: true };
       return { content: [{ type: 'text', text: JSON.stringify(job) }], structuredContent: job };
