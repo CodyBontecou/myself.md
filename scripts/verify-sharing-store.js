@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { d1Of } from './fake-d1.js';
 import {
   logAccess,
   manageShares,
@@ -22,21 +23,6 @@ function sqlOf(db) {
       }
       const rows = db.prepare(query).all(...bindings);
       return { toArray: () => /** @type {any} */ (rows) };
-    },
-  };
-}
-/** @param {DatabaseSync} db @returns {import('../worker/cloud/sharing-store.js').D1Like} */
-function d1Of(db) {
-  return {
-    prepare(query) {
-      const statement = db.prepare(query);
-      return {
-        bind: (...values) => ({
-          first: async () => /** @type {any} */ (statement.get(...values)) ?? null,
-          all: async () => ({ results: /** @type {any} */ (statement.all(...values)) }),
-          run: async () => statement.run(...values),
-        }),
-      };
     },
   };
 }

@@ -7,6 +7,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as nodeModule from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
+import { d1Of } from './fake-d1.js';
+
+export { d1Of };
 
 const stub =
   'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }';
@@ -55,40 +58,6 @@ function sqlOf(db) {
       };
     },
   };
-}
-/** @param {DatabaseSync} db */
-export function d1Of(db) {
-  const d1 = {
-    /** @param {string} query */
-    prepare(query) {
-      const statement = db.prepare(query);
-      return {
-        /** @param {any[]} values */
-        bind: (...values) => ({
-          first: async () => /** @type {any} */ (statement.get(...values)) ?? null,
-          all: async () => ({ results: /** @type {any[]} */ (statement.all(...values)) }),
-          // Shaped like D1's result: { meta: { changes } }.
-          run: async () => {
-            const result = statement.run(...values);
-            return { success: true, meta: { changes: Number(result.changes) } };
-          },
-          // In a batch, like D1: a query answers its rows, a write its changes.
-          batched: async () =>
-            statement.columns().length > 0
-              ? { success: true, results: statement.all(...values), meta: { changes: 0 } }
-              : {
-                  success: true,
-                  results: [],
-                  meta: { changes: Number(statement.run(...values).changes) },
-                },
-        }),
-      };
-    },
-    withSession: () => d1,
-    /** @param {any[]} statements */
-    batch: async (statements) => Promise.all(statements.map((s) => s.batched())),
-  };
-  return d1;
 }
 /** An R2 bucket in memory; records what was written, to check nothing leaves encrypted. */
 function bucket() {
