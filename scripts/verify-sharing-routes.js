@@ -156,6 +156,16 @@ assert.equal(shares.body.shares.length, 2);
 const riley = shares.body.effective.find((/** @type {any} */ e) => e.person.name === 'Riley');
 assert.equal(riley.categories.sleep, 'all');
 assert.equal(riley.categories.activity, 'all');
+// The store fills in the owner's family; the page shows it with its size, read in the same batch.
+const familyShare = shares.body.shares.find((/** @type {any} */ s) => s.audience.type === 'family');
+assert.equal(typeof familyShare.audience.family.id, 'string');
+assert.ok(familyShare.audience.family.size > 1);
+// No family, no family share.
+const familyless = await call('stranger_g', 'PUT', '/api/cloud/shares', {
+  intent: { ...intent({}), audience: { type: 'family' } },
+});
+assert.equal(familyless.status, 400);
+assert.equal(familyless.body.message, 'Not in a family yet.');
 
 // ---------------------------------------------------------------- invites
 

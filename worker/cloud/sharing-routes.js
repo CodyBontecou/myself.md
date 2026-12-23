@@ -12,6 +12,7 @@ import { accountOf, existingAccount, regionOf, storeIn } from './accounts.js';
 import {
   ageReachedOf,
   readDirectory,
+  readSharesPage,
   refusalThrown,
   SharingError,
   tokenHash,
@@ -475,6 +476,7 @@ export async function cloudSharingRequest(request, env, caller) {
             await manageIn(ownStore(target), actor(me), {
               owner: target.accountId,
               type: 'list',
+              page: true,
             }),
           ),
         );
@@ -492,7 +494,7 @@ export async function cloudSharingRequest(request, env, caller) {
           await sharesOut(
             env,
             account,
-            await manageIn(store, actor(account), { owner, ...action }),
+            await manageIn(store, actor(account), { owner, page: true, ...action }),
           ),
         );
       if (path === '/api/cloud/shares' && method === 'PUT') {
@@ -500,15 +502,9 @@ export async function cloudSharingRequest(request, env, caller) {
         const audience = input?.intent?.audience;
         /** @type {{type:'person', account:string}|{type:'family', familyId:string}} */
         let resolved;
-        if (audience?.type === 'family') {
-          const row = await env.DIRECTORY.prepare(
-            'SELECT family_id FROM family_members WHERE account_id=?',
-          )
-            .bind(owner)
-            .first();
-          if (!row) return invalid('Not in a family yet.');
-          resolved = { type: 'family', familyId: String(row.family_id) };
-        } else if (audience?.type === 'person') {
+        // The store fills in the owner's family from its directory read.
+        if (audience?.type === 'family') resolved = { type: 'family', familyId: '' };
+        else if (audience?.type === 'person') {
           // Handles are the caller's; the candidates are the owner's contacts.
           const person = await (
             await people(env, account.accountId)
@@ -516,7 +512,11 @@ export async function cloudSharingRequest(request, env, caller) {
           if (!person) return invalid('Choose someone from your contacts, or invite them.');
           resolved = { type: 'person', account: person };
         } else return invalid('Choose who to share with.');
-        return await manage({ type: 'save', intent: intentIn(input.intent, resolved) });
+        return await manage({
+          type: 'save',
+          intent: intentIn(input.intent, resolved),
+          ownFamily: resolved.type === 'family',
+        });
       }
       if (path === '/api/cloud/shares/stop-all' && method === 'POST') {
         const input = /** @type {any} */ (await readJson(request));
@@ -788,27 +788,12 @@ async function sharesOut(env, me, state) {
     ),
     ...state.effective.map((/** @type {any} */ e) => e.viewer),
   ];
-  // Names and the family's size in one round trip.
-  const db = env.DIRECTORY;
   const unique = [...new Set(accounts)];
-  /** @type {Array<{results: Array<Record<string, unknown>>}>} */
-  const [familyRows, nameRows] = await db.batch([
-    db
-      .prepare(
-        `SELECT family_id, (SELECT COUNT(*) FROM family_members f WHERE f.family_id=m.family_id) AS size
-         FROM family_members m WHERE account_id=?`,
-      )
-      .bind(me.accountId),
-    ...(unique.length
-      ? [
-          db
-            .prepare(
-              `SELECT account_id, name FROM cloud_profiles WHERE account_id IN (${unique.map(() => '?').join(',')})`,
-            )
-            .bind(...unique),
-        ]
-      : []),
-  ]);
+  // Names and the family's size: read with the store's directory read (`page`), or here in
+  // one round trip.
+  const db = env.DIRECTORY;
+  const { family: familyRows, names: nameRows } =
+    state.page ?? (await readSharesPage(db, me.accountId, unique));
   for (const account of unique) names.known(account, null);
   for (const row of nameRows?.results ?? []) names.known(String(row.account_id), String(row.name));
   const named = await names.describe(accounts);

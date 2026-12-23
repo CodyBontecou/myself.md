@@ -6,15 +6,21 @@ against staging.
 **Status, 23 December 2026: every case passes on staging (102 of 102, build 42a1cd5), and no finding
 is open. The family beta is not cleared yet:**
 
-| Needed before the beta                         | Status                                                                |
-| ---------------------------------------------- | --------------------------------------------------------------------- |
-| Guardian consent cases                         | **Pass**, with the store-held upload gate (#116) in place             |
-| Insights and "Ask your data" with a real model | **Not run:** staging can't call Claude yet. They pass with a stand-in |
-| Family and sharing details only in the EU      | **Not met:** needed before EU families join (see "Not covered yet")   |
+| Needed before the beta                           | Status                                                                           |
+| ------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Guardian consent cases                           | **Pass**, with the store-held upload gate (#116) in place                        |
+| Insights and "Ask your data" with a real model   | **Not run:** staging can't call Claude yet. They pass with a stand-in            |
+| Family and sharing details only in the EU        | **Not met:** needed before EU families join (see "Not covered yet")              |
+| No EU account's data reaches an AI model of ours | **Not met:** the block is being built; its cases are written and fail without it |
 
-The consent cases pay with Stripe test cards. The card check has no live mode yet, so a real child who
-needs consent stays blocked. That is safe, but they can't take part. The family beta starts without
-them (owner, 2026-12-23), so live keys wait for launch.
+**The family beta starts without children who need a guardian's consent** (owner decision, 23 December
+2026). Nothing has to be switched off for that: the consent cases pay with Stripe test cards, and the
+card check has no live mode yet, so a real child who needs consent can't upload or be shared. Live Stripe
+keys wait for launch.
+
+**EU accounts' data stays out of Anthropic for now** (owner decision, 23 December 2026), because
+Claude can't be kept in the EU. An EU route may come later. Until then, someone in the EU gets no
+"Ask your data" and no weekly insights, and an EU relative's data is left out of everyone else's.
 
 ## Running it
 
@@ -101,6 +107,12 @@ As found, before the fixes:
   for Claude are written: whose numbers an answer has, instructions hidden in a question or a sharing
   name, and diagnoses. They run with `--claude` once staging can call it, and must pass before any
   beta use.
+- **Required and not met:** no EU account's data in a model call. The cases are on branch
+  `cloud-isolation-eu-model` and join the suite with the block. They check what is read (the owner's
+  access log), cited and shown, for answers and weekly runs, with a US relative as the control. The
+  text sent to the model can't be seen from outside, so in-process tests must cover it, including
+  an EU relative's name typed in a question. Assistants people connect themselves, such as Claude
+  or ChatGPT, are their own choice and not part of this block.
 - Late phone use when the evening may be read and the next morning may not: a share has no end date
   for records today, so it can't be made from outside.
 - Reaching the age of digital consent: it depends on the date, so only in-process suites cover it.

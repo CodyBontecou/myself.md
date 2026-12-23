@@ -107,8 +107,8 @@ Trips on moved tables, before batching (23 December 2026) → now:
 | `GET /api/cloud/family`                    | 13     | 1   |
 | `POST /api/cloud/family/consents`          | 20     | 2   |
 | `POST /api/cloud/family/consents/withdraw` | 20     | 2   |
-| `GET /api/cloud/shares`                    | 5      | 2   |
-| `PUT /api/cloud/shares`                    | 6      | 4   |
+| `GET /api/cloud/shares`                    | 5      | 1   |
+| `PUT /api/cloud/shares`                    | 6      | 2   |
 | `GET /api/cloud/contacts`                  | 4      | 1   |
 | `GET /api/cloud/shared-with-me`            | 4      | 2   |
 | `DELETE /api/cloud/family/members/:id`     | 19     | 3   |
@@ -118,12 +118,12 @@ How:
 - **Pages** read in one `db.batch` keyed on the caller.
 - **Family changes** start from one snapshot batch, and run their write in the batch that reads
   their answer.
-- **Share listing** heals D1's hints in the batch of its directory read.
+- **Share listing** heals D1's hints in the batch of its directory read. The shares page's
+  names and family size come in that batch too, and a share with "my family" takes the family
+  from it.
 
-Still above 2, and why:
+Still above the plan's limits, and why:
 
-- **Saving a share (4):** the route looks up the family, the store reads the directory, writes
-  the edge, then the page reads names.
 - **Removing a member (3):** the removed member's family shares end in their own store.
 - **Uploads (1):** `credentialRoute`'s transitional `EXISTS(minor_ages)`, which goes after the
   backfill.
