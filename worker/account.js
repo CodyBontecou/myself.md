@@ -14,6 +14,7 @@ import { Buffer } from 'node:buffer';
 import { createApplication } from '../server/application.js';
 import { registerCloudAppTools } from './cloud/storage.js';
 import { deleteCloudAccount } from './cloud/accounts.js';
+import { registerCloudAgentPermissionTools } from './cloud/agent-permission.js';
 import { registerCloudAssistantTools } from './cloud/assistants.js';
 import { registerCloudInsightTools } from './cloud/insights-routes.js';
 import { registerCloudSharingTools } from './cloud/sharing-mcp.js';
@@ -297,6 +298,7 @@ export class Account extends DurableObject {
           registerCloudSharingTools(this.env, mcp, subject, client);
           registerCloudInsightTools(this.env, mcp, subject, client);
           registerCloudAssistantTools(this.env, mcp, subject, client);
+          registerCloudAgentPermissionTools(this.env, mcp, subject, client);
         },
       },
       this.env.IDENTITY_ENABLED === '1' ? { jwksFetch: () => identityJwks(this.env) } : {},

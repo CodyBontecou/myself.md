@@ -16,10 +16,10 @@ import {
 import { planOf, regionOf, storeIn } from './accounts.js';
 import { peopleSharing, readRange } from './agent-reads.js';
 import { agentsAllowed, scheduledViewer, storeInsights, visibleInsights } from './insights.js';
-import { modelFor, regionsTaken } from './model.js';
+import { modelFor, permitted, regionsTaken } from './model.js';
 
 /** @typedef {import('../../core/insight-patterns.js').Pattern} Pattern */
-/** Counts only, for the log. @typedef {{outcome:'done'|'no_account'|'child'|'no_plan'|'no_region'|'no_model'|'no_patterns'|'model_failed'|'running'|'already_ran', people:number, records:number, patterns:number, refused:number, stored:number, model:string|null, input_tokens:number, output_tokens:number, ms:number}} RunReport */
+/** Counts only, for the log. @typedef {{outcome:'done'|'no_account'|'child'|'no_plan'|'no_region'|'no_model'|'no_permission'|'no_patterns'|'model_failed'|'running'|'already_ran', people:number, records:number, patterns:number, refused:number, stored:number, model:string|null, input_tokens:number, output_tokens:number, ms:number}} RunReport */
 
 const maxPatterns = 12;
 const maxPerMeasure = 3;
@@ -89,8 +89,10 @@ async function run(env, account, now, week, report) {
   if (!(await agentsAllowed(env, account))) return 'child';
   if (!(await planOf(env, account, now)).active) return 'no_plan';
   if (!regionsTaken(region).length) return 'no_region';
-  const model = await modelFor(env, { region });
+  const model = await modelFor(env, { accountId: account, region });
   if (!model) return 'no_model';
+  if (!(await permitted(env, { accountId: account, region }, model.provider)))
+    return 'no_permission';
 
   const own = storeIn(env, account, region);
   const claim = await own.claimInsightRun(account, week, now);

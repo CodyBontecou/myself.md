@@ -4,9 +4,10 @@ import { z } from 'zod';
 import { sorted } from '../../core/collections.js';
 import { appOfClient } from '../../core/cloud-apps.js';
 import { existingAccount, storeIn } from './accounts.js';
+import { agentStatus } from './agent-permission.js';
 import { monthlyAsks } from './ask.js';
 import { agentsAllowed } from './insights.js';
-import { modelFor, regionsTaken } from './model.js';
+import { regionsTaken } from './model.js';
 import { viewerOf } from './sharing-routes.js';
 
 /** myself.md's own clients and the apps that upload aren't assistants. */
@@ -75,15 +76,15 @@ export async function cloudAssistantsRequest(request, env, caller) {
   }
   const month = new Date().toISOString().slice(0, 7);
   const served = allowed && regionsTaken(me.region).length > 0;
-  const model = served ? await modelFor(env, me) : null;
+  const { status, provider } = await agentStatus(env, me);
   return json({
     month,
-    status: model ? 'ready' : allowed && !served ? 'not_in_region' : 'not_available',
+    status,
     questions_used: served
       ? await storeIn(env, me.accountId, me.region).asksUsed(me.accountId, month)
       : 0,
     questions_included: served ? monthlyAsks : 0,
-    provider: model?.provider ?? null,
+    provider,
   });
 }
 
@@ -133,6 +134,6 @@ export function registerCloudAssistantTools(env, mcp, subject, client) {
     'myselfmd_agent_use',
     '/api/cloud/agent/use',
     'See this month’s “Ask your data” use',
-    'How many questions the person asked the agent on the myself.md website this month (UTC), and how many are included. `status` is `ready`, `not_in_region` (not offered yet for accounts whose data is stored in the EU) or `not_available`. `provider` is the company whose AI model gets the data to word answers and weekly insights. Your own reads over MCP don’t count.',
+    'How many questions the person asked the agent on the myself.md website this month (UTC), and how many are included. `status` is `ready`, `needs_permission` (the person hasn’t turned it on, see `myselfmd_agent_permission`), `not_in_region` (not offered yet for accounts whose data is stored in the EU) or `not_available`. `provider` is the company whose AI model gets the data to word answers and weekly insights. Your own reads over MCP don’t count.',
   );
 }

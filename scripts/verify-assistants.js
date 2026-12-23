@@ -2,7 +2,7 @@
 // schema with rows written by the auth library itself. Synthetic people and clients only.
 import assert from 'node:assert/strict';
 import { createIdentity } from '../server/identity.js';
-import { d1Of, directoryDb, env, storeOf, workerModule } from './cloud-world.js';
+import { d1Of, directoryDb, env, storeOf, turnOnAgent, workerModule } from './cloud-world.js';
 import { identityDatabases } from './identity-fixture.js';
 
 const { cloudAssistantsRequest, registerCloudAssistantTools } = await workerModule(
@@ -156,6 +156,8 @@ assert.equal((await call('parent_b', 'agent/use')).body.questions_used, 0);
 assert.equal((await call('child_d', 'agent/use')).body.questions_included, 0);
 assert.equal((await call('nobody', 'agent/use')).body.questions_included, 0);
 env.MODEL_STAND_IN = '1';
+assert.equal((await call('parent_a', 'agent/use')).body.status, 'needs_permission');
+turnOnAgent('parent_a');
 assert.equal((await call('parent_a', 'agent/use')).body.status, 'ready');
 assert.equal((await call('child_d', 'agent/use')).body.status, 'not_available');
 // Not offered to an EU account yet, but its own assistants are no model of ours: still listed.
