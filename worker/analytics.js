@@ -6,6 +6,7 @@ import {
 } from '../core/analytics.js';
 import { PairingError } from '../server/errors.js';
 import { reviewerUserId } from '../server/reviewer.js';
+import { peopleDatabase } from './identity-people.js';
 /** @param {Env} env @param {string} value */
 function hash(env, value) {
   return createHmac('sha256', env.IDENTITY_SECRET).update(`analytics:v1:${value}`).digest('hex');
@@ -39,9 +40,8 @@ export function createAnalytics(env) {
     )
       throw new PairingError(503, 'Analytics audience configuration is invalid.');
     if (env.ANALYTICS_OPERATOR_GITHUB_ID) {
-      const owners = await env.IDENTITY.prepare(
-        'SELECT userId FROM account WHERE providerId=? AND accountId=?',
-      )
+      const owners = await peopleDatabase(env)
+        .prepare('SELECT userId FROM account WHERE providerId=? AND accountId=?')
         .bind('github', env.ANALYTICS_OPERATOR_GITHUB_ID)
         .all();
       for (const owner of owners.results)
@@ -62,9 +62,8 @@ export function createAnalytics(env) {
     if (env.ANALYTICS_OPERATORS.split(',').filter(Boolean).includes(subject)) return true;
     if (!env.ANALYTICS_OPERATOR_GITHUB_ID) return false;
     return Boolean(
-      await env.IDENTITY.prepare(
-        'SELECT id FROM account WHERE userId=? AND providerId=? AND accountId=?',
-      )
+      await peopleDatabase(env)
+        .prepare('SELECT id FROM account WHERE userId=? AND providerId=? AND accountId=?')
         .bind(id, 'github', env.ANALYTICS_OPERATOR_GITHUB_ID)
         .first(),
     );
@@ -203,7 +202,8 @@ export function createAnalytics(env) {
     );
     await db.batch(statements);
     if (subject) {
-      const created = await env.IDENTITY.prepare('SELECT createdAt FROM user WHERE id=?')
+      const created = await peopleDatabase(env)
+        .prepare('SELECT createdAt FROM user WHERE id=?')
         .bind(subject.slice(subject.indexOf('|') + 1))
         .first('createdAt');
       const at = typeof created === 'string' ? Date.parse(created) : NaN;

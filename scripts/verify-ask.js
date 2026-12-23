@@ -299,6 +299,21 @@ model.ask = async (/** @type {any} */ request) =>
     : standIn(request);
 assert.match((await ask('parent_a', 'How is my sleep?')).body.items[0], /over the last 56 nights/);
 
+// Turned off between the plan and the answer: the facts, with the values, are never sent.
+{
+  /** @type {any[]} */
+  const got = [];
+  model.ask = async (/** @type {any} */ request) => {
+    got.push(JSON.parse(request.input));
+    storeOf('parent_a').endAgentPermission('parent_a', Date.now());
+    return standIn(request);
+  };
+  assert.equal((await ask('parent_a', 'How is my sleep?')).status, 503);
+  assert.equal(got.length, 1);
+  assert.ok(got[0].topics && !got[0].facts);
+  turnOnAgent('parent_a');
+}
+
 // Riley stops sharing while the model writes: nothing of it is shown.
 model.ask = async (/** @type {any} */ request) => {
   if (JSON.parse(request.input).facts)

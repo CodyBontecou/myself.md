@@ -35,6 +35,7 @@ import { queueWeeklyInsights, runQueuedInsights } from './cloud/insights-schedul
 import { cloudSharingRequest } from './cloud/sharing-routes.js';
 import { stripeWebhook } from './cloud/guardian-card-check.js';
 import { syntheticLoginAllowed } from './cloud/test-purchases.js';
+import { peopleDatabase } from './identity-people.js';
 export { Account as MyselfAccount } from './account.js';
 export { Purchase as MyselfPurchase } from './claims.js';
 export { CloudStore } from './cloud/store.js';
@@ -103,6 +104,13 @@ export default {
           Date.now() - 86400000,
         ),
       ]);
+      // Split sign-in data: the global rows above are the sessions' id-only stand-ins.
+      const people = peopleDatabase(env);
+      if (people !== env.IDENTITY)
+        await people.batch([
+          people.prepare('DELETE FROM verification WHERE expiresAt<?').bind(now),
+          people.prepare('DELETE FROM session WHERE expiresAt<?').bind(now),
+        ]);
     }
     await queueWeeklyInsights(env, controller.scheduledTime);
   },

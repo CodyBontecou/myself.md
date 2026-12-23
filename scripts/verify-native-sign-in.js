@@ -4,11 +4,10 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { Buffer } from 'node:buffer';
-import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { createIdentity } from '../server/identity.js';
 import { exchangeAppleCode, issuedToBundle } from '../server/apple-native.js';
+import { identityDatabases } from './identity-fixture.js';
 
 const origin = 'http://127.0.0.1:8787';
 const issuer = `${origin}/auth/realms/myselfmd`;
@@ -57,10 +56,10 @@ async function appleToken({
     .sign(keys.privateKey);
 }
 
-const db = new DatabaseSync(':memory:');
-db.exec(readFileSync('worker/identity.sql', 'utf8'));
+const { db, people, split } = identityDatabases();
 const secret = randomBytes(32).toString('hex');
 const auth = createIdentity(db, {
+  ...split,
   issuer,
   secret,
   resource: `${origin}/mcp`,
@@ -211,7 +210,7 @@ async function nativeSignIn(sub, email) {
   );
   assert.equal(token.status, 200, JSON.stringify(tokens));
   assert.ok(tokens.access_token && tokens.refresh_token);
-  const account = db
+  const account = people
     .prepare(
       "SELECT userId, accessToken, idToken FROM account WHERE providerId='apple' AND accountId=?",
     )
@@ -236,7 +235,9 @@ try {
   const unlinked = await nativeSignIn('apple-other', 'shared@example.test');
   assert.ok('error' in unlinked && unlinked.status === 401, JSON.stringify(unlinked));
   assert.equal(
-    db.prepare("SELECT 1 FROM account WHERE providerId='apple' AND accountId='apple-other'").get(),
+    people
+      .prepare("SELECT 1 FROM account WHERE providerId='apple' AND accountId='apple-other'")
+      .get(),
     undefined,
   );
 
@@ -283,7 +284,10 @@ try {
   assert.equal((await attempt({ token: valid, nonce }, tampered.toString())).status, 400);
   // Google ID tokens stay disabled without the app's own Google client IDs.
   assert.equal((await attempt({ token: valid, nonce }, start.query, 'google')).status, 404);
-  assert.equal(db.prepare("SELECT 1 FROM account WHERE accountId='apple-neg'").get(), undefined);
+  assert.equal(
+    people.prepare("SELECT 1 FROM account WHERE accountId='apple-neg'").get(),
+    undefined,
+  );
 
   // Apple code exchange keeps a revocable token only for the same Apple user.
   const idFor = /** @param {string} sub */ (sub) =>

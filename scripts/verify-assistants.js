@@ -1,20 +1,20 @@
 // Connected assistants and the month's agent use (worker/cloud/assistants.js), on the real identity
 // schema with rows written by the auth library itself. Synthetic people and clients only.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { createIdentity } from '../server/identity.js';
 import { d1Of, directoryDb, env, storeOf, turnOnAgent, workerModule } from './cloud-world.js';
+import { identityDatabases } from './identity-fixture.js';
 
 const { cloudAssistantsRequest, registerCloudAssistantTools } = await workerModule(
   '../worker/cloud/assistants.js',
 );
-const identity = new DatabaseSync(':memory:');
-identity.exec(readFileSync(new URL('../worker/identity.sql', import.meta.url), 'utf8'));
+const { db: identity, people, split } = identityDatabases();
 env.IDENTITY = d1Of(identity);
+if (split.people) /** @type {any} */ (env).IDENTITY_EU = d1Of(people);
 env.ACCOUNT_NAMESPACE = 'https://cloud.test/realm';
 const subjectOf = (/** @type {string} */ account) => `${env.ACCOUNT_NAMESPACE}|user-${account}`;
 const auth = createIdentity(identity, {
+  ...split,
   issuer: 'http://127.0.0.1:1/auth/realms/myselfmd',
   secret: 'x'.repeat(64),
   resource: 'http://127.0.0.1:1/mcp',

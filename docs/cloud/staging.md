@@ -16,8 +16,9 @@ measuring cost per active user. **Synthetic data only.** The owner approved it o
 
 - Its own Worker (`myself-md-staging`, workers.dev only: no route, no cron, no email binding),
   its own Durable Objects, D1 databases (`myself-md-staging-identity`, `-directory`, `-analytics`,
-  and `-sharing-eu` in the EU jurisdiction, bound as `SHARING_DIRECTORY`; deploy checks its
-  jurisdiction) and R2 buckets (`myself-md-staging-cloud`, `-cloud-eu` in the EU jurisdiction, `-exports`).
+  and in the EU jurisdiction `-sharing-eu`, bound as `SHARING_DIRECTORY`, and `-identity-eu`, bound
+  as `IDENTITY_EU` for names, emails, sign-in accounts and sessions; deploy checks both
+  jurisdictions) and R2 buckets (`myself-md-staging-cloud`, `-cloud-eu` in the EU jurisdiction, `-exports`).
 - Its own secrets, generated as new random values on first deploy into `.local/staging/`
   (ignored, mode 0600). No production secret is reused; Apple, Google and GitHub sign-in are not
   set up there (the Apple key is a throwaway so the identity server starts).
@@ -49,7 +50,9 @@ uses fixed words.
 
 ## Operating
 
-- `npm run staging:deploy`: isolation check, dashboard build, the insights queue if missing, deploy with the staging secrets,
+- `npm run staging:deploy`: isolation check, dashboard build, the insights queue if missing, people
+  copied to the EU sign-in database, deploy with the staging secrets, people copied again and the
+  global sign-in rows scrubbed to id-only stand-ins (docs/cloud/identity-eu-plan.md),
   identity/directory/analytics schemas, app clients for the staging origin, the test account, then
   a smoke test (health, discovery, unauthenticated connect refused, sign-in page up).
 - `npm run staging:smoke`: smoke test only.
