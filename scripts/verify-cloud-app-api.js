@@ -797,6 +797,13 @@ try {
   }
   assert.match(written[0]?.text ?? '', /^On Sunday nights, your average sleep was 6 h/);
   assert.equal(written[0].basis, 'Based on 56 of the last 56 nights · 56 records cited');
+  // A question about the same nights, over the real route.
+  const asked = await request('/api/cloud/agent/ask', sleeperWeb.slice(7), 'POST', {
+    question: 'How was my sleep over the last 14 nights?',
+  });
+  assert.equal(asked.status, 200, JSON.stringify(asked.value));
+  assert.match(asked.value.items[0], /^Your average sleep over the last 14 nights was \d h/);
+  assert.deepEqual(asked.value.citations, [{ app: 'health_md', label: 'sleep · 14 nights' }]);
   // The same finding is in the person's export, as its own file.
   const sleeperJob = (await bearer('/api/cloud/export', sleeperWeb, 'POST')).value.job_id;
   let sleeperExport = /** @type {any} */ ({ status: 'running' });

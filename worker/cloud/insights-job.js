@@ -13,23 +13,17 @@ import {
   shiftDate,
   wordingProblem,
 } from '../../core/insight-patterns.js';
-import { sorted } from '../../core/collections.js';
 import { planOf, regionOf, storeIn } from './accounts.js';
+import { peopleSharing, readRange } from './agent-reads.js';
 import { agentsAllowed, scheduledViewer, storeInsights, visibleInsights } from './insights.js';
 import { modelFor } from './model.js';
-import { sharedOwners } from './sharing-routes.js';
-import { readDirectory, refusalThrown, SharingError } from './sharing-store.js';
 
-/** @typedef {import('../../core/insight-patterns.js').RecordItem} RecordItem */
 /** @typedef {import('../../core/insight-patterns.js').Pattern} Pattern */
 /** Counts only, for the log. @typedef {{outcome:'done'|'no_account'|'child'|'no_plan'|'no_model'|'no_patterns'|'model_failed'|'running'|'already_ran', people:number, records:number, patterns:number, refused:number, stored:number, model:string|null, input_tokens:number, output_tokens:number, ms:number}} RunReport */
 
-const maxPeople = 6;
 const maxPatterns = 12;
 const maxPerMeasure = 3;
 const maxFindings = 5;
-/** Pages of up to 1000 records or 1 MiB for one range; a range that needs more is left out. */
-const maxPages = 20;
 
 const system = `You write the weekly insights in myself.md, an app where a person sees their own health, places and screen time data together.
 
@@ -195,25 +189,6 @@ async function write(env, { accountId: account, region }, now, model, report) {
   return 'done';
 }
 
-/**
- * People who share with this account, except those it hid and children under the age of digital
- * consent: the notice their guardian agreed to doesn't name a model provider.
- * @param {Env} env @param {string} account
- */
-async function peopleSharing(env, account) {
-  const owners = (await sharedOwners(env, account)).filter((owner) => !owner.hidden);
-  if (!owners.length) return [];
-  const directory = await readDirectory(
-    env.DIRECTORY,
-    account,
-    owners.map(({ owner }) => owner),
-  );
-  return sorted(
-    owners.filter(({ owner }) => directory.get(owner)?.consentAgeReached === true),
-    (a, b) => (a.owner < b.owner ? -1 : 1),
-  ).slice(0, maxPeople);
-}
-
 /** The strongest patterns, at most a few about the same measure. @param {readonly Pattern[]} patterns */
 function varied(patterns) {
   /** @type {Map<string, number>} */
@@ -225,54 +200,4 @@ function varied(patterns) {
       return count <= maxPerMeasure;
     })
     .slice(0, maxPatterns);
-}
-
-/**
- * All records of these metrics in a date range, as the viewer may read them. Empty when the range
- * can't be read whole: part of a day would give wrong totals.
- * @param {ReturnType<typeof storeIn>} store @param {import('./read.js').Viewer} viewer @param {string} owner
- * @param {readonly string[]} metrics @param {string} start @param {string} end @returns {Promise<RecordItem[]>}
- */
-async function readRange(store, viewer, owner, metrics, start, end) {
-  const all = { type: 'all_available' };
-  // An upload or a share change between pages refuses the cursor: start over once.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    /** @type {RecordItem[]} */
-    const items = [];
-    /** @type {string|null} */
-    let cursor = null;
-    try {
-      for (let page = 0; page < maxPages; page += 1) {
-        const { response } =
-          /** @type {{response:{items:RecordItem[], next_cursor:string|null}}} */ (
-            refusalThrown(
-              // oxlint-disable-next-line eslint/no-await-in-loop -- each page needs the previous cursor
-              await store.readAs(viewer, {
-                owner,
-                query: {
-                  schema: 'healthmd.agent_data_query',
-                  schema_version: 1,
-                  operation: {
-                    type: 'records',
-                    metrics: { type: 'explicit', metric_ids: metrics },
-                    sources: all,
-                    dates: { type: 'exact', start_date: start, end_date: end },
-                    times: all,
-                    detail_level: 'common',
-                  },
-                  page: { max_items: 1000, max_bytes: 1_048_576, cursor },
-                },
-              }),
-            )
-          );
-        items.push(...response.items);
-        cursor = response.next_cursor;
-        if (cursor === null) return items;
-      }
-      return [];
-    } catch (error) {
-      if (!(error instanceof SharingError && error.status === 400)) throw error;
-    }
-  }
-  return [];
 }
