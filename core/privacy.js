@@ -1,7 +1,7 @@
 /** Shared public disclosures for the phone, website and MCP. */
 export const privacyPolicy = {
   title: 'myself.md Privacy Policy',
-  updated: '2026-10-22',
+  updated: '2026-12-23',
   url: 'https://myself.md/privacy',
   supportUrl: 'https://myself.md/contact',
   supportEmail: 'cody@isolated.tech',
@@ -43,6 +43,10 @@ export const privacyPolicy = {
     {
       title: 'After sharing with an AI provider',
       body: 'Connecting an agent can send your approved records to an AI service such as ChatGPT, Claude or Grok. That service may keep results in conversations, logs or other storage. Its terms, privacy policy and your account settings control how it uses them.\n\nWe cannot guarantee that another service will avoid training on your data, keep it for a set time, or delete an existing copy. Check its settings before sharing health or location data. Revoking access stops future reads but does not remove copies already sent. Delete those conversations or ask the provider to remove its copies.\n\nWe use your records for the exports and sharing you request. We do not use them for advertising or sell health data.',
+    },
+    {
+      title: 'Insights and Ask your data',
+      body: 'myself.md Cloud has its own agent. It writes weekly insights and answers the questions you type in Ask your data. To put these into words, we send the data they need to Anthropic, the company that makes the Claude AI models. We pay for this and use our own Anthropic account.\n\nWhat we send can include daily values with their dates, averages and comparisons for sleep, activity, exercise, heart, places visited and screen time. It includes your own data and what other people share with you. In the same way, if you share data with someone, their insights and answers can send what you share to Anthropic. We don’t add your name, email address or account number, and we replace the sharing names of people who share with you. Your question is sent as you type it apart from those names, so leave out anything you don’t want to send.\n\nThe agent doesn’t look up cycle, mental health, symptom, medication or clinical records, place names or app names. It is off for children below the age of digital consent, and their data is not sent to Anthropic, even when it is shared with you.\n\nAnthropic processes this data for us in the United States and possibly in other countries. This also applies to accounts whose data we store in the EU. Under its terms for business customers, Anthropic doesn’t use this data to train its models by default and deletes it within 30 days. It can keep data longer where the law requires it or to enforce its usage policy: up to two years for content its safety systems flag, and up to seven years for the related safety scores.\n\nWe don’t store or log your questions and answers. We keep a monthly count of questions, and we delete insights after about 12 weeks. If someone stops sharing with you, insights that use their data are no longer shown. What was already sent to Anthropic can’t be called back and is deleted on the schedule above. Insights and answers show patterns in your data and are not medical advice.',
     },
     {
       title: 'Revocation and deletion',
