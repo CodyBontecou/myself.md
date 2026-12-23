@@ -183,7 +183,7 @@ const routes = [
     // member a gate copy (eu-directory-plan.md, step 3).
     1,
   ],
-  ['GET /api/cloud/family', () => call('parent_a', 'GET', '/api/cloud/family'), 13],
+  ['GET /api/cloud/family', () => call('parent_a', 'GET', '/api/cloud/family'), 1],
   [
     'POST /api/cloud/family/consents',
     () =>
@@ -192,7 +192,7 @@ const routes = [
         purpose: 'collection',
         notice_version: noticeVersion,
       }),
-    20,
+    8,
   ],
   [
     'POST /api/cloud/family/consents/withdraw',
@@ -201,7 +201,7 @@ const routes = [
         child: kit,
         purpose: 'collection',
       }),
-    20,
+    8,
   ],
   ['GET /api/cloud/shares', () => call('parent_a', 'GET', '/api/cloud/shares'), 5],
   [
@@ -214,7 +214,7 @@ const routes = [
   [
     'DELETE /api/cloud/family/members/:id',
     () => call('parent_a', 'DELETE', `/api/cloud/family/members/${kit}`),
-    19,
+    10,
   ],
 ];
 

@@ -72,12 +72,21 @@ export function d1Of(db) {
             const result = statement.run(...values);
             return { success: true, meta: { changes: Number(result.changes) } };
           },
+          // In a batch, like D1: a query answers its rows, a write its changes.
+          batched: async () =>
+            statement.columns().length > 0
+              ? { success: true, results: statement.all(...values), meta: { changes: 0 } }
+              : {
+                  success: true,
+                  results: [],
+                  meta: { changes: Number(statement.run(...values).changes) },
+                },
         }),
       };
     },
     withSession: () => d1,
     /** @param {any[]} statements */
-    batch: async (statements) => Promise.all(statements.map((s) => s.run())),
+    batch: async (statements) => Promise.all(statements.map((s) => s.batched())),
   };
   return d1;
 }

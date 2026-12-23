@@ -132,15 +132,25 @@ export async function readDirectory(db, owner, others) {
     directory.set(String(row.account_id), {
       familyId: row.family_id === null ? null : String(row.family_id),
       guardian: row.guardian === null || row.guardian === undefined ? null : String(row.guardian),
-      // A recorded birth month decides, with or without a family: a child removed from their
-      // family (or whose family ended) is still a child, and reaches the age by date.
-      // Otherwise the family row's flag; no family and no age is an adult account on its own.
-      consentAgeReached:
-        row.birth_month !== null && row.birth_month !== undefined
-          ? consentAgeReached(String(row.birth_month), String(row.country), Date.now())
-          : row.family_id === null || Number(row.consent_age_reached) === 1,
+      consentAgeReached: ageReachedOf(row, Date.now()),
     });
   return directory;
+}
+
+/**
+ * Whether an account is past the age of digital consent, from its directory row. A recorded
+ * birth month decides, with or without a family: a child removed from their family (or whose
+ * family ended) is still a child, and reaches the age by date. Otherwise the family row's flag;
+ * no family and no age is an adult account on its own.
+ * @param {Record<string, unknown>} row family_id, consent_age_reached, birth_month, country
+ * @param {number} nowMs
+ */
+export function ageReachedOf(row, nowMs) {
+  return row.birth_month !== null && row.birth_month !== undefined
+    ? consentAgeReached(String(row.birth_month), String(row.country), nowMs)
+    : row.family_id === null ||
+        row.family_id === undefined ||
+        Number(row.consent_age_reached) === 1;
 }
 
 // ---------------------------------------------------------------- shares in CloudStore

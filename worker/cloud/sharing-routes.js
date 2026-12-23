@@ -9,7 +9,13 @@ import { z } from 'zod';
 import { sorted } from '../../core/collections.js';
 import { shareCategories } from '../../core/metric-registry.js';
 import { accountOf, existingAccount, regionOf, storeIn } from './accounts.js';
-import { readDirectory, refusalThrown, SharingError, tokenHash } from './sharing-store.js';
+import {
+  ageReachedOf,
+  readDirectory,
+  refusalThrown,
+  SharingError,
+  tokenHash,
+} from './sharing-store.js';
 import {
   consentAgeReached,
   guardianConsentRequired,
@@ -19,7 +25,8 @@ import {
 } from '../../core/consent-age.js';
 import { refreshGates, tightenGates } from './consent-gate.js';
 import {
-  consentRecords,
+  consentRecordOf,
+  consentStateOf,
   guardianConsentState,
   requestConsent,
   withdrawConsent,
@@ -206,6 +213,11 @@ export async function people(env, me) {
         handles.set(account, handle);
       }
       return handle;
+    },
+    /** A name already read with other rows, so describe needn't ask again.
+     * @param {string} account @param {string|null} name */
+    known(account, name) {
+      names.set(account, name);
     },
     /** @param {readonly string[]} accounts @returns {Promise<Map<string, Person>>} */
     async describe(accounts) {
@@ -896,64 +908,115 @@ async function familySharesEnd(env, account) {
 async function familyState(env, me) {
   if (!me) return { account: null, family: null, you: null };
   const db = env.DIRECTORY;
-  const mine = await membershipOf(env, me.accountId);
-  if (!mine) return { family: null, you: { role: null, under_consent_age: false, guardian: null } };
-  const ages = await db
-    .prepare(
-      `SELECT y.account_id, y.birth_month, y.country FROM minor_ages y
-       JOIN family_members m ON m.account_id=y.account_id WHERE m.family_id=?`,
-    )
-    .bind(mine.familyId)
-    .all();
   const now = Date.now();
-  await Promise.all(
-    ages.results
-      .filter((row) => consentAgeReached(String(row.birth_month), String(row.country), now))
-      .map((row) =>
-        db.batch([
-          db
-            .prepare('UPDATE family_members SET consent_age_reached=1 WHERE account_id=?')
-            .bind(String(row.account_id)),
-          db.prepare('DELETE FROM minor_ages WHERE account_id=?').bind(String(row.account_id)),
-        ]),
-      ),
+  // One round trip to the directory (eu-directory-plan.md): everything is keyed on the caller.
+  const family = '(SELECT family_id FROM family_members WHERE account_id=?1)';
+  /** @typedef {Array<Record<string, unknown>>} Rows */
+  const results = /** @type {Array<{results: Rows}>} */ (
+    await db.batch([
+      db
+        .prepare('SELECT family_id, role, guardian FROM family_members WHERE account_id=?1')
+        .bind(me.accountId),
+      db
+        .prepare(
+          `SELECT m.account_id, m.family_id, m.role, m.guardian, m.joined, m.consent_age_reached,
+             y.birth_month, y.country, p.name
+           FROM family_members m
+           LEFT JOIN minor_ages y ON y.account_id=m.account_id
+           LEFT JOIN cloud_profiles p ON p.account_id=m.account_id
+           WHERE m.family_id=${family} ORDER BY m.joined`,
+        )
+        .bind(me.accountId),
+      db
+        .prepare(
+          `SELECT child, guardian, purpose, status, notice_version, method, requested, verified
+           FROM guardian_consents WHERE child IN
+             (SELECT account_id FROM family_members WHERE family_id=${family})
+           ORDER BY requested DESC`,
+        )
+        .bind(me.accountId),
+      db.prepare(`SELECT name FROM family_names WHERE family_id=${family}`).bind(me.accountId),
+      db
+        .prepare(
+          `SELECT invite_id, role, created, expires FROM family_invites
+           WHERE family_id=${family} AND status='open' AND expires>?2 ORDER BY created`,
+        )
+        .bind(me.accountId, now),
+    ])
   );
-  const directory = await readDirectory(db, me.accountId, []);
-  const rows = (
-    await db
-      .prepare(
-        'SELECT account_id, role, guardian, joined FROM family_members WHERE family_id=? ORDER BY joined',
-      )
-      .bind(mine.familyId)
-      .all()
-  ).results;
+  const [mineRows, memberRows, consentRows, nameRows, inviteRows] =
+    /** @type {[Rows, Rows, Rows, Rows, Rows]} */ (results.map((result) => result.results));
+  const mineRow = mineRows[0];
+  if (!mineRow)
+    return { family: null, you: { role: null, under_consent_age: false, guardian: null } };
+  const mine = {
+    familyId: String(mineRow.family_id),
+    role: String(mineRow.role),
+    guardian: mineRow.guardian === null ? null : String(mineRow.guardian),
+  };
+  // Children who reached the age of digital consent: their age goes (rare, so a second trip).
+  const grown = memberRows.filter(
+    (row) =>
+      row.birth_month !== null &&
+      consentAgeReached(String(row.birth_month), String(row.country), now),
+  );
+  if (grown.length)
+    await db.batch(
+      grown.flatMap((row) => [
+        db
+          .prepare('UPDATE family_members SET consent_age_reached=1 WHERE account_id=?')
+          .bind(String(row.account_id)),
+        db.prepare('DELETE FROM minor_ages WHERE account_id=?').bind(String(row.account_id)),
+      ]),
+    );
+  const rows = memberRows.map((row) =>
+    grown.includes(row)
+      ? Object.assign({}, row, { birth_month: null, country: null, consent_age_reached: 1 })
+      : row,
+  );
+  const ageReached = new Map(rows.map((row) => [String(row.account_id), ageReachedOf(row, now)]));
   const records = new Map(
-    await Promise.all(
-      rows
-        .filter((row) => row.guardian === me.accountId)
-        .map(
-          async (row) =>
-            /** @type {const} */ ([
-              String(row.account_id),
-              await consentRecords(db, String(row.account_id), me.accountId),
-            ]),
-        ),
-    ),
+    rows
+      .filter((row) => row.guardian === me.accountId)
+      .map((row) => [
+        String(row.account_id),
+        consentRows
+          .filter((c) => c.child === row.account_id && c.guardian === me.accountId)
+          .map((c) => consentRecordOf(c)),
+      ]),
   );
   const consents = new Map(
-    await Promise.all(
-      rows.map(
-        async (row) =>
-          /** @type {const} */ ([
-            String(row.account_id),
-            await guardianConsentState(db, String(row.account_id), now),
-          ]),
+    rows.map((row) => [
+      String(row.account_id),
+      consentStateOf(
+        {
+          birthMonth: row.birth_month === null ? null : String(row.birth_month),
+          country: row.country === null ? null : String(row.country),
+          guardian: row.guardian === null ? null : String(row.guardian),
+        },
+        new Set(
+          consentRows
+            .filter(
+              (c) =>
+                c.child === row.account_id &&
+                c.guardian === row.guardian &&
+                c.status === 'verified',
+            )
+            .map((c) => String(c.purpose)),
+        ),
+        now,
       ),
-    ),
+    ]),
   );
-  const named = await (
-    await people(env, me.accountId)
-  ).describe(
+  const directory = {
+    /** @param {string} account */
+    get: (account) =>
+      ageReached.has(account) ? { consentAgeReached: ageReached.get(account) } : undefined,
+  };
+  const everyone = await people(env, me.accountId);
+  for (const row of rows)
+    everyone.known(String(row.account_id), row.name === null ? null : String(row.name));
+  const named = await everyone.describe(
     rows.flatMap((row) => [
       String(row.account_id),
       ...(row.guardian ? [String(row.guardian)] : []),
@@ -962,20 +1025,10 @@ async function familyState(env, me) {
   /** @param {unknown} account */
   const who = (account) =>
     account === null || account === undefined ? null : (named.get(String(account)) ?? null);
-  const name = await db
-    .prepare('SELECT name FROM family_names WHERE family_id=?')
-    .bind(mine.familyId)
-    .first();
+  const name = nameRows[0];
   const organizer = mine.role === 'organizer';
   const invites = organizer
-    ? (
-        await db
-          .prepare(
-            "SELECT invite_id, role, birth_month, country, created, expires, status FROM family_invites WHERE family_id=? AND status='open' AND expires>? ORDER BY created",
-          )
-          .bind(mine.familyId, now)
-          .all()
-      ).results.map((row) => ({
+    ? inviteRows.map((row) => ({
         invite_id: String(row.invite_id),
         role: String(row.role),
         created: new Date(Number(row.created)).toISOString(),
