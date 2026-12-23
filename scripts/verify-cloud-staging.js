@@ -81,6 +81,11 @@ assert.equal(
 );
 assert.equal(signInRateLimit(env({ ...staging, ...password, SIGN_IN_RATE_LIMIT: 'x' })), 60);
 assert.equal(production.SIGN_IN_RATE_LIMIT, undefined, 'production config has no sign-in limit');
+assert.equal(
+  production.STORE_SWEEP_ENABLED,
+  undefined,
+  'production enables the sweep by hand only',
+);
 assert.deepEqual(oauthRateLimits(60), {}, 'production keeps the OAuth defaults');
 assert.deepEqual(oauthRateLimits(undefined), {});
 assert.deepEqual(signInBurstRule(60), {}, 'production keeps the sign-in burst default');

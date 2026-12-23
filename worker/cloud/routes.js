@@ -20,6 +20,7 @@ import {
 } from '../../core/cloud-ingest.js';
 import { indexArtifact, recordIdentity } from '../../core/agent-data-records.js';
 import { accountOf, bucketFor, planOf, quotaFor, storeIn } from './accounts.js';
+import { storeSweep } from './store-sweep.js';
 import { encryptArtifact, sha256Hex, unwrapDataKey } from './crypto.js';
 import {
   PurchaseRejected,
@@ -89,6 +90,8 @@ export async function cloudAppRequest(request, env) {
     if (request.method !== 'POST') return apiError('method_not_allowed', 'Use POST.', 405);
     return connect(request, env);
   }
+  if (url.pathname === '/v1/ops/store-sweep' && request.method === 'POST')
+    return storeSweep(request, env);
   if (url.pathname === '/v1/test/owner-index')
     return env.ALLOW_HTTP_DEV === '1' &&
       /** @type {{CLOUD_TEST_ROUTES?:string}} */ (env).CLOUD_TEST_ROUTES === '1' &&
