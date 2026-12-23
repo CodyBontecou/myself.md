@@ -64,6 +64,13 @@ async function listen(server) {
   return address.port;
 }
 
+/** @param {string} path */
+const jsonc = (path) =>
+  JSON.parse(
+    readFileSync(path, 'utf8')
+      .replace(/^\s*\/\/.*$/gm, '')
+      .replace(/,\s*([}\]])/g, '$1'),
+  );
 const secret = () => randomBytes(32).toString('hex');
 
 /** A free port can be taken before the Worker binds it (parallel runs); then start on another.
@@ -100,7 +107,9 @@ async function start() {
   await new Promise((closed) => probe.close(closed));
   const origin = `http://127.0.0.1:${port}`;
 
-  const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*([}\]])/g, '$1'));
+  const config = jsonc('wrangler.jsonc');
+  // Production has no insights queue yet; staging's runs here in local workerd.
+  config.queues = jsonc('wrangler.staging.jsonc').queues;
   // The production entry point, with calls to Stripe sent to the fake one.
   const entry = join(directory, 'entry.js');
   const production = JSON.stringify(resolve('worker/index.js'));
@@ -131,6 +140,10 @@ export default worker;
     AUTH_ORIGIN: origin,
     ALLOW_HTTP_DEV: '1',
     IDENTITY_ENABLED: '0',
+    // What opens the synthetic-only insight run; vars, as only listed secrets are loaded.
+    SYNTHETIC_LOGIN_ENABLED: '1',
+    SYNTHETIC_PASSWORD: secret(),
+    MODEL_STAND_IN: '1',
     STRIPE_SECRET_KEY: 'sk_test_fake',
     STRIPE_WEBHOOK_SECRET: 'whsec_fake',
   });

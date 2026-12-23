@@ -453,6 +453,18 @@ export function healthDay(person, date, steps = 4321) {
     },
   });
 }
+/** A night's sleep and a symptom, without canaries: insights read numbers, not notes.
+ * @param {Person} person @param {string} date @param {number} seconds */
+export function sleepDay(person, date, seconds) {
+  return artifact('health_data_daily', 'healthmd.health_data', 8, date, {
+    schema: 'healthmd.health_data',
+    schema_version: 8,
+    date,
+    source: person.subject,
+    sleep: { totalDuration: seconds },
+    symptoms: { headache: seconds < 25_000 ? 5 : 0 },
+  });
+}
 /** A day with nothing sensitive or unclassified, so a bulk share may include the whole artifact.
  * @param {Person} person @param {string} date */
 export function plainDay(person, date) {

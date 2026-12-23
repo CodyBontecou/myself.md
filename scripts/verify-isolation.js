@@ -13,6 +13,7 @@ import { addChildren, createCast } from './isolation/cast.js';
 import { credentialCases } from './isolation/credentials.js';
 import { exportCases } from './isolation/exports.js';
 import { familyCases } from './isolation/family.js';
+import { insightCases } from './isolation/insights.js';
 import { localTarget } from './isolation/local.js';
 import { oauthCases } from './isolation/oauth.js';
 import { refusalCases } from './isolation/refusals.js';
@@ -58,6 +59,7 @@ async function runArea(area) {
       const children = await addChildren(cast);
       refusalCases(cast, children);
       familyCases(cast, children);
+      insightCases(cast, children);
     }
     console.log(`${area}: set up in ${Math.round(performance.now() - setup)} ms`);
     for (const { name, run } of cases) {
