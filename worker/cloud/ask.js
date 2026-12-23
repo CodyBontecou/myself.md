@@ -16,7 +16,7 @@ import { dailySeries, shiftDate } from '../../core/insight-patterns.js';
 import { existingAccount, planOf, storeIn } from './accounts.js';
 import { peopleSharing, readRange } from './agent-reads.js';
 import { agentsAllowed, insightVisibleTo } from './insights.js';
-import { modelFor } from './model.js';
+import { modelFor, regionsTaken } from './model.js';
 import { people, viewerOf } from './sharing-routes.js';
 
 /** Placeholder until the owner sets the included use; it also bounds what one account can cost. */
@@ -73,8 +73,8 @@ const json = (value, status = 200) =>
   Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 /** @param {number} status @param {string} error @param {string} message */
 const refuse = (status, error, message) => json({ error, message }, status);
-/** An answer in fixed words, with nothing read. @param {string} text @returns {Answer} */
-const fixed = (text) => ({ paragraphs: [text], items: [], citations: [], caveat: null });
+/** An answer in fixed words. @param {...string} paragraphs @returns {Answer} */
+const fixed = (...paragraphs) => ({ paragraphs, items: [], citations: [], caveat: null });
 
 /**
  * Answer the ask path for a verified caller. Returns null for other paths.
@@ -103,7 +103,13 @@ export async function cloudAskRequest(request, env, caller) {
     );
   if (!(await planOf(env, account, Date.now())).active)
     return refuse(403, 'no_plan', 'Your agent needs an active plan from one of your apps.');
-  const model = await modelFor(env, account);
+  if (!regionsTaken(me.region).length)
+    return refuse(
+      403,
+      'not_in_region',
+      'Your agent isn’t available yet for accounts whose data is stored in the EU.',
+    );
+  const model = await modelFor(env, me);
   if (!model) return refuse(503, 'not_available', 'Your agent isn’t available yet.');
 
   const store = storeIn(env, account, me.region);
@@ -132,7 +138,8 @@ export async function cloudAskRequest(request, env, caller) {
     // Not logged in detail: a provider's message can quote the question.
   } finally {
     // Given back only when it cost nothing, so failing questions can't run up an unlimited bill.
-    if (report.outcome === 'failed' && !report.output_tokens) await store.returnAsk(account, month);
+    if (['failed', 'left_out'].includes(report.outcome) && !report.output_tokens)
+      await store.returnAsk(account, month);
     report.ms = Date.now() - started;
     console.log(JSON.stringify({ agent_ask: report }));
   }
@@ -159,14 +166,28 @@ async function answerQuestion(env, { accountId: account, region }, model, questi
   };
 
   // Names stay here: the model sees {{person:n}} in the question and in the facts.
-  const others = await peopleSharing(env, account);
+  const others = await peopleSharing(env, { accountId: account, region });
   const named = await (await people(env, account)).describe(others.map(({ owner }) => owner));
   const names = others.map(({ owner }) => named.get(owner)?.name ?? null);
   const tokens = others.map((_, index) => `{{person:${index + 1}}}`);
   const asked = hideNames(question, names);
+  const offered = tokens.filter((_, index) => others[index]?.used);
+  /** @param {string} text */
+  const withNames = (text) =>
+    text.replaceAll(/\{\{person:(\d+)\}\}/g, (_, index) => names[Number(index) - 1] ?? 'Someone');
+  const leftOut = tokens.filter((token) => !offered.includes(token) && asked.includes(token));
+  const notes = leftOut.length
+    ? [
+        `I can’t use data from ${leftOut.join(' or ')} here. Anything shared with you is still on the website.`,
+      ]
+    : [];
   const chosen = plan.parse(
-    await ask(planSystem, { question: asked, topics: askTopics, people: tokens }, planSchema),
+    await ask(planSystem, { question: asked, topics: askTopics, people: offered }, planSchema),
   );
+  if (notes.length && !chosen.people.some((who) => who === 'you' || offered.includes(who))) {
+    report.outcome = 'left_out';
+    return fixed(...notes.map(withNames));
+  }
   const topics = askTopics
     .map(({ id }) => id)
     .filter((id) => chosen.topics.includes(id))
@@ -197,7 +218,7 @@ async function answerQuestion(env, { accountId: account, region }, model, questi
   const sources = await Promise.all(
     others.flatMap(({ owner, region: where }, index) => {
       const who = tokens[index] ?? '';
-      if (!chosen.people.includes(who)) return [];
+      if (!offered.includes(who) || !chosen.people.includes(who)) return [];
       // One day more, for nights filed under the day they end.
       const items = read(owner, where, metrics.shared, start, shiftDate(end, 1));
       return [Promise.resolve(items).then((found) => ({ owner, who, items: found }))];
@@ -225,6 +246,7 @@ async function answerQuestion(env, { accountId: account, region }, model, questi
   if (!found.length) {
     report.outcome = 'no_data';
     return fixed(
+      ...notes.map(withNames),
       'I couldn’t find any data for that. It may not be uploaded, or not shared with you.',
     );
   }
@@ -250,11 +272,8 @@ async function answerQuestion(env, { accountId: account, region }, model, questi
   const { paragraphs, items } = fits
     ? worded.data
     : { paragraphs: ['Here is what your data shows:'], items: facts.map(({ plain }) => plain) };
-  /** @param {string} text */
-  const withNames = (text) =>
-    text.replaceAll(/\{\{person:(\d+)\}\}/g, (_, index) => names[Number(index) - 1] ?? 'Someone');
   return {
-    paragraphs: paragraphs.map(withNames),
+    paragraphs: [...notes, ...paragraphs].map(withNames),
     items: items.map(withNames),
     citations: found.map(({ measure, who, fact }) => ({
       app: measure.app,

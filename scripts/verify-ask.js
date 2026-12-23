@@ -95,7 +95,7 @@ async function ask(account, question, client = 'myselfmd-dashboard') {
 
 assert.equal((await ask('parent_a', 'How is my sleep?')).status, 503, 'no provider is connected');
 env.MODEL_STAND_IN = '1';
-const model = await modelFor(env, 'parent_a');
+const model = await modelFor(env, { region: 'us' });
 const standIn = model.ask;
 /** @type {any[]} */
 let sent = [];
@@ -166,6 +166,63 @@ assert.match(
   (await ask('parent_a', 'What is the weather?')).body.paragraphs[0],
   /You can ask me about/,
 );
+
+// ---------------------------------------------------------------- data stored in the EU
+
+{
+  await sendDays('friend_e', 5);
+  name.run('friend_e', 'Dana');
+  await storeOf('friend_e').manageShares(
+    { account: 'friend_e', principal: 'person' },
+    {
+      owner: 'friend_e',
+      type: 'save',
+      intent: {
+        audience: { type: 'person', account: 'parent_a' },
+        what: { type: 'some', categories: ['sleep'], metricIds: [] },
+        sensitive: [],
+        from: null,
+        until: null,
+        detail: 'summary',
+        bulkDownload: false,
+      },
+    },
+  );
+  sent = [];
+  const own = await ask('friend_e', 'How is my sleep?');
+  assert.deepEqual([own.status, own.body.error], [403, 'not_in_region']);
+  assert.equal(sent.length, 0, 'not even the question leaves');
+
+  // A US relative is still used; the EU one is neither offered, named, read nor cited.
+  const { body } = await ask('parent_a', 'Compare my sleep with Riley and Dana');
+  assert.match(body.paragraphs[0], /^I can’t use data from Dana here/);
+  assert.match(body.items.join(), /Riley’s average sleep/);
+  assert.ok(!/Dana|5 h/.test(JSON.stringify([body.items, body.citations])));
+  const out = JSON.stringify(sent);
+  assert.ok(!/Dana|friend_e|5 h/.test(out), 'nor sent');
+  assert.deepEqual(JSON.parse(sent[0].input).people, ['{{person:1}}']);
+
+  // Even when the model asks for them.
+  const dana = '{{person:2}}';
+  const recorded = model.ask;
+  const askingForDana = async (/** @type {any} */ request) => {
+    sent.push(request);
+    return { ...(await standIn(request)), output: { topics: ['sleep'], people: [dana], days: 7 } };
+  };
+  Object.assign(model, { ask: askingForDana });
+  sent = [];
+  const only = (await ask('parent_a', 'How did Dana sleep?')).body;
+  assert.equal(sent.length, 1);
+  assert.match(JSON.parse(sent[0].input).question, /\{\{person:2\}\}/);
+  assert.equal(only.paragraphs.length, 1);
+  assert.match(only.paragraphs[0], /^I can’t use data from Dana here/);
+  assert.deepEqual(only.citations, []);
+  Object.assign(model, { ask: recorded });
+  assert.ok(
+    (await log('friend_e')).every((/** @type {any} */ entry) => entry.principal !== 'agent'),
+    'nothing of theirs was read',
+  );
+}
 
 // ---------------------------------------------------------------- a model that misbehaves
 

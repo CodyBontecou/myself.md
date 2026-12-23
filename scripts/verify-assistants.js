@@ -32,7 +32,7 @@ const { adapter } = await auth.$context;
 const create = (model, data) => adapter.create({ model, data, forceAllowId: true });
 const day = (/** @type {number} */ date) => new Date(Date.UTC(2026, 11, date));
 
-for (const account of ['parent_a', 'parent_b', 'child_d']) {
+for (const account of ['parent_a', 'parent_b', 'child_d', 'friend_e']) {
   directoryDb
     .prepare('UPDATE cloud_accounts SET subject=? WHERE account_id=?')
     .run(subjectOf(account), account);
@@ -76,6 +76,7 @@ await allow('parent_a', 'client-off', day(5));
 await allow('parent_a', 'healthmd-phone', day(5));
 await allow('parent_b', 'client-two', day(3));
 await allow('child_d', 'client-one', day(4));
+await allow('friend_e', 'client-one', day(4));
 for (const [account, at] of /** @type {[string, Date][]} */ ([
   ['parent_a', day(8)],
   ['parent_a', day(9)],
@@ -143,9 +144,32 @@ const month = new Date().toISOString().slice(0, 7);
 storeOf('parent_a').takeAsk('parent_a', month, 100);
 storeOf('parent_a').takeAsk('parent_a', '2020-01', 100);
 const use = (await call('parent_a', 'agent/use')).body;
-assert.deepEqual(use, { month, questions_used: 1, questions_included: 100, provider: null });
+assert.deepEqual(use, {
+  month,
+  status: 'not_available',
+  questions_used: 1,
+  questions_included: 100,
+  provider: null,
+});
 assert.deepEqual(await tool('parent_a', 'myselfmd_agent_use'), use);
 assert.equal((await call('parent_b', 'agent/use')).body.questions_used, 0);
 assert.equal((await call('child_d', 'agent/use')).body.questions_included, 0);
 assert.equal((await call('nobody', 'agent/use')).body.questions_included, 0);
+env.MODEL_STAND_IN = '1';
+assert.equal((await call('parent_a', 'agent/use')).body.status, 'ready');
+assert.equal((await call('child_d', 'agent/use')).body.status, 'not_available');
+// Not offered to an EU account yet, but its own assistants are no model of ours: still listed.
+assert.deepEqual((await call('friend_e', 'agent/use')).body, {
+  month,
+  status: 'not_in_region',
+  questions_used: 0,
+  questions_included: 0,
+  provider: null,
+});
+assert.deepEqual(
+  (await tool('friend_e', 'myselfmd_list_assistants')).assistants.map(
+    (/** @type {any} */ one) => one.client_id,
+  ),
+  ['client-one'],
+);
 console.log('assistants verified: own list, last use, names, children, monthly use');
