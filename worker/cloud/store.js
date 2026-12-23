@@ -15,6 +15,7 @@ import {
 import { encryptArtifact, newWrappedDataKey, sha256Hex, unwrapDataKey } from './crypto.js';
 import { redactArtifact } from '../../core/artifact-redaction.js';
 import { expireExports, exportStep, runningExport, startExport } from './export.js';
+import { lateUsePending, lateUseSchema, queueLateUse, refreshLateUse } from './late-use-store.js';
 import { classifyUpload } from '../../core/data-share.js';
 import { partitionView, unauthorizedReason } from '../../core/cloud-ingest.js';
 
@@ -181,6 +182,7 @@ export class CloudStore extends DurableObject {
     }
     sharingSchema(this.sql);
     insightsSchema(this.sql);
+    lateUseSchema(this.sql);
   }
 
   /** Changes whenever promotion or deletion changes what the index returns. */
@@ -424,8 +426,16 @@ export class CloudStore extends DurableObject {
    * again inside the transaction, so a revoke or a concurrent upload can't slip through.
    * Returns the partition view, or the transport error if the recheck fails. Any R2 object
    * written for bytes that end up unreferenced is queued for deletion.
-   * @param {{credentialHash:string,accountId:string,manifest:import('../../core/cloud-ingest.js').IngestManifest,app:string,r2Key:string|null,index:{state:'indexed'|'unindexable',records:number}|null,quotaBytes:number,now:number}} input */
-  commit(input) {
+   * @typedef {{credentialHash:string,accountId:string,manifest:import('../../core/cloud-ingest.js').IngestManifest,app:string,r2Key:string|null,index:{state:'indexed'|'unindexable',records:number}|null,quotaBytes:number,now:number}} CommitInput */
+  /** @param {CommitInput} input */
+  async commit(input) {
+    const result = this.commitSync(input);
+    await this.scheduleWork();
+    return result;
+  }
+
+  /** @param {CommitInput} input */
+  commitSync(input) {
     const { manifest } = input;
     return this.ctx.storage.transactionSync(() => {
       const credential = this.credential(input.credentialHash);
@@ -548,7 +558,15 @@ export class CloudStore extends DurableObject {
         manifest.owner_date,
       );
       const changed = JSON.stringify(before) !== JSON.stringify(view);
-      if (changed) this.bumpRevision();
+      if (changed) {
+        this.bumpRevision();
+        queueLateUse(
+          this.sql,
+          credential.connectionId,
+          manifest.artifact_kind,
+          manifest.owner_date,
+        );
+      }
       this.sql.exec(
         'UPDATE connections SET last_upload_at=?,last_failure_reason=NULL,last_failure_at=NULL WHERE id=?',
         input.now,
@@ -899,6 +917,7 @@ export class CloudStore extends DurableObject {
         this.tombstone(artifactId, now);
       }
       for (const { connection_id, artifact_kind, owner_date } of affected) {
+        queueLateUse(this.sql, connection_id, artifact_kind, owner_date);
         const view = this.partition(connection_id, artifact_kind, owner_date);
         this.sql.exec(
           'UPDATE revisions SET authoritative=(sha256 IS ?) WHERE connection_id=? AND artifact_kind=? AND owner_date=?',
@@ -936,7 +955,7 @@ export class CloudStore extends DurableObject {
     });
     this.reader().forget([...plan.whole, ...redacted.keys()]);
     await this.catalogChanged(accountId);
-    await this.scheduleGarbage();
+    await this.scheduleWork();
     return detail;
   }
 
@@ -1102,8 +1121,17 @@ export class CloudStore extends DurableObject {
   }
 
   async scheduleGarbage() {
-    if (!this.sql.exec('SELECT 1 FROM object_garbage LIMIT 1').toArray().length) return;
-    // An export's expiry alarm may be days away; garbage goes now.
+    await this.scheduleWork();
+  }
+
+  /** Run the alarm now when garbage or late phone use is queued. */
+  async scheduleWork() {
+    if (
+      !this.sql.exec('SELECT 1 FROM object_garbage LIMIT 1').toArray().length &&
+      !lateUsePending(this.sql)
+    )
+      return;
+    // An export's expiry alarm may be days away; garbage and derived values go now.
     const alarm = await this.ctx.storage.getAlarm();
     if (alarm === null || alarm > Date.now()) await this.ctx.storage.setAlarm(Date.now());
   }
@@ -1189,9 +1217,14 @@ export class CloudStore extends DurableObject {
     };
     if (runningExport(this.sql)) await exportStep(host, now);
     await this.collectGarbage();
+    if (lateUsePending(this.sql))
+      await refreshLateUse(this.sql, (artifactId) => this.reader().bytes(artifactId));
     const nextExpiry = await expireExports(host, now);
     if (runningExport(this.sql)) await this.ctx.storage.setAlarm(Date.now());
-    else if (this.sql.exec('SELECT 1 FROM object_garbage LIMIT 1').toArray().length)
+    else if (
+      this.sql.exec('SELECT 1 FROM object_garbage LIMIT 1').toArray().length ||
+      lateUsePending(this.sql)
+    )
       await this.ctx.storage.setAlarm(Date.now());
     else if (nextExpiry !== null) await this.ctx.storage.setAlarm(nextExpiry);
   }

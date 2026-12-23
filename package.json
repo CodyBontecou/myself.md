@@ -149,6 +149,7 @@
     "verify:artifact-redaction": "node scripts/verify-artifact-redaction.js",
     "verify:zip": "node scripts/verify-zip.js",
     "verify:late-phone-use": "node scripts/verify-late-phone-use.js",
+    "verify:late-use-store": "node scripts/verify-late-use-store.js",
     "verify:cloud-app-clients": "node scripts/verify-cloud-app-clients.js",
     "verify:cloud-crypto": "node scripts/verify-cloud-crypto.js",
     "worker:types": "wrangler types worker/worker-configuration.d.ts --strict-vars=false",
