@@ -6,6 +6,7 @@ import { appOfClient } from '../../core/cloud-apps.js';
 import { existingAccount, storeIn } from './accounts.js';
 import { monthlyAsks } from './ask.js';
 import { agentsAllowed } from './insights.js';
+import { modelFor } from './model.js';
 import { viewerOf } from './sharing-routes.js';
 
 /** myself.md's own clients and the apps that upload aren't assistants. */
@@ -79,6 +80,7 @@ export async function cloudAssistantsRequest(request, env, caller) {
       ? await storeIn(env, me.accountId, me.region).asksUsed(me.accountId, month)
       : 0,
     questions_included: allowed ? monthlyAsks : 0,
+    provider: allowed ? ((await modelFor(env, me.accountId))?.provider ?? null) : null,
   });
 }
 
@@ -128,6 +130,6 @@ export function registerCloudAssistantTools(env, mcp, subject, client) {
     'myselfmd_agent_use',
     '/api/cloud/agent/use',
     'See this month’s “Ask your data” use',
-    'How many questions the person asked the agent on the myself.md website this month (UTC), and how many are included. Your own reads over MCP don’t count.',
+    'How many questions the person asked the agent on the myself.md website this month (UTC), and how many are included. `provider` is the company whose AI model gets the data to word answers and weekly insights. Your own reads over MCP don’t count.',
   );
 }

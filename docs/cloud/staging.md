@@ -41,6 +41,10 @@ Stripe (guardian card check): `.local/staging/secrets.json` may hold `STRIPE_SEC
 `STRIPE_WEBHOOK_SECRET` in **test mode only**; deploys keep them, and `staging:deploy` refuses a key
 that doesn't start with `sk_test_`.
 
+Claude (insights and Ask your data): the same file may hold `ANTHROPIC_API_KEY`, a key for staging
+only. Once it's deployed, staging sends its synthetic data to Anthropic and each run costs money.
+Without it, staging uses fixed words.
+
 ## Operating
 
 - `npm run staging:deploy`: isolation check, dashboard build, the insights queue if missing, deploy with the staging secrets,
@@ -71,7 +75,7 @@ from there and never print or commit it.
   It's refused when myself.md is the public URL, an alias or the issuer (`syntheticLoginAllowed`,
   checked in `verify:cloud-staging`). Production config has no such flag. Better Auth sign-up and
   social linking stay refused for these users, and their tokens are refused once the gate is off.
-- **Rate limit:** Better Auth's per-IP sign-in limit applies. Pace sign-ins and retry on `429`.
+- **Rate limit:** Better Auth's per-IP sign-in limit is 600 a minute on staging (`SIGN_IN_RATE_LIMIT`), because every test session on the dev host shares one IP; myself.md keeps 60 a minute and ignores the variable. Retry on `429` after the minute passes.
 - `node scripts/staging.js testers` checks the path with tester-12:
   - a wrong password is refused, and the account lands in the EU;
   - **EU placement:** an uploaded day and its export zip are read straight from the staging

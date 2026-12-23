@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import {
+  signInRateLimit,
   syntheticLoginAllowed,
   syntheticTester,
   testPurchasesAllowed,
@@ -22,6 +23,8 @@ function vars(path) {
 const production = vars('wrangler.jsonc');
 assert.equal(production.MODEL_STAND_IN, undefined, 'production config has no stand-in model');
 const staging = vars('wrangler.staging.jsonc');
+for (const config of [production, staging])
+  assert.equal(config.ANTHROPIC_API_KEY, undefined, 'the Claude key is a secret, never config');
 /** @param {Record<string,string>} value */
 const env = (value) => ({ PUBLIC_URL: '', PUBLIC_URL_ALIASES: '', ...value });
 
@@ -66,6 +69,17 @@ assert.equal(
   'not with the production issuer',
 );
 assert.equal(production.SYNTHETIC_LOGIN_ENABLED, undefined, 'production config has no tester flag');
+assert.equal(signInRateLimit(env({ ...staging, ...password })), 600, 'raised on staging');
+assert.equal(signInRateLimit(env(production)), 60, 'production keeps 60 a minute');
+assert.equal(
+  signInRateLimit(
+    env({ ...production, ...password, SYNTHETIC_LOGIN_ENABLED: '1', SIGN_IN_RATE_LIMIT: '600' }),
+  ),
+  60,
+  'never raised on myself.md, whatever the flags',
+);
+assert.equal(signInRateLimit(env({ ...staging, ...password, SIGN_IN_RATE_LIMIT: 'x' })), 60);
+assert.equal(production.SIGN_IN_RATE_LIMIT, undefined, 'production config has no sign-in limit');
 assert.deepEqual(syntheticTester('synthetic-tester-10-abcdefgh12'), { number: 10, region: 'eu' });
 assert.deepEqual(syntheticTester('synthetic-tester-1-abcdefgh12'), { number: 1, region: 'us' });
 assert.equal(syntheticTester('synthetic-tester-13-abcdefgh12'), null);

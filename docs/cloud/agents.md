@@ -12,7 +12,8 @@ tables, and it can't share, delete or change anything.
 | Stored insights, `GET /api/cloud/insights`, MCP list tool    | Built       |
 | Weekly run for one person, against a stand-in for the model  | Built       |
 | Its schedule; production has no queue yet (owner step)       | Built       |
-| A real model, cost per run                                   | Not started |
+| Claude (`worker/cloud/claude.js`), staging only              | Built       |
+| Quality and cost with Claude                                 | Needs a key |
 | Ask your data (`POST /api/cloud/agent/ask`), stand-in model  | Built       |
 | Connected assistants (`GET /api/cloud/assistants`), MCP read | Built       |
 | Questions used this month (`GET /api/cloud/agent/use`), MCP  | Built       |
@@ -99,8 +100,8 @@ question stands alone: nothing earlier is sent along.
 - **Refused:** 403 for outside assistants (they have the read tools), children below the age of
   digital consent, and no active plan; 429 when the month's questions are used up; 503 without a
   model or when it fails. Every refusal has a `message` for the page.
-- **Allowance:** `monthlyAsks` = 100, a placeholder until the owner decides. A failed question isn't
-  counted. The store keeps only the count per month.
+- **Allowance:** `monthlyAsks` = 100, a placeholder; the owner sets the number before launch. A failed
+  question isn't counted unless the model was paid for it. The store keeps only the count per month.
 - **Logs:** one line `{"agent_ask": …}` with counts. Questions and answers are never stored or logged.
 
 ## Connected assistants and monthly use
@@ -113,16 +114,38 @@ last_used}]}` from the sign-in database: the OAuth clients the person allowed, w
   each read. An assistant picks its own name, so the page must not present it as verified.
   Disconnecting one isn't built. A child sees their list on the web, and their assistant gets none.
 - `GET /api/cloud/agent/use` (`myselfmd_agent_use`) returns `{month, questions_used,
-questions_included}`. Months are UTC. Both are 0 below the age of digital consent.
+questions_included, provider}`. Months are UTC. `provider` is `"Anthropic"` when Claude words the
+  answers and insights, null with the stand-in or no model. Below the age of digital consent both
+  counts are 0 and `provider` is null.
 
 ## The model
 
 `modelFor(env, account)` (`worker/cloud/model.js`) is the only way to a language model. It returns
 `{paidBy: 'myself.md'|'person', ask({system, input, schema, maxOutputTokens})}` or null, so the
-provider, the model and whose key pays can change without touching callers. The owner is deciding
-whether people may bring their own model account. No provider is connected.
+provider, the model and whose key pays can change without touching callers. Owner decisions, 23
+December 2026: myself.md pays, on its own Claude key, with a monthly question allowance per person;
+both the weekly insights and Ask your data may send daily values and dates to Anthropic, including
+what others share with the person.
 
-`MODEL_STAND_IN=1` gives a stand-in that returns the patterns in fixed words. It is for local
+**Claude** (`worker/cloud/claude.js`) answers wherever the `ANTHROPIC_API_KEY` secret is set, except
+on myself.md: `modelFor` refuses it there until the isolation tests pass with the real model, and
+turning it on is a code change. On staging the key goes in `.local/staging/secrets.json` and takes
+effect at the next deploy.
+
+- Claude Opus 5.6 at medium effort, structured output, no tools, one message. To be measured
+  against cheaper models and lower effort before launch.
+- A safety refusal is tried once more on the model Anthropic picks. Any other incomplete answer
+  counts as failed. Its tokens are in the log line, and the question counts towards the month.
+- The request carries no account id or other identifier. SDK logging is off.
+- Anthropic deletes API data within 30 days, keeps flagged content for up to 2 years, and doesn't
+  train on it by default. Opus 5.6 can't be used with zero retention without Anthropic's approval.
+  Claude can't be limited to the EU (only `us` or `global`), so data of EU accounts leaves the EU
+  when an insight or answer is written.
+- `core/privacy.js`, "Insights and Ask your data", tells people all this. Keep it true when what is
+  sent, the provider or the retention changes.
+- A child's shared data is still never sent: their guardian's notice names no model provider.
+
+Without a key, `MODEL_STAND_IN=1` gives a stand-in that returns the patterns in fixed words. It is for local
 fixtures and synthetic staging, and is refused on myself.md.
 
 ## Stored insights

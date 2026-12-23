@@ -235,7 +235,7 @@ people}], note}`, made every Monday. `basis` names the counts and, when it uses 
    …" (`last_used` is the last connection or renewal, not each read) and says each assistant chose
    its own name. Revoking one is a later addition (a human-only action).
 4. **Agent allowance** used this month, for Apps and storage: `GET /api/cloud/agent/use` returns
-   `{month, questions_used, questions_included}` (built). The page shows the questions used, not
+   `{month, questions_used, questions_included, provider}` (built). The page shows the questions used, not
    the included number, which is a placeholder until pricing is set.
 5. **MCP:** `myselfmd_list_insights` (built), same route. Asking the in-app agent has no MCP equivalent by
    design: an MCP client is itself the agent and reads the same tools.

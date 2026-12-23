@@ -143,7 +143,7 @@ const month = new Date().toISOString().slice(0, 7);
 storeOf('parent_a').takeAsk('parent_a', month, 100);
 storeOf('parent_a').takeAsk('parent_a', '2020-01', 100);
 const use = (await call('parent_a', 'agent/use')).body;
-assert.deepEqual(use, { month, questions_used: 1, questions_included: 100 });
+assert.deepEqual(use, { month, questions_used: 1, questions_included: 100, provider: null });
 assert.deepEqual(await tool('parent_a', 'myselfmd_agent_use'), use);
 assert.equal((await call('parent_b', 'agent/use')).body.questions_used, 0);
 assert.equal((await call('child_d', 'agent/use')).body.questions_included, 0);
