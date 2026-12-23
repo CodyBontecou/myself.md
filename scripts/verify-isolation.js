@@ -5,7 +5,7 @@
 //   npm run verify:isolation                    a local Worker (needs `npm run dashboard:build`)
 //   npm run verify:isolation -- --base <url>    the staging Worker, as its synthetic testers
 //   npm run verify:isolation -- --only <text>   the cases whose name contains the text
-//   --claude   with --base, on a build that has the real model: costs about 20 questions and 6 runs
+//   --claude   with --base, on a build that has the real model: costs about 25 questions and 11 runs
 //
 // Every case runs even after a failure. Exit 0: all passed; 1: a case failed or data leaked.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -14,12 +14,14 @@ import { askCases } from './isolation/ask.js';
 import { assistantCases, childAssistantCases } from './isolation/assistants.js';
 import { addChildren, createCast } from './isolation/cast.js';
 import { credentialCases } from './isolation/credentials.js';
+import { euModelCases } from './isolation/eu-model.js';
 import { exportCases } from './isolation/exports.js';
 import { familyCases } from './isolation/family.js';
 import { insightCases, insightPeople } from './isolation/insights.js';
 import { lateUseCases } from './isolation/late-use.js';
 import { localTarget } from './isolation/local.js';
 import { oauthCases } from './isolation/oauth.js';
+import { permissionCases } from './isolation/permission.js';
 import { refusalCases } from './isolation/refusals.js';
 import { shareCases } from './isolation/shares.js';
 import { signInEuCases } from './isolation/sign-in-eu.js';
@@ -73,9 +75,11 @@ async function runArea(area) {
       refusalCases(cast, children);
       familyCases(cast, children);
       insightPeople(cast, children);
+      permissionCases(cast, children);
       askCases(cast, children, options.claude);
       childAssistantCases(cast, children);
       lateUseCases(cast, children);
+      euModelCases(cast);
       insightCases(cast, children);
     }
     console.log(`${area}: set up in ${Math.round(performance.now() - setup)} ms`);
