@@ -18,7 +18,7 @@ const nativeReturnSchema = z.object({
 /**
  * appleBundleId enables native Sign in with Apple ID tokens issued to the iOS app; googleNativeClientIds
  * enables native Google ID tokens issued to the app's iOS/Android clients. Both are phone-only.
- * @typedef {{issuer:string,secret:string,resource:string,resources?:string[],githubId:string,githubSecret:string,appleId:string,appleSecret:string,appleBundleId?:string,googleId?:string,googleSecret?:string,googleNativeClientIds?:string[],reviewerEnabled?:boolean,syntheticEnabled?:boolean}} IdentityConfig
+ * @typedef {{issuer:string,secret:string,resource:string,resources?:string[],githubId:string,githubSecret:string,appleId:string,appleSecret:string,appleBundleId?:string,googleId?:string,googleSecret?:string,googleNativeClientIds?:string[],reviewerEnabled?:boolean,syntheticEnabled?:boolean,rateLimitMax?:number}} IdentityConfig
  */
 /** @param {import('better-auth').BetterAuthOptions['database']} database @param {IdentityConfig} config @returns {import('better-auth').BetterAuthOptions} */
 export function identityOptions(database, config) {
@@ -220,7 +220,12 @@ export function identityOptions(database, config) {
       },
     },
     session: { expiresIn: 365 * 86400, updateAge: 60 },
-    rateLimit: { enabled: true, storage: /** @type {const} */ ('database'), window: 60, max: 60 },
+    rateLimit: {
+      enabled: true,
+      storage: /** @type {const} */ ('database'),
+      window: 60,
+      max: config.rateLimitMax ?? 60,
+    },
     advanced: {
       ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
       cookies: {
