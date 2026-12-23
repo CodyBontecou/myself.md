@@ -44,10 +44,11 @@ export function fakeStripe() {
     response.setHeader('Content-Type', 'application/json');
     response.end(JSON.stringify(body ?? { error: {} }));
   });
-  /** @param {string} id */
-  const pay = (id) => {
+  /** @param {string} id @param {'good'|'declined'} card */
+  const pay = async (id, card) => {
     const session = sessions.get(id);
     if (!session) throw new Error('No such checkout.');
+    if (card === 'declined') return;
     Object.assign(session, {
       status: 'complete',
       payment_status: 'paid',
