@@ -1,7 +1,6 @@
 // The one place myself.md Cloud asks a language model (docs/cloud/agents.md, "The model"). Callers
 // know only this interface, so the provider, the model and whose key pays can change here without
 // touching them. myself.md pays, on its own Claude key (owner decision, 23 December 2026).
-import { claudeModel } from './claude.js';
 
 /**
  * `input` is JSON text the caller built. `schema` is the JSON Schema `output` must match; callers
@@ -22,7 +21,8 @@ export async function modelFor(env, _account) {
   if (isMyself(env)) return null;
   const { ANTHROPIC_API_KEY: key, MODEL_STAND_IN: standIn } =
     /** @type {{ANTHROPIC_API_KEY?:string, MODEL_STAND_IN?:string}} */ (env);
-  if (key) return claudeModel(key);
+  // Loaded on first use: the SDK would add about 90 ms to every cold start, uploads included.
+  if (key) return (await import('./claude.js')).claudeModel(key);
   return standIn === '1' ? standInModel : null;
 }
 
