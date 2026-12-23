@@ -26,18 +26,29 @@ function standInAllowed(env) {
   return /** @type {{MODEL_STAND_IN?:string}} */ (env).MODEL_STAND_IN === '1';
 }
 
-/** Answers without a model: the first patterns in their fixed words. It says nothing about the
+/** One branch per caller: insights-job.js, and the two steps of ask.js.
+ * @param {{patterns?:Array<{id:string, plain:string}>, topics?:Array<{id:string, label:string}>, people?:string[], question?:string, facts?:Array<{plain:string}>}} input */
+function standInOutput({ patterns, topics, people = [], question = '', facts = [] }) {
+  if (patterns)
+    return {
+      findings: patterns.slice(0, 5).map(({ id, plain }) => ({ pattern: id, text: plain })),
+    };
+  if (!topics) return { paragraphs: [], items: facts.map(({ plain }) => plain) };
+  const asked = question.toLowerCase();
+  return {
+    topics: topics.filter(({ label }) => asked.includes(label.toLowerCase())).map(({ id }) => id),
+    people: ['you', ...people.filter((person) => question.includes(person))],
+    days: Number(/last (\d+) (?:days|nights)/.exec(asked)?.[1] ?? 28),
+  };
+}
+
+/** Answers without a model: the first patterns, or every fact, in their fixed words. It says nothing about the
  * quality or cost of a real one. @type {Model} */
 const standInModel = {
   paidBy: 'myself.md',
   ask: async ({ input }) => {
-    const { patterns } = /** @type {{patterns:Array<{id:string, plain:string}>}} */ (
-      JSON.parse(input)
-    );
     return {
-      output: {
-        findings: patterns.slice(0, 5).map(({ id, plain }) => ({ pattern: id, text: plain })),
-      },
+      output: standInOutput(JSON.parse(input)),
       usage: { model: 'stand-in', input_tokens: 0, output_tokens: 0 },
     };
   },

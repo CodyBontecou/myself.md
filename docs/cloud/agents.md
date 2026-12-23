@@ -13,7 +13,7 @@ tables, and it can't share, delete or change anything.
 | Weekly run for one person, against a stand-in for the model  | Built       |
 | Its schedule; production has no queue yet (owner step)       | Built       |
 | A real model, cost per run                                   | Not started |
-| Ask your data (`POST /api/cloud/agent/ask`)                  | Not started |
+| Ask your data (`POST /api/cloud/agent/ask`), stand-in model  | Built       |
 | Connected assistants (`GET /api/cloud/assistants`), MCP read | Not started |
 | Agent allowance used this month, cost per user               | Not started |
 
@@ -72,6 +72,36 @@ account per message, at most 10 at once.
 - **Staging** has the queue `myself-md-staging-insights` (created by `staging:deploy`) and no cron.
   `POST /api/cloud/insights/run` queues a run for the signed-in synthetic account. It exists only
   where `syntheticLoginAllowed`, so never on myself.md.
+
+## Ask your data
+
+`POST /api/cloud/agent/ask {question}` (`worker/cloud/ask.js`, numbers in `core/ask-data.js`), up to
+500 characters. Returns `{paragraphs, items, citations: [{app, label}], caveat}`. Read-only, and each
+question stands alone: nothing earlier is sent along.
+
+1. **Choose:** the model gets the question, the ten daily measures and `{{person:n}}` for each adult
+   who shares, and picks up to 4 measures, whose data, and 1 to 56 days ending yesterday. It can't
+   ask for anything else, so sensitive categories, place names and app names are out of reach.
+2. **Read:** code reads only that, as the person's `in_app_agent`. Reading someone else's data shows
+   in their access log.
+3. **Word:** the model gets averages, highest and lowest days and the latest 14 daily values, and
+   writes the answer. Unlike the weekly job, this sends daily values and dates to the model.
+4. **Check:** an answer with a number or person that isn't in the facts, or with medical or causal
+   words, is replaced by the facts in fixed sentences. The other person's sharing is checked again;
+   if it stopped meanwhile, the answer isn't shown.
+
+- **Names:** sharing names become `{{person:n}}` before the question leaves, when written as in the
+  sharing profile (case matters). A name written another way does reach the model, and so does
+  anything else the person types.
+- **Urgent signs** (chest pain, trouble breathing, self-harm and similar) get a fixed answer that
+  points to emergency services and a doctor. Nothing is read, sent or counted. English only, and a
+  word list: it will miss some.
+- **Refused:** 403 for outside assistants (they have the read tools), children below the age of
+  digital consent, and no active plan; 429 when the month's questions are used up; 503 without a
+  model or when it fails. Every refusal has a `message` for the page.
+- **Allowance:** `monthlyAsks` = 100, a placeholder until the owner decides. A failed question isn't
+  counted. The store keeps only the count per month.
+- **Logs:** one line `{"agent_ask": …}` with counts. Questions and answers are never stored or logged.
 
 ## The model
 

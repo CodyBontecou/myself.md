@@ -32,6 +32,7 @@ import {
 import { reviewerUserId } from '../server/reviewer.js';
 import { cloudAppRequest } from './cloud/routes.js';
 import { cloudExportDownload, cloudStorageRequest } from './cloud/storage.js';
+import { cloudAskRequest } from './cloud/ask.js';
 import { cloudInsightsRequest } from './cloud/insights-routes.js';
 import { queueWeeklyInsights, runQueuedInsights } from './cloud/insights-schedule.js';
 import { cloudSharingRequest } from './cloud/sharing-routes.js';
@@ -404,6 +405,11 @@ export default {
           client: typeof payload.azp === 'string' ? payload.azp : null,
         });
         if (insights) return insights;
+        const asked = await cloudAskRequest(request, env, {
+          subject,
+          client: typeof payload.azp === 'string' ? payload.azp : null,
+        });
+        if (asked) return asked;
         const sharing = await cloudSharingRequest(request, env, {
           subject,
           client: typeof payload.azp === 'string' ? payload.azp : null,
