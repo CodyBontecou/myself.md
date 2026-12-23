@@ -482,7 +482,7 @@ export function hasOtherNumbers(text, facts) {
   const amounts = facts.flatMap(
     (fact) =>
       fact.match(
-        /\d[\d,]*(?: h(?: \d+ min)?| min| steps| kcal| bpm| ms| weeks| days| nights| (?:January|February|March|April|May|June|July|August|September|October|November|December))?/g,
+        /\d[\d,]*(?: h(?: \d+ min)?| min| steps| kcal| bpm| ms| weeks?| days?| nights?| (?:January|February|March|April|May|June|July|August|September|October|November|December))?/g,
       ) ?? [],
   );
   let rest = text;

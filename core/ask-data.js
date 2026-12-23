@@ -65,16 +65,16 @@ export function factOf({ measure, days: all }, who, end, days) {
     if (day[1].value < low[1].value) low = day;
     sum += day[1].value;
   }
-  const unit = measure.night ? 'nights' : 'days';
+  const unit = measure.night ? 'night' : 'day';
   const whose = who === 'you' ? 'Your' : `${who}’s`;
   const fact = {
     who,
     what: measure.label,
-    period: `the last ${days} ${unit}`,
+    period: days === 1 ? `the last ${unit}` : `the last ${days} ${unit}s`,
     average: amount(measure, sum / found.length),
     highest: `${amount(measure, high[1].value)} on ${on(high[0])}`,
     lowest: `${amount(measure, low[1].value)} on ${on(low[0])}`,
-    with_data: `${found.length} ${unit}`,
+    with_data: `${found.length} ${unit}${found.length === 1 ? '' : 's'}`,
     daily: found
       .slice(-dailyShown)
       .map(([date, { value }]) => `${on(date)}: ${amount(measure, value)}`),

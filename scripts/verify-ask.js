@@ -205,6 +205,27 @@ assert.deepEqual((await ask('parent_a', 'How is my sleep?')).body.paragraphs, [
 }
 assert.ok(isUrgent('I can’t breathe') && !isUrgent('How is my breathing at night?'));
 
+// One night is singular, in the sentence and in the citation.
+{
+  const { factOf } = await import('../core/ask-data.js');
+  const { measures } = await import('../core/insight-patterns.js');
+  const sleep = /** @type {any} */ (measures.sleep);
+  const series = {
+    owner: 'x',
+    measure: sleep,
+    days: new Map([['2026-12-20', { value: 25_200, records: ['r'] }]]),
+  };
+  const week = factOf(series, 'you', '2026-12-20', 7)?.fact;
+  assert.equal(week?.with_data, '1 night');
+  assert.equal(
+    week?.plain,
+    'Your average sleep over the last 7 nights was 7 h (1 night with data).',
+  );
+  assert.equal(factOf(series, 'you', '2026-12-20', 1)?.fact.period, 'the last night');
+  assert.ok(week && answerAllowed(['7 h, with 1 night of data'], [week]));
+  assert.ok(week && !answerAllowed(['1 h'], [week]), 'a count isn’t an amount');
+}
+
 // A plan with things that don't exist is cut to what does.
 model.ask = async (/** @type {any} */ request) =>
   JSON.parse(request.input).topics
