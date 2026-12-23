@@ -94,7 +94,8 @@ Rules the pages keep, whatever the source:
 - **Apps and storage:** the `GET /api/cloud/apps` overview as documented, used as is. The page shows
   `profile_name · schedule` per connection, each `last_failure.reason` with its fix, disconnected
   connections with "What it sent stays here", and the storage bar per app. With `quota_bytes: null`
-  (no limit announced) it shows the amount used ("1.2 GB used") with no bar; agent use renders `[AGENT ALLOWANCE]` until the agents work exists.
+  (no limit announced) it shows the amount used ("1.2 GB used") with no bar; agent use shows the questions asked this month (`GET /api/cloud/agent/use`), without the
+  included number, which is a placeholder; `[AGENT ALLOWANCE]` stays if that call fails.
   Delete offers all data, one app, or either limited to a date range (metric deletion stays on MCP
   and the API; the page has no metric picker). Export and delete poll the job until it finishes.
   A finished export lists its parts (size and files) with a Download link each; the links are
@@ -205,12 +206,12 @@ Rules the pages keep, whatever the source:
   (`healthmd.healthkit_records#metric:sleep_total`, `…#metric:steps`). Whereday's time away and
   screentime.md's daily total are placeholders until those apps name daily numeric metrics.
 
-### Agents and insights backend (in progress)
+### Agents and insights backend
 
 `/cloud/agents` is built against a stub (`dashboard/cloud/synthetic-agents.js`): the preview shows
 the canvas's answer to every question, four insights and two assistants. The live source returns
-weekly insights from `GET /api/cloud/insights`, sends asks to `POST /api/cloud/agent/ask` and shows
-the MCP address with a note that connected assistants aren't listed yet. Shapes not yet built
+weekly insights from `GET /api/cloud/insights`, sends asks to `POST /api/cloud/agent/ask` and lists
+connected assistants from `GET /api/cloud/assistants`. Shapes not yet built
 are the page's proposal; the backend may change them, and the page follows.
 
 1. **Ask your data (built, [agents.md](agents.md)):** the page caps a question at 500 characters
@@ -229,11 +230,13 @@ people}], note}`, made every Monday. `basis` names the counts and, when it uses 
    `insightVisibleTo(env, viewer, insight)` on every read (read-api.md), so a stopped share hides
    it at once. Me shows the first two. Both pages show `note` under the list, and a failed
    insights call leaves the rest of Me working.
-3. **Connected assistants (route built, page not connected):** `GET /api/cloud/assistants` returns the viewer's OAuth MCP clients
-   `{assistants: [{client_id, name, last_used}]}` (from the auth server's grants). Revoking one is a later
-   addition (a human-only action). Until it exists the page shows `<origin>/mcp` with Copy.
+3. **Connected assistants (built):** `GET /api/cloud/assistants` returns the viewer's OAuth MCP
+   clients `{assistants: [{client_id, name, last_used}]}`. The page lists each with "Last connected
+   …" (`last_used` is the last connection or renewal, not each read) and says each assistant chose
+   its own name. Revoking one is a later addition (a human-only action).
 4. **Agent allowance** used this month, for Apps and storage: `GET /api/cloud/agent/use` returns
-   `{month, questions_used, questions_included}` (built, page not connected).
+   `{month, questions_used, questions_included}` (built). The page shows the questions used, not
+   the included number, which is a placeholder until pricing is set.
 5. **MCP:** `myselfmd_list_insights` (built), same route. Asking the in-app agent has no MCP equivalent by
    design: an MCP client is itself the agent and reads the same tools.
 

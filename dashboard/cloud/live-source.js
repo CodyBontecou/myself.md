@@ -143,7 +143,10 @@ export function createLiveSource() {
     insights: ({ limit }) => call(`/api/cloud/insights?limit=${limit}`),
     // Refusals carry a message written for the page (docs/cloud/agents.md).
     askAgent: ({ question }) => call('/api/cloud/agent/ask', 'POST', { question }),
-    // Not built yet (docs/cloud/web-app.md, "Agents and insights"): connected assistants.
-    assistants: async () => null,
+    assistants: async () =>
+      /** @type {{assistants:import('./synthetic-agents.js').Assistant[]}} */ (
+        await call('/api/cloud/assistants')
+      ).assistants,
+    agentUse: () => call('/api/cloud/agent/use'),
   };
 }
