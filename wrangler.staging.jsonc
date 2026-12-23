@@ -105,6 +105,9 @@
     "CLOUD_TEST_HISTORY_DAYS": "36500",
     // Synthetic testers tester-1 … tester-12 (own password, SYNTHETIC_PASSWORD); refused on myself.md.
     "SYNTHETIC_LOGIN_ENABLED": "1",
+    // Sign-in requests per IP per minute (production: 60). Test sessions on the dev host share one
+    // IP; ignored on myself.md whatever this says (worker/cloud/test-purchases.js signInRateLimit).
+    "SIGN_IN_RATE_LIMIT": "600",
     // Without the ANTHROPIC_API_KEY secret, insights and answers use fixed words; refused on
     // myself.md (worker/cloud/model.js).
     "MODEL_STAND_IN": "1",
