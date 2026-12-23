@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { sleepDay } from './world.js';
 import { japaneseTeen, joinFamily } from './cast.js';
+import { agree } from './permission.js';
 
 /** @typedef {import('./world.js').Person} Person */
 
@@ -90,7 +91,7 @@ const scheduledReads = async (owner, reader) =>
 /** Ben and kid join ana's family again, each with eight weeks of sleep; kid's is shared with it.
  * @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
 export function insightPeople({ test, people, connections }, { kid }) {
-  const { ana, ben, cat } = people;
+  const { ana, ben, cat, eve } = people;
   test('agents: a family with eight weeks of data', async () => {
     await cat.call(`/api/cloud/family/members/${await cat.handleOf(kid)}`, { method: 'DELETE' });
     await ana.stopAll();
@@ -107,6 +108,8 @@ export function insightPeople({ test, people, connections }, { kid }) {
     ]);
     const ward = await ana.handleOf(kid);
     assert.equal((await ana.share(family, `?owner=${ward}`)).status, 200, "the child's share");
+    // The two who ask questions or get weekly runs in the cases that follow.
+    await Promise.all([agree(ben), agree(eve)]);
   });
 }
 
