@@ -15,8 +15,9 @@ measuring cost per active user. **Synthetic data only.** The owner approved it o
 ## Isolation from production
 
 - Its own Worker (`myself-md-staging`, workers.dev only: no route, no cron, no email binding),
-  its own Durable Objects, D1 databases (`myself-md-staging-identity`, `-directory`, `-analytics`)
-  and R2 buckets (`myself-md-staging-cloud`, `-cloud-eu` in the EU jurisdiction, `-exports`).
+  its own Durable Objects, D1 databases (`myself-md-staging-identity`, `-directory`, `-analytics`,
+  and `-sharing-eu` in the EU jurisdiction, bound as `SHARING_DIRECTORY`; deploy checks its
+  jurisdiction) and R2 buckets (`myself-md-staging-cloud`, `-cloud-eu` in the EU jurisdiction, `-exports`).
 - Its own secrets, generated as new random values on first deploy into `.local/staging/`
   (ignored, mode 0600). No production secret is reused; Apple, Google and GitHub sign-in are not
   set up there (the Apple key is a throwaway so the identity server starts).
