@@ -2,7 +2,7 @@
 // (docs/cloud/staging.md).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { oauthRateLimits } from '../server/identity.js';
+import { oauthRateLimits, signInBurstRule } from '../server/identity.js';
 import { readFileSync } from 'node:fs';
 import {
   signInRateLimit,
@@ -83,6 +83,10 @@ assert.equal(signInRateLimit(env({ ...staging, ...password, SIGN_IN_RATE_LIMIT: 
 assert.equal(production.SIGN_IN_RATE_LIMIT, undefined, 'production config has no sign-in limit');
 assert.deepEqual(oauthRateLimits(60), {}, 'production keeps the OAuth defaults');
 assert.deepEqual(oauthRateLimits(undefined), {});
+assert.deepEqual(signInBurstRule(60), {}, 'production keeps the sign-in burst default');
+assert.deepEqual(signInBurstRule(600), {
+  customRules: { '/sign-in/*': { window: 10, max: 30 } },
+});
 assert.deepEqual(oauthRateLimits(600).rateLimit?.token, { window: 60, max: 200 });
 assert.deepEqual(oauthRateLimits(600).rateLimit?.register, { window: 60, max: 50 });
 // staging.js applies these on every deploy, so every statement must be safe to repeat.
