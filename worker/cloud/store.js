@@ -5,6 +5,13 @@ import { DurableObject } from 'cloudflare:workers';
 import { citedVisible, manageShares, readAs, sharingCatalogChanged } from './sharing.js';
 import * as ownerIndex from './owner-index.js';
 import { sharingSchema } from './sharing-schema.js';
+import { bindOwner } from './sharing-store.js';
+import {
+  deleteInsightsOfMissingRecords,
+  insightsSchema,
+  saveInsights,
+  storedInsights,
+} from './insights-schema.js';
 import { encryptArtifact, newWrappedDataKey, sha256Hex, unwrapDataKey } from './crypto.js';
 import { redactArtifact } from '../../core/artifact-redaction.js';
 import { expireExports, exportStep, runningExport, startExport } from './export.js';
@@ -166,6 +173,7 @@ export class CloudStore extends DurableObject {
       });
     }
     sharingSchema(this.sql);
+    insightsSchema(this.sql);
   }
 
   /** Changes whenever promotion or deletion changes what the index returns. */
@@ -799,6 +807,7 @@ export class CloudStore extends DurableObject {
           owner_date,
         );
       }
+      deleteInsightsOfMissingRecords(this.sql, accountId, selection.type === 'all');
       this.bumpRevision();
       const connected = this.sql
         .exec('SELECT 1 FROM connections WHERE disconnected_at IS NULL LIMIT 1')
@@ -1152,6 +1161,21 @@ export class CloudStore extends DurableObject {
    * @param {unknown} viewer @param {{owner:string, recordIds:readonly string[]}} input */
   async citedVisible(viewer, input) {
     return citedVisible(this, viewer, input);
+  }
+
+  // ---------------------------------------------------------------- insights (docs/cloud/agents.md)
+
+  /** Store this account's new insights; insights.js has checked their citations.
+   * @param {string} accountId @param {Parameters<typeof saveInsights>[1]} insights @param {number} now */
+  saveInsights(accountId, insights, now) {
+    bindOwner(this.sql, accountId);
+    this.ctx.storage.transactionSync(() => saveInsights(this.sql, insights, now));
+  }
+  /** This account's own insights, not yet checked for visibility: only insights.js calls it.
+   * @param {string} accountId */
+  storedInsights(accountId) {
+    bindOwner(this.sql, accountId);
+    return storedInsights(this.sql);
   }
 
   /** Share management by a signed-in person, delegated to sharing. @param {unknown} actor @param {unknown} action */

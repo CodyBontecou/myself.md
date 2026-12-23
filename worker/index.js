@@ -32,6 +32,7 @@ import {
 import { reviewerUserId } from '../server/reviewer.js';
 import { cloudAppRequest } from './cloud/routes.js';
 import { cloudExportDownload, cloudStorageRequest } from './cloud/storage.js';
+import { cloudInsightsRequest } from './cloud/insights-routes.js';
 import { cloudSharingRequest } from './cloud/sharing-routes.js';
 import { stripeWebhook } from './cloud/guardian-card-check.js';
 export { Account as MyselfAccount } from './account.js';
@@ -389,6 +390,11 @@ export default {
           client: typeof payload.azp === 'string' ? payload.azp : null,
         });
         if (storage) return storage;
+        const insights = await cloudInsightsRequest(request, env, {
+          subject,
+          client: typeof payload.azp === 'string' ? payload.azp : null,
+        });
+        if (insights) return insights;
         const sharing = await cloudSharingRequest(request, env, {
           subject,
           client: typeof payload.azp === 'string' ? payload.azp : null,

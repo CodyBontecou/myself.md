@@ -50,6 +50,7 @@
     "launch-video/index.js",
     "launch-video/render.js",
     "worker/cloud/accounts.js",
+    "worker/cloud/insights.js",
     "worker/cloud/sharing.js",
     "worker/cloud/sharing-schema.js"
   ]

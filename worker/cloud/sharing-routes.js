@@ -43,6 +43,21 @@ const encoder = new TextEncoder();
 /** @typedef {{accountId:string, region:'us'|'eu'}} Account */
 /** @typedef {{id:string, name:string|null, initial:string|null}} Person */
 
+/** Who is reading, from the verified token: the person at the web page, or their assistant.
+ * @param {Caller} caller @param {string} account @returns {import('./read.js').Viewer} */
+export function viewerOf(caller, account) {
+  const isPerson = caller.client !== null && personClients.has(caller.client);
+  return {
+    account,
+    principal: isPerson ? 'person' : 'agent',
+    client: {
+      kind: isPerson ? 'web' : 'mcp',
+      id: caller.client ?? 'unknown',
+      name: isPerson ? 'myself.md' : (caller.client ?? 'Assistant'),
+    },
+  };
+}
+
 /** @param {unknown} body @param {number} status */
 function json(body, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -132,7 +147,7 @@ async function relatedAccounts(env, me) {
 }
 
 /** Names and handles for `me`. @param {Env} env @param {string} me */
-async function people(env, me) {
+export async function people(env, me) {
   const key = await handleKey(env);
   /** @type {Map<string, string>} */
   const handles = new Map();
@@ -575,15 +590,7 @@ export async function cloudSharingRequest(request, env, caller) {
     // -------------------------------------------------------------- reads
     if (path === '/api/cloud/read' || path === '/api/cloud/series') {
       if (!me) return json({ account: null, error: 'not_found' }, 404);
-      const viewer = {
-        account: me.accountId,
-        principal,
-        client: {
-          kind: isPerson ? 'web' : 'mcp',
-          id: caller.client ?? 'unknown',
-          name: isPerson ? 'myself.md' : (caller.client ?? 'Assistant'),
-        },
-      };
+      const viewer = viewerOf(caller, me.accountId);
       /** Owner by handle, or the viewer. An unknown handle reads as an empty store. @param {unknown} handle */
       const ownerOf = async (handle) => {
         if (handle === null || handle === undefined || handle === '') return me;

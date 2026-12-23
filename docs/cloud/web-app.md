@@ -220,8 +220,9 @@ backend may change them, and the page follows.
    it read by app ("sleep · 7 nights"), and `caveat` is the "patterns, not diagnosis" line for
    health questions. Agents may only read (no tool that shares, deletes or changes family). Errors:
    429 with a plain message when the month's agent allowance is used up.
-2. **Weekly insights:** `GET /api/cloud/insights?limit` returns `[{id, text, apps, basis}]`, made
-   every Monday. `basis` names the counts and, when it uses someone else's data, whose ("Uses
+2. **Weekly insights (route built, [agents.md](agents.md); the job that writes them isn't):**
+   `GET /api/cloud/insights?limit` returns `{insights: [{id, created_at, text, apps, basis,
+people}], note}`, made every Monday. `basis` names the counts and, when it uses someone else's data, whose ("Uses
    Riley's shared sleep · hidden if Riley stops sharing"). Filter each with
    `insightVisibleTo(env, viewer, insight)` on every read (read-api.md), so a stopped share hides
    it at once. Me shows the first two.
@@ -229,7 +230,7 @@ backend may change them, and the page follows.
    `[{client_id, name, last_used}]` (from the auth server's grants). Revoking one is a later
    addition (a human-only action). Until it exists the page shows `<origin>/mcp` with Copy.
 4. **Agent allowance** used this month, for Apps and storage (`[INCLUDED AGENT USE]`).
-5. **MCP:** a `myselfmd_list_insights` read tool. Asking the in-app agent has no MCP equivalent by
+5. **MCP:** `myselfmd_list_insights` (built), same route. Asking the in-app agent has no MCP equivalent by
    design: an MCP client is itself the agent and reads the same tools.
 
 ## MCP parity
@@ -247,7 +248,7 @@ family membership and account actions are human-only by contract (an agent crede
 | Compare                         | `myselfmd_daily_series` with up to 6 `people` (sharing)                                    | Built (sharing) |
 | Hide someone from my view       | `myselfmd_set_shared_hidden {person, hidden}` (sharing)                                    | Built (sharing) |
 | Accept a share invite           | Handoff: the person opens the link and accepts while signed in                             | By contract     |
-| Me, Agents: insights            | `myselfmd_list_insights` (agents backend)                                                  | Not started     |
+| Me, Agents: insights            | `myselfmd_list_insights` (agents backend)                                                  | Built (agents)  |
 | Agents: ask your data           | None by design: an MCP client is the agent, reading the same tools                         | By design       |
 | Agents: connected assistants    | Read tool with the assistants route (agents backend)                                       | Not started     |
 | Sharing grid, contacts          | `myselfmd_get_sharing` (read-only, `manage_url`) (sharing)                                 | Built (sharing) |

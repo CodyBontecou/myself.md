@@ -2,6 +2,7 @@
 // one or more owners; it is shown to a viewer only if every owner's store says the viewer may
 // read every cited record now (core/data-share.js insightVisible). For the agents/insights
 // backend: call this before showing or returning any stored insight.
+import { z } from 'zod';
 import { parseInsight } from '../../core/data-share.js';
 import { regionOf, storeIn } from './accounts.js';
 
@@ -20,4 +21,133 @@ export async function insightVisibleTo(env, viewer, insight) {
     }),
   );
   return answers.every(Boolean);
+}
+
+/** The viewer a person's weekly insight job reads as. @param {string} account
+ * @returns {import('./read.js').Viewer} */
+export function scheduledViewer(account) {
+  return {
+    account,
+    principal: 'agent',
+    client: { kind: 'scheduled', id: 'weekly-insights', name: 'Weekly insights' },
+  };
+}
+
+/** Names never go into stored text: another person is `{{person:1}}`, the first cited owner who
+ * isn't the viewer, and is named when shown. */
+const personToken = /\{\{person:(\d+)\}\}/g;
+
+const findingInput = z
+  .object({
+    text: z.string().trim().min(1).max(600),
+    apps: z
+      .array(z.enum(['health_md', 'whereday', 'screentime_md']))
+      .min(1)
+      .max(3),
+    basis: z
+      .object({
+        count: z.number().int().min(1),
+        of: z.number().int().min(1).nullable(),
+        unit: z.enum(['days', 'nights']),
+      })
+      .strict(),
+    inputs: z
+      .array(
+        z.object({ owner: z.string(), record_ids: z.array(z.string()).min(1).max(512) }).strict(),
+      )
+      .min(1)
+      .max(7),
+  })
+  .strict();
+
+/** @param {{owner:string}[]} inputs @param {string} account */
+const othersIn = (inputs, account) =>
+  inputs.map((input) => input.owner).filter((owner) => owner !== account);
+
+/**
+ * Store findings for `account`, in the order given. A finding is dropped unless it is well formed
+ * and the account's scheduled agent may read every record it cites now.
+ * @param {Env} env @param {string} account @param {readonly unknown[]} findings @param {number} now
+ * @returns {Promise<number>} how many were stored
+ */
+export async function storeInsights(env, account, findings, now) {
+  const region = await regionOf(env, account);
+  if (!region) return 0;
+  const viewer = scheduledViewer(account);
+  const checked = await Promise.all(
+    findings.map(async (value) => {
+      const parsed = findingInput.safeParse(value);
+      if (!parsed.success) return null;
+      const { inputs, ...finding } = parsed.data;
+      const others = othersIn(inputs, account).length;
+      for (const [, index] of finding.text.matchAll(personToken))
+        if (Number(index) < 1 || Number(index) > others) return null;
+      const insight = { insight_id: `ins_${crypto.randomUUID()}`, inputs };
+      return (await insightVisibleTo(env, viewer, insight)) ? { ...insight, finding } : null;
+    }),
+  );
+  const kept = checked.filter((insight) => insight !== null);
+  await storeIn(env, account, region).saveInsights(account, kept, now);
+  return kept.length;
+}
+
+/**
+ * The newest insights this viewer may see now: each citation is checked again on every call, and
+ * one that is gone or no longer shared hides its whole finding. Hidden findings aren't counted or
+ * mentioned.
+ * @param {Env} env @param {import('./read.js').Viewer} viewer @param {'us'|'eu'} region
+ * @param {number} limit
+ */
+export async function visibleInsights(env, viewer, region, limit) {
+  const stored = /** @type {import('./insights-schema.js').StoredInsight[]} */ (
+    await storeIn(env, viewer.account, region).storedInsights(viewer.account)
+  );
+  const hidden = new Set(
+    (
+      await env.DIRECTORY.prepare('SELECT owner FROM shared_hidden WHERE viewer=?')
+        .bind(viewer.account)
+        .all()
+    ).results.map((row) => String(row.owner)),
+  );
+  const candidates = stored.filter(
+    (insight) => !insight.inputs.some((input) => hidden.has(input.owner)),
+  );
+  /** @type {typeof stored} */
+  const shown = [];
+  for (let at = 0; at < candidates.length && shown.length < limit; at += limit) {
+    const batch = candidates.slice(at, at + limit);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- later batches only when some were hidden
+    const visible = await Promise.all(
+      batch.map(({ insight_id, inputs }) => insightVisibleTo(env, viewer, { insight_id, inputs })),
+    );
+    shown.push(...batch.filter((_, index) => visible[index]));
+  }
+  return shown.slice(0, limit).map((insight) => ({
+    id: insight.insight_id,
+    created: insight.created,
+    apps: insight.finding.apps,
+    others: othersIn(insight.inputs, viewer.account),
+    /** @param {readonly string[]} names the others' names, in the same order */
+    text: (names) =>
+      insight.finding.text.replace(
+        personToken,
+        (_, index) => names[Number(index) - 1] ?? 'Someone',
+      ),
+    /** @param {readonly string[]} names */
+    basis: (names) => basisText(insight, names),
+  }));
+}
+
+/** @param {import('./insights-schema.js').StoredInsight} insight @param {readonly string[]} names */
+function basisText({ finding, inputs }, names) {
+  const { count, of, unit } = finding.basis;
+  const span = of === null ? `${count} ${unit}` : `${count} of the last ${of} ${unit}`;
+  const records = inputs.reduce((sum, input) => sum + input.record_ids.length, 0);
+  const parts = [`Based on ${span}`, `${records} ${records === 1 ? 'record' : 'records'} cited`];
+  if (names.length) {
+    const list =
+      names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+    parts.push(`Uses data shared by ${list}`, 'hidden if they stop sharing');
+  }
+  return parts.join(' · ');
 }
