@@ -172,6 +172,20 @@ users, so at any real scale the figures above are the marginal cost per person.
    **~4× cheaper**, with a smaller change to the read API. To measure: a page of reads with a
    narrow share window over a heavy history, before and after, since unindexed samples are read
    from the stored files.
+   **Being built (owner decision, 23 December):** the full version, as runs plus one lookup row
+   per sample (docs/cloud/series-index.md). It is the same write cost as the middle option and keeps
+   exact lookup. Measured on staging at f41b39c, while it is written next to `records`, with the
+   same seven profiles (98,480 records):
+
+   |                               | Before | Now (both written) | After the read switch (estimate) |
+   | ----------------------------- | ------ | ------------------ | -------------------------------- |
+   | Row writes per record         | 4.0    | 4.92               | ~0.9 (−77%)                      |
+   | Row writes per deleted record | ~1.0   | 2.0                | ~1.0                             |
+
+   The estimate subtracts the measured 4.0 writes per `records` row. The cost model drops by the
+   same share once sharing switches reads and `records` stops being written. Until then, writes
+   are about 23% higher.
+
 2. **Don't re-index a day that only completed.** A partial-then-complete upload indexes the day
    twice. Since 23 December the partial's rows are deleted afterwards, which saves space but not
    writes. Updating only the records that changed (most of a completed day matches its partial)

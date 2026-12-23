@@ -29,7 +29,9 @@ import {
 /** @typedef {import('../../core/data-share.js').Directory} Directory */
 /** @typedef {import('../../core/data-share.js').DirectoryAccount} DirectoryAccount */
 /** The D1 surface sharing uses, so checks can run it on node:sqlite.
- * @typedef {{prepare(query:string):{bind(...values:Array<string|number|null>):{first():Promise<Record<string,unknown>|null>, all():Promise<{results:Array<Record<string,unknown>>}>, run():Promise<unknown>}}}} D1Like */
+ * @typedef {{bind(...values:Array<string|number|null>):{first():Promise<Record<string,unknown>|null>, all():Promise<{results:Array<Record<string,unknown>>}>, run():Promise<unknown>}}} D1Prepared
+ * @typedef {ReturnType<D1Prepared['bind']>} D1Statement
+ * @typedef {{prepare(query:string):D1Prepared, batch(statements:D1Statement[]):Promise<Array<{results?:Array<Record<string,unknown>>}>>}} D1Like */
 /** What sharing needs from CloudStore.
  * @typedef {{sql:SqlLike, ctx:{storage:{transactionSync<T>(action:()=>T):T}}, env:{DIRECTORY:D1Like}, coverage?:()=>Array<{metric_id:string}>}} SharingHost */
 /** The signed-in caller, resolved by the Worker from the session, never from a request body.
@@ -109,13 +111,14 @@ function audienceKey(audience) {
 /**
  * Directory rows for the given accounts, plus every member of the owner's family. An account
  * that is not a myself.md Cloud account is absent, so no share reaches it.
- * @param {D1Like} db @param {string} owner @param {readonly string[]} others
+ * `also` runs in the same batch (one round trip), after the read.
+ * @param {D1Like} db @param {string} owner @param {readonly string[]} others @param {D1Statement[]} [also]
  * @returns {Promise<Map<string, DirectoryAccount>>}
  */
-export async function readDirectory(db, owner, others) {
+export async function readDirectory(db, owner, others, also = []) {
   const ids = sorted([...new Set([owner, ...others])]);
   const marks = ids.map(() => '?').join(',');
-  const rows = await db
+  const read = db
     .prepare(
       `SELECT a.account_id, m.family_id, m.guardian, m.consent_age_reached, y.birth_month, y.country
        FROM cloud_accounts a
@@ -124,8 +127,10 @@ export async function readDirectory(db, owner, others) {
        WHERE a.account_id IN (${marks})
           OR m.family_id=(SELECT family_id FROM family_members WHERE account_id=?)`,
     )
-    .bind(...ids, owner)
-    .all();
+    .bind(...ids, owner);
+  const rows = also.length
+    ? { results: (await db.batch([read, ...also]))[0]?.results ?? [] }
+    : await read.all();
   /** @type {Map<string, DirectoryAccount>} */
   const directory = new Map();
   for (const row of rows.results)
@@ -216,19 +221,12 @@ function catalogOf(host) {
 }
 
 /** @param {D1Like} db @param {string} owner @param {ShareRow} row */
-async function writeEdge(db, owner, row) {
+function edgeUpsert(db, owner, row) {
   const audience = row.intent.audience;
   const type = audience.type;
   const id = audience.type === 'person' ? audience.account : audience.familyId;
-  if (!row.document) {
-    await db
-      .prepare('DELETE FROM share_edges WHERE owner=? AND audience_type=? AND audience_id=?')
-      .bind(owner, type, id)
-      .run();
-    return;
-  }
   const expires = row.intent.until === null ? null : Date.parse(row.intent.until);
-  await db
+  return db
     .prepare(
       `INSERT INTO share_edges(owner,audience_type,audience_id,share_id,revision,expires,apps) VALUES(?,?,?,?,?,?,?)
        ON CONFLICT(owner,audience_type,audience_id) DO UPDATE SET share_id=excluded.share_id,
@@ -242,28 +240,27 @@ async function writeEdge(db, owner, row) {
       row.revision,
       expires,
       JSON.stringify(intentApps(row.intent)),
-    )
-    .run();
+    );
+}
+/** Statements that make D1's hints match the owner's shares exactly, for one batch.
+ * @param {D1Like} db @param {string} owner @param {ShareRow[]} rows */
+function edgeStatements(db, owner, rows) {
+  const live = rows.filter((r) => r.document);
+  const keep = live.map((r) => r.audienceKey);
+  return [
+    keep.length
+      ? db
+          .prepare(
+            `DELETE FROM share_edges WHERE owner=? AND audience_type||':'||audience_id NOT IN (${keep.map(() => '?').join(',')})`,
+          )
+          .bind(owner, ...keep)
+      : db.prepare('DELETE FROM share_edges WHERE owner=?').bind(owner),
+    ...live.map((row) => edgeUpsert(db, owner, row)),
+  ];
 }
 /** Make D1's hints match the owner's shares exactly. @param {D1Like} db @param {string} owner @param {ShareRow[]} rows */
 async function reconcileEdges(db, owner, rows) {
-  const live = rows.filter((r) => r.document);
-  const keep = new Set(live.map((r) => r.audienceKey));
-  const edges = await db
-    .prepare('SELECT audience_type,audience_id FROM share_edges WHERE owner=?')
-    .bind(owner)
-    .all();
-  await Promise.all(
-    edges.results
-      .filter((edge) => !keep.has(`${String(edge.audience_type)}:${String(edge.audience_id)}`))
-      .map((edge) =>
-        db
-          .prepare('DELETE FROM share_edges WHERE owner=? AND audience_type=? AND audience_id=?')
-          .bind(owner, String(edge.audience_type), String(edge.audience_id))
-          .run(),
-      ),
-  );
-  await Promise.all(live.map((row) => writeEdge(db, owner, row)));
+  await db.batch(edgeStatements(db, owner, rows));
 }
 
 /** @param {ShareRow} row @param {string[]} catalog */
@@ -437,7 +434,13 @@ export async function manageShares(store, actorInput, actionInput) {
     }
     if (intent.audience.type === 'person') audiences.push(intent.audience.account);
   }
-  const directory = await readDirectory(db, owner, [actor.account, ...audiences]);
+  // Listing heals D1's hints in the same round trip as the directory read.
+  const directory = await readDirectory(
+    db,
+    owner,
+    [actor.account, ...audiences],
+    action.type === 'list' ? edgeStatements(db, owner, rows) : [],
+  );
   if (dropGone(host.sql, rows, directory)) {
     rows.splice(0, rows.length, ...shareRows(host.sql));
     await reconcileEdges(db, owner, rows);
@@ -468,7 +471,6 @@ export async function manageShares(store, actorInput, actionInput) {
   switch (action.type) {
     case 'list': {
       if (!allowed('share_narrow')) throw denied();
-      await reconcileEdges(db, owner, rows);
       return sharingState(host, owner, directory, nowMs);
     }
     case 'save': {
