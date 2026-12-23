@@ -575,7 +575,9 @@ async function verifyWidth(browser, width) {
   await page.getByRole('heading', { level: 1, name: 'Me' }).waitFor();
   await page.getByRole('heading', { name: 'Your last 30 days' }).waitFor();
   assert.ok(await page.getByText('Preview with synthetic data').isVisible());
-  assert.ok(await page.getByText('[INCLUDED STORAGE]').isVisible());
+  // No storage limit announced: the amount used alone, no bar.
+  assert.ok(await page.getByText('1.2 GB used').first().isVisible());
+  assert.equal(await page.getByText('[INCLUDED STORAGE]').count(), 0);
   // Numbers use Geist Mono, served from /dashboard like Geist.
   assert.equal(
     await page.evaluate(
