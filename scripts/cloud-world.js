@@ -34,6 +34,7 @@ else
 export const workerModule = (path) => import(new URL(path, import.meta.url).href);
 const { CloudStore } = await workerModule('../worker/cloud/store.js');
 const { cloudAppRequest } = await workerModule('../worker/cloud/routes.js');
+const { refusalThrown } = await workerModule('../worker/cloud/sharing-store.js');
 
 // ---------------------------------------------------------------- runtime stand-ins
 
@@ -206,7 +207,24 @@ for (const [account, [family, guardian, consent, region]] of Object.entries(peop
 export const regionOf = (account) => /** @type {any} */ (people)[account][3];
 /** @param {string} account */
 export const storeOf = (account) =>
-  env.CLOUD_STORES.getByName(regionOf(account) === 'eu' ? `eu/${account}` : account);
+  callerSide(env.CLOUD_STORES.getByName(regionOf(account) === 'eu' ? `eu/${account}` : account));
+
+/**
+ * A store as a Worker caller uses it: the sharing RPC methods answer a refusal as data, which the
+ * caller throws again (sharing-store.js refusalAsData / refusalThrown).
+ * @param {any} store
+ */
+export function callerSide(store) {
+  return new Proxy(store, {
+    get(target, key) {
+      if (key === 'readAs' || key === 'manageShares')
+        return async (/** @type {unknown[]} */ ...args) =>
+          refusalThrown(await target[key](...args));
+      const value = target[key];
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
 
 /** @param {Uint8Array} bytes */
 export const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');

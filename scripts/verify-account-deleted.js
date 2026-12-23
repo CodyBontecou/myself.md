@@ -195,6 +195,9 @@ assert.deepEqual(
   rows("SELECT 1 FROM share_edges WHERE owner='parent_b' OR audience_id='parent_b'"),
   [],
 );
+// Kit's own deletion starts at the same moment (isolation #72): Kit's store is already wiped when
+// Sam's deletion reaches it, and Sam's deletion still completes.
+await /** @type {any} */ (storeOf('child_d')).destroyAccount('child_d', 'us', Date.now());
 assert.equal(await deleteAccount('teen_c'), true);
 // Only Kit, a child, is left: the family ends and Kit leaves it.
 assert.deepEqual(rows("SELECT 1 FROM families WHERE family_id='fam1'"), []);

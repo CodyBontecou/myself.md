@@ -46,6 +46,31 @@ export class SharingError extends Error {
   }
 }
 
+/** @typedef {{value:unknown}|{refused:{status:number, message:string}}} Refusable */
+
+/**
+ * Durable Object RPC keeps a thrown error's message but not its class or status, so a caller
+ * would see every refusal as an unexpected error (503). The store's RPC methods answer a refusal
+ * as data instead, and the caller throws it again with `refusalThrown`.
+ * @param {() => Promise<unknown>} action @returns {Promise<Refusable>}
+ */
+export async function refusalAsData(action) {
+  try {
+    return { value: await action() };
+  } catch (error) {
+    if (error instanceof SharingError)
+      return { refused: { status: error.status, message: error.message } };
+    throw error;
+  }
+}
+
+/** @param {unknown} result The answer of a store RPC method wrapped by `refusalAsData`. */
+export function refusalThrown(result) {
+  const answer = /** @type {Refusable} */ (result);
+  if ('refused' in answer) throw new SharingError(answer.refused.status, answer.refused.message);
+  return answer.value;
+}
+
 const accessLogDays = 365;
 const day = 86_400_000;
 const inviteDays = 7;
@@ -107,14 +132,13 @@ export async function readDirectory(db, owner, others) {
     directory.set(String(row.account_id), {
       familyId: row.family_id === null ? null : String(row.family_id),
       guardian: row.guardian === null || row.guardian === undefined ? null : String(row.guardian),
-      // No family row: an adult account on its own. Children always have a family row.
-      // A child with a recorded birth month reaches it by date, without anyone acting.
+      // A recorded birth month decides, with or without a family: a child removed from their
+      // family (or whose family ended) is still a child, and reaches the age by date.
+      // Otherwise the family row's flag; no family and no age is an adult account on its own.
       consentAgeReached:
-        row.family_id === null
-          ? true
-          : row.birth_month !== null && row.birth_month !== undefined
-            ? consentAgeReached(String(row.birth_month), String(row.country), Date.now())
-            : Number(row.consent_age_reached) === 1,
+        row.birth_month !== null && row.birth_month !== undefined
+          ? consentAgeReached(String(row.birth_month), String(row.country), Date.now())
+          : row.family_id === null || Number(row.consent_age_reached) === 1,
     });
   return directory;
 }
@@ -538,30 +562,41 @@ export async function manageShares(store, actorInput, actionInput) {
       const recipient = directory.get(actor.account);
       const ownerFamily = directory.get(owner)?.familyId ?? null;
       // Contract: no sharing with yourself; a minor receives shares only from their own family.
+      // (No family is not the same family: a child outside any family receives nothing.)
       const forbidden =
         actor.account === owner ||
         !recipient ||
-        (recipient.consentAgeReached === false && recipient.familyId !== ownerFamily);
+        (recipient.consentAgeReached === false &&
+          (recipient.familyId === null || recipient.familyId !== ownerFamily));
       const hash = String(action.tokenHash);
-      await db.prepare('DELETE FROM invite_routes WHERE token_hash=?').bind(hash).run();
-      if (forbidden) {
-        host.sql.exec(
-          "UPDATE sharing_invites SET status='not_accepted' WHERE invite_id=?",
-          invite.inviteId,
-        );
-        throw new SharingError(403, 'This invite can’t be used with your account.');
-      }
-      await storeShare(
-        host,
-        owner,
-        { ...invite.intent, audience: { type: 'person', account: actor.account } },
-        rows,
-        nowMs,
-      );
+      // One use: the invite is claimed in the same synchronous step that found it open, before
+      // anything awaits, so a second accept arriving meanwhile finds it used.
       host.sql.exec(
-        "UPDATE sharing_invites SET status='accepted' WHERE invite_id=?",
+        'UPDATE sharing_invites SET status=? WHERE invite_id=?',
+        forbidden ? 'not_accepted' : 'accepted',
         invite.inviteId,
       );
+      if (forbidden) {
+        await db.prepare('DELETE FROM invite_routes WHERE token_hash=?').bind(hash).run();
+        throw new SharingError(403, 'This invite can’t be used with your account.');
+      }
+      try {
+        await storeShare(
+          host,
+          owner,
+          { ...invite.intent, audience: { type: 'person', account: actor.account } },
+          rows,
+          nowMs,
+        );
+      } catch (error) {
+        // Not shared after all: the invite stays usable.
+        host.sql.exec(
+          "UPDATE sharing_invites SET status='open' WHERE invite_id=?",
+          invite.inviteId,
+        );
+        throw error;
+      }
+      await db.prepare('DELETE FROM invite_routes WHERE token_hash=?').bind(hash).run();
       return { status: 'accepted' };
     }
     case 'viewer_summary': {

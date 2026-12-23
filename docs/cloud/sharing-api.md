@@ -45,7 +45,9 @@ There is no "find an account by email": it would let anyone test whether an emai
 and whether it belongs to a minor. New share instead offers:
 
 1. **People you already know here:** your family and everyone you share with or who shares with
-   you (`GET /api/cloud/contacts` → `{"people":[person + {"family": bool}]}`).
+   you (`GET /api/cloud/contacts` → `{"people":[person + {"family": bool}]}`). Assistants get the
+   person's own contacts only from the age of digital consent (a child's assistant gets
+   `{"people":[]}`), and never a ward's (`?owner=` answers them 403).
 2. **Invite someone:** creates the share as an invite. The owner sends the link themselves.
 
 Each contact is `person + {"family": bool, "sharing": "none"|"you_share"|"shares_with_you"|"both"}`,
@@ -240,13 +242,34 @@ child under the legal age still needs a guardian's verified consent and, with no
 none ([child-data-law.md](child-data-law.md)).
 
 **Acting for a child.** `GET/PUT /api/cloud/shares`, its sub-routes and `GET /api/cloud/contacts`
-take `?owner=<handle>`, naming one of the caller's wards. The store's rules decide what the
+take `?owner=<handle>`, naming one of the caller's wards. From the ward's age of digital consent,
+the ward's contacts answer the former guardian 403, as their shares do. The store's rules decide what the
 guardian may do. Handles stay the caller's own: in the ward's contacts the guardian appears
 under the same handle as their own member entry in `GET /api/cloud/family` (handles depend
 only on the viewer and the account). The guardian's agents may `GET /api/cloud/shares?owner=`
 (read only) while the ward is under the age of digital consent; no other agent may.
 
 Agents: `GET /api/cloud/family` only. Every change is a handoff to `/cloud/family`.
+
+## Who counts as a child; invites under load; refusals
+
+- **A child** is an account with a recorded birth month (`minor_ages`) that hasn't reached the age
+  of digital consent for its country, in a family or not: removal from a family, or the family
+  ending, doesn't make a child an adult. Without a recorded age, the family row's flag decides,
+  and an account with neither is an adult (`readDirectory`; ingest's storage.js uses the same
+  rule). A child outside any family receives no shares: no family is not "the same family".
+- **Single use holds under concurrency.**
+  - A share invite is claimed in the same synchronous store step that finds it open, before
+    any await. If storing the share then fails, it reopens.
+  - A family invite's writes run in one D1 batch, each only while the invite is still open.
+    The loser gets 404.
+- **Refusals across Durable Object RPC.** A thrown `SharingError` loses its class over RPC, so
+  `CloudStore.manageShares` and `readAs` answer a refusal as data (`refusalAsData`). Callers
+  throw it again (`refusalThrown`), so routes answer 400/403/404, not 503. Code calling these
+  two methods on a store stub must unwrap them the same way (scripts: `callerSide` in
+  `cloud-world.js`).
+- **Deletions at the same moment.** A store whose account is being deleted answers
+  `manageShares` with nothing to do, so another account's deletion reaching it still completes.
 
 ## Account deletion
 

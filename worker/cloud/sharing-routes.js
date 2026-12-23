@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { sorted } from '../../core/collections.js';
 import { shareCategories } from '../../core/metric-registry.js';
 import { accountOf, existingAccount, regionOf, storeIn } from './accounts.js';
-import { readDirectory, SharingError, tokenHash } from './sharing-store.js';
+import { readDirectory, refusalThrown, SharingError, tokenHash } from './sharing-store.js';
 import { consentAgeReached, isBirthMonth, isCountry } from '../../core/consent-age.js';
 import {
   consentRecords,
@@ -76,6 +76,16 @@ function cardCheckRefusal(error) {
   if (error instanceof CardCheckUnavailable)
     return json({ error: 'unavailable', message: error.message }, 503);
   throw error;
+}
+/** Share management in the owner's store; a refusal there is thrown here again.
+ * @param {any} store @param {unknown} who @param {unknown} action */
+async function manageIn(store, who, action) {
+  return refusalThrown(await store.manageShares(who, action));
+}
+/** A per-viewer read in the owner's store; a refusal there is thrown here again.
+ * @param {any} store @param {unknown} viewer @param {unknown} operation */
+async function readVia(store, viewer, operation) {
+  return refusalThrown(await store.readAs(viewer, operation));
 }
 /** @param {unknown} error */
 function refusal(error) {
@@ -312,9 +322,32 @@ export async function cloudSharingRequest(request, env, caller) {
     if (path === '/api/cloud/contacts') {
       if (method !== 'GET') return json({ error: 'Use GET.' }, 405);
       if (!me) return json({ account: null, people: [] });
+      const forWard = url.searchParams.get('owner');
+      // Contacts are for choosing whom to share with, which only a person does. Assistants read
+      // the person's own contacts when the person is past the age of digital consent; never a
+      // child's, and never a ward's for the guardian (sharing-api.md: only shares?owner=).
+      if (!isPerson && forWard !== null)
+        return json(
+          { error: 'not_allowed', message: 'Only the guardian chooses for their child.' },
+          403,
+        );
+      if (
+        !isPerson &&
+        (await readDirectory(env.DIRECTORY, me.accountId, [])).get(me.accountId)
+          ?.consentAgeReached === false
+      )
+        return json({ people: [] });
       // A guardian choosing for their child sees the child's contacts.
-      const target = await actingFor(env, me, url.searchParams.get('owner'));
+      const target = await actingFor(env, me, forWard);
       if (!target) return notFound();
+      // From the age of digital consent the teen chooses alone: their contacts are theirs.
+      // (Shares refuse the guardian in the store, with 403.)
+      if (
+        forWard !== null &&
+        (await readDirectory(env.DIRECTORY, target.accountId, [])).get(target.accountId)
+          ?.consentAgeReached !== false
+      )
+        return json({ error: 'not_allowed', message: 'They manage their own sharing now.' }, 403);
       const related = [...(await relatedAccounts(env, target.accountId))];
       const family = await env.DIRECTORY.prepare(
         'SELECT account_id FROM family_members WHERE family_id=(SELECT family_id FROM family_members WHERE account_id=?)',
@@ -375,7 +408,7 @@ export async function cloudSharingRequest(request, env, caller) {
           await sharesOut(
             env,
             me,
-            await ownStore(target).manageShares(actor(me), {
+            await manageIn(ownStore(target), actor(me), {
               owner: target.accountId,
               type: 'list',
             }),
@@ -395,7 +428,7 @@ export async function cloudSharingRequest(request, env, caller) {
           await sharesOut(
             env,
             account,
-            await store.manageShares(actor(account), { owner, ...action }),
+            await manageIn(store, actor(account), { owner, ...action }),
           ),
         );
       if (path === '/api/cloud/shares' && method === 'PUT') {
@@ -429,7 +462,7 @@ export async function cloudSharingRequest(request, env, caller) {
       if (path === '/api/cloud/shares/invites' && method === 'POST') {
         const input = /** @type {any} */ (await readJson(request));
         const result = /** @type {any} */ (
-          await store.manageShares(actor(account), {
+          await manageIn(store, actor(account), {
             owner,
             type: 'invite_create',
             intent: intentIn(input?.intent, null),
@@ -477,7 +510,7 @@ export async function cloudSharingRequest(request, env, caller) {
         if (method !== 'GET') return json({ error: 'Use GET.' }, 405);
         const viewer = await ensureMe();
         const view = /** @type {any} */ (
-          await store.manageShares(actor(viewer), {
+          await manageIn(store, actor(viewer), {
             owner: ownerId,
             type: 'invite_view',
             tokenHash: hash,
@@ -494,7 +527,7 @@ export async function cloudSharingRequest(request, env, caller) {
       }
       if (method !== 'POST') return json({ error: 'Use POST.' }, 405);
       const viewer = await ensureMe();
-      await store.manageShares(actor(viewer), {
+      await manageIn(store, actor(viewer), {
         owner: ownerId,
         type: 'invite_accept',
         tokenHash: hash,
@@ -543,11 +576,11 @@ export async function cloudSharingRequest(request, env, caller) {
           .map(async ([owner, region]) => ({
             owner: /** @type {string} */ (owner),
             view: /** @type {any} */ (
-              await storeIn(
-                env,
-                /** @type {string} */ (owner),
-                /** @type {'us'|'eu'} */ (region),
-              ).manageShares(actor(me), { owner, type: 'viewer_summary' })
+              await manageIn(
+                storeIn(env, /** @type {string} */ (owner), /** @type {'us'|'eu'} */ (region)),
+                actor(me),
+                { owner, type: 'viewer_summary' },
+              )
             ),
           })),
       );
@@ -608,7 +641,7 @@ export async function cloudSharingRequest(request, env, caller) {
         // Handles are per viewer: an unknown one names nobody this viewer knows.
         if (!owner) return notFound();
         const { response } = /** @type {any} */ (
-          await ownStore(owner).readAs(viewer, { owner: owner.accountId, query: input?.query })
+          await readVia(ownStore(owner), viewer, { owner: owner.accountId, query: input?.query })
         );
         return json(response);
       }
@@ -650,7 +683,7 @@ export async function cloudSharingRequest(request, env, caller) {
       const names = await people(env, me.accountId);
       const store = ownStore(me);
       const all = /** @type {any} */ (
-        await store.manageShares(actor(me), { owner: me.accountId, type: 'access_log', limit: 1 })
+        await manageIn(store, actor(me), { owner: me.accountId, type: 'access_log', limit: 1 })
       );
       /** @type {string|null} */
       let viewerFilter = null;
@@ -662,7 +695,7 @@ export async function cloudSharingRequest(request, env, caller) {
       const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 200);
       const before = Number(url.searchParams.get('before'));
       const log = /** @type {any} */ (
-        await store.manageShares(actor(me), {
+        await manageIn(store, actor(me), {
           owner: me.accountId,
           type: 'access_log',
           viewer: viewerFilter ?? undefined,
@@ -761,7 +794,7 @@ async function dailySeries(store, viewer, owner, metric, start, end) {
   for (let page = 0; page < 100; page += 1) {
     const { response } = /** @type {any} */ (
       // oxlint-disable-next-line eslint/no-await-in-loop -- each page needs the previous cursor
-      await store.readAs(viewer, {
+      await readVia(store, viewer, {
         owner,
         query: {
           schema: 'healthmd.agent_data_query',
@@ -825,7 +858,8 @@ async function membershipOf(env, account) {
 async function familySharesEnd(env, account) {
   const region = await regionOf(env, account);
   if (!region) return;
-  await storeIn(env, account, region).manageShares(
+  await manageIn(
+    storeIn(env, account, region),
     { account, principal: 'system' },
     { owner: account, type: 'family_left' },
   );
@@ -1017,10 +1051,13 @@ async function familyInviteRequest(request, env, invite, me) {
     return json({ error: 'conflict', message: 'You’re already in a family. Leave it first.' }, 409);
   const now = Date.now();
   const child = invite.role === 'child';
-  await db.batch([
+  // One use, even when several people accept at once: a batch is one transaction, and each
+  // write happens only while the invite is still open, so only the first batch joins.
+  const stillOpen = "EXISTS (SELECT 1 FROM family_invites WHERE invite_id=? AND status='open')";
+  const [joined] = await db.batch([
     db
       .prepare(
-        'INSERT INTO family_members(account_id,family_id,role,guardian,consent_age_reached,joined) VALUES(?,?,?,?,?,?)',
+        `INSERT INTO family_members(account_id,family_id,role,guardian,consent_age_reached,joined) SELECT ?,?,?,?,?,? WHERE ${stillOpen}`,
       )
       .bind(
         me.accountId,
@@ -1029,20 +1066,23 @@ async function familyInviteRequest(request, env, invite, me) {
         child ? invite.createdBy : null,
         child ? 0 : 1,
         now,
+        invite.inviteId,
       ),
     ...(child
       ? [
           db
             .prepare(
-              'INSERT OR REPLACE INTO minor_ages(account_id,birth_month,country) VALUES(?,?,?)',
+              `INSERT OR REPLACE INTO minor_ages(account_id,birth_month,country) SELECT ?,?,? WHERE ${stillOpen}`,
             )
-            .bind(me.accountId, String(invite.birthMonth), String(invite.country)),
+            .bind(me.accountId, String(invite.birthMonth), String(invite.country), invite.inviteId),
         ]
       : []),
     db
-      .prepare("UPDATE family_invites SET status='accepted' WHERE invite_id=?")
+      .prepare("UPDATE family_invites SET status='accepted' WHERE invite_id=? AND status='open'")
       .bind(invite.inviteId),
   ]);
+  if (!joined?.meta?.changes)
+    return json({ error: 'not_found', message: 'This invite link is no longer valid.' }, 404);
   return json({ status: 'joined' });
 }
 
@@ -1348,7 +1388,8 @@ async function familyChange(request, env, me, path, method) {
     if (input.data.purpose === 'disclosure') {
       const region = await regionOf(env, child);
       if (region)
-        await storeIn(env, child, region).manageShares(
+        await manageIn(
+          storeIn(env, child, region),
           { account: me.accountId, principal: 'person' },
           { owner: child, type: 'stop_all' },
         );

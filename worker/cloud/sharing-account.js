@@ -2,7 +2,7 @@
 // Ingest's deleteCloudAccount calls it after the account's store is destroyed and before its own
 // directory rows go. It never waits on anyone else, and every step is safe to repeat.
 import { guardianConsentState } from './guardian-consent.js';
-import { readDirectory } from './sharing-store.js';
+import { readDirectory, refusalThrown } from './sharing-store.js';
 
 /**
  * How to reach another account's store; accounts.js passes its own (no import cycle).
@@ -13,9 +13,11 @@ import { readDirectory } from './sharing-store.js';
 async function systemAction(env, stores, owner, action) {
   const region = await stores.regionOf(env, owner);
   if (!region) return;
-  await stores
-    .storeIn(env, owner, region)
-    .manageShares({ account: owner, principal: 'system' }, { owner, ...action });
+  refusalThrown(
+    await stores
+      .storeIn(env, owner, region)
+      .manageShares({ account: owner, principal: 'system' }, { owner, ...action }),
+  );
 }
 
 /**

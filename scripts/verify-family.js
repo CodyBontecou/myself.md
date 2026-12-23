@@ -286,6 +286,19 @@ assert.deepEqual(
   const alexId = member(state, 'Alex').id;
   const wardContacts = (await call('alex', 'GET', `/api/cloud/contacts?owner=${kit}`)).body.people;
   assert.ok(wardContacts.some((/** @type {any} */ p) => p.id === alexId));
+  // Assistants: not the ward's contacts for the guardian, not a child's own, but an adult's own.
+  assert.equal(
+    (await call('alex', 'GET', `/api/cloud/contacts?owner=${kit}`, undefined, 'claude-ai')).status,
+    403,
+  );
+  assert.deepEqual(
+    (await call('kid', 'GET', '/api/cloud/contacts', undefined, 'claude-ai')).body.people,
+    [],
+  );
+  assert.ok(
+    (await call('alex', 'GET', '/api/cloud/contacts', undefined, 'claude-ai')).body.people.length >
+      0,
+  );
 }
 const afterConsent = await call('alex', 'PUT', `/api/cloud/shares?owner=${kit}`, kidShare);
 assert.equal(afterConsent.status, 200, JSON.stringify(afterConsent.body));
@@ -553,6 +566,7 @@ assert.equal(
 );
 // Now the teen manages alone; the former guardian can't.
 assert.equal((await call('alex', 'PUT', `/api/cloud/shares?owner=${kit}`, kidShare)).status, 403);
+assert.equal((await call('alex', 'GET', `/api/cloud/contacts?owner=${kit}`)).status, 403);
 assert.equal(
   (
     await call('kid', 'PUT', '/api/cloud/shares', {
@@ -668,6 +682,34 @@ assert.equal(member(state, 'Tay'), undefined);
     collection: false,
     disclosure: false,
   });
+  // Out of the family, Tay is still a child for sharing (isolation #72): not an adult on their own.
+  const { readDirectory } = await workerModule('../worker/cloud/sharing-store.js');
+  assert.equal(
+    (await readDirectory(env.DIRECTORY, tayAccount, [])).get(tayAccount)?.consentAgeReached,
+    false,
+  );
+  const personShare = {
+    intent: { ...kidShare.intent, audience: { type: 'person', person: 'x'.repeat(22) } },
+  };
+  for (const [method, path, body] of /** @type {Array<[string, string, unknown]>} */ ([
+    ['POST', '/api/cloud/shares/invites', { intent: personShare.intent }],
+  ]))
+    assert.equal(
+      // oxlint-disable-next-line eslint/no-await-in-loop -- ordered checks
+      (await call('teen', method, path, body)).status,
+      403,
+      `a removed child can't widen alone: ${method} ${path}`,
+    );
+  // Nor does anyone outside a family reach them: no family is not the same family.
+  const strangers = await call('loner', 'POST', '/api/cloud/shares/invites', {
+    intent: kidShare.intent,
+  });
+  const strangerLink = String(strangers.body.invite.link).split('#')[1];
+  assert.equal(
+    (await call('teen', 'POST', `/api/cloud/invites/${strangerLink}/accept`)).status,
+    403,
+    'a stranger can’t share with a child outside any family',
+  );
 }
 // Agents read the family and are handed off for every change.
 for (const [method, path, body] of /** @type {Array<[string, string, unknown]>} */ ([
@@ -691,6 +733,20 @@ assert.equal(
   200,
 );
 assert.equal((await call('alex', 'GET', '/api/cloud/family')).body.family, null);
+
+// Two people accept one family invite at the same moment: only one joins (isolation #72).
+await call('alex', 'POST', '/api/cloud/family', { name: 'Race' });
+{
+  const raced = (await call('alex', 'POST', '/api/cloud/family/invites', { role: 'member' })).body
+    .invite;
+  const answers = await Promise.all(
+    ['outsider', 'jun'].map((who) =>
+      call(who, 'POST', `/api/cloud/invites/${tokenOf(raced.link)}/accept`),
+    ),
+  );
+  assert.equal(answers.filter((a) => a.status === 200).length, 1, JSON.stringify(answers));
+  assert.equal((await call('alex', 'GET', '/api/cloud/family')).body.family.members.length, 2);
+}
 
 console.log(
   'family: consent ages, create, invites, children, guardians, consent, card check, coming of age, leaving and removal passed',
