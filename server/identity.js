@@ -225,6 +225,7 @@ export function identityOptions(database, config) {
       storage: /** @type {const} */ ('database'),
       window: 60,
       max: config.rateLimitMax ?? 60,
+      ...signInBurstRule(config.rateLimitMax),
     },
     advanced: {
       ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
@@ -379,5 +380,15 @@ export function oauthRateLimits(generalMax) {
       register: per(5),
       userinfo: per(60),
     },
+  };
+}
+
+/** Better Auth's built-in burst rule for /sign-in/* (3 per 10 s per IP), scaled like
+ * oauthRateLimits. Nothing when the general limit wasn't raised, so production keeps the default.
+ * @param {number|undefined} generalMax */
+export function signInBurstRule(generalMax) {
+  if (!generalMax || generalMax <= 60) return {};
+  return {
+    customRules: { '/sign-in/*': { window: 10, max: Math.round((3 * generalMax) / 60) } },
   };
 }
