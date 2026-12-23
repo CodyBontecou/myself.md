@@ -22,7 +22,7 @@ import {
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./source.js').RangeId} RangeId */
 /** @typedef {import('./source.js').Series} Series */
-/** @typedef {{series:Series[],cloud:import('./source.js').CloudApps,shares:import('./source.js').Shares,sharedWithMe:import('./synthetic-sharing.js').Incoming[],insights:import('./source.js').Insight[]}} MeData */
+/** @typedef {{series:Series[],cloud:import('./source.js').CloudApps,shares:import('./source.js').Shares,sharedWithMe:import('./synthetic-sharing.js').Incoming[],insights:import('./source.js').InsightList}} MeData */
 
 const ranges = /** @type {const} */ ([
   { id: '7d', label: '7 days', days: 7, heading: 'Your last 7 days' },
@@ -84,7 +84,8 @@ export function MePage({ source, viewer }) {
       source.apps(),
       source.shares(),
       source.sharedWithMe(),
-      source.insights({ limit: 2 }),
+      // Insights are extra: if they fail, the rest of Me still shows.
+      source.insights({ limit: 2 }).catch(() => ({ insights: [], note: '' })),
     ])
       .then(([series, cloud, shares, sharedWithMe, insights]) => {
         if (active)
@@ -188,11 +189,11 @@ export function MePage({ source, viewer }) {
               title="This week's insights"
               action={<CloudLink href="/cloud/agents">All insights</CloudLink>}
             >
-              {data.insights.length ? (
-                data.insights.map((insight, index) => (
+              {data.insights.insights.length ? (
+                data.insights.insights.map((insight, index) => (
                   <article
                     key={insight.id}
-                    className={`flex flex-col gap-1.5 ${index < data.insights.length - 1 ? 'border-b border-border pb-3.5' : ''}`}
+                    className={`flex flex-col gap-1.5 ${index < data.insights.insights.length - 1 ? 'border-b border-border pb-3.5' : ''}`}
                   >
                     <div className="flex flex-wrap gap-1.5">
                       {insight.apps.map((app) => (
@@ -206,6 +207,9 @@ export function MePage({ source, viewer }) {
               ) : (
                 <p className="m-0 text-[#bcbcbc]">No insights yet. They arrive every Monday.</p>
               )}
+              {data.insights.insights.length ? (
+                <p className="m-0 text-xs text-[#9a9a9a]">{data.insights.note}</p>
+              ) : null}
             </Panel>
             <Panel
               id="uploads"

@@ -3,45 +3,66 @@
    contract yet. No real person's data. */
 
 /** @typedef {import('./source.js').AppId} AppId */
-/** A weekly insight, shown only while every record it cites is still readable by the viewer.
- * @typedef {{id:string,text:string,apps:AppId[],basis:string}} Insight */
+/** A weekly insight, shown only while every record it cites is still readable by the viewer
+ * (GET /api/cloud/insights, docs/cloud/agents.md). `people` are the others whose shared data it uses.
+ * @typedef {{id:string,created_at:string,text:string,apps:AppId[],basis:string,people:{id:string,name:string|null,initial:string|null}[]}} Insight */
+/** @typedef {{insights:Insight[],note:string}} InsightList */
 /** What an answer read, by app: "sleep · 7 nights". @typedef {{app:AppId,label:string}} Citation */
 /** @typedef {{paragraphs:string[],items:string[],citations:Citation[],caveat:string|null}} AgentAnswer */
 /** An assistant connected over MCP (OAuth client). @typedef {{client_id:string,name:string,last_used:string|null}} Assistant */
 
-/** @type {Insight[]} */
+/** @type {Omit<Insight,'created_at'>[]} */
 const insights = [
   {
     id: 'ins_late_phone_sleep',
     text: 'On nights after more than an hour of phone use past 11 pm, you slept 40 minutes less.',
     apps: ['health_md', 'screentime_md'],
     basis: 'Based on 9 of the last 30 nights · 18 records cited',
+    people: [],
   },
   {
     id: 'ins_away_steps',
     text: 'Days with more than 3 hours away from home averaged 4,100 more steps.',
     apps: ['whereday', 'health_md'],
     basis: 'Based on 30 days · 60 records cited',
+    people: [],
   },
   {
     id: 'ins_resting_hr',
     text: 'Your resting heart rate is 4 bpm lower than in October.',
     apps: ['health_md'],
     basis: 'Based on 60 days · 60 records cited',
+    people: [],
   },
   {
     id: 'ins_riley_sunday',
     text: 'You and Riley both sleep less on Sunday nights.',
     apps: ['health_md'],
     basis: 'Uses Riley’s shared sleep · hidden if Riley stops sharing',
+    people: [{ id: 'p_riley', name: 'Riley', initial: 'R' }],
   },
 ];
 
 /** @param {{now:number}} clock */
 export function createSyntheticAgents({ now }) {
+  // Made on the most recent Monday, 06:00 UTC.
+  const day = new Date(now);
+  const monday = new Date(
+    Date.UTC(
+      day.getUTCFullYear(),
+      day.getUTCMonth(),
+      day.getUTCDate() - ((day.getUTCDay() + 6) % 7),
+      6,
+    ),
+  ).toISOString();
   return {
-    /** @param {{limit:number}} input */
-    insights: async ({ limit }) => structuredClone(insights.slice(0, limit)),
+    /** @param {{limit:number}} input @returns {Promise<InsightList>} */
+    insights: async ({ limit }) => ({
+      insights: insights
+        .slice(0, limit)
+        .map((insight) => Object.assign(structuredClone(insight), { created_at: monday })),
+      note: 'Patterns in your data, not medical advice.',
+    }),
     /** Every question gets the canvas's answer: the preview shows the shape, not a real agent.
      * @param {{question:string}} input @returns {Promise<AgentAnswer>} */
     askAgent: async ({ question }) => {

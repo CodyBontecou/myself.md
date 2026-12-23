@@ -81,8 +81,11 @@ async function check(browser, width) {
     if (message.type() === 'error') problems.push(message.text());
   });
   page.on('pageerror', (error) => problems.push(error.message));
+  /** @type {Set<string>} */
+  const answered = new Set();
   page.on('response', (response) => {
     const url = new URL(response.url());
+    if (response.status() < 400) answered.add(url.pathname);
     if (url.pathname.startsWith('/api/cloud') && response.status() >= 400)
       problems.push(`${response.request().method()} ${url.pathname} → ${response.status()}`);
   });
@@ -118,6 +121,8 @@ async function check(browser, width) {
   );
   if (process.env.CLOUD_LIVE_EXPORT === '1' && width === 1440) await exportOnce(page);
   assert.deepEqual(problems, [], `no failed calls or console errors at ${width}px`);
+  // Me and Agents read the live insights route, not a stand-in.
+  assert.ok(answered.has('/api/cloud/insights'), `insights read at ${width}px`);
   await page.close();
 }
 
