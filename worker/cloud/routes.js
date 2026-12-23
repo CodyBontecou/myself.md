@@ -528,6 +528,7 @@ const fixtureOperations = new Set([
   'readValue',
   'readArtifactChunk',
   'readAs',
+  'seriesCheck',
 ]);
 
 /** Local fixtures only (ALLOW_HTTP_DEV=1): the owner index and the owner's own readAs for the
