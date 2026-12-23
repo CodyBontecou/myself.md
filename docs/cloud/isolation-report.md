@@ -13,7 +13,8 @@ is open. The family beta is not cleared yet:**
 | Family and sharing details only in the EU      | **Not met:** needed before EU families join (see "Not covered yet")   |
 
 The consent cases pay with Stripe test cards. The card check has no live mode yet, so a real child who
-needs consent stays blocked. That is safe, but they can't take part.
+needs consent stays blocked. That is safe, but they can't take part. The family beta starts without
+them (owner, 2026-12-23), so live keys wait for launch.
 
 ## Running it
 
