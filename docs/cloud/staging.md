@@ -54,3 +54,23 @@ that doesn't start with `sk_test_`.
 - The test account is shared by every app session. Delete only your own synthetic dates or
   connections; deleting an app or everything affects the others.
 - To wipe staging, delete its Worker, databases and buckets by name; production is unaffected.
+
+## Synthetic testers (isolation tests)
+
+Twelve more synthetic accounts, `tester-1` … `tester-12`, sign in at `/reviewer-login` through
+the real OAuth flow (app clients, dashboard, dynamically registered MCP clients). They have their
+own password, separate from the reviewer's. `staging.js deploy` keeps it in the staging secrets
+and writes it, with the login URL, to `~/.config/myself-md-staging/synthetic.json` (0600). Read it
+from there and never print or commit it.
+
+- **Created on first sign-in:** each sign-in after an account deletion creates a new user with a
+  new id, so a test run can delete all twelve and the next run starts empty, without D1 access.
+- **Region:** testers 10, 11 and 12 are EU accounts, whichever route creates their Cloud account
+  (connect or sharing). The others are US.
+- **Gate:** `SYNTHETIC_LOGIN_ENABLED=1` plus a `SYNTHETIC_PASSWORD` of at least 24 characters.
+  It's refused when myself.md is the public URL, an alias or the issuer (`syntheticLoginAllowed`,
+  checked in `verify:cloud-staging`). Production config has no such flag. Better Auth sign-up and
+  social linking stay refused for these users, and their tokens are refused once the gate is off.
+- **Rate limit:** Better Auth's per-IP sign-in limit applies. Pace sign-ins and retry on `429`.
+- `node scripts/staging.js testers` checks the path with tester-12: a wrong password is refused,
+  the account lands in the EU, and deleting it and signing in again gives an empty account.

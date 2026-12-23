@@ -29,7 +29,7 @@ function cookiesOf(response) {
 }
 
 /** Sign in as the reviewer for one OAuth client; returns its access token.
- * @param {{origin:string,issuer:string,password:string}} target
+ * @param {{origin:string,issuer:string,password:string,username?:string}} target
  * @param {{client:string,redirect:string,scope:string}} client */
 export async function signIn(target, client) {
   const verifier = b64url(randomBytes(32));
@@ -58,7 +58,7 @@ export async function signIn(target, client) {
       ...(cookies.length ? { Cookie: cookies.join('; ') } : {}),
     },
     body: new URLSearchParams({
-      username: 'reviewer',
+      username: target.username ?? 'reviewer',
       password: target.password,
       oauth_query: login.search.slice(1),
     }),
@@ -269,4 +269,65 @@ export async function stagingEndToEnd(target) {
     JSON.stringify({ origin, run, timings_ms: timings, first_ingest_server_timing: first.timing }),
   );
   console.log(`staging end-to-end passed: ${origin}`);
+}
+
+/** Synthetic testers (docs/cloud/staging.md): tester-12 signs in, connects Health.md and lands in
+ * the EU; a wrong password is refused; deleting the account and signing in again gives a new,
+ * empty account. Uses only tester-12.
+ * @param {{origin:string,issuer:string,password:string}} target */
+export async function stagingTesters(target) {
+  const tester = { ...target, username: 'tester-12' };
+  await assert.rejects(
+    signIn({ ...tester, password: `${target.password}x` }, dashboard(target)),
+    'a wrong password is refused',
+  );
+  const web = await signIn(tester, dashboard(target));
+  const phone = await signIn(tester, {
+    client: 'healthmd-phone',
+    redirect: 'healthmd://myself-md/oauth',
+    scope: 'myselfmd.connect',
+  });
+  /** @param {string} token @param {string} path @param {string} [method] @param {unknown} [body] */
+  const call = async (token, path, method = 'GET', body) => {
+    const response = await fetch(`${target.origin}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: response.status, value: /** @type {any} */ (await response.json()) };
+  };
+  const connected = await call(phone, '/v1/connections', 'POST', {
+    app: 'health_md',
+    device: { id: 'tester-12-phone', name: 'Synthetic phone', platform: 'apple' },
+    profile: { id: 'daily', name: 'Daily to myself.md', schedule: 'Every day' },
+    purchase: {
+      store: 'test',
+      product_id: 'com.codybontecou.obsidianhealth.unlock',
+      reference: `tester-12-${Date.now()}`,
+      expires_at: null,
+    },
+  });
+  assert.equal(connected.status, 201, JSON.stringify(connected.value));
+  assert.equal((await call(web, '/api/cloud/apps')).value.account.region, 'eu');
+  const deleted = await call(web, '/api/cloud/account/delete', 'POST', {
+    confirm: 'delete my account',
+  });
+  assert.equal(deleted.status, 202, JSON.stringify(deleted.value));
+  assert.equal(deleted.value.state, 'completed', JSON.stringify(deleted.value));
+  const again = await signIn(tester, dashboard(target));
+  const fresh = (await call(again, '/api/cloud/apps')).value;
+  assert.equal(fresh.account, null, 'a new, empty account after deletion');
+  console.log(`staging testers passed: ${target.origin}`);
+}
+
+/** @param {{origin:string}} target */
+function dashboard(target) {
+  return {
+    client: 'myselfmd-dashboard',
+    redirect: `${target.origin}/dashboard/callback`,
+    scope: 'openid profile email myselfmd offline_access',
+  };
 }
