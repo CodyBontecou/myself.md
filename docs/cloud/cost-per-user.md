@@ -28,18 +28,35 @@ Health.md day that turned out about 6× heavier than the default.
 - **Health.md's detail level decides most of it.** Summary indexes 13–79 records a day, Detailed
   time-series 666–1,387, and Lossless 5,800–10,800 records in 11–28 MB a day.
 
+## Owner decisions, 23 December 2026
+
+- **Lossless is offered** in the myself.md destination, and its bytes count against the storage
+  quota. Heavy Lossless users will need Plus. The table above still applies; the quota, not a
+  separate tier, is what limits Lossless.
+- **History at sign-up is capped at one year** on the included plan (`includedHistoryDays`, a
+  placeholder). More is a Plus feature. So the last column is the most an included user can cost
+  at sign-up; a Plus user who sends more pays for it.
+- **Only the latest upload of a day is kept.** An earlier partial's file and index rows are
+  deleted when a newer upload of that day arrives. This frees storage and keeps the index from
+  growing with each refresh. It does **not** lower the write bill: each partial is still indexed
+  when it arrives, and deleting its rows is also billed as writes. Lever 2 below is the one that
+  saves writes.
+- **Per-series indexing is not decided.** The owner asked whether it reduces the accuracy of
+  stored data. It doesn't: the uploaded files are stored byte for byte either way, and only how
+  the search index finds records changes. Every record id and value read back must stay
+  identical; that is sharing's first condition and its acceptance test (lever 1).
+
 ## What this means for the price
 
 - At Health.md's default (Summary) or Detailed level, a user costs well under $0.50 a month after
   a year, and a year of history at sign-up costs $3 or less, so any likely Plus price covers it.
 - **Lossless is the outlier.** It costs $1–4 a month and $14–30 for a year of history, and it uses
-  up the storage quota (next section). The owner should decide, with Health.md, whether the
-  myself.md destination offers Lossless, offers it only at a higher tier, or offers it as is.
-  Health.md has raised the same question.
+  up the storage quota (next section). Decided: offered, counted against the quota, so heavy users
+  need Plus.
 - Making the index cheaper (see "Levers") cuts every figure by about 4× (slim id rows) to 10–50×
   (per-series rows). It also lifts the index limit below.
 - Either way:
-  - cap the history sent at sign-up (for example one year), or meter it;
+  - cap the history sent at sign-up: done, one year on the included plan;
   - keep "refresh today" off by default for the myself.md destination. Health.md already defaults
     it off; screentime.md will support it.
 
@@ -60,9 +77,9 @@ Two 10 GB limits apply to each person:
 | Heavy   |             362 MB |        ~28 months |          180 MB |              ~56 months |
 | Extreme |             941 MB |        ~11 months |          392 MB |              ~26 months |
 
-A Lossless user who sends several years of history at sign-up fills the quota at once. Lossless
-needs a product decision before launch: a bigger quota, a separate tier, or not offered for this
-destination. The index change keeps the Durable Object cap out of reach.
+A Lossless user's year of history at sign-up (the included limit) uses about 4–10 GB, most or all
+of the quota. Decided: that's the point where they need Plus. The index change would keep the
+Durable Object cap out of reach.
 
 ## What was measured
 
@@ -100,8 +117,10 @@ Usage profiles, from the app sessions (22 December 2026):
 - screentime.md: one upload a day per device, 140–500 records. "Refresh today" adds up to 12
   partial uploads a day; it's off by default and not yet decided for this destination.
 
-Each upload of a day is stored and indexed in full, even when it only completes an earlier partial
-upload. History is kept, so a day sent twice costs twice.
+Each upload of a day is indexed in full when it arrives, even when it only completes an earlier
+partial upload, so a day sent twice costs twice in writes. Since 23 December only the latest
+upload of a day is kept: earlier partials are deleted, so storage and index size count each day
+once.
 
 ## Prices used
 
@@ -154,8 +173,9 @@ users, so at any real scale the figures above are the marginal cost per person.
    narrow share window over a heavy history, before and after, since unindexed samples are read
    from the stored files.
 2. **Don't re-index a day that only completed.** A partial-then-complete upload indexes the day
-   twice. Indexing only the final version, or replacing the partial's records, halves Whereday and
-   "refresh today" costs.
+   twice. Since 23 December the partial's rows are deleted afterwards, which saves space but not
+   writes. Updating only the records that changed (most of a completed day matches its partial)
+   would roughly halve Whereday and "refresh today" write costs.
 3. **Fewer indexes on the record table.** Making it `WITHOUT ROWID` drops one write per record
    (4 → 3, -25%). Dropping an index that the read API can do without drops another. Small and
    self-contained; it needs a store migration.
