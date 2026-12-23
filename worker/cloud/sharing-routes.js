@@ -159,6 +159,18 @@ async function relatedAccounts(env, me) {
   const rows = await env.DIRECTORY.prepare(relatedQuery).bind(me).all();
   return new Set(rows.results.map((row) => String(row.id)).filter((id) => id !== me));
 }
+/** Sharing names of everyone `me` has a relationship with, those `me` hid included: Ask your data
+ * keeps these from the model. Only for names nobody is shown.
+ * @param {Env} env @param {string} me @returns {Promise<Map<string, string>>} by account */
+export async function relatedNames(env, me) {
+  const { results } = await env.DIRECTORY.prepare(
+    `SELECT account_id, name FROM cloud_profiles WHERE account_id<>?1 AND account_id IN (${relatedQuery})
+     ORDER BY account_id`,
+  )
+    .bind(me)
+    .all();
+  return new Map(results.map((row) => [String(row.account_id), String(row.name)]));
+}
 /** The accounts related to ?1 (relatedAccounts), as one query. */
 const relatedQuery = `SELECT account_id AS id FROM family_members
      WHERE family_id=(SELECT family_id FROM family_members WHERE account_id=?1)
