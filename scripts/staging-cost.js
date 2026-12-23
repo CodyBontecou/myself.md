@@ -22,6 +22,9 @@ const issuer = String(staging.vars.OAUTH_ISSUER);
 const password = JSON.parse(readFileSync('.local/staging/reviewer.json', 'utf8')).password;
 const target = { origin, issuer, password };
 const run = Date.now().toString(36);
+/** Where this run's 1998 days start (see the upload loop). */
+const firstDay =
+  Number.parseInt(createHash('sha256').update(run).digest('hex').slice(0, 8), 16) % 365;
 
 /** @param {Uint8Array|string} value */
 const sha = (value) => createHash('sha256').update(value).digest('hex');
@@ -289,7 +292,9 @@ async function upload(credential, kindName, date, bytes) {
     }),
   });
   assert.equal(known.status, 200);
-  await known.arrayBuffer();
+  // Known bytes (stored, or deleted by an earlier run) are accepted without being stored, so they
+  // would measure nothing.
+  assert.deepEqual(await known.json(), { known: [false] }, `${kindName} ${date} is new`);
   const line = new TextEncoder().encode(`${JSON.stringify(manifest)}\n`);
   const body = new Uint8Array(line.length + bytes.length);
   body.set(line);
@@ -381,6 +386,7 @@ await sleep(3000);
 
 /** @type {{name:string, start:number, end:number, uploads:number, bytes:number, records:number, clientMs:number[]}[]} */
 const windows = [];
+assert.ok(profiles.reduce((sum, profile) => sum + profile.days, 0) <= 365, 'one run fits in 1998');
 let dayOffset = 0;
 for (const profile of profiles) {
   if (only && !only.includes(profile.name)) continue;
@@ -396,7 +402,11 @@ for (const profile of profiles) {
     clientMs: /** @type {number[]} */ ([]),
   };
   for (let day = 0; day < profile.days; day++) {
-    const date = new Date(Date.UTC(1998, 0, 1 + dayOffset++)).toISOString().slice(0, 10);
+    // Dates differ per run: bytes deleted by an earlier run stay deleted (tombstones), so the
+    // same day re-sent is accepted without being stored and would measure nothing.
+    const date = new Date(Date.UTC(1998, 0, 1 + ((firstDay + dayOffset++) % 365)))
+      .toISOString()
+      .slice(0, 10);
     const bytes = profile.build(date, profile.records);
     // oxlint-disable-next-line no-await-in-loop -- uploads are sequential, like an app's run
     const result = await upload(String(credentials[kind.app]), profile.kind, date, bytes);
