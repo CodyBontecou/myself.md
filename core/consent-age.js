@@ -131,10 +131,16 @@ function guardianConsentAge(country) {
   return gdprCountries.has(code) ? consentAge(code) : coppaAge;
 }
 
+/** The instant a guardian's consent stops being required.
+ * @param {string} birthMonth `YYYY-MM` @param {string} country */
+export function guardianConsentRequiredUntil(birthMonth, country) {
+  const [year, month] = birthMonth.split('-').map(Number);
+  return Date.UTC(Number(year) + guardianConsentAge(country), Number(month), 1);
+}
+
 /** @param {string} birthMonth `YYYY-MM` @param {string} country @param {number} nowMs */
 export function guardianConsentRequired(birthMonth, country, nowMs) {
-  const [year, month] = birthMonth.split('-').map(Number);
-  return nowMs < Date.UTC(Number(year) + guardianConsentAge(country), Number(month), 1);
+  return nowMs < guardianConsentRequiredUntil(birthMonth, country);
 }
 
 /**

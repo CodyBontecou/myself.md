@@ -1,7 +1,9 @@
 # myself.md Cloud: a child's data and the law
 
-**Not legal advice. A lawyer must confirm this before launch or before anyone relies on it.**
-Draft of 22 December 2026, written by the sharing and ingest workstreams. Owner: sharing.
+**Reviewed: the owner's lawyer approved this document and the parental consent notice on
+23 December 2026, with no changes passed on.** Written by the sharing and ingest workstreams
+(draft of 22 December 2026). Owner: sharing. A change to the notice text, or to what the code
+does about a child's data, needs another review.
 
 ## The question
 
@@ -137,7 +139,7 @@ guardian's pending consents for that child (collection, disclosure or both).
   transaction" that "provides notification of each discrete transaction to the primary account
   holder". We charge and then refund. Two things need confirming: that a refunded charge still
   counts, and that card issuers notify the holder of it (question 11).
-- **The notice** is drafted below (_draft, pending legal review_).
+- **The notice** is below (reviewed, 23 December 2026).
 
 **Withdrawing consent and deleting the child's data** (COPPA 312.6; GDPR Art. 7(3) and 17).
 
@@ -151,14 +153,15 @@ guardian's pending consents for that child (collection, disclosure or both).
 - Review (312.6(a)(3)): the guardian asks support@myself.md for a copy. That is a manual process
   for now; see question 12.
 
-**Notice: _draft, pending legal review._** Source: `core/parental-notice.js`. The server records the
+**Notice: reviewed and approved by the owner's lawyer on 23 December 2026.** Source: `core/parental-notice.js`. The server records the
 notice version with each consent, refuses any other version, and serves the text at
 `GET /api/cloud/family/consent-notice`; `myselfmd_get_family` returns it too. Operator details
 (312.4(d)(1)) are in, from the owner on 23 December 2026: Isotech LLC, 76-6182 Lehua Rd,
-Kailua-Kona, HI 96740, (808) 384-1335. Version `2026-12-23-draft`; consents recorded under
-`2026-12-22-draft` (staging tests only) keep that version.
+Kailua-Kona, HI 96740, (808) 384-1335. Version `2026-12-23`, the approved text. It is the same
+text as `2026-12-23-draft`, and `GET /api/cloud/family/consent-notice` reports its status as
+`reviewed`. Consents recorded under the draft versions (staging tests only) keep their version.
 
-#### Your consent for your child’s data (version `2026-12-23-draft`)
+#### Your consent for your child’s data (version `2026-12-23`)
 
 **Why we’re asking.** The law asks us to get a parent or guardian’s consent before we store or share data from a child under the age of digital consent where they live (13 in the US and UK, 13 to 16 in the EU). Until you consent, we don’t store anything [child]’s apps send, and nothing of theirs is shared.
 
@@ -196,7 +199,10 @@ age of digital consent.
 data. The gate then stops further uploads at once. What to do with the existing data (delete it,
 or keep it until consent is verified) is open question 9.
 
-## Open questions for a lawyer
+## Questions for the lawyer
+
+Reviewed 23 December 2026: the approval came with no answers passed on. Where the code assumes an
+answer, the assumption is noted after the question, so the owner can confirm it with the lawyer.
 
 1. Does a purchase on the guardian's App Store or Play account count as COPPA's
    payment-transaction method, or do we need our own confirmation charge or an ID check?
@@ -220,6 +226,23 @@ or keep it until consent is verified) is open question 9.
 12. Is the draft notice complete for 312.4(c)(1) and (d), and for GDPR Art. 12–13? Is answering a
     guardian's request for a copy by email enough for review (312.6(a)(3)), or do we need it in
     the product?
+
+### What the code assumes until the lawyer answers
+
+| #   | The code today                                                                                               | If the answer differs                     |
+| --- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| 1   | A store purchase is not consent: only the refunded card check verifies.                                      | Stricter than needed: nothing breaks.     |
+| 2   | Sharing needs its own `disclosure` consent.                                                                  | Stricter than needed: nothing breaks.     |
+| 3   | **Not directed to children:** no age question at sign-up. We learn an age only from a guardian's invite.     | An age screen at every sign-up is needed. |
+| 4   | **The national Art. 8 age also governs Art. 9(2)(a) explicit consent** (health data).                        | The ages in `core/consent-age.js` change. |
+| 5   | We act as the only controller.                                                                               | Documents only (privacy policy, DPIA).    |
+| 6   | No DPIA and no Art. 27 representative yet: owner documents, not code.                                        | Owner step before launch.                 |
+| 7   | **Apple's age-range signals and state app-store laws aren't read.** They create no knowledge in the code.    | Reading the signal at connect.            |
+| 8   | **Washington MHMDA: nothing specific.** The COPPA/GDPR consent covers under-13s only (16 in some EU states). | A consent rule for 13–17 in Washington.   |
+| 9   | **Data a child uploaded before we knew their age is kept.** The gate stops further uploads only.             | Deleting it when the child joins.         |
+| 10  | The Art. 8 ages in `core/consent-age.js` come from secondary sources.                                        | Corrected ages.                           |
+| 11  | **The refunded card check verifies consent in the US and the EU.**                                           | Another method, at least in the EU.       |
+| 12  | **A guardian's copy request is answered by email**, not in the product. The notice is the reviewed text.     | A guardian export in the product.         |
 
 ## Sources
 

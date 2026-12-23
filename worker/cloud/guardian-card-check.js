@@ -7,6 +7,8 @@
 // is refused, so the flow can't charge a real card. Not legal advice: docs/cloud/child-data-law.md.
 import { gdprCountry } from '../../core/consent-age.js';
 import { recordVerifiedConsent } from './guardian-consent.js';
+import { refreshGates } from './consent-gate.js';
+import { regionOf, storeIn } from './accounts.js';
 
 /** @typedef {import('./guardian-consent.js').Db} Db */
 /** @typedef {{STRIPE_SECRET_KEY?:string, STRIPE_WEBHOOK_SECRET?:string, PUBLIC_URL:string}} StripeEnv */
@@ -167,7 +169,7 @@ export async function startCardCheck(env, db, input) {
  * Finish a card check: re-read the session from Stripe (never trust the caller or the webhook
  * body), require it paid for exactly `checkAmount`, refund it, then verify the consents it covers.
  * Safe to repeat: the refund is idempotent and consents already verified by it are kept.
- * @param {StripeEnv} env @param {Db} db @param {string} sessionId
+ * @param {StripeEnv & Env} env @param {Db} db @param {string} sessionId
  * @param {{guardian?:string, nowMs:number}} options `guardian` set when the guardian finishes it
  * @returns {Promise<{child:string, verified:string[]}>}
  */
@@ -219,6 +221,8 @@ export async function completeCardCheck(env, db, sessionId, options) {
     if (after?.status === 'verified' && after.evidence === evidence)
       verified.push(String(row.purpose));
   }
+  // A verified consent loosens the store-held gate only now, after its commit (consent-gate.js).
+  await refreshGates(env, { regionOf, storeIn }, [child], options.nowMs);
   return { child, verified };
 }
 
@@ -269,7 +273,7 @@ async function webhookEvent(env, body, header, nowMs) {
 /**
  * Stripe calls this when a checkout completes, so a guardian who closes the tab after paying is
  * still refunded and verified. Answers 400 to an unsigned call; 500 asks Stripe to retry.
- * @param {Request} request @param {StripeEnv & {DIRECTORY: Db}} env
+ * @param {Request} request @param {StripeEnv & Env} env
  */
 export async function stripeWebhook(request, env) {
   const body = await request.text();

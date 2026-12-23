@@ -1,11 +1,13 @@
 // The notice a guardian reads before consenting for a child (COPPA 16 CFR 312.4(c); GDPR Art. 8
-// and 12–13). DRAFT, PENDING LEGAL REVIEW: written by the sharing workstream at the owner's
-// request (22 December 2026); docs/cloud/child-data-law.md. The server records `noticeVersion`
+// and 12–13). Written by the sharing workstream at the owner's request (22 December 2026);
+// reviewed and approved by the owner's lawyer on 23 December 2026 (docs/cloud/child-data-law.md).
+// Another change to the text needs another review. The server records `noticeVersion`
 // with each consent and refuses any other version, so a record always names the text shown.
 // Change the text only together with the version.
 
-export const noticeVersion = '2026-12-23-draft';
-export const noticeStatus = 'draft_pending_legal_review';
+export const noticeVersion = '2026-12-23';
+/** 'reviewed', or 'draft_pending_legal_review' for a text no lawyer has approved yet. */
+export const noticeStatus = 'reviewed';
 export const noticeTitle = 'Your consent for your child’s data';
 
 /** Plain-language sections, in order. `{child}` is replaced by the child's name. */

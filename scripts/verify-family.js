@@ -220,10 +220,7 @@ assert.equal((await consent('blair', kit, 'disclosure')).status, 404, 'handles a
     // oxlint-disable-next-line no-await-in-loop -- two clients, in order
     const notice = await call('kid', 'GET', '/api/cloud/family/consent-notice', undefined, client);
     assert.equal(notice.status, 200);
-    assert.deepEqual(
-      [notice.body.version, notice.body.status],
-      [noticeVersion, 'draft_pending_legal_review'],
-    );
+    assert.deepEqual([notice.body.version, notice.body.status], [noticeVersion, 'reviewed']);
     assert.ok(notice.body.sections.some((/** @type {any} */ x) => /refund/.test(x.body)));
   }
 }
@@ -474,6 +471,16 @@ const collectionRow = () =>
   assert.equal((await signed(event, nowS - 3600)).status, 400, 'replayed');
   assert.equal(fake.gets, gets, 'an unsigned call doesn’t reach Stripe');
 
+  // Kit's store-held consent gate (consent-gate.js) refuses until the card check verifies.
+  const kitAccount = String(
+    /** @type {any} */ (
+      directoryDb
+        .prepare("SELECT account_id FROM cloud_accounts WHERE subject='family-test-kid'")
+        .get()
+    ).account_id,
+  );
+  const kitGate = async () => env.CLOUD_STORES.getByName(kitAccount).consentGateRefuses(Date.now());
+  assert.equal(await kitGate(), true, 'no consent yet: the gate copy refuses');
   // Paid: the webhook refunds and verifies; the guardian's return finds it done. The guardian's
   // return was refunding at the same moment: Stripe answers 409 until it finishes (isolation).
   fake.busy = 2;
@@ -484,6 +491,7 @@ const collectionRow = () =>
   ]);
   const done = await complete('alex', id);
   assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(await kitGate(), false, 'a verified consent to storing reaches the gate copy');
   assert.deepEqual(done.body.card_check, {
     status: 'verified',
     refunded: true,
