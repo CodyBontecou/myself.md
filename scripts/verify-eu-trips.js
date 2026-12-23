@@ -206,11 +206,11 @@ const routes = [
       }),
     2,
   ],
-  ['GET /api/cloud/shares', () => call('parent_a', 'GET', '/api/cloud/shares'), 2],
+  ['GET /api/cloud/shares', () => call('parent_a', 'GET', '/api/cloud/shares'), 1],
   [
     'PUT /api/cloud/shares',
     () => call('parent_a', 'PUT', '/api/cloud/shares', { intent: intent({ type: 'family' }) }),
-    4,
+    2,
   ],
   ['GET /api/cloud/contacts', () => call('parent_b', 'GET', '/api/cloud/contacts'), 1],
   ['GET /api/cloud/shared-with-me', () => call('parent_b', 'GET', '/api/cloud/shared-with-me'), 2],

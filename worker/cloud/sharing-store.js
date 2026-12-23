@@ -116,6 +116,14 @@ function audienceKey(audience) {
  * @returns {Promise<Map<string, DirectoryAccount>>}
  */
 export async function readDirectory(db, owner, others, also = []) {
+  return (await readDirectoryWith(db, owner, others, also)).directory;
+}
+/**
+ * `readDirectory`, also returning the results of `also` (in order).
+ * @param {D1Like} db @param {string} owner @param {readonly string[]} others @param {D1Statement[]} also
+ * @returns {Promise<{directory: Map<string, DirectoryAccount>, also: Array<{results: Array<Record<string, unknown>>}>}>}
+ */
+async function readDirectoryWith(db, owner, others, also) {
   const ids = sorted([...new Set([owner, ...others])]);
   const marks = ids.map(() => '?').join(',');
   const read = db
@@ -128,9 +136,10 @@ export async function readDirectory(db, owner, others, also = []) {
           OR m.family_id=(SELECT family_id FROM family_members WHERE account_id=?)`,
     )
     .bind(...ids, owner);
-  const rows = also.length
-    ? { results: (await db.batch([read, ...also]))[0]?.results ?? [] }
-    : await read.all();
+  const results = (also.length ? await db.batch([read, ...also]) : [await read.all()]).map(
+    (result) => ({ results: result.results ?? [] }),
+  );
+  const rows = { results: results[0]?.results ?? [] };
   /** @type {Map<string, DirectoryAccount>} */
   const directory = new Map();
   for (const row of rows.results)
@@ -139,7 +148,44 @@ export async function readDirectory(db, owner, others, also = []) {
       guardian: row.guardian === null || row.guardian === undefined ? null : String(row.guardian),
       consentAgeReached: ageReachedOf(row, Date.now()),
     });
-  return directory;
+  return { directory, also: results.slice(1) };
+}
+
+/**
+ * The shares page's family row and name rows (see `sharesPageStatements`), in one round trip.
+ * @param {D1Like} db @param {string} owner @param {readonly string[]} persons
+ * @returns {Promise<{family: {results: Array<Record<string, unknown>>}, names: {results: Array<Record<string, unknown>>}}>}
+ */
+export async function readSharesPage(db, owner, persons) {
+  const [family, names] = await db.batch(sharesPageStatements(db, owner, persons));
+  return { family: { results: family?.results ?? [] }, names: { results: names?.results ?? [] } };
+}
+/**
+ * What the shares page shows beside the shares: the owner's family and its size, and the names
+ * of the people shared with (`persons`) and of the owner's family. Two statements, for a batch.
+ * @param {D1Like} db @param {string} owner @param {readonly string[]} persons
+ */
+function sharesPageStatements(db, owner, persons) {
+  const unique = [...new Set(persons)];
+  return [
+    db
+      .prepare(
+        `SELECT family_id, (SELECT COUNT(*) FROM family_members f WHERE f.family_id=m.family_id) AS size
+         FROM family_members m WHERE account_id=?`,
+      )
+      .bind(owner),
+    db
+      .prepare(
+        `SELECT account_id, name FROM cloud_profiles
+         WHERE account_id IN (SELECT account_id FROM family_members
+                              WHERE family_id=(SELECT family_id FROM family_members WHERE account_id=?))${
+                                unique.length
+                                  ? ` OR account_id IN (${unique.map(() => '?').join(',')})`
+                                  : ''
+                              }`,
+      )
+      .bind(owner, ...unique),
+  ];
 }
 
 /**
@@ -433,14 +479,33 @@ export async function manageShares(store, actorInput, actionInput) {
       throw new SharingError(400, error instanceof Error ? error.message : 'Invalid share.');
     }
     if (intent.audience.type === 'person') audiences.push(intent.audience.account);
+    else if (action.ownFamily !== true && !intent.audience.familyId)
+      throw new SharingError(400, 'Invalid share.');
   }
-  // Listing heals D1's hints in the same round trip as the directory read.
-  const directory = await readDirectory(
+  // Listing heals D1's hints in the same round trip as the directory read. With `page`, the
+  // shares page's names and family size come in it too (`page` in the result).
+  const heal = action.type === 'list' ? edgeStatements(db, owner, rows) : [];
+  const page =
+    action.page === true && (action.type === 'list' || action.type === 'save')
+      ? sharesPageStatements(db, owner, audiences)
+      : [];
+  const read = await readDirectoryWith(
     db,
     owner,
     [actor.account, ...audiences],
-    action.type === 'list' ? edgeStatements(db, owner, rows) : [],
+    [...heal, ...page],
   );
+  const { directory } = read;
+  const pageRows = page.length
+    ? { family: read.also[heal.length], names: read.also[heal.length + 1] }
+    : undefined;
+  // A share with "my family" (`ownFamily`): the family is the owner's, read just now.
+  if (intent && action.ownFamily === true) {
+    if (intent.audience.type !== 'family') throw new SharingError(400, 'Invalid share.');
+    const familyId = directory.get(owner)?.familyId ?? null;
+    if (!familyId) throw new SharingError(400, 'Not in a family yet.');
+    intent = { ...intent, audience: { type: 'family', familyId } };
+  }
   if (dropGone(host.sql, rows, directory)) {
     rows.splice(0, rows.length, ...shareRows(host.sql));
     await reconcileEdges(db, owner, rows);
@@ -471,7 +536,7 @@ export async function manageShares(store, actorInput, actionInput) {
   switch (action.type) {
     case 'list': {
       if (!allowed('share_narrow')) throw denied();
-      return sharingState(host, owner, directory, nowMs);
+      return { ...sharingState(host, owner, directory, nowMs), page: pageRows };
     }
     case 'save': {
       const chosen = /** @type {ShareIntent} */ (intent);
@@ -490,7 +555,7 @@ export async function manageShares(store, actorInput, actionInput) {
           throw new SharingError(404, 'No myself.md account with that id.');
       }
       await storeShare(host, owner, chosen, rows, nowMs);
-      return sharingState(host, owner, directory, nowMs);
+      return { ...sharingState(host, owner, directory, nowMs), page: pageRows };
     }
     case 'invite_create': {
       if (!allowed('share_widen')) throw denied();
