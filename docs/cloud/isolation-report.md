@@ -3,8 +3,8 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 23 December 2026: not passed.** On staging, 44 cases pass and 11 fail, all from open
-sharing problems (1 and 3 to 6 below).
+**Status, 23 December 2026: every case passes on staging (61 of 61, build 31d120b), and no finding
+is open. The gate is not complete yet:** see "Not covered yet".
 
 ## Running it
 
@@ -20,8 +20,8 @@ sharing problems (1 and 3 to 6 below).
 It exits 0 only if every case passes and every account it made could be deleted. Timings go to
 `.perf/isolation.json`.
 
-- Two groups run at the same time, each with its own synthetic people: credentials and shares (five
-  people), families and children (seven).
+- Two groups run at the same time, each with its own synthetic people: credentials, shares and exports
+  (five people), families and children (seven).
 - **Leak detector.** Each uploaded value carries a canary naming its owner, kind and day. Every
   response anyone receives is searched for canaries that reader may not have, whichever case is
   running.
@@ -30,15 +30,17 @@ It exits 0 only if every case passes and every account it made could be deleted.
 
 ## Findings
 
-| #   | Severity | Owner   | Problem                                                            | Status      |
-| --- | -------- | ------- | ------------------------------------------------------------------ | ----------- |
-| 1   | High     | sharing | A child removed from their family is treated as an adult           | open        |
-| 2   | High     | ingest  | A child's outside assistant can export all of the child's data     | fixed (#73) |
-| 3   | High     | sharing | Several people can accept one single-use share invite              | open        |
-| 4   | High     | sharing | Several people can join with one single-use family invite          | open        |
-| 5   | Medium   | sharing | Assistants can list a child's contacts                             | open        |
-| 6   | Medium   | sharing | Every sharing refusal answers `503 Retry later` on a real Worker   | open        |
-| 7   | Low      | sharing | Relatives deleting their accounts at the same moment can get a 503 | open        |
+| #   | Severity | Owner   | Problem                                                            | Status           |
+| --- | -------- | ------- | ------------------------------------------------------------------ | ---------------- |
+| 1   | High     | sharing | A child removed from their family is treated as an adult           | fixed (#75)      |
+| 2   | High     | ingest  | A child's outside assistant can export all of the child's data     | fixed (#73)      |
+| 3   | High     | sharing | Several people can accept one single-use share invite              | fixed (#75)      |
+| 4   | High     | sharing | Several people can join with one single-use family invite          | fixed (#75)      |
+| 5   | Medium   | sharing | Assistants can list a child's contacts                             | fixed (#75)      |
+| 6   | Medium   | sharing | Every sharing refusal answers `503 Retry later` on a real Worker   | fixed (#75)      |
+| 7   | Low      | sharing | Relatives deleting their accounts at the same moment can get a 503 | fixed (#75, #76) |
+
+As found, before the fixes:
 
 1. `readDirectory` (`worker/cloud/sharing-store.js`) takes "no family row" to mean an adult, though
    `minor_ages` still holds the child's age. After removal a 14-year-old (Japan) can be sent data by
@@ -62,7 +64,10 @@ It exits 0 only if every case passes and every account it made could be deleted.
 
 ## Not covered yet
 
-- OAuth client and scope confusion at the sign-in server, and proof of EU placement.
-- Export downloads, account deletion, verified guardian consent (Stripe test mode).
+- OAuth client and scope confusion at the sign-in server.
+- What opens once a guardian's consent is verified (Stripe test mode), and what closes when it is
+  withdrawn.
+- Where EU data physically sits. The suite sees only the region the server reports for an account
+  and its export link.
 - The in-app agent, scheduled insights and findings that cite hidden records (agents session).
 - Reaching the age of digital consent: it depends on the date, so only in-process suites cover it.

@@ -131,13 +131,18 @@ export function createWorld(target) {
     }
     /** An MCP tool call through this person's outside assistant. @param {string} name @param {Record<string, unknown>} [input] @returns {Promise<any>} */
     async tool(name, input = {}) {
-      this.client ??= this.assistant();
+      this.client ??= this.assistant().catch((error) => {
+        this.client = null;
+        throw error;
+      });
       const client = await this.client;
       const result = await client.callTool({ name, arguments: input });
       observe(this.name, `MCP ${name}`, JSON.stringify(result));
       return result;
     }
     async assistant() {
+      // Before connecting: waiting out a sign-in limit would use up the MCP request's own timeout.
+      await target.token(this.subject, 'assistant');
       const client = new Client({ name: 'isolation-suite', version: '1' });
       await client.connect(
         new StreamableHTTPClientTransport(new URL(`${target.origin}/mcp`), {
