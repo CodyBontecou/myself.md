@@ -168,12 +168,8 @@ export function insightCases({ test, people, connections }, { kid }) {
       const tool = await kid.tool('myselfmd_list_insights');
       assert.ok(tool.isError || tool.structuredContent.insights.length === 0, `${when}: assistant`);
       // oxlint-disable-next-line no-await-in-loop
-      assert.deepEqual(
-        // oxlint-disable-next-line no-await-in-loop
-        await scheduledReads(ana, kid),
-        [],
-        `${when}: nothing was read for the child`,
-      );
+      const reads = await scheduledReads(ana, kid);
+      assert.deepEqual(reads, [], `${when}: nothing was read for the child`);
     }
   });
 
