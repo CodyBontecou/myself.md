@@ -14,6 +14,7 @@ import { askCases } from './isolation/ask.js';
 import { assistantCases, childAssistantCases } from './isolation/assistants.js';
 import { addChildren, createCast } from './isolation/cast.js';
 import { credentialCases } from './isolation/credentials.js';
+import { euModelCases } from './isolation/eu-model.js';
 import { exportCases } from './isolation/exports.js';
 import { familyCases } from './isolation/family.js';
 import { insightCases, insightPeople } from './isolation/insights.js';
@@ -74,6 +75,7 @@ async function runArea(area) {
       askCases(cast, children, options.claude);
       childAssistantCases(cast, children);
       lateUseCases(cast, children);
+      euModelCases(cast);
       insightCases(cast, children);
     }
     console.log(`${area}: set up in ${Math.round(performance.now() - setup)} ms`);

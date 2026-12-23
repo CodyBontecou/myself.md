@@ -15,9 +15,10 @@ const wait = (/** @type {number} */ ms) => new Promise((done) => setTimeout(done
 const sleep = { type: 'some', categories: ['sleep'], metric_ids: [] };
 const family = { audience: { type: 'family' }, what: sleep };
 
-/** Hours of sleep that tell whose a number is: ben's nights are 6 or 7 h, ana's 7 or 8, kid's 9 or 10.
+/** Hours of sleep that tell whose a number is: ben's nights are 6 or 7 h, ana's 7 or 8, kid's 9 or 10,
+ * dan's 11 or 12.
  * @type {Record<string, number>} */
-const extraHours = { ben: 0, ana: 1, kid: 3 };
+const extraHours = { ben: 0, ana: 1, kid: 3, dan: 5 };
 /** One night's sleep in seconds: short on Sundays. @param {Person} person @param {number} back days before today */
 const nightOf = (person, back) =>
   27_000 +
@@ -35,12 +36,12 @@ export function trueMinutes(people, nights) {
     }),
   );
 }
-/** The child's nights are the only ones of 9 h or more. */
+/** The child's nights are the only ones of 9 or 10 h. */
 export const childsNight = /\b(?:9|10) ?h(?:ours?)?\b/;
 
 /** Eight weeks of sleep with short Sundays, up to yesterday: enough for a pattern on any weekday.
  * @param {Person} person @param {import('./world.js').Connection} connection */
-async function eightWeeks(person, connection) {
+export async function eightWeeks(person, connection) {
   const days = Array.from({ length: 56 }, (_, index) => index + 1);
   while (days.length)
     // oxlint-disable-next-line no-await-in-loop -- a few at a time, as an app would
@@ -52,16 +53,16 @@ async function eightWeeks(person, connection) {
     );
 }
 /** @param {Person} person @returns {Promise<any[]>} */
-const list = async (person) => (await person.ok('/api/cloud/insights?limit=50')).insights;
+export const list = async (person) => (await person.ok('/api/cloud/insights?limit=50')).insights;
 /** Findings that name `other`. @param {any[]} insights @param {Person} other */
-const about = (insights, other) =>
+export const about = (insights, other) =>
   insights.filter((insight) =>
     insight.people.some((/** @type {any} */ person) => person.name === other.subject),
   );
 /** Start a run and wait until it has stored something new. A real model may find nothing new worth
  * telling: with `quiet`, that is no failure, once it has had its time.
  * @param {Person} person @param {{quiet?:boolean}} [options] */
-async function runFor(person, { quiet = false } = {}) {
+export async function runFor(person, { quiet = false } = {}) {
   const real = (await person.ok('/api/cloud/agent/use')).provider === 'Anthropic';
   const before = new Set((await list(person)).map((insight) => insight.id));
   await person.ok('/api/cloud/insights/run', { method: 'POST' });
@@ -81,7 +82,7 @@ async function runFor(person, { quiet = false } = {}) {
 }
 
 /** Reads of `owner`'s data by `reader`'s weekly run. @param {Person} owner @param {Person} reader */
-const scheduledReads = async (owner, reader) =>
+export const scheduledReads = async (owner, reader) =>
   (await owner.ok('/api/cloud/access-log?limit=200')).entries.filter(
     (/** @type {any} */ entry) =>
       entry.client.kind === 'scheduled' && entry.viewer.name === reader.subject,
