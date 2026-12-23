@@ -231,7 +231,7 @@ has a `guardian`.
     `"records":[{"purpose","status","notice_version","method","requested","verified"}]`, newest
     first, and `"verification":"card_check"|"unavailable"`.
 
-- `GET /api/cloud/family/consent-notice` returns `{"version","status":"draft_pending_legal_review","title","sections":[{"heading","body"}]}`.
+- `GET /api/cloud/family/consent-notice` returns `{"version","status","title","sections":[{"heading","body"}]}`; `status` is `"reviewed"` (the current text, approved by the owner's lawyer on 23 December 2026) or `"draft_pending_legal_review"`.
   `{child}` in the text stands for the child's name. Agents may read it too.
 - `POST /api/cloud/family/consents/withdraw` `{"child","purpose"}` (the guardian) withdraws that
   consent: pending and verified records become `withdrawn`. It returns 200 with the family state
