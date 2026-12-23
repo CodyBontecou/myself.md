@@ -1,3 +1,11 @@
+## myself.md Cloud insights: list — 23 December 2026 (cloud branch)
+
+| Capability                | MCP                      | Notes                                                                                                          |
+| ------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| Read your weekly insights | `myselfmd_list_insights` | Same `GET /api/cloud/insights` as the web page; every citation is checked again on every view for that caller. |
+
+Verified with synthetic data by `npm run verify:insights`. Nothing writes insights yet ([docs/cloud/agents.md](cloud/agents.md)).
+
 ## myself.md Cloud web app: sharing name — 22 December 2026 (cloud branch)
 
 | Web capability (`/cloud/sharing`) | MCP / handoff                                                                       | Notes                                                                 |
@@ -22,7 +30,7 @@ Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:clo
 | Web capability (`/cloud/agents`) | MCP                                               | Notes                                                                |
 | -------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------- |
 | Ask your data                    | None by design                                    | An MCP client is itself the agent and reads the same Read API tools. |
-| Weekly insights                  | `myselfmd_list_insights` (not started)            | Needs the agents backend; the page runs on a synthetic stub.         |
+| Weekly insights                  | `myselfmd_list_insights`                          | Built; the page still runs on a synthetic stub until it is wired.    |
 | Connected assistants             | Read tool over the assistants route (not started) | Live page shows only the `/mcp` address until the route exists.      |
 | Copy the MCP address             | Not needed                                        | The agent is already connected to it.                                |
 

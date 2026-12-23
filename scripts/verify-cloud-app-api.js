@@ -641,6 +641,14 @@ try {
     (await bearer('/api/cloud/apps', web)).value,
     'MCP and web read the same overview',
   );
+  // Insights over the real routes and store (docs/cloud/agents.md): nothing written yet. Who sees
+  // which finding is verify-insights.js.
+  const insights = await bearer('/api/cloud/insights?limit=5', web);
+  assert.equal(insights.status, 200);
+  assert.deepEqual(insights.value.insights, []);
+  assert.equal((await bearer('/api/cloud/insights?limit=51', web)).status, 400);
+  const insightTool = await mcp.callTool({ name: 'myselfmd_list_insights', arguments: {} });
+  assert.deepEqual(insightTool.structuredContent, insights.value);
   await mcp.close();
 
   // ------------------------------------------------------------ export (storage-api.md)
