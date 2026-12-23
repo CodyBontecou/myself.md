@@ -219,8 +219,9 @@ async function setUpDatabases() {
     );
   }
   const directoryDb = 'myself-md-staging-directory';
-  if (!hasTable(directoryDb, 'cloud_accounts'))
-    d1(directoryDb, readFileSync('worker/directory.sql', 'utf8'));
+  // Every statement is IF NOT EXISTS: applied on each deploy so new tables arrive with the code
+  // that reads them (scripts/verify-cloud-staging.js checks the file stays idempotent).
+  d1(directoryDb, readFileSync('worker/directory.sql', 'utf8'));
   wrangler(['d1', 'migrations', 'apply', 'myself-md-staging-analytics', '--remote']);
 }
 
