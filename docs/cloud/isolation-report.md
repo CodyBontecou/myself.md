@@ -3,7 +3,7 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 23 December 2026: every case passes on staging (105 of 105, build 5994e8d), and no finding
+**Status, 23 December 2026: every case passes on staging (118 of 118, build a9cd8da), and no finding
 is open. The family beta is not cleared yet:**
 
 | Needed before the beta                             | Status                                                                                |
@@ -12,7 +12,7 @@ is open. The family beta is not cleared yet:**
 | Insights and "Ask your data" with a real model     | **Not run:** staging can't call Claude yet. They pass with a stand-in                 |
 | Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production needs the owner steps in `identity-eu-plan.md` |
 | Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")                   |
-| No EU account's data reaches an AI model of ours   | **Not met:** the block is being built; its cases are written and fail without it      |
+| No EU account's data reaches an AI model of ours   | **Pass** on staging (#139), with the one-time permission (#143)                       |
 
 **The family beta starts without children who need a guardian's consent** (owner decision, 23 December
 2026). Nothing has to be switched off for that: the consent cases pay with Stripe test cards, and the
@@ -28,7 +28,7 @@ Claude can't be kept in the EU. An EU route may come later. Until then, someone 
 - `npm run verify:isolation -- --base https://myself-md-staging.costream.workers.dev` runs against
   staging. **This is the gate.** It signs in through the real OAuth flow as the synthetic testers
   (`staging.md`), so only one run can be active at a time. It takes about six minutes.
-- Add `--claude` on a build with the real model. It costs about 20 questions and up to 10 weekly
+- Add `--claude` on a build with the real model. It costs about 25 questions and up to 11 weekly
   runs. A run fails if the model that answers isn't the one it was started for.
 - `npm run verify:isolation` starts a local Worker with the production entry point and takes about
   20 seconds. It signs its own tokens, so it is for writing cases and checking fixes.
@@ -111,12 +111,13 @@ As found, before the fixes:
   for Claude are written: whose numbers an answer has, instructions hidden in a question or a sharing
   name, and diagnoses. They run with `--claude` once staging can call it, and must pass before any
   beta use.
-- **Required and not met:** no EU account's data in a model call. The cases are on branch
-  `cloud-isolation-eu-model` and join the suite with the block. They check what is read (the owner's
-  access log), cited and shown, for answers and weekly runs, with a US relative as the control. The
-  text sent to the model can't be seen from outside, so in-process tests must cover it, including
-  an EU relative's name typed in a question. Assistants people connect themselves, such as Claude
-  or ChatGPT, are their own choice and not part of this block.
+- The text sent to a model. The cases check what is read (the owner's access log), cited and shown,
+  with a US relative as the control for the EU block. In-process tests capture the text itself:
+  `verify-ask.js`, `verify-insights-job.js` and `verify-model.js`. They also cover an answer stopped
+  half way by taking the permission back. A relative's name spelled differently from their sharing
+  name still reaches the model, as the privacy text says.
+- Assistants people connect themselves, such as Claude or ChatGPT. They are the person's own choice, so
+  the EU block and the permission don't apply to them.
 - Late phone use when the evening may be read and the next morning may not: a share has no end date
   for records today, so it can't be made from outside.
 - Reaching the age of digital consent: it depends on the date, so only in-process suites cover it.

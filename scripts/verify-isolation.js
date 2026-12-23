@@ -5,7 +5,7 @@
 //   npm run verify:isolation                    a local Worker (needs `npm run dashboard:build`)
 //   npm run verify:isolation -- --base <url>    the staging Worker, as its synthetic testers
 //   npm run verify:isolation -- --only <text>   the cases whose name contains the text
-//   --claude   with --base, on a build that has the real model: costs about 20 questions and 6 runs
+//   --claude   with --base, on a build that has the real model: costs about 25 questions and 11 runs
 //
 // Every case runs even after a failure. Exit 0: all passed; 1: a case failed or data leaked.
 import { mkdirSync, writeFileSync } from 'node:fs';
