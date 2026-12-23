@@ -115,8 +115,8 @@
     // Sign-in requests per IP per minute (production: 60). Test sessions on the dev host share one
     // IP; ignored on myself.md whatever this says (worker/cloud/test-purchases.js signInRateLimit).
     "SIGN_IN_RATE_LIMIT": "600",
-    // Without the ANTHROPIC_API_KEY secret, insights and answers use fixed words; refused on
-    // myself.md (worker/cloud/model.js).
+    // Insights and answers use fixed words, even with the ANTHROPIC_API_KEY secret set. Remove this
+    // line to use Claude. Refused on myself.md (worker/cloud/model.js).
     "MODEL_STAND_IN": "1",
     "GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT": "",
   },
