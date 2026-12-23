@@ -1,6 +1,7 @@
 // The one place myself.md Cloud asks a language model (docs/cloud/agents.md, "The model"). Callers
 // know only this interface, so the provider, the model and whose key pays can change here without
 // touching them. myself.md pays, on its own Claude key (owner decision, 23 December 2026).
+/** @typedef {import('../../core/cloud-regions.js').Region} Region */
 
 /**
  * `input` is JSON text the caller built. `schema` is the JSON Schema `output` must match; callers
@@ -12,13 +13,27 @@
  * @typedef {{provider:string|null, paidBy:'myself.md'|'person', ask:(request:ModelRequest)=>Promise<ModelAnswer>}} Model
  */
 
+/**
+ * The route for each region's accounts: whose data its model may be given, by the region the data
+ * is stored in. Null: no model yet. Claude's own API can't be kept inside the EU, so EU data goes to
+ * no model until there is one that can (owner decision, 23 December 2026). Adding it is a line here
+ * and a provider in `modelFor`. The stand-in follows the same routes, so tests see the real rules.
+ * @type {Readonly<Record<Region, {takes:readonly Region[]}|null>>}
+ */
+const routes = { us: { takes: ['us'] }, eu: null };
+
+/** Regions whose data may go to the model that answers for an account in `region`. Empty: no model.
+ * @param {Region} region @returns {readonly Region[]} */
+export function regionsTaken(region) {
+  return routes[region]?.takes ?? [];
+}
+
 /** The model that answers for this account, or null when there is none.
- * @param {Env} env @param {string} _account whose settings or key decide, once there is a choice
- * @returns {Promise<Model|null>} */
-export async function modelFor(env, _account) {
+ * @param {Env} env @param {{region:Region}} me @returns {Promise<Model|null>} */
+export async function modelFor(env, me) {
   // Synthetic accounts only until the isolation tests pass with the real model. Turning it on for
   // people is a change here, not a setting.
-  if (isMyself(env)) return null;
+  if (isMyself(env) || !routes[me.region]) return null;
   const { ANTHROPIC_API_KEY: key, MODEL_STAND_IN: standIn } =
     /** @type {{ANTHROPIC_API_KEY?:string, MODEL_STAND_IN?:string}} */ (env);
   // Before the key, so staging can hold a key without using it.

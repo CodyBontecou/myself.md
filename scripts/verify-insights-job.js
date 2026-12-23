@@ -179,8 +179,11 @@ async function run(account, week = `test-${(runs += 1)}`) {
 
 assert.equal((await run('parent_a')).report.outcome, 'no_model', 'no provider is connected');
 env.MODEL_STAND_IN = '1';
-assert.equal(await modelFor({ ...env, PUBLIC_URL: 'https://myself.md' }, 'x'), null);
-assert.equal(await modelFor({ ...env, PUBLIC_URL_ALIASES: 'https://myself.md' }, 'x'), null);
+assert.equal(await modelFor({ ...env, PUBLIC_URL: 'https://myself.md' }, { region: 'us' }), null);
+assert.equal(
+  await modelFor({ ...env, PUBLIC_URL_ALIASES: 'https://myself.md' }, { region: 'us' }),
+  null,
+);
 assert.equal((await run('nobody')).report.outcome, 'no_account');
 assert.equal((await run('stranger_g')).report.outcome, 'no_plan');
 {
@@ -229,7 +232,7 @@ assert.equal((await run('stranger_g')).report.outcome, 'no_plan');
 let sent;
 /** Swap the stand-in's answer. @param {(patterns:any[])=>unknown} reply */
 async function answering(reply) {
-  const model = await modelFor(env, 'parent_a');
+  const model = await modelFor(env, { region: 'us' });
   const { ask } = model;
   model.ask = async (/** @type {any} */ request) => {
     sent = request;
@@ -303,6 +306,43 @@ for (const reply of [
 
 // ---------------------------------------------------------------- whose data is left out
 
+// Data stored in the EU stays out: an EU account gets no run, and a US account's run doesn't read an
+// EU relative or repeat what an earlier finding said about them.
+{
+  await sendHealth('friend_e', false);
+  await share('friend_e', 'friend_e', ['sleep']);
+  const [record] = storeOf('friend_e')
+    .sql.exec("SELECT record_id FROM records WHERE metric_ids LIKE '%sleep%' LIMIT 1")
+    .toArray();
+  storeOf('parent_a').saveInsights(
+    'parent_a',
+    [
+      {
+        insight_id: 'ins_before_the_block',
+        finding: {
+          text: '{{person:1}} slept 6 h 6 min.',
+          apps: ['health_md'],
+          basis: { count: 1, of: null, unit: 'nights' },
+        },
+        inputs: [{ owner: 'friend_e', record_ids: [String(record?.record_id)] }],
+      },
+    ],
+    now,
+  );
+  const shown = (await list('parent_a')).some(({ text }) => text.includes('6 h 6 min'));
+  assert.ok(shown, 'still shown to the person');
+  const reads = async () =>
+    (await log('friend_e')).filter(({ clientKind }) => clientKind === 'scheduled').length;
+  const report = await answering(() => ({ findings: [] }));
+  assert.equal(report.outcome, 'done');
+  assert.equal(report.people, 0);
+  assert.equal(await reads(), 0, 'nothing of theirs is read');
+  assert.ok(!sent.input.includes('6 h 6 min'), 'nor sent again');
+  assert.ok(JSON.parse(sent.input).already_told.length > 0, 'others are');
+  const own = (await run('friend_e')).report;
+  assert.deepEqual([own.outcome, own.records], ['no_region', 0]);
+}
+
 /** @returns {Promise<number>} people whose shared data the next run used */
 const peopleRead = async () => (await run('parent_a')).report.people;
 assert.equal(await peopleRead(), 0, 'stopped sharing');
@@ -350,8 +390,8 @@ buy.run('refunded', null, 1);
 buy.run('lapsed', monday - 1, 0);
 await queueWeeklyInsights(env, monday);
 const accounts = queued.map(({ body }) => body.account);
-assert.equal(accounts.length, 253);
-assert.equal(new Set(accounts).size, 253);
+assert.equal(accounts.length, 254);
+assert.equal(new Set(accounts).size, 254);
 assert.ok(!accounts.includes('refunded') && !accounts.includes('lapsed'));
 assert.deepEqual(
   queued.find(({ body }) => body.account === 'parent_a'),
@@ -383,7 +423,7 @@ async function deliver(body) {
   const count = async () => (await list('parent_a')).length;
   const before = await count();
   // A failed model gives the week back; then it runs, and a second delivery does nothing.
-  const model = await modelFor(env, 'parent_a');
+  const model = await modelFor(env, { region: 'us' });
   const { ask } = model;
   model.ask = async () => {
     throw new Error('down');
