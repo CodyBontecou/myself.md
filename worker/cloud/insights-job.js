@@ -16,10 +16,10 @@ import {
 import { planOf, regionOf, storeIn } from './accounts.js';
 import { peopleSharing, readRange } from './agent-reads.js';
 import { agentsAllowed, scheduledViewer, storeInsights, visibleInsights } from './insights.js';
-import { modelFor } from './model.js';
+import { modelFor, permitted, regionsTaken } from './model.js';
 
 /** @typedef {import('../../core/insight-patterns.js').Pattern} Pattern */
-/** Counts only, for the log. @typedef {{outcome:'done'|'no_account'|'child'|'no_plan'|'no_model'|'no_patterns'|'model_failed'|'running'|'already_ran', people:number, records:number, patterns:number, refused:number, stored:number, model:string|null, input_tokens:number, output_tokens:number, ms:number}} RunReport */
+/** Counts only, for the log. @typedef {{outcome:'done'|'no_account'|'child'|'no_plan'|'no_region'|'no_model'|'no_permission'|'no_patterns'|'model_failed'|'running'|'already_ran', people:number, records:number, patterns:number, refused:number, stored:number, model:string|null, input_tokens:number, output_tokens:number, ms:number}} RunReport */
 
 const maxPatterns = 12;
 const maxPerMeasure = 3;
@@ -88,8 +88,11 @@ async function run(env, account, now, week, report) {
   // Decided before anything is read.
   if (!(await agentsAllowed(env, account))) return 'child';
   if (!(await planOf(env, account, now)).active) return 'no_plan';
-  const model = await modelFor(env, account);
+  if (!regionsTaken(region).length) return 'no_region';
+  const model = await modelFor(env, { accountId: account, region });
   if (!model) return 'no_model';
+  if (!(await permitted(env, { accountId: account, region }, model.provider)))
+    return 'no_permission';
 
   const own = storeIn(env, account, region);
   const claim = await own.claimInsightRun(account, week, now);
@@ -114,7 +117,9 @@ async function write(env, { accountId: account, region }, now, model, report) {
   const start = shiftDate(end, 1 - patternDays);
   // One day more, for nights filed under the day they end.
   const range = /** @type {const} */ ([start, shiftDate(end, 1)]);
-  const others = await peopleSharing(env, account);
+  const others = (await peopleSharing(env, { accountId: account, region })).filter(
+    ({ used }) => used,
+  );
   const weeks = Array.from({ length: patternDays / 7 }, (_, index) => shiftDate(start, index * 7));
   const reads = await Promise.all([
     readRange(own, viewer, account, ownMetricIds, ...range),
@@ -152,7 +157,10 @@ async function write(env, { accountId: account, region }, now, model, report) {
   if (!patterns.length) return 'no_patterns';
 
   const byId = new Map(patterns.map((pattern, index) => [`p${index + 1}`, pattern]));
-  const told = await visibleInsights(env, viewer, region, 10);
+  // An earlier finding holds numbers too: only those about people whose data may be sent.
+  const told = (await visibleInsights(env, viewer, region, 10)).filter((insight) =>
+    insight.others.every((owner) => others.some((other) => other.owner === owner)),
+  );
   /** @type {z.infer<typeof answer>['findings']} */
   let findings;
   try {

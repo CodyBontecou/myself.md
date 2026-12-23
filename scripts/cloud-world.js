@@ -7,6 +7,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as nodeModule from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
+import { permissionVersion } from '../core/agent-permission.js';
 import { d1Of } from './fake-d1.js';
 
 export { d1Of };
@@ -312,3 +313,8 @@ export const visitsManifest = (bytes, date) =>
     artifact_schema: 'whereday.visits',
     artifact_schema_version: 1,
   });
+
+/** Turn an account's agent on, as its person would on the website. @param {string} account
+ * @param {string} [provider] empty for the stand-in */
+export const turnOnAgent = (account, provider = '') =>
+  storeOf(account).giveAgentPermission(account, provider, permissionVersion, Date.now());
