@@ -57,7 +57,7 @@ function sqlOf(db) {
   };
 }
 /** @param {DatabaseSync} db */
-function d1Of(db) {
+export function d1Of(db) {
   const d1 = {
     /** @param {string} query */
     prepare(query) {

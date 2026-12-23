@@ -7,6 +7,7 @@ import * as ownerIndex from './owner-index.js';
 import { sharingSchema } from './sharing-schema.js';
 import { bindOwner, refusalAsData } from './sharing-store.js';
 import {
+  asksUsed,
   deleteInsightsOfMissingRecords,
   claimInsightRun,
   endInsightRun,
@@ -1294,6 +1295,11 @@ export class CloudStore extends DurableObject {
   takeAsk(accountId, month, limit) {
     bindOwner(this.sql, accountId);
     return this.ctx.storage.transactionSync(() => takeAsk(this.sql, month, limit));
+  }
+  /** @param {string} accountId @param {string} month */
+  asksUsed(accountId, month) {
+    bindOwner(this.sql, accountId);
+    return asksUsed(this.sql, month);
   }
   /** @param {string} accountId @param {string} month */
   returnAsk(accountId, month) {

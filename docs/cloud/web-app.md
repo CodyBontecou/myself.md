@@ -227,10 +227,11 @@ people}], note}`, made every Monday. `basis` names the counts and, when it uses 
    `insightVisibleTo(env, viewer, insight)` on every read (read-api.md), so a stopped share hides
    it at once. Me shows the first two. Both pages show `note` under the list, and a failed
    insights call leaves the rest of Me working.
-3. **Connected assistants:** `GET /api/cloud/assistants` returns the viewer's OAuth MCP clients
-   `[{client_id, name, last_used}]` (from the auth server's grants). Revoking one is a later
+3. **Connected assistants (route built, page not connected):** `GET /api/cloud/assistants` returns the viewer's OAuth MCP clients
+   `{assistants: [{client_id, name, last_used}]}` (from the auth server's grants). Revoking one is a later
    addition (a human-only action). Until it exists the page shows `<origin>/mcp` with Copy.
-4. **Agent allowance** used this month, for Apps and storage (`[INCLUDED AGENT USE]`).
+4. **Agent allowance** used this month, for Apps and storage: `GET /api/cloud/agent/use` returns
+   `{month, questions_used, questions_included}` (built, page not connected).
 5. **MCP:** `myselfmd_list_insights` (built), same route. Asking the in-app agent has no MCP equivalent by
    design: an MCP client is itself the agent and reads the same tools.
 
@@ -251,7 +252,8 @@ family membership and account actions are human-only by contract (an agent crede
 | Accept a share invite           | Handoff: the person opens the link and accepts while signed in                             | By contract     |
 | Me, Agents: insights            | `myselfmd_list_insights` (agents backend)                                                  | Built (agents)  |
 | Agents: ask your data           | None by design: an MCP client is the agent, reading the same tools                         | By design       |
-| Agents: connected assistants    | Read tool with the assistants route (agents backend)                                       | Not started     |
+| Agents: connected assistants    | `myselfmd_list_assistants` (agents backend)                                                | Built (agents)  |
+| Apps and storage: agent use     | `myselfmd_agent_use` (agents backend)                                                      | Built (agents)  |
 | Sharing grid, contacts          | `myselfmd_get_sharing` (read-only, `manage_url`) (sharing)                                 | Built (sharing) |
 | Create, change or stop a share  | Handoff: `manage_url` `/cloud/sharing`                                                     | By contract     |
 | Create or withdraw invite links | Handoff: `manage_url` `/cloud/sharing/new`                                                 | By contract     |

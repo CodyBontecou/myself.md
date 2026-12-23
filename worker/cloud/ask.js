@@ -20,7 +20,7 @@ import { modelFor } from './model.js';
 import { people, viewerOf } from './sharing-routes.js';
 
 /** Placeholder until the owner sets the included use; it also bounds what one account can cost. */
-const monthlyAsks = 100;
+export const monthlyAsks = 100;
 const maxTopics = 4;
 const maxQuestion = 500;
 
