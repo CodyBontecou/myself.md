@@ -1,0 +1,112 @@
+# Per-series record index (interface)
+
+Status: proposal for review by sharing. Owner decision, 23 December 2026: build the full version,
+gated on sharing's five conditions and its tests. Measure narrow share windows over long history
+before switching, and put the before/after numbers in the PR.
+
+Today every record (sample) is one row in `records`: four row writes per sample (table, primary
+key, `records_artifact`, `records_date`). A Health.md Detailed day is about 700–1,400 samples, and
+Lossless about 6,000–11,000. Most samples are elements of a metric array in one file, and they share
+everything but their position and times. This proposal stores those arrays once.
+
+## Who builds what
+
+- **Ingest (write half):** the tables below, the upload path, redaction splitting, migration of the
+  existing `records` rows, and write-cost numbers. Conditions 1, 2 and 5.
+- **Sharing (read half):** scan order and cursors in `read.js`, catalog and artifact counts with
+  partial-series expansion, `getRecord` through `locate`, `read-api.md`, the narrow-window page
+  timing, and the acceptance gate. Conditions 3 and 4.
+- Ingest lands first. Reads keep using `records` until sharing's PR switches them, and both stay
+  written until then (dual-write). The switch PR then stops writing `records` and drops it.
+
+## Tables (store migration)
+
+```sql
+-- One row per run: consecutive array elements of one file that share every indexed field except
+-- their index and times. A record that isn't an array element is a run of one (idx_base NULL).
+CREATE TABLE series(
+  series_id INTEGER PRIMARY KEY,         -- rowid: one write per run
+  artifact_id TEXT NOT NULL,             -- the stored file now (changes on redaction)
+  minting_artifact_id TEXT NOT NULL,     -- the file whose id the record ids were minted from
+  app TEXT NOT NULL, metric_ids TEXT NOT NULL, source_id TEXT NOT NULL, schema TEXT NOT NULL,
+  schema_version INTEGER, detail_level TEXT NOT NULL, capture_status TEXT NOT NULL,
+  owner_date TEXT,
+  pointer TEXT NOT NULL,                 -- JSON pointer of the array, or the record's own locator JSON
+  idx_base INTEGER,                      -- first array index in this run; NULL for a run of one
+  count INTEGER NOT NULL,                -- elements in the run (idx_base … idx_base+count-1)
+  first_start TEXT, last_end TEXT,       -- min start_time / max end_time of the run's samples
+  byte_length INTEGER NOT NULL);         -- sum over the run
+CREATE INDEX series_date ON series(owner_date, series_id);
+CREATE INDEX series_artifact ON series(artifact_id);
+
+-- Exact lookup by record id (condition 2): one write per sample, no secondary index.
+CREATE TABLE record_lookup(
+  record_id TEXT PRIMARY KEY, series_id INTEGER NOT NULL, idx INTEGER NOT NULL) WITHOUT ROWID;
+```
+
+`artifact_metrics` is unchanged: it is already per file.
+
+Write cost per sample: 1 (`record_lookup`) instead of 4, plus 3 writes per run. A Detailed day of
+~1,000 samples in ~40 runs is ~1,120 writes instead of ~4,000 (−72%). The PR will measure it on
+staging with `staging-cost.js`, before and after.
+
+## Conditions this half meets
+
+1. **Ids stay byte-identical.** A sample's id is
+   `recordIdentity(minting_artifact_id, {type:'json_pointer', pointer: pointer + '/' + idx}, metric_ids)`,
+   exactly as minted today. Redaction keeps `minting_artifact_id` and changes only `artifact_id`. It
+   already nulls values in place (core/artifact-redaction.js), so indices never shift.
+   Runs are formed only when every sample's stored id equals that formula. Anything else stays a run
+   of one with its id in `record_lookup`. The migration checks this for every row, and the verify
+   script checks that each sample's recomputed id equals today's `records.record_id`.
+2. **Exact lookup.** `record_lookup` maps id → (series, idx). `locate` gives back the same row
+   shape as `records` today.
+3. **Deletes keep surviving ids.** A redaction removes the deleted samples' `record_lookup` rows
+   and splits each affected run around the removed indices. The new runs keep
+   `minting_artifact_id`, `pointer` and the surviving indices. A run whose samples are all deleted
+   goes. Whole-file deletes remove the file's runs and their lookup rows.
+
+## Store methods (owner-index.js)
+
+```js
+/** Runs in (owner_date, series_id) order, visible (authoritative) only, after a cursor position.
+ * @param {SqlStorage} sql @param {RecordRequest|null} filter
+ * @param {{owner_date:string|null, series_id:number, idx:number}|null} after
+ * @param {number} limit runs, not samples
+ * @returns {{runs: SeriesRun[], next: {owner_date, series_id, idx}|null}} */
+export function scanSeries(sql, filter, after, limit)
+
+/** The samples of a run as today's record rows, ids computed (async: SHA-256).
+ * Times come from the run's file only when the caller passes its text (condition 4: per-sample
+ * visibility for partly covered runs). @param {SeriesRun} run @param {{from?:number, text?:string}} [opts]
+ * @returns {Promise<IndexedRecord[]>} */
+export async function expandRun(run, opts)
+
+/** Exact lookup (condition 2), visible only. @param {SqlStorage} sql @param {string} recordId
+ * @returns {IndexedRecord|null} same shape as getRecord today */
+export function locate(sql, recordId)
+
+/** Which of these ids exist and are visible (replaces existing()). */
+export function existing(sql, recordIds)
+```
+
+`SeriesRun` is the `series` row plus `idx_from` (where the cursor resumes inside the run).
+Filter hints (metric, source, app, date range) apply to the run's columns. Time filters use
+`first_start`/`last_end` to skip runs; partly covered runs are expanded and filtered per sample.
+
+## Migration
+
+An alarm step converts existing `records` rows file by file (≤ 2,000 rows a step):
+
+1. Group by `artifact_id` and `locator` parent pointer.
+2. Check every id against the formula.
+3. Insert runs and lookup rows.
+
+`records` stays until the read switch. New uploads dual-write from the first PR. The step is
+idempotent, and a file's runs are replaced as a whole.
+
+## Open for sharing
+
+- Is a cursor of (owner_date, series_id, idx) enough, given that `series_id` is insertion order
+  within a date? Or do you want `(owner_date, pointer, idx)`?
+- The 50,000 `maxScan` budget counts samples today. Should it count expanded samples or runs?
