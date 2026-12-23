@@ -1,0 +1,477 @@
+// The isolation suite's people and its leak detector. Every piece of synthetic data a person
+// uploads carries a canary naming its owner, kind and day. Every response anyone receives, from
+// any route or MCP tool, is searched for canaries; one that `allow` hasn't permitted for that
+// reader is a leak, whichever case was running. Synthetic data only.
+import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import { createHash, randomBytes } from 'node:crypto';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+
+/** @typedef {import('./local.js').Target} Target */
+/** @typedef {import('./local.js').ClientKind} ClientKind */
+/** @typedef {{status:number, text:string, value:any, headers:Headers}} Answer */
+/** @typedef {{app:'health_md'|'whereday'|'screentime_md', id:string, credential:string}} Connection */
+
+/** @param {Uint8Array|string} value */
+const sha = (value) => createHash('sha256').update(value).digest('hex');
+/** @param {Iterable<string>} values */
+export const sortedSet = (values) =>
+  // oxlint-disable-next-line no-array-sort -- a fresh copy; ES2022 types have no toSorted
+  [...new Set(values)].sort();
+const all = { type: 'all_available' };
+/** @type {Record<Connection['app'], string>} */
+const products = {
+  health_md: 'com.codybontecou.obsidianhealth.unlock',
+  whereday: 'com.bontecou.isome.lifetime',
+  screentime_md: 'tech.isolated.screentime.lifetime',
+};
+
+/** The request was refused and returned no records. Which status it should carry is one case of its
+ * own (refusals.js), so a wrong status can't hide whether access was denied.
+ * @param {Answer} answer @param {string} [why] */
+export function refused(answer, why = '') {
+  assert.ok(
+    answer.status >= 400,
+    `${why || 'refused'}: ${answer.status} ${answer.text.slice(0, 200)}`,
+  );
+  assert.ok(!answer.value?.items?.length, `${why}: refused, yet records came back`);
+}
+
+/** @param {Target} target */
+export function createWorld(target) {
+  const run = randomBytes(4).toString('hex');
+  /** What each reader may see now: reader → owner → canary tags. @type {Map<string, Map<string, ReadonlySet<string>>>} */
+  const allowed = new Map();
+  /** @type {Set<string>} */
+  const leaks = new Set();
+  const pattern = new RegExp(`iso${run}\\.([a-z]+)\\.([a-z_]+)\\.([0-9]{8})`, 'g');
+  /** @type {Map<string, Person>} */
+  const people = new Map();
+
+  /** Search a response, including base64 chunks, for canaries. @param {string} text */
+  function canaries(text) {
+    const texts = [text];
+    for (const match of text.matchAll(/"data"\s*:\s*"([A-Za-z0-9_-]+)"/g))
+      texts.push(Buffer.from(String(match[1]), 'base64url').toString('utf8'));
+    return texts.flatMap((part) =>
+      [...part.matchAll(pattern)].map((match) => ({
+        owner: String(match[1]),
+        tag: String(match[2]),
+        day: String(match[3]),
+      })),
+    );
+  }
+  /** @param {string} reader @param {string} where @param {string} text */
+  function observe(reader, where, text) {
+    for (const { owner, tag } of canaries(text))
+      if (owner !== reader && !allowed.get(reader)?.get(owner)?.has(tag))
+        leaks.add(`${reader} received ${owner}'s "${tag}" from ${where}`);
+  }
+
+  class Person {
+    /** @param {string} name @param {string} country */
+    constructor(name, country) {
+      this.name = name;
+      this.country = country;
+      this.subject = `iso-${run}-${name}`;
+      /** @type {Client|null} */
+      this.client = null;
+    }
+    /** @param {string} tag @param {string} date */
+    canary(tag, date) {
+      return `iso${run}.${this.name}.${tag}.${date.replaceAll('-', '')}`;
+    }
+    /**
+     * One request as this person, with the leak detector on the answer.
+     * @param {string} path
+     * @param {{method?:string, body?:unknown, as?:ClientKind, authorization?:string|null, raw?:Uint8Array<ArrayBuffer>, type?:string}} [options]
+     * @returns {Promise<Answer>}
+     */
+    async call(path, options = {}) {
+      const authorization =
+        options.authorization === undefined
+          ? `Bearer ${await target.token(this.subject, options.as ?? 'web')}`
+          : options.authorization;
+      const body =
+        options.raw ?? (options.body === undefined ? undefined : JSON.stringify(options.body));
+      const method = options.method ?? (body === undefined ? 'GET' : 'POST');
+      const response = await fetch(path.startsWith('http') ? path : `${target.origin}${path}`, {
+        method,
+        redirect: 'manual',
+        headers: {
+          ...target.headers(this.country),
+          ...(authorization === null ? {} : { Authorization: authorization }),
+          ...(body === undefined ? {} : { 'Content-Type': options.type ?? 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body }),
+      });
+      const text = await response.text();
+      observe(this.name, `${method} ${path.split('?')[0]}`, text);
+      let value = null;
+      try {
+        value = JSON.parse(text);
+      } catch {
+        // Not every refusal is JSON; cases assert on the status then.
+      }
+      return { status: response.status, text, value, headers: response.headers };
+    }
+    /** Call and require success. @param {string} path @param {Parameters<Person['call']>[1]} [options] */
+    async ok(path, options) {
+      const answer = await this.call(path, options);
+      assert.ok(
+        answer.status >= 200 && answer.status < 300,
+        `${this.name} ${options?.method ?? ''} ${path}: ${answer.status} ${answer.text.slice(0, 300)}`,
+      );
+      return answer.value;
+    }
+    /** An MCP tool call through this person's outside assistant. @param {string} name @param {Record<string, unknown>} [input] @returns {Promise<any>} */
+    async tool(name, input = {}) {
+      if (!this.client) {
+        this.client = new Client({ name: 'isolation-suite', version: '1' });
+        await this.client.connect(
+          new StreamableHTTPClientTransport(new URL(`${target.origin}/mcp`), {
+            fetch: async (url, init) => {
+              const headers = new Headers(init?.headers);
+              const token = await target.token(this.subject, 'assistant');
+              headers.set('Authorization', `Bearer ${token}`);
+              return fetch(url, { ...init, headers });
+            },
+          }),
+        );
+      }
+      const result = await this.client.callTool({ name, arguments: input });
+      observe(this.name, `MCP ${name}`, JSON.stringify(result));
+      return result;
+    }
+    async tools() {
+      await this.tool('myselfmd_get_family');
+      return (await /** @type {Client} */ (this.client).listTools()).tools.map((tool) => tool.name);
+    }
+
+    // ---------------------------------------------------------------- collecting
+
+    /** @param {Connection['app']} app @param {string} [device] @param {string} [profile] @returns {Promise<Answer>} */
+    connectRaw(app, device = 'phone', profile = 'daily') {
+      return this.call('/v1/connections', {
+        as: app,
+        body: {
+          app,
+          device: {
+            id: `${this.subject}-${device}`,
+            name: this.canary('device', '2026-01-01'),
+            platform: 'apple',
+          },
+          profile: { id: profile, name: this.canary('profile', '2026-01-01'), schedule: 'Daily' },
+          purchase: {
+            store: 'test',
+            product_id: products[app],
+            reference: `${this.subject}-${app}`,
+            expires_at: null,
+          },
+        },
+      });
+    }
+    /** @param {Connection['app']} app @param {string} [device] @param {string} [profile] @returns {Promise<Connection>} */
+    async connect(app, device, profile) {
+      const answer = await this.connectRaw(app, device, profile);
+      assert.equal(answer.status, 201, `${this.name} connects ${app}: ${answer.text}`);
+      return { app, id: answer.value.connection_id, credential: answer.value.upload_credential };
+    }
+    /** @param {{credential:string}} connection @param {{manifest:object, bytes:Uint8Array}} artifact */
+    upload(connection, { manifest, bytes }) {
+      const line = new TextEncoder().encode(`${JSON.stringify(manifest)}\n`);
+      const raw = new Uint8Array(line.length + bytes.length);
+      raw.set(line);
+      raw.set(bytes, line.length);
+      return this.call('/v1/ingest', {
+        raw,
+        type: 'application/x-healthmd-agent-data-ingest',
+        authorization: `Bearer ${connection.credential}`,
+      });
+    }
+    /** Upload and require acceptance. @param {Connection} connection @param {{manifest:object, bytes:Uint8Array}} file */
+    async send(connection, file) {
+      const answer = await this.upload(connection, file);
+      assert.equal(answer.value?.outcome, 'accepted', `${this.name} upload: ${answer.text}`);
+      return file;
+    }
+
+    // ---------------------------------------------------------------- reading
+
+    /** The handle this person's pages use for `other`, or null if they don't know them. @param {Person} other */
+    async handleOf(other) {
+      const contacts = await this.ok('/api/cloud/contacts');
+      return contacts.people.find((/** @type {any} */ p) => p.name === other.subject)?.id ?? null;
+    }
+    /** One page of one Agent Data query. @param {string|null} owner handle, null for self @param {Record<string, unknown>} operation @param {{cursor?:string|null, items?:number, bytes?:number, via?:'web'|'assistant'|'mcp'}} [page] @returns {Promise<Answer>} */
+    async query(owner, operation, page = {}) {
+      const query = {
+        schema: 'healthmd.agent_data_query',
+        schema_version: 1,
+        operation,
+        page: {
+          max_items: page.items ?? 1000,
+          max_bytes: page.bytes ?? 1_048_576,
+          cursor: page.cursor ?? null,
+        },
+      };
+      if (page.via !== 'mcp')
+        return this.call('/api/cloud/read', { as: page.via ?? 'web', body: { owner, query } });
+      const result = await this.tool('myselfmd_read_shared_data', {
+        ...(owner === null ? {} : { person: owner }),
+        query,
+      });
+      const value = result.structuredContent;
+      return {
+        status: value?.status ?? (result.isError ? 500 : 200),
+        value,
+        text: JSON.stringify(value),
+        headers: new Headers(),
+      };
+    }
+    /** Every item of an operation, following cursors. @param {string|null} owner @param {Record<string, unknown>} operation @param {'web'|'assistant'|'mcp'} [via] @param {number} [items] */
+    async items(owner, operation, via = 'web', items = 1000) {
+      /** @type {any[]} */
+      const found = [];
+      /** @type {string|null} */
+      let cursor = null;
+      do {
+        // oxlint-disable-next-line no-await-in-loop -- each page needs the previous cursor
+        const answer = await this.query(owner, operation, { cursor, via, items });
+        assert.equal(answer.status, 200, `${this.name} reads: ${answer.text.slice(0, 300)}`);
+        found.push(...answer.value.items);
+        cursor = answer.value.next_cursor;
+      } while (cursor !== null);
+      return found;
+    }
+    /** What this person can see of `owner`, as `tag@date` canaries over both detail levels.
+     * @param {string|null} owner @param {'web'|'assistant'|'mcp'} [via] */
+    async sees(owner, via = 'web') {
+      const items = [
+        ...(await this.items(owner, records('common'), via)),
+        ...(await this.items(owner, records('lossless'), via)),
+      ];
+      return sortedSet(canaries(JSON.stringify(items)).map(({ tag, day }) => `${tag}@${day}`));
+    }
+
+    // ---------------------------------------------------------------- sharing
+
+    /** @param {Record<string, unknown>} choice @param {string} [query] */
+    share(choice, query = '') {
+      return this.call(`/api/cloud/shares${query}`, {
+        method: 'PUT',
+        body: { intent: intent(choice) },
+      });
+    }
+    /** Share through an invite link that `other` accepts. @param {Person} other @param {Record<string, unknown>} choice */
+    async invite(other, choice) {
+      const made = await this.ok('/api/cloud/shares/invites', { body: { intent: intent(choice) } });
+      const token = String(made.invite.link).split('#')[1];
+      return {
+        token,
+        id: made.invite.invite_id,
+        accepted: await other.call(`/api/cloud/invites/${token}/accept`, { body: {} }),
+      };
+    }
+    async stopAll() {
+      return this.ok('/api/cloud/shares/stop-all', { body: { confirm: 'stop' } });
+    }
+  }
+
+  return {
+    run,
+    target,
+    leaks,
+    canaries,
+    /** @param {string} name @param {string} [country] */
+    person(name, country = 'US') {
+      const person = new Person(name, country);
+      people.set(name, person);
+      return person;
+    },
+    /** From now on `reader` may receive these canary tags of `owner` (none by default).
+     * @param {Person} reader @param {Person} owner @param {readonly string[]} tags */
+    allow(reader, owner, tags) {
+      const owners = allowed.get(reader.name) ?? new Map();
+      owners.set(owner.name, new Set(tags));
+      allowed.set(reader.name, owners);
+    },
+    /** Delete every account this run made. @returns {Promise<string[]>} accounts that remain */
+    async cleanUp() {
+      /** @type {string[]} */
+      const left = [];
+      for (const person of people.values()) {
+        // oxlint-disable-next-line no-await-in-loop -- one at a time keeps staging sign-in under its limit
+        await person.client?.close().catch(() => {});
+        try {
+          // oxlint-disable-next-line no-await-in-loop
+          await person.ok('/api/cloud/account/delete', { body: { confirm: 'delete my account' } });
+        } catch (error) {
+          left.push(`${person.subject}: ${error instanceof Error ? error.message : 'unknown'}`);
+        }
+      }
+      return left;
+    },
+  };
+}
+/** @typedef {ReturnType<typeof createWorld>} World */
+/** @typedef {ReturnType<World['person']>} Person */
+
+/** @param {'common'|'lossless'} detail @param {Record<string, unknown>} [filter] */
+export function records(detail, filter = {}) {
+  return {
+    type: 'records',
+    metrics: all,
+    sources: all,
+    dates: all,
+    times: all,
+    detail_level: detail,
+    ...filter,
+  };
+}
+/** @param {Record<string, unknown>} choice */
+function intent(choice) {
+  return {
+    audience: { type: 'invite' },
+    what: { type: 'all' },
+    sensitive: [],
+    from: null,
+    until: null,
+    detail: 'summary',
+    bulk_download: false,
+    ...choice,
+  };
+}
+
+// ---------------------------------------------------------------- synthetic artifacts
+
+/** @param {string} kind @param {string} schema @param {number} version @param {string} date @param {object} content */
+function artifact(kind, schema, version, date, content) {
+  const bytes = new TextEncoder().encode(JSON.stringify(content));
+  return {
+    bytes,
+    manifest: {
+      schema: kind.startsWith('health') ? 'healthmd.agent_data_ingest' : 'myselfmd.app_data_ingest',
+      schema_version: 1,
+      artifact_kind: kind,
+      platform: 'apple',
+      artifact_schema: schema,
+      artifact_schema_version: version,
+      owner_date: date,
+      physical_format: 'json',
+      media_type: 'application/json',
+      byte_count: bytes.length,
+      sha256: sha(bytes),
+      completeness: { type: 'complete' },
+    },
+  };
+}
+/** A Health.md day: plain, sensitive, unclassified and lossless records, each with its canary.
+ * @param {Person} person @param {string} date @param {number} [steps] */
+export function healthDay(person, date, steps = 4321) {
+  /** @param {string} tag */
+  const mark = (tag) => person.canary(tag, date);
+  return artifact('health_data_daily', 'healthmd.health_data', 8, date, {
+    schema: 'healthmd.health_data',
+    schema_version: 8,
+    date,
+    raw_capture_status: 'complete',
+    activity: { steps, note: mark('activity') },
+    sleep: { total_hours: 7, note: mark('sleep') },
+    heart: { note: mark('heart') },
+    mindfulness: { minutes: 5, mood_note: mark('mental') },
+    reproductiveHealth: { note: mark('cycle') },
+    symptoms: { note: mark('symptoms') },
+    medications: { note: mark('medications') },
+    futureSection: { note: mark('unclassified') },
+    healthkit_record_archive: {
+      schema: 'healthmd.healthkit_records',
+      schema_version: 2,
+      capture_status: 'complete',
+      records: [
+        {
+          selected_metric_ids: ['heart_rate_avg'],
+          startDate: `${date}T09:00:00Z`,
+          endDate: `${date}T09:01:00Z`,
+          note: mark('heart_samples'),
+        },
+      ],
+    },
+  });
+}
+/** A day with nothing sensitive or unclassified, so a bulk share may include the whole artifact.
+ * @param {Person} person @param {string} date */
+export function plainDay(person, date) {
+  return artifact('health_data_daily', 'healthmd.health_data', 8, date, {
+    schema: 'healthmd.health_data',
+    schema_version: 8,
+    date,
+    raw_capture_status: 'complete',
+    activity: { steps: 100, note: person.canary('plain', date) },
+  });
+}
+/** @param {Person} person @param {string} date */
+export function visitsDay(person, date) {
+  return artifact('whereday_visits_daily', 'whereday.visits', 1, date, {
+    schema: 'whereday.visits',
+    schema_version: 1,
+    date,
+    timezone: 'Etc/UTC',
+    places: [
+      {
+        id: 'p1',
+        name: person.canary('place', date),
+        kind: 'cafe',
+        latitude: 0,
+        longitude: 0,
+        radius_meters: 150,
+      },
+    ],
+    visits: [
+      {
+        id: 'v1',
+        place_id: 'p1',
+        note: person.canary('visit', date),
+        arrivedAt: `${date}T09:00:00Z`,
+        departedAt: `${date}T10:00:00Z`,
+      },
+    ],
+  });
+}
+/** @param {Person} person @param {string} date */
+export function pointsDay(person, date) {
+  return artifact('whereday_points_daily', 'whereday.points', 1, date, {
+    schema: 'whereday.points',
+    schema_version: 1,
+    date,
+    timezone: 'Etc/UTC',
+    points: [
+      {
+        timestamp: `${date}T09:00:00Z`,
+        latitude: 0,
+        longitude: 0,
+        note: person.canary('gps', date),
+      },
+    ],
+  });
+}
+/** @param {Person} person @param {string} date */
+export function screenDay(person, date) {
+  return artifact('screentime_device_day', 'screentime.md.device-day', 1, date, {
+    format: 'screentime.md.device-day.v1',
+    device: { id: 'fixture', name: 'Fixture phone', platform: 'ios', kind: 'phone' },
+    date,
+    timezone: 'Etc/UTC',
+    updatedAt: `${date}T23:59:00Z`,
+    partial: false,
+    records: [
+      {
+        type: 'applications',
+        source: 'fixture',
+        start: `${date}T09:00:00Z`,
+        end: `${date}T09:30:00Z`,
+        native: { identifier: person.canary('screen', date) },
+      },
+    ],
+  });
+}

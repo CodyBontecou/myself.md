@@ -143,6 +143,7 @@
     "staging:deploy": "node scripts/staging.js deploy",
     "staging:smoke": "node scripts/staging.js smoke",
     "staging:e2e": "node scripts/staging.js e2e",
+    "verify:isolation": "npm run dashboard:build && node scripts/verify-isolation.js",
     "verify:cloud-staging": "node scripts/verify-cloud-staging.js",
     "verify:artifact-redaction": "node scripts/verify-artifact-redaction.js",
     "verify:zip": "node scripts/verify-zip.js",
