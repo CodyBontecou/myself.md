@@ -153,8 +153,7 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
     assert.equal(forged.status, 400, 'an unsigned webhook verifies nothing');
   });
 
-  const { pay } = world.target;
-  if (pay) consentCases(pay);
+  consentCases();
 
   test("children: relatives and strangers can't act on a child", async () => {
     const selection = { selection: { type: 'all' }, confirm: 'delete' };
@@ -325,8 +324,8 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
     assert.ok(you.role === null || you.under_consent_age, 'the child counts as an adult now');
   });
 
-  /** What verified consent opens, and what withdrawing it closes. @param {(checkout:string) => void} payCard */
-  function consentCases(payCard) {
+  /** What verified consent opens, and what withdrawing it closes. */
+  function consentCases() {
     /** @param {string} purpose @returns {Promise<string>} the checkout's id */
     const ask = async (purpose) => {
       const child = await ana.handleOf(tot);
@@ -351,11 +350,14 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
     test('consent: only a paid check, finished by the guardian, allows uploads', async () => {
       collection = await ask('collection');
       refused(await complete(ana, collection), 'an unpaid check');
-      payCard(collection);
+      await world.target.pay(collection, 'declined');
+      refused(await complete(ana, collection), 'a declined card');
+      assert.equal((await tot.upload(totHealth, day)).status, 403, 'nothing verified yet');
+      // From here Stripe's webhook may verify it before ana returns, which is fine.
+      await world.target.pay(collection, 'good');
       for (const person of [tot, ben, eve])
         // oxlint-disable-next-line no-await-in-loop
         refused(await complete(person, collection), `${person.name} finishes ana's check`);
-      assert.equal((await tot.upload(totHealth, day)).status, 403, 'nothing verified yet');
       assert.equal((await complete(ana, collection)).status, 200);
       await tot.send(totHealth, day);
     });
@@ -365,7 +367,7 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
     });
     test('consent: disclosure allows the guardian, not the child, to share', async () => {
       disclosure = await ask('disclosure');
-      payCard(disclosure);
+      await world.target.pay(disclosure, 'good');
       assert.equal((await complete(ana, disclosure)).status, 200);
       refused(await tot.share({ audience: { type: 'family' }, what: sleep }), 'the child shares');
       const shared = await shareForTot();

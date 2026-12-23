@@ -225,7 +225,7 @@ export async function stagingTarget(base) {
     token,
     headers: () => ({}),
     close: async () => {},
-    pay: null,
+    pay: payTestCard,
     oauth: {
       clients,
       redeem,
@@ -247,6 +247,48 @@ export async function stagingTarget(base) {
       if (account) Object.assign(account, { cookies: null, tokens: new Map() });
     },
   };
+}
+
+/** Pay a checkout with a Stripe test card, over the API because the page asks browsers for a
+ * captcha. The owner allowed reading the test-mode key from the staging secrets while the suite
+ * runs. It never goes into output or errors: failures name only Stripe's status and code.
+ * @param {string} checkout @param {'good'|'declined'} card */
+async function payTestCard(checkout, card) {
+  const file = join(homedir(), 'dev/myself.md-cloud-ingest/.local/staging/secrets.json');
+  const key = String(JSON.parse(readFileSync(file, 'utf8')).STRIPE_SECRET_KEY ?? '');
+  assert.ok(key.startsWith('sk_test_'), 'only a Stripe test-mode key');
+  assert.match(checkout, /^cs_test_\w+$/);
+  /** @param {string} path @param {Record<string,string>} form */
+  const stripe = async (path, form) => {
+    const response = await fetch(`https://api.stripe.com/v1${path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams(form),
+    });
+    const value = /** @type {any} */ (await response.json().catch(() => null));
+    return {
+      ok: response.ok,
+      id: String(value?.id),
+      why: `${response.status} ${value?.error?.code}`,
+    };
+  };
+  const method = await stripe('/payment_methods', {
+    type: 'card',
+    'card[token]': card === 'good' ? 'tok_visa' : 'tok_chargeDeclined',
+    'billing_details[name]': 'Synthetic Tester',
+    'billing_details[email]': 'synthetic@example.com',
+  });
+  assert.ok(method.ok, `test card: ${method.why}`);
+  const paid = await stripe(`/payment_pages/${checkout}/confirm`, {
+    payment_method: method.id,
+    expected_amount: '50',
+    expected_payment_method_type: 'card',
+  });
+  if (card === 'good') assert.ok(paid.ok, `paying: ${paid.why}`);
+  else assert.ok(!paid.ok && paid.why.includes('card_declined'), `declining: ${paid.why}`);
 }
 
 /** @param {string} client @param {string} redirect @returns {OAuthClient} */
