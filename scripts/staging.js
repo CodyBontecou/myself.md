@@ -183,6 +183,8 @@ function checkSharingInEu() {
 
 async function setUpDatabases() {
   checkSharingInEu();
+  // Idempotent (IF NOT EXISTS): the family and sharing tables in the EU database.
+  d1('myself-md-staging-sharing-eu', readFileSync('worker/sharing-directory.sql', 'utf8'));
   const identity = 'myself-md-staging-identity';
   if (!hasTable(identity, 'user')) d1(identity, readFileSync('worker/identity.sql', 'utf8'));
   d1(identity, readFileSync('worker/migrations/reviewer-access.sql', 'utf8'));
