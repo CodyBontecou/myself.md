@@ -267,6 +267,7 @@ try {
     [],
     'its index rows are gone',
   );
+  await seriesMatch(sameDay.upload_credential, 'after same-day pruning');
   const stillKnown = await request('/v1/ingest/known', sameDay.upload_credential, 'POST', {
     items: [{ artifact_kind: 'health_data_daily', owner_date: '2026-03-17', sha256: sha(morning) }],
   });
@@ -398,6 +399,9 @@ try {
     ],
   ]);
   assert.ok(!visibleNow.result.includes(steps.record_id), 'superseded records are gone');
+  const corpusSeries = await seriesMatch(health.upload_credential, 'after the corpus uploads');
+  assert.ok(corpusSeries.runs * 2 < corpusSeries.records, JSON.stringify(corpusSeries));
+  console.log(`series index: ${corpusSeries.records} records in ${corpusSeries.runs} runs`);
   assert.equal(visibleNow.result.length, reference.length);
   // The owner's own Read API query sees the newest value.
   const owned = await owner(health.upload_credential, 'readAs', [
@@ -1019,6 +1023,7 @@ try {
       (/** @type {any} */ c) => c.metric_id !== stepsMetric,
     ),
   );
+  await seriesMatch(live.upload_credential, 'after a metric delete redacted files');
   const job = await bearer(`/api/cloud/jobs/${metricDelete.value.job_id}`, web);
   assert.equal(job.status, 200);
   assert.equal(job.value.kind, 'delete');
@@ -1544,6 +1549,15 @@ async function owner(credential, op, args = []) {
   const result = await request('/v1/test/owner-index', credential, 'POST', { op, args });
   assert.equal(result.status, 200, JSON.stringify(result.value));
   return result.value;
+}
+
+/** The series index matches `records`: every id recomputes from its run, after redactions too
+ * (docs/cloud/series-index.md). @param {string} credential @param {string} when */
+async function seriesMatch(credential, when) {
+  const check = (await owner(credential, 'seriesCheck')).result;
+  assert.deepEqual(check.problems, [], `series index ${when}`);
+  assert.ok(check.records > 0, `series index ${when}: records`);
+  return check;
 }
 
 /** @param {string} credential */

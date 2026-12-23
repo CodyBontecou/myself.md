@@ -15,8 +15,9 @@ measuring cost per active user. **Synthetic data only.** The owner approved it o
 ## Isolation from production
 
 - Its own Worker (`myself-md-staging`, workers.dev only: no route, no cron, no email binding),
-  its own Durable Objects, D1 databases (`myself-md-staging-identity`, `-directory`, `-analytics`)
-  and R2 buckets (`myself-md-staging-cloud`, `-cloud-eu` in the EU jurisdiction, `-exports`).
+  its own Durable Objects, D1 databases (`myself-md-staging-identity`, `-directory`, `-analytics`,
+  and `-sharing-eu` in the EU jurisdiction, bound as `SHARING_DIRECTORY`; deploy checks its
+  jurisdiction) and R2 buckets (`myself-md-staging-cloud`, `-cloud-eu` in the EU jurisdiction, `-exports`).
 - Its own secrets, generated as new random values on first deploy into `.local/staging/`
   (ignored, mode 0600). No production secret is reused; Apple, Google and GitHub sign-in are not
   set up there (the Apple key is a throwaway so the identity server starts).
@@ -54,7 +55,7 @@ Without it, staging uses fixed words.
 - `npm run staging:e2e`: smoke, then the app and web flow over HTTPS as the test account: reviewer
   sign-in for the Health.md app client and the web dashboard, connect with a test purchase, upload,
   dedupe and `known`, Apps and storage, delete, web disconnect (`disconnected`), with per-step
-  timings. It uses and deletes only the reserved day 2000-01-01; don't use that date for app tests.
+  timings. It also uploads a screentime.md evening and next morning and reads `screentime.late_phone_minutes` from `/api/cloud/series`. It uses and deletes only the reserved days 1999-12-31 and 2000-01-01; don't use those dates for app tests.
 - The test account is shared by every app session. Delete only your own synthetic dates or
   connections; deleting an app or everything affects the others.
 - To wipe staging, delete its Worker, databases and buckets by name; production is unaffected.

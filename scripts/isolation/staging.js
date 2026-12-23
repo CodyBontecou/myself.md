@@ -15,8 +15,6 @@ import { join } from 'node:path';
 /** @param {number} ms */
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const settled = () => undefined;
-const signInBurst = 3;
-const signInWindow = 10_500;
 
 /** Fetch, waiting out the sign-in server's per-address limit. @param {string|URL} url @param {RequestInit} [init] @param {number} [tries] @returns {Promise<Response>} */
 async function patient(url, init, tries = 4) {
@@ -93,19 +91,6 @@ export async function stagingTarget(base) {
   const us = Array.from({ length: 9 }, (_, index) => `tester-${index + 1}`);
   const eu = ['tester-10', 'tester-11', 'tester-12'];
 
-  // Password sign-ins go in bursts, as the limit counts them.
-  let burst = Promise.resolve();
-  let inBurst = 0;
-  /** @returns {Promise<void>} */
-  function turn() {
-    if (inBurst === signInBurst) {
-      inBurst = 0;
-      burst = burst.then(() => wait(signInWindow));
-    }
-    inBurst += 1;
-    return burst;
-  }
-
   /** Ask for an authorization code over the person's browser session, signing in first if there is
    * none and accepting the consent page. @param {Account} account @param {OAuthClient} client
    * @returns {Promise<{code:string|null, verifier:string, why:string}>} no code when refused */
@@ -156,8 +141,6 @@ export async function stagingTarget(base) {
           body: new URLSearchParams({ accept: 'true', oauth_query: query }),
         };
       } else if (next.pathname.endsWith('/login')) {
-        // oxlint-disable-next-line no-await-in-loop
-        await turn();
         next = new URL(`${issuer}/reviewer-login`);
         init = {
           method: 'POST',

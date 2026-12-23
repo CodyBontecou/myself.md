@@ -192,9 +192,11 @@ Rules the pages keep, whatever the source:
   one measure with the rest, computed in the page from your own numbers, and says it's a
   pattern, not a diagnosis. Days missing from either app are left out, never zero. Fewer than 6
   days with both and it says so instead. "Ask about this" opens Agents and insights. The canvas's
-  "Show the 90 records" is dropped for now (owner, 2026-12-23). Not built: "Phone use after
-  11 pm" (no such daily metric yet; screen time total stands in, and on the live source Whereday and
-  screentime.md have no daily metric yet, so only Health.md pairs show data).
+  "Show the 90 records" is dropped for now (owner, 2026-12-23). The default is sleep
+  against "Phone use after 11 pm" (`screentime.late_phone_minutes`, derived on the server from
+  screentime.md's phone device-days; owner, 2026-12-23). A day marked `provisional` (the next
+  morning's file hasn't arrived) is a hollow dot, with a note. Whereday and screentime.md's total
+  have no daily metric on the live source yet, so those pairs show no data there.
 - **Who looked at my data:** `GET /api/cloud/access-log` (`viewer`, `assistants_only`,
   `before`, `limit=50`), newest first and grouped by day. Each read names the person or "their
   assistant", how they read it (on the web, through an MCP client, in an app, a scheduled task),
@@ -234,10 +236,18 @@ people}], note}`, made every Monday. `basis` names the counts and, when it uses 
    clients `{assistants: [{client_id, name, last_used}]}`. The page lists each with "Last connected
    …" (`last_used` is the last connection or renewal, not each read) and says each assistant chose
    its own name. Revoking one is a later addition (a human-only action).
-4. **Agent allowance** used this month, for Apps and storage: `GET /api/cloud/agent/use` returns
-   `{month, questions_used, questions_included, provider}` (built). The page shows the questions used, not
+4. **Privacy lines** (owner decision; full text in `core/privacy.js`, "Insights and Ask your
+   data"): when `GET /api/cloud/agent/use` gives `provider: "Anthropic"`, the page says under the
+   question box that the question and the data it needs, including what others share, go to
+   Anthropic (with a Privacy policy link), and under weekly insights that they are written with
+   Claude by Anthropic. With `provider: null` (fixed words, nothing sent) neither shows. The share
+   form and its invite-link page always say the other person's insights and answers can send what
+   you share to Anthropic, except on a child's share below the age of digital consent, which is
+   never sent.
+5. **Agent allowance** used this month, for Apps and storage: `GET /api/cloud/agent/use` returns
+   `{month, questions_used, questions_included}` (built). The page shows the questions used, not
    the included number, which is a placeholder until pricing is set.
-5. **MCP:** `myselfmd_list_insights` (built), same route. Asking the in-app agent has no MCP equivalent by
+6. **MCP:** `myselfmd_list_insights` (built), same route. Asking the in-app agent has no MCP equivalent by
    design: an MCP client is itself the agent and reads the same tools.
 
 ## MCP parity

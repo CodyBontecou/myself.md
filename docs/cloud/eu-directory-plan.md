@@ -1,8 +1,9 @@
 # Family and sharing details in the EU: plan
 
-Status: **plan, for the owner's approval** (sharing with ingest, 23 December 2026). Owner decision 9:
-the EU promise covers family details too (membership, sharing names, children's birth month and
-country). Nothing here is built yet.
+Status: **approved by the owner, 23 December 2026** (option A, as written; sharing with ingest).
+Owner decision 9: the EU promise covers family details too (membership, sharing names, children's
+birth month and country). Step 1 (the schema, `worker/sharing-directory.sql`) is in; the rest is
+not built yet.
 
 ## Today
 
@@ -25,8 +26,8 @@ Personal data that stays global, and isn't covered by this plan:
 
 - `cloud_accounts.subject`, a pseudonymous identity user id, needed to route an account;
 - `cloud_purchases.reference`, a store purchase reference, needed for entitlement and dedupe;
-- the `IDENTITY` D1 (sign-in name and email). Whether the promise covers it is an open owner
-  question.
+- the `IDENTITY` D1 (sign-in name and email). The owner has since said the promise covers it:
+  see step 6.
 
 ## Proposal: one EU directory for all family and sharing details (option A)
 
@@ -117,10 +118,15 @@ limits.
 
 Each step is its own PR, with numbers before and after.
 
-## Open questions for the owner
+6. **Sign-in identity:** the `IDENTITY` D1 (name, email, sessions, OAuth) moves to an EU
+   database too. Sign-in happens before the account's region is known, so, as for family
+   details, one EU database for everyone is the simple route. Every authenticated request checks
+   a session there, so this needs its own measurement and plan (session caching, round trips)
+   before it's built. Not started; the code isn't in the sharing workstream.
 
-1. Is it acceptable that US users' family and sharing details are stored in the EU (option A)?
-2. Does the promise cover sign-in identity (`IDENTITY`: name and email)?
-3. Is about 130 ms on each US read acceptable, after batching to one EU round trip? If not, the
-   next step is a short-lived copy of a viewer's family facts in the owner's store,
-   invalidated on every family change. That means more code where an isolation bug would leak.
+## Owner answers (23 December 2026)
+
+1. US users' family and sharing details stored in the EU: **yes**.
+2. The promise covers sign-in identity (`IDENTITY`: name and email): **yes** (step 6).
+3. About 130 ms on each US read, after batching, within the round-trip limits above: **accepted**.
+4. Production: the owner creates the EU D1 and its binding.

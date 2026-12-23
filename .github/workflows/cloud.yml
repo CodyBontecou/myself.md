@@ -32,6 +32,8 @@ jobs:
         run: npm run verify:late-phone-use
       - name: Late phone use is derived in the store
         run: npm run verify:late-use-store
+      - name: Series index matches the records it replaces
+        run: npm run verify:series-index
       - name: Staging isolation
         run: npm run verify:cloud-staging
       - name: Agent Data record indexing matches the Health.md reference reader
