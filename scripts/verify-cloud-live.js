@@ -4,6 +4,7 @@
    it opens each page and fails on a failed /api/cloud call, a console error or an overflow.
 
    CLOUD_LIVE_ORIGIN       the Worker, e.g. https://myself-md-staging.costream.workers.dev
+   CLOUD_LIVE_ASK=1        also ask the in-app agent one question (counts toward the month)
    CLOUD_LIVE_REVIEWER     path to a JSON file with {"password"} for the reviewer account; read
                            here, never printed. Use synthetic-data accounts only.
    CLOUD_LIVE_EXPORT=1     also start an export from Apps and storage (it writes a zip that the
@@ -72,6 +73,27 @@ async function exportOnce(page) {
   );
 }
 
+/** Asks the in-app agent one question about sleep (staging's stand-in model matches measure
+ * names) and checks an answer or a plain refusal shows. Counts toward the month's questions.
+ * @param {import('playwright').Page} page */
+async function askOnce(page) {
+  await page.getByRole('textbox', { name: 'Message' }).fill('How did I sleep last week?');
+  await page.getByRole('button', { name: 'Send' }).click();
+  const log = page.getByRole('log', { name: 'Conversation' });
+  await page
+    .getByRole('status')
+    .filter({ hasText: 'Reading your data' })
+    .waitFor({ state: 'detached', timeout: 60000 });
+  const refused = await log.getByRole('alert').count();
+  const paragraphs = await log.locator('p').count();
+  assert.ok(refused > 0 || paragraphs > 1, 'an answer or a refusal shows');
+  console.log(
+    refused > 0
+      ? `Ask refused: ${await log.getByRole('alert').first().innerText()}`
+      : 'Ask answered.',
+  );
+}
+
 /** @param {import('playwright').Browser} browser @param {number} width */
 async function check(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme: 'dark' });
@@ -86,7 +108,10 @@ async function check(browser, width) {
   page.on('response', (response) => {
     const url = new URL(response.url());
     if (response.status() < 400) answered.add(url.pathname);
-    if (url.pathname.startsWith('/api/cloud') && response.status() >= 400)
+    // The agent's plain refusals (no plan, no app, month used, no model) are answers, not failures.
+    const refusal =
+      url.pathname === '/api/cloud/agent/ask' && [403, 404, 429, 503].includes(response.status());
+    if (url.pathname.startsWith('/api/cloud') && response.status() >= 400 && !refusal)
       problems.push(`${response.request().method()} ${url.pathname} → ${response.status()}`);
   });
   await page.route(`${origin}/**`, async (route) => {
@@ -120,6 +145,10 @@ async function check(browser, width) {
     Promise.resolve(),
   );
   if (process.env.CLOUD_LIVE_EXPORT === '1' && width === 1440) await exportOnce(page);
+  if (process.env.CLOUD_LIVE_ASK === '1' && width === 1440) {
+    await visit(page, width, 'Agents and insights', '/cloud/agents');
+    await askOnce(page);
+  }
   assert.deepEqual(problems, [], `no failed calls or console errors at ${width}px`);
   // Me and Agents read the live insights route, not a stand-in.
   assert.ok(answered.has('/api/cloud/insights'), `insights read at ${width}px`);
