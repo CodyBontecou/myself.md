@@ -1,0 +1,151 @@
+// Connected assistants and the month's agent use (worker/cloud/assistants.js), on the real identity
+// schema with rows written by the auth library itself. Synthetic people and clients only.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { createIdentity } from '../server/identity.js';
+import { d1Of, directoryDb, env, storeOf, workerModule } from './cloud-world.js';
+
+const { cloudAssistantsRequest, registerCloudAssistantTools } = await workerModule(
+  '../worker/cloud/assistants.js',
+);
+const identity = new DatabaseSync(':memory:');
+identity.exec(readFileSync(new URL('../worker/identity.sql', import.meta.url), 'utf8'));
+env.IDENTITY = d1Of(identity);
+env.ACCOUNT_NAMESPACE = 'https://cloud.test/realm';
+const subjectOf = (/** @type {string} */ account) => `${env.ACCOUNT_NAMESPACE}|user-${account}`;
+const auth = createIdentity(identity, {
+  issuer: 'http://127.0.0.1:1/auth/realms/myselfmd',
+  secret: 'x'.repeat(64),
+  resource: 'http://127.0.0.1:1/mcp',
+  resources: ['http://127.0.0.1:1/mcp'],
+  googleId: 'fixture',
+  googleSecret: 'fixture',
+  githubId: 'fixture',
+  githubSecret: 'fixture',
+  appleId: 'fixture',
+  appleSecret: 'fixture',
+  reviewerEnabled: false,
+});
+const { adapter } = await auth.$context;
+/** @param {string} model @param {Record<string, unknown>} data */
+const create = (model, data) => adapter.create({ model, data, forceAllowId: true });
+const day = (/** @type {number} */ date) => new Date(Date.UTC(2026, 11, date));
+
+for (const account of ['parent_a', 'parent_b', 'child_d']) {
+  directoryDb
+    .prepare('UPDATE cloud_accounts SET subject=? WHERE account_id=?')
+    .run(subjectOf(account), account);
+  // oxlint-disable-next-line eslint/no-await-in-loop -- ordered setup
+  await create('user', {
+    id: `user-${account}`,
+    name: 'Synthetic',
+    email: `${account}@example.test`,
+    emailVerified: true,
+    createdAt: day(1),
+    updatedAt: day(1),
+  });
+}
+for (const [clientId, name] of [
+  ['client-one', 'Assistant One'],
+  ['client-two', `  Odd\u202e\nname ${'x'.repeat(200)}`],
+  ['client-off', 'Switched off'],
+  ['healthmd-phone', 'Health.md'],
+])
+  // oxlint-disable-next-line eslint/no-await-in-loop -- ordered setup
+  await create('oauthClient', {
+    clientId,
+    name,
+    disabled: clientId === 'client-off',
+    redirectUris: ['https://client.test/callback'],
+    createdAt: day(1),
+    updatedAt: day(1),
+  });
+/** @param {string} account @param {string} clientId @param {Date} at */
+const allow = (account, clientId, at) =>
+  create('oauthConsent', {
+    clientId,
+    userId: `user-${account}`,
+    scopes: ['myselfmd'],
+    createdAt: at,
+    updatedAt: at,
+  });
+await allow('parent_a', 'client-one', day(2));
+await allow('parent_a', 'client-two', day(5));
+await allow('parent_a', 'client-off', day(5));
+await allow('parent_a', 'healthmd-phone', day(5));
+await allow('parent_b', 'client-two', day(3));
+await allow('child_d', 'client-one', day(4));
+for (const [account, at] of /** @type {[string, Date][]} */ ([
+  ['parent_a', day(8)],
+  ['parent_a', day(9)],
+  ['parent_b', day(20)],
+]))
+  // oxlint-disable-next-line eslint/no-await-in-loop -- ordered setup
+  await create('oauthRefreshToken', {
+    token: `token-${account}-${at.getTime()}`,
+    clientId: 'client-one',
+    userId: `user-${account}`,
+    scopes: ['myselfmd'],
+    expiresAt: day(30),
+    createdAt: at,
+  });
+
+/** @param {string} account @param {string} path @param {string} [client] @param {string} [method] */
+async function call(account, path, client = 'myselfmd-dashboard', method = 'GET') {
+  const response = await cloudAssistantsRequest(
+    new Request(`https://cloud.test/api/cloud/${path}`, { method }),
+    env,
+    { subject: subjectOf(account), client },
+  );
+  return { status: response.status, body: await response.json() };
+}
+/** @param {string} account @param {string} name */
+async function tool(account, name) {
+  /** @type {Map<string, any>} */
+  const tools = new Map();
+  registerCloudAssistantTools(
+    env,
+    {
+      registerTool: (/** @type {string} */ id, /** @type {any} */ _spec, /** @type {any} */ run) =>
+        tools.set(id, run),
+    },
+    subjectOf(account),
+    'myselfmd-dashboard',
+  );
+  return (await tools.get(name)()).structuredContent;
+}
+
+// Own, enabled assistants only, latest first, by their last renewal; never someone else's use.
+const mine = (await call('parent_a', 'assistants')).body;
+assert.deepEqual(
+  mine.assistants.map((/** @type {any} */ one) => [one.client_id, one.last_used]),
+  [
+    ['client-one', day(9).toISOString()],
+    ['client-two', day(5).toISOString()],
+  ],
+);
+assert.equal(mine.assistants[0].name, 'Assistant One');
+assert.match(mine.assistants[1].name, /^Odd name x+$/);
+assert.equal(mine.assistants[1].name.length, 60);
+assert.deepEqual(
+  (await call('parent_b', 'assistants')).body.assistants.map((/** @type {any} */ o) => o.client_id),
+  ['client-two'],
+);
+assert.deepEqual((await call('nobody', 'assistants')).body, { assistants: [] });
+assert.equal((await call('parent_a', 'assistants', undefined, 'DELETE')).status, 405);
+assert.deepEqual(await tool('parent_a', 'myselfmd_list_assistants'), mine, 'same over MCP');
+// A child sees their list on the web; their assistant reads nothing.
+assert.equal((await call('child_d', 'assistants')).body.assistants.length, 1);
+assert.deepEqual(await tool('child_d', 'myselfmd_list_assistants'), { assistants: [] });
+
+const month = new Date().toISOString().slice(0, 7);
+storeOf('parent_a').takeAsk('parent_a', month, 100);
+storeOf('parent_a').takeAsk('parent_a', '2020-01', 100);
+const use = (await call('parent_a', 'agent/use')).body;
+assert.deepEqual(use, { month, questions_used: 1, questions_included: 100 });
+assert.deepEqual(await tool('parent_a', 'myselfmd_agent_use'), use);
+assert.equal((await call('parent_b', 'agent/use')).body.questions_used, 0);
+assert.equal((await call('child_d', 'agent/use')).body.questions_included, 0);
+assert.equal((await call('nobody', 'agent/use')).body.questions_included, 0);
+console.log('assistants verified: own list, last use, names, children, monthly use');

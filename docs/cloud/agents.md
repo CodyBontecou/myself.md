@@ -14,8 +14,8 @@ tables, and it can't share, delete or change anything.
 | Its schedule; production has no queue yet (owner step)       | Built       |
 | A real model, cost per run                                   | Not started |
 | Ask your data (`POST /api/cloud/agent/ask`), stand-in model  | Built       |
-| Connected assistants (`GET /api/cloud/assistants`), MCP read | Not started |
-| Agent allowance used this month, cost per user               | Not started |
+| Connected assistants (`GET /api/cloud/assistants`), MCP read | Built       |
+| Questions used this month (`GET /api/cloud/agent/use`), MCP  | Built       |
 
 **Below the age of digital consent, agents and insights are off** (owner decision, 23 December
 2026). `agentsAllowed` (`worker/cloud/insights.js`) decides it before anything is read, stored or
@@ -102,6 +102,18 @@ question stands alone: nothing earlier is sent along.
 - **Allowance:** `monthlyAsks` = 100, a placeholder until the owner decides. A failed question isn't
   counted. The store keeps only the count per month.
 - **Logs:** one line `{"agent_ask": …}` with counts. Questions and answers are never stored or logged.
+
+## Connected assistants and monthly use
+
+`worker/cloud/assistants.js`, read-only, the same for the web page and MCP.
+
+- `GET /api/cloud/assistants` (`myselfmd_list_assistants`) returns `{assistants: [{client_id, name,
+last_used}]}` from the sign-in database: the OAuth clients the person allowed, without myself.md's
+  own apps. `last_used` is when it last connected or renewed its access (tokens last 5 minutes), not
+  each read. An assistant picks its own name, so the page must not present it as verified.
+  Disconnecting one isn't built. A child sees their list on the web, and their assistant gets none.
+- `GET /api/cloud/agent/use` (`myselfmd_agent_use`) returns `{month, questions_used,
+questions_included}`. Months are UTC. Both are 0 below the age of digital consent.
 
 ## The model
 

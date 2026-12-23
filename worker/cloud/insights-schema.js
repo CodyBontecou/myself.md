@@ -82,11 +82,15 @@ export function endInsightRun(sql, week, finished, now) {
 /** Count one question if the month has room for it.
  * @param {SqlLike} sql @param {string} month YYYY-MM @param {number} limit */
 export function takeAsk(sql, month, limit) {
-  const row = sql.exec('SELECT asks FROM agent_use WHERE month=?', month).toArray()[0];
-  const asks = row ? Number(row.asks) : 0;
+  const asks = asksUsed(sql, month);
   if (asks >= limit) return false;
   sql.exec('INSERT OR REPLACE INTO agent_use(month,asks) VALUES(?,?)', month, asks + 1);
   return true;
+}
+/** @param {SqlLike} sql @param {string} month */
+export function asksUsed(sql, month) {
+  const row = sql.exec('SELECT asks FROM agent_use WHERE month=?', month).toArray()[0];
+  return row ? Number(row.asks) : 0;
 }
 /** Give one back when it couldn't be answered. @param {SqlLike} sql @param {string} month */
 export function returnAsk(sql, month) {

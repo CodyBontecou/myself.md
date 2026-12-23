@@ -82,7 +82,7 @@
     "verify:usage-sessions": "node --experimental-vm-modules scripts/verify-usage-sessions.js",
     "verify:time-series": "node --experimental-vm-modules scripts/verify-time-series.js",
     "verify:data-share": "node scripts/verify-data-share.js",
-    "verify:insights": "node scripts/verify-insights.js && node scripts/verify-insight-patterns.js && node scripts/verify-insights-job.js && node scripts/verify-ask.js",
+    "verify:insights": "node scripts/verify-insights.js && node scripts/verify-insight-patterns.js && node scripts/verify-insights-job.js && node scripts/verify-ask.js && node scripts/verify-assistants.js",
     "verify:cloud-live": "npm run dashboard:build && node scripts/verify-cloud-live.js",
     "verify:sharing": "node scripts/verify-data-share.js && node scripts/verify-share-intent.js && node scripts/verify-sharing-store.js && node scripts/verify-read-api.js && node scripts/verify-read-api-store.js && node scripts/verify-sharing-routes.js && node scripts/verify-family.js && node scripts/verify-account-deleted.js",
     "start": "expo start",
