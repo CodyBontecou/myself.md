@@ -22,6 +22,13 @@ import { encryptArtifact, newWrappedDataKey, sha256Hex, unwrapDataKey } from './
 import { redactArtifact } from '../../core/artifact-redaction.js';
 import { expireExports, exportStep, runningExport, startExport } from './export.js';
 import { lateUsePending, lateUseSchema, queueLateUse, refreshLateUse } from './late-use-store.js';
+import {
+  dropSeries,
+  redactSeries,
+  seriesCheck,
+  seriesMigration,
+  stageSeries,
+} from './series-index.js';
 import { classifyUpload } from '../../core/data-share.js';
 import { partitionView, unauthorizedReason } from '../../core/cloud-ingest.js';
 
@@ -125,6 +132,8 @@ const migrations = [
      connection_id TEXT NOT NULL, artifact_kind TEXT NOT NULL, owner_date TEXT NOT NULL,
      sha256 TEXT NOT NULL, superseded INTEGER NOT NULL,
      PRIMARY KEY(connection_id, artifact_kind, owner_date, sha256)) WITHOUT ROWID;`,
+  // Per-series index (docs/cloud/series-index.md), written next to `records` until reads switch.
+  seriesMigration,
 ];
 
 /** Staging-only (COST_TRACE=1, docs/cloud/cost-per-user.md): counts the SQLite rows each request
@@ -590,6 +599,7 @@ export class CloudStore extends DurableObject {
   dropStaged(sha256) {
     if (this.sql.exec('SELECT 1 FROM blobs WHERE sha256=?', sha256).toArray().length) return;
     this.sql.exec('DELETE FROM records WHERE artifact_id=?', sha256);
+    dropSeries(this.sql, sha256);
     this.sql.exec('DELETE FROM artifact_metrics WHERE artifact_id=?', sha256);
   }
 
@@ -617,6 +627,7 @@ export class CloudStore extends DurableObject {
           JSON.stringify(record.locator),
           record.byte_length,
         );
+      stageSeries(this.sql, artifactId, app, records);
     });
   }
 
@@ -714,6 +725,7 @@ export class CloudStore extends DurableObject {
         continue;
       const blob = this.sql.exec('SELECT r2_key FROM blobs WHERE sha256=?', sha256).toArray()[0];
       this.sql.exec('DELETE FROM records WHERE artifact_id=?', sha256);
+      dropSeries(this.sql, sha256);
       this.sql.exec('DELETE FROM artifact_metrics WHERE artifact_id=?', sha256);
       this.sql.exec('DELETE FROM blobs WHERE sha256=?', sha256);
       if (blob) this.queueGarbage(String(blob.r2_key), now);
@@ -876,6 +888,7 @@ export class CloudStore extends DurableObject {
           this.sql.exec('SELECT COUNT(*) n FROM records WHERE artifact_id=?', artifactId).one().n,
         );
         this.sql.exec('DELETE FROM records WHERE artifact_id=?', artifactId);
+        dropSeries(this.sql, artifactId);
         this.sql.exec('DELETE FROM artifact_metrics WHERE artifact_id=?', artifactId);
         this.sql.exec('DELETE FROM revisions WHERE sha256=?', artifactId);
         this.sql.exec('DELETE FROM blobs WHERE sha256=?', artifactId);
@@ -909,6 +922,7 @@ export class CloudStore extends DurableObject {
           artifactId,
           JSON.stringify(next.survivors),
         );
+        redactSeries(this.sql, artifactId, next.sha256, next.survivors);
         removedRecords += Number(
           this.sql.exec('SELECT COUNT(*) n FROM records WHERE artifact_id=?', artifactId).one().n,
         );
@@ -1315,6 +1329,11 @@ export class CloudStore extends DurableObject {
   /** Per-viewer read, delegated to sharing. @param {unknown} viewer @param {unknown} operation */
   async readAs(viewer, operation) {
     return refusalAsData(() => readAs(this, viewer, operation));
+  }
+
+  /** Fixture check that the series index matches `records` (docs/cloud/series-index.md). */
+  seriesCheck() {
+    return seriesCheck(this.sql, (text) => sha256Hex(new TextEncoder().encode(text)));
   }
 
   /** Late phone use per evening as a viewer may see it, delegated to sharing (read.js).

@@ -12,8 +12,9 @@
 /** An assistant connected over MCP (OAuth client). `last_used` is when it last connected or renewed
  * its access, not each read. It names itself. @typedef {{client_id:string,name:string,last_used:string}} Assistant */
 /** Questions asked of the in-app agent this UTC month. `questions_included` is a placeholder until
- * pricing is set, so pages don't show it as a limit.
- * @typedef {{month:string,questions_used:number,questions_included:number}} AgentUse */
+ * pricing is set, so pages don't show it as a limit. `provider` names who answers ("Anthropic"); null
+ * means fixed words with nothing sent (staging's stand-in, and children).
+ * @typedef {{month:string,questions_used:number,questions_included:number,provider?:string|null}} AgentUse */
 
 /** @type {Omit<Insight,'created_at'>[]} */
 const insights = [
@@ -101,6 +102,7 @@ export function createSyntheticAgents({ now }) {
       month: new Date(now).toISOString().slice(0, 7),
       questions_used: 12,
       questions_included: 100,
+      provider: 'Anthropic',
     }),
   };
 }

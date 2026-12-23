@@ -546,3 +546,25 @@ export function screenDay(person, date) {
     ],
   });
 }
+/** A phone's day with 20 minutes at 01:00 and 30 at 23:00, for late phone use.
+ * @param {Person} person @param {string} date */
+export function lateDay(person, date) {
+  return artifact('screentime_device_day', 'screentime.md.device-day', 1, date, {
+    format: 'screentime.md.device-day.v1',
+    device: { id: 'fixture', name: 'Fixture phone', platform: 'ios', kind: 'phone' },
+    date,
+    timezone: 'Etc/UTC',
+    updatedAt: `${date}T23:59:00Z`,
+    partial: false,
+    records: [
+      { hour: '01', minutes: 20 },
+      { hour: '23', minutes: 30 },
+    ].map(({ hour, minutes }) => ({
+      type: 'applications',
+      source: 'fixture',
+      start: `${date}T${hour}:00:00Z`,
+      end: `${date}T${hour}:59:00Z`,
+      native: { identifier: person.canary('late', date), durationMs: minutes * 60_000 },
+    })),
+  });
+}
