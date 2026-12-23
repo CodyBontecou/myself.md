@@ -17,6 +17,8 @@ import {
 } from '../../core/data-share.js';
 import { metricCategory, recordSensitivity } from '../../core/metric-registry.js';
 import { bindOwner, logAccess, ownerShares, readDirectory, SharingError } from './sharing-store.js';
+import { addDays } from '../../core/late-phone-use.js';
+import { lateUseDays } from './late-use-store.js';
 
 /** @typedef {import('./sharing-store.js').SharingHost} SharingHost */
 /** @typedef {import('../../core/data-share.js').ShareRecord} ShareRecord */
@@ -653,4 +655,101 @@ export async function citedVisible(store, viewerInput, input) {
       (share) => grantAllows(share.grant, parsed) && sensitivityAllows(share, parsed),
     );
   });
+}
+
+// ---------------------------------------------------------------- derived: late phone use
+
+/** The stored records `screentime.late_phone_minutes` (core/late-phone-use.js) is computed from. */
+const lateUseSource = 'screentime.md.device-day#applications';
+
+/**
+ * Late phone use per evening for `viewer`, from the owner's store (late-use-store.js). An evening
+ * D is computed from the owner's screen time records of D and D+1, so it is returned only when the
+ * viewer may read every one of them now (the same shares, dates, sources, times, sensitivity and
+ * expiry as any read); one hidden record hides the evening. Logged like a read.
+ * @param {unknown} store CloudStore: SharingHost plus OwnerIndex @param {unknown} viewerInput
+ * @param {unknown} input `{owner, start, end}`, dates YYYY-MM-DD
+ * @returns {Promise<Array<{date:string, value:number, provisional:boolean}>>}
+ */
+export async function lateUseAs(store, viewerInput, input) {
+  const host = /** @type {SharingHost & OwnerIndex & {env:{DIRECTORY:any}}} */ (store);
+  const viewer = parseViewer(viewerInput);
+  if (!operationAllowed(viewer.principal, 'read'))
+    throw new SharingError(403, 'This credential cannot read.');
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  if (
+    !isObject(input) ||
+    typeof input.owner !== 'string' ||
+    typeof input.start !== 'string' ||
+    typeof input.end !== 'string' ||
+    !day.test(input.start) ||
+    !day.test(input.end) ||
+    input.start > input.end
+  )
+    throw new SharingError(400, 'Invalid read.');
+  const { owner, start, end } = input;
+  bindOwner(host.sql, owner);
+  const nowMs = Date.now();
+  const isOwner = viewer.account === owner;
+  const directory = await readDirectory(host.env.DIRECTORY, owner, [viewer.account]);
+  if (viewer.client.kind === 'mcp' && directory.get(viewer.account)?.consentAgeReached === false)
+    return [];
+  const covering = isOwner
+    ? []
+    : activeShares(ownerShares(host.sql), directory, owner, viewer.account, nowMs * 1000);
+  if (!isOwner && covering.length === 0) return [];
+  // From here on nothing awaits: the records judged are the ones the values come from.
+  const request = parseRecordRequest({
+    metrics: { type: 'explicit', metric_ids: [lateUseSource] },
+    sources: { type: 'all_available' },
+    dates: { type: 'exact', start_date: start, end_date: addDays(end, 1) },
+    times: { type: 'all_available' },
+    detail_level: 'common',
+  });
+  /** Per date: whether it has records, and whether the viewer may read all of them. */
+  /** @type {Map<string, boolean>} */
+  const readable = new Map();
+  /** @type {string|null} */
+  let after = null;
+  for (let scanned = 0; scanned < maxScan;) {
+    const batch = host.scanRecords(request, after, scanBatch);
+    for (const record of batch.records) {
+      after = record.record_id;
+      scanned += 1;
+      const parsed = shareRecord(record);
+      if (!requestMatches(request, parsed) || parsed.ownerDate === null) continue;
+      const allowed =
+        isOwner ||
+        covering.some(
+          (share) => grantAllows(share.grant, parsed) && sensitivityAllows(share, parsed),
+        );
+      readable.set(parsed.ownerDate, (readable.get(parsed.ownerDate) ?? true) && allowed);
+    }
+    if (batch.next === null) break;
+    // Too many records to judge: show nothing rather than guess.
+    if (scanned >= maxScan) return [];
+  }
+  const days = lateUseDays(host.sql, start, end).filter(
+    // The evening's own records must exist and be readable; the next morning's, if any.
+    ({ date }) => readable.get(date) === true && readable.get(addDays(date, 1)) !== false,
+  );
+  if (!isOwner && days.length > 0)
+    logAccess(
+      host.sql,
+      {
+        viewer: viewer.account,
+        principal: viewer.principal,
+        clientKind: viewer.client.kind,
+        clientName: viewer.client.name,
+        operation: 'records',
+        categories: ['screen_time'],
+        firstDate: days[0]?.date ?? null,
+        lastDate: days.at(-1)?.date ?? null,
+        records: days.length,
+        artifacts: 0,
+        shareIds: covering.map((s) => s.shareId),
+      },
+      nowMs,
+    );
+  return days;
 }

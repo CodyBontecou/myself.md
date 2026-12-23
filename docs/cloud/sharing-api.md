@@ -146,6 +146,15 @@ viewer may.
   entry per `owner` parameter (repeat it, up to 6; none means your own data). One number per owner date, from the metric's
   `common` daily records. Days with no record are **absent, never 0**. If several sources report
   the same day, the value is from the first source by id. 400 if the metric isn't a daily numeric metric.
+- **`screentime.late_phone_minutes`** (derived, `core/late-phone-use.js`): phone minutes from
+  23:00 to 04:00 per evening, summed over phones, computed in the owner's store
+  (`late-use-store.js`). Its days are `{"date","value","provisional"}`. `provisional: true` means the
+  value may still change: the next morning's screen time hasn't fully arrived, or the evening is
+  being recomputed after an upload. An evening D is shown only when the viewer may read every
+  `screentime.md.device-day#applications` record of D, and of D+1 if there are any
+  (`read.js lateUseAs`: the same shares, dates, sources, sensitivity, expiry and child-assistant
+  rule as any read). One hidden record hides the evening. Reads are logged as screen time. It
+  can't be shared on its own: it's visible exactly when the screen time it comes from is.
 - Compare passes up to 6 `owner` handles in one call. An owner who shares nothing for that metric,
   or a handle that names nobody you know, returns `days: []`, which looks the same as having no
   data. `POST /api/cloud/read` answers 404 for such a handle.
