@@ -21,6 +21,7 @@ import { insightCases, insightPeople } from './isolation/insights.js';
 import { lateUseCases } from './isolation/late-use.js';
 import { localTarget } from './isolation/local.js';
 import { oauthCases } from './isolation/oauth.js';
+import { permissionCases } from './isolation/permission.js';
 import { refusalCases } from './isolation/refusals.js';
 import { shareCases } from './isolation/shares.js';
 import { stagingTarget } from './isolation/staging.js';
@@ -72,6 +73,7 @@ async function runArea(area) {
       refusalCases(cast, children);
       familyCases(cast, children);
       insightPeople(cast, children);
+      permissionCases(cast, children);
       askCases(cast, children, options.claude);
       childAssistantCases(cast, children);
       lateUseCases(cast, children);

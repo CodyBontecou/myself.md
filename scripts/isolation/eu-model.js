@@ -78,6 +78,10 @@ export function euModelCases({ test, world, people, expectSees }) {
   test('eu model: someone in the EU gets no answer, and nothing is read for one', async () => {
     const use = await dan.ok('/api/cloud/agent/use');
     assert.equal(use.provider ?? null, null, 'no company is named');
+    const path = '/api/cloud/agent/permission';
+    const { provider, version } = await dan.ok(path);
+    const agreed = await dan.call(path, { body: { allow: true, provider, version } });
+    assert.equal(agreed.status, 403, `agreeing opens nothing: ${agreed.text}`);
     const answer = await dan.call('/api/cloud/agent/ask', {
       body: { question: `Compare my sleep with ${ana.subject}'s sleep, over the last 28 nights.` },
     });
