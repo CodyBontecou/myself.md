@@ -1,4 +1,4 @@
-import { syntheticLoginAllowed } from './cloud/test-purchases.js';
+import { signInRateLimit, syntheticLoginAllowed } from './cloud/test-purchases.js';
 import { randomBytes } from 'node:crypto';
 import { chatgptMcpPath } from '../server/chatgpt-tools.js';
 import { accountLogins, connectedAccountsPage } from '../server/account-links.js';
@@ -39,6 +39,7 @@ async function identity(env) {
     googleNativeClientIds: googleNativeClientIds(env),
     reviewerEnabled: env.REVIEWER_LOGIN_ENABLED === '1',
     syntheticEnabled: syntheticLoginAllowed(env),
+    rateLimitMax: signInRateLimit(env),
   });
   // Keep the adapter and its initialization promises inside the current request.
   // A canceled request must not leave later requests awaiting its unfinished D1 I/O.
