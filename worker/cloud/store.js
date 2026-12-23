@@ -22,8 +22,10 @@ import { redactArtifact } from '../../core/artifact-redaction.js';
 import { expireExports, exportStep, runningExport, startExport } from './export.js';
 import { lateUsePending, lateUseSchema, queueLateUse, refreshLateUse } from './late-use-store.js';
 import {
+  backfillSeries,
   dropSeries,
   redactSeries,
+  seriesBackfillPending,
   seriesCheck,
   seriesMigration,
   stageSeries,
@@ -133,6 +135,9 @@ const migrations = [
      PRIMARY KEY(connection_id, artifact_kind, owner_date, sha256)) WITHOUT ROWID;`,
   // Per-series index (docs/cloud/series-index.md), written next to `records` until reads switch.
   seriesMigration,
+  // Backfill of files indexed before the series index (series-index.js backfillSeries).
+  `INSERT OR REPLACE INTO meta(key, value)
+     SELECT 'series_backfill', '' WHERE EXISTS (SELECT 1 FROM records);`,
 ];
 
 /** Staging-only (COST_TRACE=1, docs/cloud/cost-per-user.md): counts the SQLite rows each request
@@ -180,7 +185,10 @@ export class CloudStore extends DurableObject {
         : ctx.storage.sql;
     /** @type {ownerIndex.ArtifactReader|undefined} */
     this.artifactReader = undefined;
-    ctx.blockConcurrencyWhile(async () => this.migrate());
+    ctx.blockConcurrencyWhile(async () => {
+      this.migrate();
+      if (seriesBackfillPending(this.sql)) await this.scheduleWork();
+    });
   }
 
   migrate() {
@@ -1147,7 +1155,8 @@ export class CloudStore extends DurableObject {
   async scheduleWork() {
     if (
       !this.sql.exec('SELECT 1 FROM object_garbage LIMIT 1').toArray().length &&
-      !lateUsePending(this.sql)
+      !lateUsePending(this.sql) &&
+      !seriesBackfillPending(this.sql)
     )
       return;
     // An export's expiry alarm may be days away; garbage and derived values go now.
@@ -1238,11 +1247,14 @@ export class CloudStore extends DurableObject {
     await this.collectGarbage();
     if (lateUsePending(this.sql))
       await refreshLateUse(this.sql, (artifactId) => this.reader().bytes(artifactId));
+    if (seriesBackfillPending(this.sql))
+      await backfillSeries(this.sql, (text) => sha256Hex(new TextEncoder().encode(text)));
     const nextExpiry = await expireExports(host, now);
     if (runningExport(this.sql)) await this.ctx.storage.setAlarm(Date.now());
     else if (
       this.sql.exec('SELECT 1 FROM object_garbage LIMIT 1').toArray().length ||
-      lateUsePending(this.sql)
+      lateUsePending(this.sql) ||
+      seriesBackfillPending(this.sql)
     )
       await this.ctx.storage.setAlarm(Date.now());
     else if (nextExpiry !== null) await this.ctx.storage.setAlarm(nextExpiry);
