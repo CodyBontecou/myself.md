@@ -23,6 +23,7 @@ import {
   verifyPurchase,
 } from './purchases.js';
 import { guardianConsentState, sharingSummary } from './sharing.js';
+import { refusalThrown } from './sharing-store.js';
 import { identityJwks } from '../identity.js';
 import { readBytes } from '../request.js';
 
@@ -531,13 +532,15 @@ async function ownerIndexFixture(request, env) {
   const { accountId } = authorized.route;
   const result =
     op === 'readAs'
-      ? await store.readAs?.(
-          {
-            account: accountId,
-            principal: 'person',
-            client: { kind: 'web', id: 'fixture', name: 'Fixture' },
-          },
-          { owner: accountId, query: args[0] },
+      ? refusalThrown(
+          await store.readAs?.(
+            {
+              account: accountId,
+              principal: 'person',
+              client: { kind: 'web', id: 'fixture', name: 'Fixture' },
+            },
+            { owner: accountId, query: args[0] },
+          ),
         )
       : await store[op]?.(...args);
   const value =
