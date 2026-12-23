@@ -8,10 +8,13 @@ import { sharingSchema } from './sharing-schema.js';
 import { bindOwner, refusalAsData } from './sharing-store.js';
 import { gateRefuses, writeGate } from './consent-gate.js';
 import {
+  agentPermission,
   asksUsed,
   deleteInsightsOfMissingRecords,
   claimInsightRun,
+  endAgentPermission,
   endInsightRun,
+  giveAgentPermission,
   insightsSchema,
   returnAsk,
   saveInsights,
@@ -1400,6 +1403,21 @@ export class CloudStore extends DurableObject {
   returnAsk(accountId, month) {
     bindOwner(this.sql, accountId);
     returnAsk(this.sql, month);
+  }
+  /** @param {string} accountId */
+  agentPermission(accountId) {
+    bindOwner(this.sql, accountId);
+    return agentPermission(this.sql);
+  }
+  /** @param {string} accountId @param {string} provider @param {string} version @param {number} now */
+  giveAgentPermission(accountId, provider, version, now) {
+    bindOwner(this.sql, accountId);
+    giveAgentPermission(this.sql, provider, version, now);
+  }
+  /** @param {string} accountId @param {number} now */
+  endAgentPermission(accountId, now) {
+    bindOwner(this.sql, accountId);
+    endAgentPermission(this.sql, now);
   }
   /** This account's own insights, not yet checked for visibility: only insights.js calls it.
    * @param {string} accountId */

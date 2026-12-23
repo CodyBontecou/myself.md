@@ -10,6 +10,7 @@ import {
   manifestOf,
   people,
   storeOf,
+  turnOnAgent,
   upload,
   visitsManifest,
   workerModule,
@@ -17,7 +18,7 @@ import {
 
 const { runWeeklyInsights } = await workerModule('../worker/cloud/insights-job.js');
 const { cloudInsightsRequest } = await workerModule('../worker/cloud/insights-routes.js');
-const { modelFor } = await workerModule('../worker/cloud/model.js');
+const { modelFor, standInModel } = await workerModule('../worker/cloud/model.js');
 const now = Date.now();
 const today = new Date(now).toISOString().slice(0, 10);
 const dates = Array.from({ length: 56 }, (_, index) => shiftDate(today, index - 56));
@@ -193,6 +194,13 @@ assert.equal((await run('stranger_g')).report.outcome, 'no_plan');
   assert.deepEqual(await list('child_d'), []);
 }
 
+{
+  const { report } = await run('parent_a');
+  assert.deepEqual([report.outcome, report.records], ['no_permission', 0], 'not turned on yet');
+}
+turnOnAgent('parent_a');
+turnOnAgent('friend_e');
+
 // ---------------------------------------------------------------- a run
 
 {
@@ -232,7 +240,7 @@ assert.equal((await run('stranger_g')).report.outcome, 'no_plan');
 let sent;
 /** Swap the stand-in's answer. @param {(patterns:any[])=>unknown} reply */
 async function answering(reply) {
-  const model = await modelFor(env, { region: 'us' });
+  const model = standInModel;
   const { ask } = model;
   model.ask = async (/** @type {any} */ request) => {
     sent = request;
@@ -423,7 +431,7 @@ async function deliver(body) {
   const count = async () => (await list('parent_a')).length;
   const before = await count();
   // A failed model gives the week back; then it runs, and a second delivery does nothing.
-  const model = await modelFor(env, { region: 'us' });
+  const model = standInModel;
   const { ask } = model;
   model.ask = async () => {
     throw new Error('down');
