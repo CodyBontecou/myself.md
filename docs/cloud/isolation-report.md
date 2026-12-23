@@ -3,12 +3,12 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 23 December 2026: every case passes on staging (100 of 100, build 8d7e003), and no finding
+**Status, 23 December 2026: every case passes on staging (100 of 100, build f41b39c), and no finding
 is open. The family beta is not cleared yet:**
 
 | Needed before the beta                         | Status                                                                |
 | ---------------------------------------------- | --------------------------------------------------------------------- |
-| Guardian consent cases                         | Pass. To be run again once the store-held upload gate (#116) is there |
+| Guardian consent cases                         | **Pass**, with the store-held upload gate (#116) in place             |
 | Insights and "Ask your data" with a real model | **Not run:** staging can't call Claude yet. They pass with a stand-in |
 | Family and sharing details only in the EU      | **Not met:** needed before EU families join (see "Not covered yet")   |
 
@@ -19,8 +19,7 @@ needs consent stays blocked. That is safe, but they can't take part.
 
 - `npm run verify:isolation -- --base https://myself-md-staging.costream.workers.dev` runs against
   staging. **This is the gate.** It signs in through the real OAuth flow as the synthetic testers
-  (`staging.md`), so only one run can be active at a time. It takes about seven minutes, most of it
-  waiting out the OAuth server's limits (20 tokens and 30 authorizations a minute).
+  (`staging.md`), so only one run can be active at a time. It takes about six minutes.
 - Add `--claude` on a build with the real model. It costs about 20 questions and up to 10 weekly
   runs. A run fails if the model that answers isn't the one it was started for.
 - `npm run verify:isolation` starts a local Worker with the production entry point and takes about
