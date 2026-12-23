@@ -1,0 +1,160 @@
+// A local Worker for the isolation suite: `wrangler dev` with the production entry point, fixture
+// OAuth keys and test purchases. For writing cases; the gate runs against staging
+// (docs/cloud/isolation-report.md), because a local run signs its own tokens.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:http';
+import { join, resolve } from 'node:path';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+
+/** @typedef {'health_md'|'whereday'|'screentime_md'|'web'|'assistant'} ClientKind */
+/**
+ * Where the suite runs. `token` signs a person in for one client and returns an access token.
+ * @typedef {{
+ *   origin: string,
+ *   local: boolean,
+ *   token(person: string, client: ClientKind): Promise<string>,
+ *   headers(country: string): Record<string, string>,
+ *   close(): Promise<void>,
+ * }} Target
+ */
+
+/** @type {Record<ClientKind, string>} */
+const clients = {
+  health_md: 'healthmd-phone',
+  whereday: 'whereday-phone',
+  screentime_md: 'screentime-phone',
+  web: 'myselfmd-dashboard',
+  assistant: 'isolation-assistant',
+};
+
+/** @param {import('node:http').Server} server */
+async function listen(server) {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  return address.port;
+}
+
+const secret = () => randomBytes(32).toString('hex');
+
+/** @returns {Promise<Target>} */
+export async function localTarget() {
+  mkdirSync('.local', { recursive: true });
+  const directory = mkdtempSync(resolve('.local/isolation-'));
+  const state = join(directory, 'state');
+  const configPath = join(directory, 'wrangler.json');
+  const logPath = join(directory, 'runtime.log');
+  const output = openSync(logPath, 'a');
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const jwk = Object.assign(await exportJWK(publicKey), { kid: 'fixture' });
+  const identity = createServer((_request, response) => {
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ keys: [jwk] }));
+  });
+  const issuer = `http://127.0.0.1:${await listen(identity)}/auth/realms/myselfmd`;
+  const probe = createServer();
+  const port = await listen(probe);
+  await new Promise((closed) => probe.close(closed));
+  const origin = `http://127.0.0.1:${port}`;
+
+  const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*([}\]])/g, '$1'));
+  config.main = resolve('worker/index.js');
+  config.alias['node-fetch'] = resolve('worker/node-fetch.js');
+  config.assets.directory = resolve('dashboard/dist');
+  delete config.routes;
+  Object.assign(config.vars, {
+    PUBLIC_URL: origin,
+    PUBLIC_URL_ALIASES: '',
+    OAUTH_ISSUER: issuer,
+    ACCOUNT_NAMESPACE: 'https://myself.example/auth/realms/test',
+    AUTH_ORIGIN: origin,
+    ALLOW_HTTP_DEV: '1',
+    IDENTITY_ENABLED: '0',
+  });
+  writeFileSync(configPath, JSON.stringify(config));
+  writeFileSync(
+    join(directory, '.dev.vars'),
+    `IDENTITY_SECRET=${secret()}\nCLOUD_ENCRYPTION_KEY=${secret()}\nCLOUD_MASTER_KEY=${secret()}\nIMPORT_SECRET=${secret()}\n`,
+    { mode: 0o600 },
+  );
+  const binary = resolve('node_modules/.bin/wrangler');
+  const common = ['--config', configPath, '--persist-to', state];
+  for (const [database, file] of [
+    ['myself-md-directory', 'worker/directory.sql'],
+    ['myself-md-analytics', 'worker/analytics-migrations/0001_events.sql'],
+    ['myself-md-identity', 'worker/identity.sql'],
+  ]) {
+    const child = spawn(
+      binary,
+      ['d1', 'execute', String(database), '--local', '--file', resolve(String(file)), ...common],
+      { stdio: ['ignore', output, output] },
+    );
+    // oxlint-disable-next-line no-await-in-loop -- one writer at a time for local D1
+    const [code] = await once(child, 'exit');
+    assert.equal(code, 0, readFileSync(logPath, 'utf8').slice(-2000));
+  }
+  const worker = spawn(binary, ['dev', '--port', String(port), ...common], {
+    stdio: ['ignore', output, output],
+  });
+  const close = async () => {
+    if (worker.exitCode === null) {
+      worker.kill('SIGTERM');
+      await once(worker, 'exit');
+    }
+    await new Promise((closed) => identity.close(closed));
+    closeSync(output);
+    rmSync(directory, { recursive: true, force: true });
+  };
+  /** @param {number} attempts @returns {Promise<void>} */
+  const ready = async (attempts) => {
+    if (
+      await fetch(`${origin}/health`).then(
+        (response) => response.ok,
+        () => false,
+      )
+    )
+      return;
+    if (!attempts) throw new Error(readFileSync(logPath, 'utf8').slice(-4000));
+    await new Promise((done) => setTimeout(done, 100));
+    await ready(attempts - 1);
+  };
+  try {
+    await ready(600);
+  } catch (error) {
+    await close();
+    throw error;
+  }
+  return {
+    origin,
+    local: true,
+    close,
+    headers: (country) => ({ 'x-myselfmd-test-country': country }),
+    token: (person, client) => {
+      const reads = client === 'web' || client === 'assistant';
+      return new SignJWT({
+        scope: reads ? 'myselfmd' : 'myselfmd.connect',
+        azp: clients[client],
+      })
+        .setProtectedHeader({ alg: 'RS256', kid: 'fixture' })
+        .setIssuer(issuer)
+        .setAudience(`${origin}/${reads ? 'mcp' : 'v1'}`)
+        .setSubject(person)
+        .setIssuedAt()
+        .setExpirationTime('30m')
+        .sign(privateKey);
+    },
+  };
+}
