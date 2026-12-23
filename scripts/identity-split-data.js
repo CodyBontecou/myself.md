@@ -84,6 +84,8 @@ export async function scrubGlobal(fromGlobal, fromPeople, intoGlobal) {
       'UPDATE session SET ipAddress=NULL, userAgent=NULL WHERE ipAddress IS NOT NULL OR userAgent IS NOT NULL;',
       'DELETE FROM account;',
       'DELETE FROM verification;',
+      // Rate limits from before keys were hashed name the IP; hashed keys never contain '|'.
+      "DELETE FROM rateLimit WHERE key LIKE '%|%';",
     ].join('\n'),
   );
 }
