@@ -1044,6 +1044,9 @@ export class CloudStore extends DurableObject {
     );
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+    // Empty tables again, as a fresh store has: a call already on its way here (a relative's
+    // account deletion ending a share, say) finds nothing rather than failing on a missing table.
+    this.migrate();
     this.ctx.storage.kv.put('purge', { accountId, region, since: now });
     await this.ctx.storage.setAlarm(now);
     return { status: 'running' };
@@ -1067,6 +1070,7 @@ export class CloudStore extends DurableObject {
       return;
     }
     await this.ctx.storage.deleteAll();
+    this.migrate();
   }
 
   /** The store's background work: export steps, then garbage, then export expiry. */
