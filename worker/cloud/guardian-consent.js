@@ -32,10 +32,14 @@ export async function guardianConsentState(db, account, nowMs) {
     .first();
   if (age !== null && consentAgeReached(String(age.birth_month), String(age.country), nowMs))
     await db.prepare('DELETE FROM minor_ages WHERE account_id=?').bind(account).run();
-  const required =
-    age !== null && guardianConsentRequired(String(age.birth_month), String(age.country), nowMs);
   const guardian =
     age?.guardian === null || age?.guardian === undefined ? null : String(age.guardian);
+  const child = {
+    birthMonth: age === null ? null : String(age.birth_month),
+    country: age === null ? null : String(age.country),
+    guardian,
+  };
+  const required = consentStateOf(child, new Set(), nowMs).required;
   const rows =
     required && guardian !== null
       ? (
@@ -47,33 +51,35 @@ export async function guardianConsentState(db, account, nowMs) {
             .all()
         ).results.map((/** @type {any} */ row) => String(row.purpose))
       : [];
-  return {
-    required,
-    collection: !required || rows.includes('collection'),
-    disclosure: !required || rows.includes('disclosure'),
-  };
+  return consentStateOf(child, new Set(rows), nowMs);
 }
 
 /**
- * A child's consent records with their current guardian, newest first, for the guardian's view.
- * @param {Db} db @param {string} child @param {string} guardian
+ * The rule of `guardianConsentState`, on rows already read: consent is required while the law
+ * says so for the recorded age, and only verified consents with the current guardian count.
+ * @param {{birthMonth:string|null, country:string|null, guardian:string|null}} child
+ * @param {ReadonlySet<string>} verified purposes verified with that guardian
+ * @param {number} nowMs
  */
-export async function consentRecords(db, child, guardian) {
-  const rows = await db
-    .prepare(
-      `SELECT purpose, status, notice_version, method, requested, verified FROM guardian_consents
-       WHERE child=? AND guardian=? ORDER BY requested DESC`,
-    )
-    .bind(child, guardian)
-    .all();
-  return rows.results.map((/** @type {any} */ row) => ({
+export function consentStateOf(child, verified, nowMs) {
+  const required =
+    child.birthMonth !== null &&
+    guardianConsentRequired(child.birthMonth, String(child.country), nowMs);
+  /** @param {ConsentPurpose} purpose */
+  const counts = (purpose) => !required || (child.guardian !== null && verified.has(purpose));
+  return { required, collection: counts('collection'), disclosure: counts('disclosure') };
+}
+
+/** One consent record as the guardian's view shows it. @param {Record<string, unknown>} row */
+export function consentRecordOf(row) {
+  return {
     purpose: String(row.purpose),
     status: String(row.status),
     notice_version: String(row.notice_version),
     method: row.method === null ? null : String(row.method),
     requested: new Date(Number(row.requested)).toISOString(),
     verified: row.verified === null ? null : new Date(Number(row.verified)).toISOString(),
-  }));
+  };
 }
 
 /**
