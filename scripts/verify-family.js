@@ -220,10 +220,7 @@ assert.equal((await consent('blair', kit, 'disclosure')).status, 404, 'handles a
     // oxlint-disable-next-line no-await-in-loop -- two clients, in order
     const notice = await call('kid', 'GET', '/api/cloud/family/consent-notice', undefined, client);
     assert.equal(notice.status, 200);
-    assert.deepEqual(
-      [notice.body.version, notice.body.status],
-      [noticeVersion, 'draft_pending_legal_review'],
-    );
+    assert.deepEqual([notice.body.version, notice.body.status], [noticeVersion, 'reviewed']);
     assert.ok(notice.body.sections.some((/** @type {any} */ x) => /refund/.test(x.body)));
   }
 }
