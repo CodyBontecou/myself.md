@@ -11,8 +11,10 @@ import {
   claimInsightRun,
   endInsightRun,
   insightsSchema,
+  returnAsk,
   saveInsights,
   storedInsights,
+  takeAsk,
 } from './insights-schema.js';
 import { encryptArtifact, newWrappedDataKey, sha256Hex, unwrapDataKey } from './crypto.js';
 import { redactArtifact } from '../../core/artifact-redaction.js';
@@ -1287,6 +1289,16 @@ export class CloudStore extends DurableObject {
   endInsightRun(accountId, week, finished, now) {
     bindOwner(this.sql, accountId);
     endInsightRun(this.sql, week, finished, now);
+  }
+  /** @param {string} accountId @param {string} month @param {number} limit */
+  takeAsk(accountId, month, limit) {
+    bindOwner(this.sql, accountId);
+    return this.ctx.storage.transactionSync(() => takeAsk(this.sql, month, limit));
+  }
+  /** @param {string} accountId @param {string} month */
+  returnAsk(accountId, month) {
+    bindOwner(this.sql, accountId);
+    returnAsk(this.sql, month);
   }
   /** This account's own insights, not yet checked for visibility: only insights.js calls it.
    * @param {string} accountId */
