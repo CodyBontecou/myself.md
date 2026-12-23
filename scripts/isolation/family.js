@@ -109,6 +109,16 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
       nothing(`${method} ${path}`, answer.value, answer.status);
     });
 
+  test("children: a child's assistant can't open an export the child made", async () => {
+    const job = await kid.export();
+    const answer = await kid.call(`/api/cloud/jobs/${job.job_id}`, { as: 'assistant' });
+    refused(answer, "the child's export");
+    assert.ok(!answer.text.includes('sig='), 'no download link');
+    const tool = await kid.tool('get_cloud_job', { job_id: job.job_id });
+    assert.equal(tool.isError, true);
+    assert.ok(!JSON.stringify(tool).includes('sig='), 'no download link');
+  });
+
   test('children: without verified consent nothing is stored or shared', async () => {
     const upload = await tot.upload(totHealth, healthDay(tot, '2026-03-15'));
     assert.equal(upload.status, 403, upload.text);
