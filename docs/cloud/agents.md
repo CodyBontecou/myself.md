@@ -104,7 +104,8 @@ in the contract's form, `inputs: [{owner, record_ids}]`.
   store that cites the deleted records stops showing at once, and its row goes within 12 weeks.
   Account deletion drops the whole store.
 - **Kept** 12 weeks: older ones are removed when a run stores new ones.
-- Not yet in "export everything" (ingest's `export.js`).
+- In "export everything" (`insights-export.js`): only findings that cite nothing but the person's own
+  current records. The ones built on shared data are shown in the app but never put in the zip.
 
 ### `GET /api/cloud/insights?limit=20`
 

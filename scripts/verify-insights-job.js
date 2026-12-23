@@ -403,6 +403,24 @@ async function deliver(body) {
   assert.equal(store.claimInsightRun('parent_a', 'w', Date.now() + 31 * 60_000), 'claimed');
   assert.deepEqual(await deliver({ nonsense: true }), ['ack']);
 }
+/** Cites only parent_a's own records. @param {any} insight */
+const mine = ({ inputs }) => inputs.every((/** @type {any} */ { owner }) => owner === 'parent_a');
+// The export holds findings on the person's own data, never one that cites someone else's.
+{
+  const { insightFiles } = await workerModule('../worker/cloud/insights-export.js');
+  const { sql } = storeOf('parent_a');
+  const stored = storeOf('parent_a').storedInsights('parent_a');
+  assert.ok(stored.some(mine) && !stored.every(mine), 'both kinds are stored');
+  const files = insightFiles(sql, 'parent_a');
+  const written = files.flatMap((/** @type {any} */ { insights }) => insights);
+  assert.deepEqual(
+    written.map((/** @type {any} */ { insight_id }) => insight_id),
+    stored.filter(mine).map((/** @type {any} */ { insight_id }) => insight_id),
+  );
+  assert.ok(!JSON.stringify(files).includes('Riley') && !JSON.stringify(files).includes('parent_'));
+  for (const { file } of files)
+    assert.equal(new Date(`${file.slice(9, 19)}T00:00:00Z`).getUTCDay(), 1, 'named by its Monday');
+}
 // Asking for a run by hand exists only behind the synthetic gate, which myself.md never opens.
 const gate = { SYNTHETIC_LOGIN_ENABLED: '1', SYNTHETIC_PASSWORD: 'x'.repeat(24) };
 for (const closed of [env, { ...env, ...gate, PUBLIC_URL: 'https://myself.md' }])
