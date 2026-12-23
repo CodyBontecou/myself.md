@@ -1,0 +1,328 @@
+// A weekly insight run (worker/cloud/insights-job.js) on the real CloudStore and Read API with a
+// stand-in for the model: what it reads, what leaves for the model, what is stored, and who is
+// left out. Synthetic accounts and fictional values only.
+import assert from 'node:assert/strict';
+import { shiftDate } from '../core/insight-patterns.js';
+import {
+  connect,
+  directoryDb,
+  env,
+  manifestOf,
+  people,
+  storeOf,
+  upload,
+  visitsManifest,
+  workerModule,
+} from './cloud-world.js';
+
+const { runWeeklyInsights } = await workerModule('../worker/cloud/insights-job.js');
+const { cloudInsightsRequest } = await workerModule('../worker/cloud/insights-routes.js');
+const { modelFor } = await workerModule('../worker/cloud/model.js');
+const now = Date.now();
+const today = new Date(now).toISOString().slice(0, 10);
+const dates = Array.from({ length: 56 }, (_, index) => shiftDate(today, index - 56));
+const bytesOf = (/** @type {unknown} */ value) => new TextEncoder().encode(JSON.stringify(value));
+
+// ---------------------------------------------------------------- synthetic days
+// Planted: screen time above 3 h goes with 1 h less sleep that night, and Sunday nights are short
+// for both adults.
+
+const heavy = (/** @type {number} */ index) => index % 2 === 0;
+const wobble = (/** @type {number} */ index) => ((index * 37) % 11) - 5;
+const secretPlace = 'Synthetic Clinic';
+/** @param {string} date @param {number} index @param {boolean} phone */
+const sleepSeconds = (date, index, phone) =>
+  27_000 -
+  (phone && heavy(index) ? 3600 : 0) -
+  (new Date(`${date}T00:00:00Z`).getUTCDay() === 0 ? 4500 : 0) +
+  wobble(index) * 60;
+/** @param {string} date @param {number} index @param {boolean} phone */
+const health = (date, index, phone) =>
+  bytesOf({
+    schema: 'healthmd.health_data',
+    schema_version: 8,
+    date,
+    activity: { steps: 8000 + wobble(index) * 150 },
+    sleep: { totalDuration: sleepSeconds(date, index, phone) },
+    symptoms: { headache: heavy(index) ? 5 : 0 },
+  });
+/** @param {string} date @param {number} index */
+const visitsDay = (date, index) =>
+  bytesOf({
+    schema: 'whereday.visits',
+    schema_version: 1,
+    date,
+    timezone: 'Etc/UTC',
+    places: [
+      {
+        id: 'h',
+        name: 'Synthetic Home',
+        kind: 'home',
+        latitude: 0,
+        longitude: 0,
+        radius_meters: 9,
+      },
+      { id: 'c', name: secretPlace, kind: 'other', latitude: 1, longitude: 1, radius_meters: 9 },
+    ],
+    visits: [
+      { id: 'v1', place_id: 'h', arrivedAt: `${date}T00:00:00Z`, departedAt: `${date}T09:00:00Z` },
+      {
+        id: 'v2',
+        place_id: 'c',
+        arrivedAt: `${date}T10:00:00Z`,
+        departedAt: `${date}T1${heavy(index) ? 8 : 2}:${30 + wobble(index)}:00Z`,
+      },
+    ],
+  });
+/** @param {string} date @param {number} index */
+const screenDay = (date, index) =>
+  bytesOf({
+    format: 'screentime.md.device-day.v1',
+    device: { id: 'd', name: 'Synthetic phone', platform: 'apple', kind: 'phone' },
+    date,
+    timezone: 'Etc/UTC',
+    partial: false,
+    records: Array.from({ length: 24 }, (_, hour) => ({
+      type: 'applications',
+      source: 'native-usage',
+      start: `${date}T${String(hour).padStart(2, '0')}:00:00Z`,
+      end: `${date}T${String(hour).padStart(2, '0')}:59:00Z`,
+      native: {
+        identifier: 'com.example.synthetic',
+        displayName: 'Synthetic App',
+        durationMs: ((heavy(index) ? 240 : 120) + wobble(index)) * 2500,
+      },
+    })),
+  });
+/** @param {string} account @param {boolean} phone */
+async function sendHealth(account, phone) {
+  const credential = await connect(account, 'health_md');
+  for (const [index, date] of dates.entries()) {
+    const bytes = health(date, index, phone);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- ordered uploads to one store
+    await upload(credential, manifestOf(bytes, date), bytes);
+  }
+}
+for (const account of ['parent_a', 'parent_b', 'child_d'])
+  // oxlint-disable-next-line eslint/no-await-in-loop -- ordered setup
+  await sendHealth(account, account === 'parent_a');
+const whereday = await connect('parent_a', 'whereday');
+const screentime = await connect('parent_a', 'screentime_md');
+for (const [index, date] of dates.entries()) {
+  const visited = visitsDay(date, index);
+  // oxlint-disable-next-line eslint/no-await-in-loop -- ordered uploads to one store
+  await upload(whereday, visitsManifest(visited, date), visited);
+  const used = screenDay(date, index);
+  // oxlint-disable-next-line eslint/no-await-in-loop -- ordered uploads to one store
+  await upload(
+    screentime,
+    {
+      ...visitsManifest(used, date),
+      artifact_kind: 'screentime_device_day',
+      artifact_schema: 'screentime.md.device-day',
+    },
+    used,
+  );
+}
+directoryDb.prepare('INSERT INTO cloud_profiles VALUES(?,?,0)').run('parent_b', 'Riley');
+/** @param {string} owner @param {string} actor @param {string[]} categories */
+const share = (owner, actor, categories) =>
+  storeOf(owner).manageShares(
+    { account: actor, principal: 'person' },
+    {
+      owner,
+      type: 'save',
+      intent: {
+        audience: { type: 'person', account: 'parent_a' },
+        what: { type: 'some', categories, metricIds: [] },
+        sensitive: [],
+        from: null,
+        until: null,
+        detail: 'summary',
+        bulkDownload: false,
+      },
+    },
+  );
+await share('parent_b', 'parent_b', ['sleep']);
+/** @param {string} owner @returns {Promise<any[]>} */
+const log = async (owner) =>
+  (
+    await storeOf(owner).manageShares(
+      { account: owner, principal: 'person' },
+      { owner, type: 'access_log', limit: 50 },
+    )
+  ).entries;
+/** @param {string} account @returns {Promise<any[]>} */
+async function list(account) {
+  const response = await cloudInsightsRequest(
+    new Request('https://cloud.test/api/cloud/insights?limit=50'),
+    env,
+    { subject: `subject-${account}`, client: 'myselfmd-dashboard' },
+  );
+  return (await response.json()).insights;
+}
+/** What was logged and what the model was sent, during one run. @param {string} account */
+async function run(account, at = now) {
+  /** @type {string[]} */
+  const lines = [];
+  const original = console.log;
+  console.log = (/** @type {unknown} */ line) => lines.push(String(line));
+  try {
+    return { report: await runWeeklyInsights(env, account, at), lines };
+  } finally {
+    console.log = original;
+  }
+}
+
+// ---------------------------------------------------------------- who gets a run
+
+assert.equal((await run('parent_a')).report.outcome, 'no_model', 'no provider is connected');
+env.MODEL_STAND_IN = '1';
+assert.equal(await modelFor({ ...env, PUBLIC_URL: 'https://myself.md' }, 'x'), null);
+assert.equal(await modelFor({ ...env, PUBLIC_URL_ALIASES: 'https://myself.md' }, 'x'), null);
+assert.equal((await run('nobody')).report.outcome, 'no_account');
+assert.equal((await run('stranger_g')).report.outcome, 'no_plan');
+{
+  const { report } = await run('child_d');
+  assert.equal(report.outcome, 'child');
+  assert.equal(report.records, 0, 'nothing is read for a child');
+  assert.deepEqual(await list('child_d'), []);
+}
+
+// ---------------------------------------------------------------- a run
+
+{
+  const { report, lines } = await run('parent_a');
+  assert.equal(report.outcome, 'done');
+  assert.equal(report.people, 1);
+  assert.ok(report.stored >= 3 && report.stored <= 5, `${report.stored} stored`);
+  assert.equal(report.refused, 0);
+  assert.equal(lines.length, 1);
+  assert.deepEqual(Object.keys(JSON.parse(lines[0] ?? '').insight_run), Object.keys(report));
+  for (const account of Object.keys(people)) assert.ok(!lines[0]?.includes(account));
+
+  const insights = await list('parent_a');
+  assert.equal(insights.length, report.stored);
+  const texts = insights.map((insight) => insight.text).join('\n');
+  assert.match(texts, /nights after days with at least .* of screen time, your average sleep was/);
+  assert.match(texts, /You and Riley both differ on Sunday nights/);
+  assert.ok(!/headache|symptom/i.test(texts));
+  const across = insights.find((insight) =>
+    /of screen time, your average sleep/.test(insight.text),
+  );
+  assert.deepEqual(new Set(across.apps), new Set(['health_md', 'screentime_md']));
+  assert.match(across.basis, /^Based on 56 of the last 56 nights · 112 records cited$/);
+
+  // Riley's log names the reader, once, with the category and no values.
+  const [entry, ...rest] = await log('parent_b');
+  assert.equal(rest.length, 0);
+  assert.equal(entry.clientKind, 'scheduled');
+  assert.equal(entry.principal, 'agent');
+  assert.deepEqual(entry.categories, ['sleep']);
+  assert.equal(entry.records, 56);
+}
+
+// ---------------------------------------------------------------- what the model sees and says
+
+/** @type {any} */
+let sent;
+/** Swap the stand-in's answer. @param {(patterns:any[])=>unknown} reply */
+async function answering(reply) {
+  const model = await modelFor(env, 'parent_a');
+  const { ask } = model;
+  model.ask = async (/** @type {any} */ request) => {
+    sent = request;
+    return {
+      output: await reply(JSON.parse(request.input).patterns),
+      usage: { model: 'test', input_tokens: 11, output_tokens: 7 },
+    };
+  };
+  try {
+    return (await run('parent_a')).report;
+  } finally {
+    model.ask = ask;
+  }
+}
+{
+  const before = (await list('parent_a')).length;
+  const report = await answering((patterns) => ({
+    findings: [
+      { pattern: 'p1', text: patterns[0].plain },
+      { pattern: 'p1', text: patterns[0].plain },
+      { pattern: 'p2', text: 'You slept 99 h.' },
+      { pattern: 'p3', text: 'This is a sleep disorder.' },
+      { pattern: 'p99', text: 'Invented.' },
+    ],
+  }));
+  assert.deepEqual([report.stored, report.refused], [1, 4]);
+  assert.deepEqual([report.model, report.input_tokens, report.output_tokens], ['test', 11, 7]);
+  assert.equal((await list('parent_a')).length, before + 1);
+  // No names, places, apps, ids, dates or sensitive measures leave for the model.
+  const everything = JSON.stringify(sent);
+  for (const secret of [
+    ...Object.keys(people),
+    'Riley',
+    secretPlace,
+    'Synthetic',
+    'com.example',
+    'headache',
+    'record_id',
+    'healthmd.',
+  ])
+    assert.ok(!everything.includes(secret), `sent to the model: ${secret}`);
+  assert.ok(!/\d{4}-\d{2}-\d{2}/.test(everything), 'a date was sent to the model');
+  assert.ok(JSON.parse(sent.input).already_told.length > 0);
+}
+for (const reply of [
+  () => ({ findings: 'nope' }),
+  () => null,
+  () => {
+    throw new Error('provider message quoting the request');
+  },
+]) {
+  /* oxlint-disable eslint/no-await-in-loop -- one run at a time */
+  const before = (await list('parent_a')).length;
+  const report = await answering(reply);
+  assert.deepEqual([report.outcome, report.stored], ['model_failed', 0]);
+  assert.equal((await list('parent_a')).length, before);
+  /* oxlint-enable eslint/no-await-in-loop */
+}
+// A share that stops while the model is answering: the finding isn't stored.
+{
+  const report = await answering(async (patterns) => {
+    await storeOf('parent_b').manageShares(
+      { account: 'parent_b', principal: 'person' },
+      { owner: 'parent_b', type: 'stop_all' },
+    );
+    const { id, plain } = patterns.find((pattern) => pattern.kind === 'together');
+    return { findings: [{ pattern: id, text: plain }] };
+  });
+  assert.deepEqual([report.refused, report.stored], [0, 0]);
+}
+
+// ---------------------------------------------------------------- whose data is left out
+
+/** @returns {Promise<number>} people whose shared data the next run used */
+const peopleRead = async () => (await run('parent_a')).report.people;
+assert.equal(await peopleRead(), 0, 'stopped sharing');
+await share('parent_b', 'parent_b', ['sleep']);
+assert.equal(await peopleRead(), 1);
+directoryDb.prepare('INSERT INTO shared_hidden VALUES(?,?)').run('parent_a', 'parent_b');
+assert.equal(await peopleRead(), 0, 'hidden from my view');
+directoryDb.exec('DELETE FROM shared_hidden');
+// A child's data stays out of other people's runs, even where a share would let the job read it.
+{
+  const age = directoryDb.prepare(
+    "UPDATE family_members SET consent_age_reached=? WHERE account_id='child_d'",
+  );
+  age.run(1);
+  await share('child_d', 'child_d', ['sleep']);
+  assert.equal(await peopleRead(), 2, 'past that age it is used like anyone’s');
+  age.run(0);
+  const before = (await log('child_d')).length;
+  assert.equal(await peopleRead(), 1);
+  assert.equal((await log('child_d')).length, before, 'and nothing of theirs is read');
+}
+console.log(
+  'insights job verified: scheduled reads, checked wording, no values in logs or prompts',
+);

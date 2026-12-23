@@ -4,7 +4,7 @@
 | ------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | Read your weekly insights | `myselfmd_list_insights` | Same `GET /api/cloud/insights` as the web page; every citation is checked again on every view for that caller. |
 
-Verified with synthetic data by `npm run verify:insights`. Nothing writes insights yet ([docs/cloud/agents.md](cloud/agents.md)).
+The weekly run that writes them ([docs/cloud/agents.md](cloud/agents.md)) has no user action, so it needs no tool. The list is empty below the age of digital consent, on the web and over MCP. Verified with synthetic data by `npm run verify:insights`.
 
 ## myself.md Cloud web app: sharing name — 22 December 2026 (cloud branch)
 
