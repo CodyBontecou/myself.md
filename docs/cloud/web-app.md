@@ -236,10 +236,18 @@ people}], note}`, made every Monday. `basis` names the counts and, when it uses 
    clients `{assistants: [{client_id, name, last_used}]}`. The page lists each with "Last connected
    …" (`last_used` is the last connection or renewal, not each read) and says each assistant chose
    its own name. Revoking one is a later addition (a human-only action).
-4. **Agent allowance** used this month, for Apps and storage: `GET /api/cloud/agent/use` returns
+4. **Privacy lines** (owner decision; full text in `core/privacy.js`, "Insights and Ask your
+   data"): when `GET /api/cloud/agent/use` gives `provider: "Anthropic"`, the page says under the
+   question box that the question and the data it needs, including what others share, go to
+   Anthropic (with a Privacy policy link), and under weekly insights that they are written with
+   Claude by Anthropic. With `provider: null` (fixed words, nothing sent) neither shows. The share
+   form and its invite-link page always say the other person's insights and answers can send what
+   you share to Anthropic, except on a child's share below the age of digital consent, which is
+   never sent.
+5. **Agent allowance** used this month, for Apps and storage: `GET /api/cloud/agent/use` returns
    `{month, questions_used, questions_included}` (built). The page shows the questions used, not
    the included number, which is a placeholder until pricing is set.
-5. **MCP:** `myselfmd_list_insights` (built), same route. Asking the in-app agent has no MCP equivalent by
+6. **MCP:** `myselfmd_list_insights` (built), same route. Asking the in-app agent has no MCP equivalent by
    design: an MCP client is itself the agent and reads the same tools.
 
 ## MCP parity
