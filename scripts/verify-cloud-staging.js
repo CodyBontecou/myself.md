@@ -80,6 +80,18 @@ assert.equal(
 );
 assert.equal(signInRateLimit(env({ ...staging, ...password, SIGN_IN_RATE_LIMIT: 'x' })), 60);
 assert.equal(production.SIGN_IN_RATE_LIMIT, undefined, 'production config has no sign-in limit');
+// staging.js applies these on every deploy, so every statement must be safe to repeat.
+for (const file of ['worker/directory.sql', 'worker/sharing-directory.sql'])
+  for (const statement of readFileSync(file, 'utf8')
+    .replace(/^--.*$/gm, '')
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean))
+    assert.match(
+      statement,
+      /^CREATE (UNIQUE )?(TABLE|INDEX) IF NOT EXISTS /,
+      `${file}: ${statement.slice(0, 60)}`,
+    );
 assert.deepEqual(syntheticTester('synthetic-tester-10-abcdefgh12'), { number: 10, region: 'eu' });
 assert.deepEqual(syntheticTester('synthetic-tester-1-abcdefgh12'), { number: 1, region: 'us' });
 assert.equal(syntheticTester('synthetic-tester-13-abcdefgh12'), null);
