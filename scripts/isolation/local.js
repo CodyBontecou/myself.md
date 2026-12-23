@@ -53,8 +53,20 @@ async function listen(server) {
 
 const secret = () => randomBytes(32).toString('hex');
 
+/** A free port can be taken before the Worker binds it (parallel runs); then start on another.
+ * @param {number} [tries] @returns {Promise<Target>} */
+export async function localTarget(tries = 3) {
+  try {
+    return await start();
+  } catch (error) {
+    if (tries > 1 && String(error).includes('Address already in use'))
+      return localTarget(tries - 1);
+    throw error;
+  }
+}
+
 /** @returns {Promise<Target>} */
-export async function localTarget() {
+async function start() {
   mkdirSync('.local', { recursive: true });
   const directory = mkdtempSync(resolve('.local/isolation-'));
   const state = join(directory, 'state');
@@ -131,7 +143,8 @@ export async function localTarget() {
       )
     )
       return;
-    if (!attempts) throw new Error(readFileSync(logPath, 'utf8').slice(-4000));
+    if (!attempts || worker.exitCode !== null)
+      throw new Error(readFileSync(logPath, 'utf8').slice(-4000));
     await new Promise((done) => setTimeout(done, 100));
     await ready(attempts - 1);
   };

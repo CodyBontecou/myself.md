@@ -11,6 +11,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { addChildren, createCast } from './isolation/cast.js';
 import { credentialCases } from './isolation/credentials.js';
+import { exportCases } from './isolation/exports.js';
 import { familyCases } from './isolation/family.js';
 import { localTarget } from './isolation/local.js';
 import { refusalCases } from './isolation/refusals.js';
@@ -50,6 +51,7 @@ async function runArea(area) {
     if (area === 'adults') {
       credentialCases(cast);
       shareCases(cast);
+      exportCases(cast);
     } else {
       const children = await addChildren(cast);
       refusalCases(cast, children);

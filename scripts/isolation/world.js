@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { createHash, randomBytes } from 'node:crypto';
+import { inflateRawSync } from 'node:zlib';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 
 /** @typedef {import('./local.js').Target} Target */
@@ -130,13 +131,18 @@ export function createWorld(target) {
     }
     /** An MCP tool call through this person's outside assistant. @param {string} name @param {Record<string, unknown>} [input] @returns {Promise<any>} */
     async tool(name, input = {}) {
-      this.client ??= this.assistant();
+      this.client ??= this.assistant().catch((error) => {
+        this.client = null;
+        throw error;
+      });
       const client = await this.client;
       const result = await client.callTool({ name, arguments: input });
       observe(this.name, `MCP ${name}`, JSON.stringify(result));
       return result;
     }
     async assistant() {
+      // Before connecting: waiting out a sign-in limit would use up the MCP request's own timeout.
+      await target.token(this.subject, 'assistant');
       const client = new Client({ name: 'isolation-suite', version: '1' });
       await client.connect(
         new StreamableHTTPClientTransport(new URL(`${target.origin}/mcp`), {
@@ -265,6 +271,29 @@ export function createWorld(target) {
       return sortedSet(canaries(JSON.stringify(items)).map(({ tag, day }) => `${tag}@${day}`));
     }
 
+    /** Start an export and wait for its download links. @returns {Promise<any>} the completed job */
+    async export() {
+      const { job_id: id } = await this.ok('/api/cloud/export', { method: 'POST' });
+      for (let tries = 0; tries < 60; tries += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- polling
+        const job = await this.ok(`/api/cloud/jobs/${id}`);
+        if (job.status === 'completed') return job;
+        assert.equal(job.status, 'running', JSON.stringify(job));
+        // oxlint-disable-next-line no-await-in-loop
+        await new Promise((done) => setTimeout(done, 500));
+      }
+      throw new Error(`${this.name}'s export did not finish`);
+    }
+    /** Follow a download link without signing in, as anyone holding it could. @param {string} url
+     * @returns {Promise<{status:number, text:string}>} the text of every file in the zip */
+    async download(url) {
+      const response = await fetch(url, { redirect: 'manual' });
+      const bytes = Buffer.from(await response.arrayBuffer());
+      const text = response.ok ? unzip(bytes) : bytes.toString('utf8');
+      observe(this.name, 'an export download', text);
+      return { status: response.status, text };
+    }
+
     // ---------------------------------------------------------------- sharing
 
     /** @param {Record<string, unknown>} choice @param {string} [query] */
@@ -322,6 +351,25 @@ export function createWorld(target) {
 }
 /** @typedef {ReturnType<typeof createWorld>} World */
 /** @typedef {ReturnType<World['person']>} Person */
+
+/** The names and contents of every file in a plain zip. @param {Buffer} zip */
+function unzip(zip) {
+  const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
+  assert.ok(end >= 0, 'not a zip');
+  let at = zip.readUInt32LE(end + 16);
+  let text = '';
+  for (let left = zip.readUInt16LE(end + 10); left > 0; left -= 1) {
+    const size = zip.readUInt32LE(at + 20);
+    const name = zip.readUInt16LE(at + 28);
+    const local = zip.readUInt32LE(at + 42);
+    const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+    const data = zip.subarray(start, start + size);
+    text += `${zip.toString('utf8', at + 46, at + 46 + name)}\n`;
+    text += `${(zip.readUInt16LE(at + 10) === 8 ? inflateRawSync(data) : data).toString('utf8')}\n`;
+    at += 46 + name + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+  }
+  return text;
+}
 
 /** @param {'common'|'lossless'} detail @param {Record<string, unknown>} [filter] */
 export function records(detail, filter = {}) {
