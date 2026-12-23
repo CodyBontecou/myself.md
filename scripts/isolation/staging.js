@@ -212,6 +212,7 @@ export async function stagingTarget(base) {
     token,
     headers: () => ({}),
     close: async () => {},
+    pay: null,
     enroll: (person, country) => {
       const username = country === 'US' ? (us.shift() ?? eu.pop()) : eu.shift();
       assert.ok(username, 'more people than testers');

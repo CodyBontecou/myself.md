@@ -17,11 +17,13 @@ import {
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { fakeStripe } from './fake-stripe.js';
 
 /** @typedef {'health_md'|'whereday'|'screentime_md'|'web'|'assistant'} ClientKind */
 /**
  * Where the suite runs. `token` signs a person in for one client and returns an access token,
- * `enroll` assigns them an account, and `forget` drops a deleted account's sign-in.
+ * `enroll` assigns them an account, `forget` drops a deleted account's sign-in,
+ * and `pay` completes a guardian's card check (null where the suite can't).
  * @typedef {{
  *   origin: string,
  *   local: boolean,
@@ -29,6 +31,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
  *   headers(country: string): Record<string, string>,
  *   enroll(person: string, country: string): void,
  *   forget(person: string): void,
+ *   pay: ((checkout: string) => void) | null,
  *   close(): Promise<void>,
  * }} Target
  */
@@ -80,13 +83,33 @@ async function start() {
     response.end(JSON.stringify({ keys: [jwk] }));
   });
   const issuer = `http://127.0.0.1:${await listen(identity)}/auth/realms/myselfmd`;
+  const stripe = fakeStripe();
+  const stripeOrigin = `http://127.0.0.1:${await listen(stripe.server)}`;
   const probe = createServer();
   const port = await listen(probe);
   await new Promise((closed) => probe.close(closed));
   const origin = `http://127.0.0.1:${port}`;
 
   const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*([}\]])/g, '$1'));
-  config.main = resolve('worker/index.js');
+  // The production entry point, with calls to Stripe sent to the fake one.
+  const entry = join(directory, 'entry.js');
+  const production = JSON.stringify(resolve('worker/index.js'));
+  writeFileSync(
+    entry,
+    `import worker from ${production};
+export * from ${production};
+const real = globalThis.fetch;
+globalThis.fetch = (input, init) =>
+  real(
+    typeof input === 'string'
+      ? input.replace(/^https:\\/\\/api\\.stripe\\.com/, ${JSON.stringify(stripeOrigin)})
+      : input,
+    init,
+  );
+export default worker;
+`,
+  );
+  config.main = entry;
   config.alias['node-fetch'] = resolve('worker/node-fetch.js');
   config.assets.directory = resolve('dashboard/dist');
   delete config.routes;
@@ -98,6 +121,8 @@ async function start() {
     AUTH_ORIGIN: origin,
     ALLOW_HTTP_DEV: '1',
     IDENTITY_ENABLED: '0',
+    STRIPE_SECRET_KEY: 'sk_test_fake',
+    STRIPE_WEBHOOK_SECRET: 'whsec_fake',
   });
   writeFileSync(configPath, JSON.stringify(config));
   writeFileSync(
@@ -130,6 +155,7 @@ async function start() {
       await once(worker, 'exit');
     }
     await new Promise((closed) => identity.close(closed));
+    await new Promise((closed) => stripe.server.close(closed));
     closeSync(output);
     writeFileSync('.local/isolation-worker.log', readFileSync(logPath));
     rmSync(directory, { recursive: true, force: true });
@@ -160,6 +186,7 @@ async function start() {
     close,
     enroll: () => {},
     forget: () => {},
+    pay: stripe.pay,
     headers: (country) => ({ 'x-myselfmd-test-country': country }),
     token: (person, client) => {
       const reads = client === 'web' || client === 'assistant';

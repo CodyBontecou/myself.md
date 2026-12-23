@@ -65,8 +65,8 @@ As found, before the fixes:
 ## Not covered yet
 
 - OAuth client and scope confusion at the sign-in server.
-- What opens once a guardian's consent is verified (Stripe test mode), and what closes when it is
-  withdrawn.
+- Verified guardian consent on staging. The local run covers it with a fake Stripe: what consent
+  opens, what withdrawing it closes, and replayed checks. Staging needs a Stripe test-mode key.
 - Where EU data physically sits. The suite sees only the region the server reports for an account
   and its export link.
 - The in-app agent, scheduled insights and findings that cite hidden records (agents session).
