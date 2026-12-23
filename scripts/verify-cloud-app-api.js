@@ -797,6 +797,35 @@ try {
   }
   assert.match(written[0]?.text ?? '', /^On Sunday nights, your average sleep was 6 h/);
   assert.equal(written[0].basis, 'Based on 56 of the last 56 nights · 56 records cited');
+  // The same finding is in the person's export, as its own file.
+  const sleeperJob = (await bearer('/api/cloud/export', sleeperWeb, 'POST')).value.job_id;
+  let sleeperExport = /** @type {any} */ ({ status: 'running' });
+  for (let attempt = 0; attempt < 80 && sleeperExport.status === 'running'; attempt++) {
+    // oxlint-disable-next-line no-await-in-loop -- polling the store's alarm
+    await new Promise((done) => setTimeout(done, 250));
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    sleeperExport = (await bearer(`/api/cloud/jobs/${sleeperJob}`, sleeperWeb)).value;
+  }
+  assert.equal(sleeperExport.status, 'completed', JSON.stringify(sleeperExport));
+  assert.equal(sleeperExport.files, 56, 'files counts stored artifacts, not insights');
+  const sleeperZip = join(state, 'insights.zip');
+  writeFileSync(
+    sleeperZip,
+    new Uint8Array(await (await fetch(sleeperExport.parts[0].url)).arrayBuffer()),
+  );
+  const sleeperFiles = JSON.parse(
+    execFileSync('python3', [
+      '-I',
+      '-c',
+      'import sys,zipfile,json\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint(json.dumps({n:json.loads(z.read(n)) for n in z.namelist() if n.startswith("insights/") or n=="manifest.json"}))',
+      sleeperZip,
+    ]).toString(),
+  );
+  const [weekFile] = sleeperFiles['manifest.json'].insights;
+  assert.match(weekFile.file, /^insights\/\d{4}-\d\d-\d\d\.json$/);
+  assert.equal(weekFile.count, written.length);
+  assert.equal(sleeperFiles[weekFile.file].insights[0].text, written[0].text);
+  assert.equal(sleeperFiles[weekFile.file].insights[0].record_ids.length, 56);
   await mcp.close();
 
   // ------------------------------------------------------------ export (storage-api.md)
@@ -1364,7 +1393,8 @@ try {
   console.log('cloud app API checks passed');
   passed = true;
 } finally {
-  if (worker) {
+  // A Worker that already died (its port was taken) never emits another exit.
+  if (worker && worker.exitCode === null && worker.signalCode === null) {
     worker.kill('SIGTERM');
     await once(worker, 'exit');
   }

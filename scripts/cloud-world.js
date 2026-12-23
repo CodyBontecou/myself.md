@@ -48,7 +48,11 @@ function sqlOf(db) {
         return { toArray: () => [], one: () => undefined };
       }
       const rows = /** @type {any[]} */ (db.prepare(query).all(...bindings));
-      return { toArray: () => rows, one: () => rows[0] };
+      return {
+        toArray: () => rows,
+        one: () => rows[0],
+        [Symbol.iterator]: () => rows[Symbol.iterator](),
+      };
     },
   };
 }
