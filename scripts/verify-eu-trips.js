@@ -195,7 +195,7 @@ const routes = [
         purpose: 'collection',
         notice_version: noticeVersion,
       }),
-    8,
+    2,
   ],
   [
     'POST /api/cloud/family/consents/withdraw',
@@ -204,7 +204,7 @@ const routes = [
         child: kit,
         purpose: 'collection',
       }),
-    8,
+    2,
   ],
   ['GET /api/cloud/shares', () => call('parent_a', 'GET', '/api/cloud/shares'), 2],
   [
@@ -217,7 +217,7 @@ const routes = [
   [
     'DELETE /api/cloud/family/members/:id',
     () => call('parent_a', 'DELETE', `/api/cloud/family/members/${kit}`),
-    10,
+    3,
   ],
 ];
 

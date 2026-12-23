@@ -23,13 +23,13 @@ import {
   isBirthMonth,
   isCountry,
 } from '../../core/consent-age.js';
-import { refreshGates, tightenGates } from './consent-gate.js';
+import { gateFor, placeGates, refreshGates, tightenGates } from './consent-gate.js';
 import {
   consentRecordOf,
   consentStateOf,
   guardianConsentState,
-  requestConsent,
-  withdrawConsent,
+  requestConsentStatement,
+  withdrawConsentStatement,
 } from './guardian-consent.js';
 import {
   noticeSections,
@@ -945,13 +945,23 @@ async function familySharesEnd(env, account) {
  */
 async function familyState(env, me) {
   if (!me) return { account: null, family: null, you: null };
+  return familyStateOf(env, me, await familySnapshot(env, me));
+}
+
+/** @typedef {Array<Record<string, unknown>>} Rows */
+/**
+ * Everything the Family page and the family changes need about the caller's family, in one round
+ * trip to the directory (eu-directory-plan.md), keyed on the caller. `writes` run first in the
+ * same batch, so the rows show their effect; their results come back as `written`.
+ * @param {Env} env @param {Account} me @param {any[]} [writes]
+ */
+async function familySnapshot(env, me, writes = []) {
   const db = env.DIRECTORY;
   const now = Date.now();
-  // One round trip to the directory (eu-directory-plan.md): everything is keyed on the caller.
   const family = '(SELECT family_id FROM family_members WHERE account_id=?1)';
-  /** @typedef {Array<Record<string, unknown>>} Rows */
-  const results = /** @type {Array<{results: Rows}>} */ (
+  const results = /** @type {Array<{results: Rows, meta?: {changes?: number}}>} */ (
     await db.batch([
+      ...writes,
       db
         .prepare('SELECT family_id, role, guardian FROM family_members WHERE account_id=?1')
         .bind(me.accountId),
@@ -980,18 +990,24 @@ async function familyState(env, me) {
            WHERE family_id=${family} AND status='open' AND expires>?2 ORDER BY created`,
         )
         .bind(me.accountId, now),
+      db
+        .prepare('SELECT birth_month, country FROM minor_ages WHERE account_id=?1')
+        .bind(me.accountId),
     ])
   );
-  const [mineRows, memberRows, consentRows, nameRows, inviteRows] =
-    /** @type {[Rows, Rows, Rows, Rows, Rows]} */ (results.map((result) => result.results));
+  const written = results.slice(0, writes.length);
+  const [mineRows, memberRows, consentRows, nameRows, inviteRows, myAgeRows] =
+    /** @type {[Rows, Rows, Rows, Rows, Rows, Rows]} */ (
+      results.slice(writes.length).map((result) => result.results)
+    );
   const mineRow = mineRows[0];
-  if (!mineRow)
-    return { family: null, you: { role: null, under_consent_age: false, guardian: null } };
-  const mine = {
-    familyId: String(mineRow.family_id),
-    role: String(mineRow.role),
-    guardian: mineRow.guardian === null ? null : String(mineRow.guardian),
-  };
+  const mine = mineRow
+    ? {
+        familyId: String(mineRow.family_id),
+        role: String(mineRow.role),
+        guardian: mineRow.guardian === null ? null : String(mineRow.guardian),
+      }
+    : null;
   // Children who reached the age of digital consent: their age goes (rare, so a second trip).
   const grown = memberRows.filter(
     (row) =>
@@ -1012,20 +1028,31 @@ async function familyState(env, me) {
       ? Object.assign({}, row, { birth_month: null, country: null, consent_age_reached: 1 })
       : row,
   );
-  const ageReached = new Map(rows.map((row) => [String(row.account_id), ageReachedOf(row, now)]));
-  const records = new Map(
-    rows
-      .filter((row) => row.guardian === me.accountId)
-      .map((row) => [
-        String(row.account_id),
-        consentRows
-          .filter((c) => c.child === row.account_id && c.guardian === me.accountId)
-          .map((c) => consentRecordOf(c)),
-      ]),
-  );
-  const consents = new Map(
-    rows.map((row) => [
-      String(row.account_id),
+  const myAge = myAgeRows[0] ?? null;
+  /** @param {unknown} account */
+  const member = (account) => rows.find((row) => row.account_id === account) ?? null;
+  return {
+    now,
+    written,
+    mine,
+    rows,
+    consentRows,
+    nameRows,
+    inviteRows,
+    /** Whether the caller is under the age of digital consent (readDirectory's rule). */
+    minor: !ageReachedOf(
+      Object.assign(
+        { family_id: mine?.familyId ?? null },
+        member(me.accountId) ?? {},
+        myAge ?? {
+          birth_month: null,
+        },
+      ),
+      now,
+    ),
+    member,
+    /** A member's consent state (guardianConsentState's rule), from the rows. @param {Record<string, unknown>} row */
+    consentState: (row) =>
       consentStateOf(
         {
           birthMonth: row.birth_month === null ? null : String(row.birth_month),
@@ -1044,8 +1071,28 @@ async function familyState(env, me) {
         ),
         now,
       ),
-    ]),
+  };
+}
+
+/**
+ * The Family page from a snapshot.
+ * @param {Env} env @param {Account} me @param {Awaited<ReturnType<typeof familySnapshot>>} snapshot
+ */
+async function familyStateOf(env, me, snapshot) {
+  const { now, mine, rows, nameRows, inviteRows } = snapshot;
+  if (!mine) return { family: null, you: { role: null, under_consent_age: false, guardian: null } };
+  const ageReached = new Map(rows.map((row) => [String(row.account_id), ageReachedOf(row, now)]));
+  const records = new Map(
+    rows
+      .filter((row) => row.guardian === me.accountId)
+      .map((row) => [
+        String(row.account_id),
+        snapshot.consentRows
+          .filter((c) => c.child === row.account_id && c.guardian === me.accountId)
+          .map((c) => consentRecordOf(c)),
+      ]),
   );
+  const consents = new Map(rows.map((row) => [String(row.account_id), snapshot.consentState(row)]));
   const directory = {
     /** @param {string} account */
     get: (account) =>
@@ -1227,9 +1274,25 @@ async function familyInviteRequest(request, env, invite, me) {
  */
 async function familyChange(request, env, me, path, method) {
   const db = env.DIRECTORY;
-  const mine = await membershipOf(env, me.accountId);
-  const directory = await readDirectory(db, me.accountId, []);
-  const minor = directory.get(me.accountId)?.consentAgeReached === false;
+  // One round trip for what every change checks; the answer comes from a second one that runs
+  // the change's own writes first (familySnapshot).
+  const snapshot = await familySnapshot(env, me);
+  const { mine, minor } = snapshot;
+  const familyIds = snapshot.rows.map((row) => String(row.account_id));
+  /** A member's store-held gate with no consent to storing counted (consent-gate.js).
+   * @param {Record<string, unknown>|null} row */
+  const noConsentGate = (row) =>
+    gateFor(
+      row?.birth_month === null || row?.birth_month === undefined ? null : String(row.birth_month),
+      row?.country === null || row?.country === undefined ? null : String(row.country),
+      false,
+      now,
+    );
+  /** The Family page after `writes`, and their results. @param {any[]} writes */
+  const stateAfter = async (writes) => {
+    const after = await familySnapshot(env, me, writes);
+    return { state: await familyStateOf(env, me, after), written: after.written };
+  };
   const conflict = (/** @type {string} */ message) => json({ error: 'conflict', message }, 409);
   const notAllowed = (/** @type {string} */ message) =>
     json({ error: 'not_allowed', message }, 403);
@@ -1314,20 +1377,18 @@ async function familyChange(request, env, me, path, method) {
 
   /** Remove `account` from the family, ending its family shares. @param {string} account */
   const removeMember = async (account) => {
-    const wards = await db
-      .prepare('SELECT 1 AS ward FROM family_members WHERE guardian=? LIMIT 1')
-      .bind(account)
-      .first();
-    if (wards) return conflict('A guardian stays while their children are in the family.');
-    // Without a guardian no consent counts: the gate tightens first (consent-gate.js).
-    await tightenGates(env, { regionOf, storeIn }, [account], now);
-    await db.batch([
+    if (snapshot.rows.some((row) => row.guardian === account))
+      return { refused: conflict('A guardian stays while their children are in the family.') };
+    // Outside the family there's no guardian, so no consent counts: the store-held gate says so
+    // before the directory does (consent-gate.js). It is also the state after the commit.
+    const row = snapshot.member(account);
+    await placeGates(env, { regionOf, storeIn }, [[account, noConsentGate(row)]], now);
+    // The child's age stays (minor_ages): leaving doesn't end what we know (child-data-law.md).
+    const { state } = await stateAfter([
       db.prepare('DELETE FROM family_members WHERE account_id=?').bind(account),
-      // The child's age stays (minor_ages): leaving doesn't end what we know (child-data-law.md).
     ]);
-    await refreshGates(env, { regionOf, storeIn }, [account], now);
     await familySharesEnd(env, account);
-    return null;
+    return { state };
   };
 
   if (path === '/api/cloud/family/leave' && method === 'POST') {
@@ -1340,8 +1401,8 @@ async function familyChange(request, env, me, path, method) {
       .first();
     if (organizer && Number(others?.n) > 0)
       return conflict('Remove the other members first, or ask one of them to organize.');
-    const refused = await removeMember(me.accountId);
-    if (refused) return refused;
+    const removed = await removeMember(me.accountId);
+    if (removed.refused) return removed.refused;
     if (organizer)
       await db.batch([
         db.prepare('DELETE FROM families WHERE family_id=?').bind(mine.familyId),
@@ -1355,20 +1416,14 @@ async function familyChange(request, env, me, path, method) {
 
   const member = /^\/api\/cloud\/family\/members\/([A-Za-z0-9_-]{22})$/.exec(path);
   if (member && method === 'DELETE') {
-    const family = (
-      await db
-        .prepare('SELECT account_id FROM family_members WHERE family_id=?')
-        .bind(mine.familyId)
-        .all()
-    ).results.map((row) => String(row.account_id));
-    const target = await (await people(env, me.accountId)).resolve(member[1], family);
+    const target = await (await people(env, me.accountId)).resolve(member[1], familyIds);
     if (!target || target === me.accountId) return notFound();
-    const theirs = await membershipOf(env, target);
+    const theirs = snapshot.member(target);
     if (!organizer && theirs?.guardian !== me.accountId)
       return notAllowed('Only the organizer, or a child’s guardian, removes members.');
-    const refused = await removeMember(target);
-    if (refused) return refused;
-    return json(await familyState(env, me));
+    const removed = await removeMember(target);
+    if (removed.refused) return removed.refused;
+    return json(removed.state);
   }
 
   if (path === '/api/cloud/family/consents' && method === 'POST') {
@@ -1394,32 +1449,28 @@ async function familyChange(request, env, me, path, method) {
         },
         400,
       );
-    const family = (
-      await db
-        .prepare('SELECT account_id FROM family_members WHERE family_id=?')
-        .bind(mine.familyId)
-        .all()
-    ).results.map((row) => String(row.account_id));
-    const child = await (await people(env, me.accountId)).resolve(input.data.child, family);
+    const child = await (await people(env, me.accountId)).resolve(input.data.child, familyIds);
     if (!child) return notFound();
-    const theirs = await membershipOf(env, child);
+    const theirs = snapshot.member(child);
     if (theirs?.guardian !== me.accountId) return notAllowed('Only the child’s guardian consents.');
-    const state = await guardianConsentState(db, child, now);
+    const state = snapshot.consentState(theirs);
     if (!state.required) return conflict('This child doesn’t need a guardian’s consent.');
     if (state[input.data.purpose]) return conflict('Consent for this is already verified.');
     const consentId = randomId(16);
-    await requestConsent(db, {
-      consentId,
-      child,
-      guardian: me.accountId,
-      purpose: input.data.purpose,
-      noticeVersion: input.data.notice_version,
-      nowMs: now,
-    });
+    const { state: after } = await stateAfter([
+      requestConsentStatement(db, {
+        consentId,
+        child,
+        guardian: me.accountId,
+        purpose: input.data.purpose,
+        noticeVersion: input.data.notice_version,
+        nowMs: now,
+      }),
+    ]);
     // Consent counts once a verification method completes (docs/cloud/child-data-law.md): a card
     // check (POST /api/cloud/family/consents/card-check) when Stripe is configured.
     return json(
-      Object.assign(await familyState(env, me), {
+      Object.assign(after, {
         consent: {
           consent_id: consentId,
           status: 'pending',
@@ -1491,15 +1542,9 @@ async function familyChange(request, env, me, path, method) {
   /** The caller's ward named by `handle` (per viewer), or a refusal. @param {string} handle */
   const wardOf = async (handle) => {
     if (!mine) return { refused: notFound() };
-    const family = (
-      await db
-        .prepare('SELECT account_id FROM family_members WHERE family_id=?')
-        .bind(mine.familyId)
-        .all()
-    ).results.map((row) => String(row.account_id));
-    const child = await (await people(env, me.accountId)).resolve(handle, family);
+    const child = await (await people(env, me.accountId)).resolve(handle, familyIds);
     if (!child) return { refused: notFound() };
-    const theirs = await membershipOf(env, child);
+    const theirs = snapshot.member(child);
     if (theirs?.guardian !== me.accountId)
       return { refused: notAllowed('Only the child’s guardian can do this.') };
     return { child };
@@ -1518,16 +1563,16 @@ async function familyChange(request, env, me, path, method) {
     const ward = await wardOf(input.data.child);
     if (ward.refused) return ward.refused;
     const child = /** @type {string} */ (ward.child);
-    // A withdrawal reaches the store-held gate first (consent-gate.js).
-    if (input.data.purpose === 'collection')
-      await tightenGates(env, { regionOf, storeIn }, [child], now);
-    const withdrawn = await withdrawConsent(db, {
-      child,
-      guardian: me.accountId,
-      purpose: input.data.purpose,
-    });
-    if (input.data.purpose === 'collection')
-      await refreshGates(env, { regionOf, storeIn }, [child], now);
+    // A withdrawal reaches the store-held gate first (consent-gate.js): no consent to storing
+    // counts, which is also the state after the commit.
+    if (input.data.purpose === 'collection') {
+      const row = snapshot.member(child);
+      await placeGates(env, { regionOf, storeIn }, [[child, noConsentGate(row)]], now);
+    }
+    const { state: after, written } = await stateAfter([
+      withdrawConsentStatement(db, { child, guardian: me.accountId, purpose: input.data.purpose }),
+    ]);
+    const withdrawn = Number(written[0]?.meta?.changes ?? 0);
     // Withdrawing consent to sharing stops every share of the child's data at once. Withdrawing
     // consent to storing stops uploads (ingest's gate); deleting is a separate choice.
     if (input.data.purpose === 'disclosure') {
@@ -1540,7 +1585,7 @@ async function familyChange(request, env, me, path, method) {
         );
     }
     return json(
-      Object.assign(await familyState(env, me), {
+      Object.assign(after, {
         withdrawn: { purpose: input.data.purpose, consents: withdrawn },
       }),
     );
