@@ -266,6 +266,14 @@ verified; the rule is sharing's `guardianConsentState` (not legal advice; a lawy
 - Partitions are per connection: `(app, device, profile, artifact_kind, owner_date)`. Within a
   partition the v1 promotion rule holds: the newest complete revision is authoritative, a partial
   never displaces a complete one. The receipt's `partition` view describes that partition. Two
+- **Only the latest upload of a day is kept** (owner decision, 23 December 2026). When an upload
+  makes a revision authoritative, the partition's other partial revisions are deleted: their files
+  and index rows go and they stop counting against quota. A partial that arrives after the
+  complete one is deleted at once. Complete revisions stay. `known` still answers `true` for the
+  deleted partials' bytes, and re-sending them returns `accepted` with the current partition,
+  storing nothing. So `partial_revision_present` is `false` once a day is complete.
+- Bytes that are already stored, or that the owner deleted, cost no quota at admission, so a
+  repeat is never refused as `storage_full`.
   devices or two automations never overwrite each other.
 - Older revisions stay in history (full history is the product); they count toward storage until
   the person deletes them.

@@ -111,6 +111,13 @@ const migrations = [
      crc INTEGER NOT NULL, compressed INTEGER NOT NULL, size INTEGER NOT NULL,
      offset INTEGER NOT NULL, modified INTEGER NOT NULL,
      PRIMARY KEY(job_id, part, seq)) WITHOUT ROWID;`,
+  // Same-day re-sends (docs/cloud/app-api.md): an automation's partial upload of a day is
+  // replaced by its newer upload of that day; its file and index rows go. The marker keeps
+  // `known` and dedupe true for those exact bytes, so a re-send is accepted without storing.
+  `CREATE TABLE superseded(
+     connection_id TEXT NOT NULL, artifact_kind TEXT NOT NULL, owner_date TEXT NOT NULL,
+     sha256 TEXT NOT NULL, superseded INTEGER NOT NULL,
+     PRIMARY KEY(connection_id, artifact_kind, owner_date, sha256)) WITHOUT ROWID;`,
 ];
 
 /** Staging-only (COST_TRACE=1, docs/cloud/cost-per-user.md): counts the SQLite rows each request
@@ -324,7 +331,8 @@ export class CloudStore extends DurableObject {
       tokens,
       input.credentialHash,
       input.artifactApp ?? credential?.app ?? '',
-      stored ? 0 : input.byteCount,
+      // Bytes already stored, or deleted by the owner (accepted, never stored), cost no quota.
+      stored || deleted ? 0 : input.byteCount,
       this.usedBytes(),
       quota,
       input.now * 1000,
@@ -431,6 +439,28 @@ export class CloudStore extends DurableObject {
         this.dropStaged(manifest.sha256);
         return { outcome: /** @type {const} */ ('unauthorized') };
       }
+      // A re-send of bytes a newer upload of this day replaced: accepted, not stored again.
+      if (
+        this.isSuperseded(
+          credential.connectionId,
+          manifest.artifact_kind,
+          manifest.owner_date,
+          manifest.sha256,
+        )
+      ) {
+        if (input.r2Key) this.queueGarbage(input.r2Key, input.now);
+        this.dropStaged(manifest.sha256);
+        const current = this.partition(
+          credential.connectionId,
+          manifest.artifact_kind,
+          manifest.owner_date,
+        );
+        return {
+          outcome: /** @type {const} */ ('accepted'),
+          partition: /** @type {import('../../core/cloud-ingest.js').PartitionView} */ (current),
+          changed: false,
+        };
+      }
       const blob = this.sql
         .exec('SELECT r2_key FROM blobs WHERE sha256=?', manifest.sha256)
         .toArray()[0];
@@ -495,6 +525,16 @@ export class CloudStore extends DurableObject {
         manifest.platform,
         manifest.physical_format,
         manifest.media_type,
+        input.now,
+      );
+      const promoted = /** @type {import('../../core/cloud-ingest.js').PartitionView} */ (
+        this.partition(credential.connectionId, manifest.artifact_kind, manifest.owner_date)
+      );
+      this.pruneSuperseded(
+        credential.connectionId,
+        manifest.artifact_kind,
+        manifest.owner_date,
+        promoted.authoritative.revision_id,
         input.now,
       );
       const view = /** @type {import('../../core/cloud-ingest.js').PartitionView} */ (
@@ -588,8 +628,69 @@ export class CloudStore extends DurableObject {
             item.owner_date,
             item.sha256,
           )
-          .toArray().length > 0 || this.isDeleted(item.sha256),
+          .toArray().length > 0 ||
+        this.isSuperseded(connectionId, item.artifact_kind, item.owner_date, item.sha256) ||
+        this.isDeleted(item.sha256),
     );
+  }
+
+  /** Bytes this automation already sent for this day and a newer upload replaced.
+   * @param {string} connectionId @param {string} kind @param {string} ownerDate @param {string} sha256 */
+  isSuperseded(connectionId, kind, ownerDate, sha256) {
+    return (
+      this.sql
+        .exec(
+          'SELECT 1 FROM superseded WHERE connection_id=? AND artifact_kind=? AND owner_date=? AND sha256=?',
+          connectionId,
+          kind,
+          ownerDate,
+          sha256,
+        )
+        .toArray().length > 0
+    );
+  }
+
+  /** Keep only the latest upload of a day: delete this partition's partial revisions other than
+   * the authoritative one, with their file and index rows unless another revision still uses
+   * the same bytes. Complete revisions stay (history). @param {string} connectionId
+   * @param {string} kind @param {string} ownerDate @param {string} keep @param {number} now */
+  pruneSuperseded(connectionId, kind, ownerDate, keep, now) {
+    const stale = this.sql
+      .exec(
+        `SELECT sha256 FROM revisions WHERE connection_id=? AND artifact_kind=? AND owner_date=?
+         AND completeness='partial' AND sha256 IS NOT ?`,
+        connectionId,
+        kind,
+        ownerDate,
+        keep,
+      )
+      .toArray()
+      .map((row) => String(row.sha256));
+    for (const sha256 of stale) {
+      this.sql.exec(
+        'INSERT OR IGNORE INTO superseded(connection_id,artifact_kind,owner_date,sha256,superseded) VALUES(?,?,?,?,?)',
+        connectionId,
+        kind,
+        ownerDate,
+        sha256,
+        now,
+      );
+      this.sql.exec(
+        'DELETE FROM revisions WHERE connection_id=? AND artifact_kind=? AND owner_date=? AND sha256=?',
+        connectionId,
+        kind,
+        ownerDate,
+        sha256,
+      );
+      if (this.sql.exec('SELECT 1 FROM revisions WHERE sha256=?', sha256).toArray().length)
+        continue;
+      const blob = this.sql.exec('SELECT r2_key FROM blobs WHERE sha256=?', sha256).toArray()[0];
+      this.sql.exec('DELETE FROM records WHERE artifact_id=?', sha256);
+      this.sql.exec('DELETE FROM artifact_metrics WHERE artifact_id=?', sha256);
+      this.sql.exec('DELETE FROM blobs WHERE sha256=?', sha256);
+      if (blob) this.queueGarbage(String(blob.r2_key), now);
+    }
+    return stale.length;
   }
 
   /** @param {string} sha256 */

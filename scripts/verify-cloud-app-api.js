@@ -205,7 +205,10 @@ try {
     sha(day),
     'a partial never displaces a complete revision',
   );
-  assert.equal(partial.value.partition.partial_revision_present, true);
+  // Keep only the latest upload of a day: a partial that arrives after the complete one is
+  // replaced at once, so nothing of it stays.
+  assert.equal(partial.value.partition.partial_revision_present, false);
+  assert.equal((await status(health.upload_credential)).value.storage.used_bytes, day.length);
   const newer = syntheticHealthDay('2026-03-15', 3);
   const replaced = await upload(
     health.upload_credential,
@@ -213,6 +216,75 @@ try {
     newer,
   );
   assert.equal(replaced.value.partition.authoritative.revision_id, sha(newer));
+
+  // ------------------------------------------------------------ same-day re-sends
+  // An automation's newer upload of a day replaces its earlier partial: the earlier file and its
+  // index rows go, known still answers true, and re-sending those bytes stores nothing.
+  const sameDay = await connected201(await accessToken('person-same-day', 'healthmd-phone'), {
+    ...healthConnect(),
+    purchase: testPurchase('com.codybontecou.obsidianhealth.unlock', 'same-day-1'),
+  });
+  const usedBeforeDay = (await status(sameDay.upload_credential)).value.storage.used_bytes;
+  /** @param {number} variant */
+  const todayPartial = (variant) => syntheticHealthDay('2026-03-17', variant);
+  /** @param {Uint8Array} bytes */
+  const sendPartial = (bytes) =>
+    upload(
+      sameDay.upload_credential,
+      healthManifest(bytes, '2026-03-17', {
+        type: 'partial',
+        finalized: true,
+        covered_owner_dates: ['2026-03-17'],
+      }),
+      bytes,
+    );
+  const morning = todayPartial(1);
+  const noon = todayPartial(2);
+  assert.equal((await sendPartial(morning)).value.outcome, 'accepted');
+  assert.ok(
+    (await owner(sameDay.upload_credential, 'recordsOfArtifact', [sha(morning)])).result.length > 0,
+  );
+  const second = await sendPartial(noon);
+  assert.equal(second.value.partition.authoritative.revision_id, sha(noon));
+  assert.equal(second.value.partition.partial_revision_present, true);
+  assert.equal(
+    (await status(sameDay.upload_credential)).value.storage.used_bytes,
+    usedBeforeDay + noon.length,
+    'the earlier partial no longer counts',
+  );
+  assert.deepEqual(
+    (await owner(sameDay.upload_credential, 'recordsOfArtifact', [sha(morning)])).result,
+    [],
+    'its index rows are gone',
+  );
+  const stillKnown = await request('/v1/ingest/known', sameDay.upload_credential, 'POST', {
+    items: [{ artifact_kind: 'health_data_daily', owner_date: '2026-03-17', sha256: sha(morning) }],
+  });
+  assert.deepEqual(stillKnown.value.known, [true], 'known stays true, so the app stops sending');
+  const resentPartial = await sendPartial(morning);
+  assert.equal(resentPartial.value.outcome, 'accepted');
+  assert.equal(
+    resentPartial.value.partition.authoritative.revision_id,
+    sha(noon),
+    'not stored again',
+  );
+  assert.equal(
+    (await status(sameDay.upload_credential)).value.storage.used_bytes,
+    usedBeforeDay + noon.length,
+  );
+  const finished = todayPartial(3);
+  const closing = await upload(
+    sameDay.upload_credential,
+    healthManifest(finished, '2026-03-17'),
+    finished,
+  );
+  assert.equal(closing.value.partition.authoritative.revision_id, sha(finished));
+  assert.equal(closing.value.partition.partial_revision_present, false);
+  assert.equal(
+    (await status(sameDay.upload_credential)).value.storage.used_bytes,
+    usedBeforeDay + finished.length,
+    'the complete day replaces the last partial',
+  );
 
   // ------------------------------------------------------------ owner index (read-api.md)
   // The reference corpus file goes through the real ingest path; its records must carry the
