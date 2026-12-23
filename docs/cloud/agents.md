@@ -10,10 +10,60 @@ tables, and it can't share, delete or change anything.
 | Part                                                         | State       |
 | ------------------------------------------------------------ | ----------- |
 | Stored insights, `GET /api/cloud/insights`, MCP list tool    | Built       |
-| Weekly job that writes insights (Claude API)                 | Not started |
+| Weekly run for one person, against a stand-in for the model  | Built       |
+| Its schedule, a real model, cost per run                     | Not started |
 | Ask your data (`POST /api/cloud/agent/ask`)                  | Not started |
 | Connected assistants (`GET /api/cloud/assistants`), MCP read | Not started |
 | Agent allowance used this month, cost per user               | Not started |
+
+**Below the age of digital consent, agents and insights are off** (owner decision, 23 December
+2026). `agentsAllowed` (`worker/cloud/insights.js`) decides it before anything is read, stored or
+listed, and turns on by itself when the person reaches that age.
+
+## The weekly run
+
+`runWeeklyInsights(env, account, now)` (`worker/cloud/insights-job.js`) writes one person's
+insights. Nothing calls it on a schedule yet.
+
+1. **Who:** an existing account, past the age of digital consent, with an active plan.
+2. **Reads** the last 56 days, up to yesterday, as the person's `scheduled` agent through `readAs`:
+   - own sleep, steps, active energy, exercise, resting heart rate, heart rate variability, places
+     and visits, and app use;
+   - from up to 6 people who share with them, only the Health.md measures in that list. Each such
+     read is in the owner's access log. People the person hid are skipped. So are children under
+     the age of digital consent, because the notice their guardian agreed to names no model
+     provider.
+   - Never cycle, mental health, symptoms, clinical records, medications or unclassified metrics.
+3. **Finds patterns in code** (`core/insight-patterns.js`): a change between the two 4-week halves,
+   a weekday that stands out, days with more or less of one thing set against another (a day goes
+   with the night after it, a night with the day after it), and a weekday that stands out for both
+   the person and someone who shares with them. A pattern needs enough days, a difference worth
+   mentioning and a high Welch's t. On unrelated synthetic data about 5 in 100 people still get a
+   chance pattern in a run.
+4. **Asks the model** to pick 3 to 5 of at most 12 patterns and word them. It gets averages and
+   differences as text: no daily values, dates, names, places, app names or ids.
+5. **Checks the wording** (`wordingProblem`). A finding is dropped if it has a number that isn't the
+   pattern's own, names a condition, treatment or cause, gives orders, or leaves out the other
+   person. It can't tell whether "more" and "less" were swapped; that has to be measured with the
+   real model.
+6. **Stores** through `storeInsights`, which checks every citation again.
+
+The basis and citations come from the pattern, never from the model. A day cites one record per
+metric and artifact, because records of one metric, day and artifact are shared and deleted
+together; so the count in "records cited" is lower than the number of records read.
+
+Each run logs one line, `{"insight_run":{outcome, people, records, patterns, refused, stored, model,
+input_tokens, output_tokens, ms}}`: no ids, text or values, and no provider error messages.
+
+## The model
+
+`modelFor(env, account)` (`worker/cloud/model.js`) is the only way to a language model. It returns
+`{paidBy: 'myself.md'|'person', ask({system, input, schema, maxOutputTokens})}` or null, so the
+provider, the model and whose key pays can change without touching callers. The owner is deciding
+whether people may bring their own model account. No provider is connected.
+
+`MODEL_STAND_IN=1` gives a stand-in that returns the patterns in fixed words. It is for local
+fixtures and synthetic staging, and is refused on myself.md.
 
 ## Stored insights
 
@@ -27,7 +77,7 @@ in the contract's form, `inputs: [{owner, record_ids}]`.
   cites at that moment. Up to 512 records per owner, up to 7 owners.
 - **Viewing** (`visibleInsights`): every citation is checked again with `insightVisibleTo` on every
   view, by every reader. One record that is deleted or no longer shared hides the whole finding.
-  The response doesn't say that anything was hidden. A child's outside assistant sees none.
+  The response doesn't say that anything was hidden. Below the age of digital consent the list is empty.
 - **Hide from my view** also hides findings that cite the hidden person.
 - **Names** aren't stored: the text says `{{person:1}}` for the first cited owner who isn't the
   viewer, and the current sharing name replaces it when shown ("Someone" without one).
@@ -58,5 +108,5 @@ Newest first, `limit` 1 to 50. Same result for the web page and for `myselfmd_li
 }
 ```
 
-`npm run verify:insights` checks all of this on the real `CloudStore` and Read API with synthetic
+`npm run verify:insights` checks all of this, the weekly run included, on the real `CloudStore` and Read API with synthetic
 data.

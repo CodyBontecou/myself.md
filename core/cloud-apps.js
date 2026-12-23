@@ -90,6 +90,19 @@ export const includedQuotaBytes = 10_000_000_000;
  * reads show the included amount as unknown (null). */
 export const includedQuotaAnnounced = false;
 
+/** History sent at sign-up (owner decision, 23 December 2026): the included plan accepts days
+ * up to this many days before the Cloud account was created; older history is a Plus feature.
+ * Placeholder until Plus is priced. @type {number} */
+export const includedHistoryDays = 365;
+
+/** The oldest day (YYYY-MM-DD) the included plan accepts for an account created at `createdMs`:
+ * the UTC date of creation minus `days`, minus one more day so no time zone loses a day.
+ * @param {number} createdMs @param {number} days */
+export function historyEarliestDate(createdMs, days) {
+  const day = 86_400_000;
+  return new Date(createdMs - (days + 1) * day).toISOString().slice(0, 10);
+}
+
 /** What a store reported about one purchase, after server-side verification.
  * @typedef {{store:'app_store'|'google_play',productId:string|null,reference:string,revoked:boolean,expiresAt:number|null,familyShared:boolean,paidDownloadAt?:number}} PurchaseEvidence */
 /** @typedef {{eligible:true,kind:ProductKind|'paid_download',expiresAt:number|null}|{eligible:false,reason:string}} PurchaseDecision */

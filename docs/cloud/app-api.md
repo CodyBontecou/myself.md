@@ -247,15 +247,16 @@ Transport error body (health-free, no account identity, not a receipt):
 any purchase is bound or connection made. Nothing the child's app sends is stored until consent is
 verified; the rule is sharing's `guardianConsentState` (not legal advice; a lawyer must confirm).
 
-| `error`                  | `reason`                                                                                                                   | Run history text (suggested)                                | Fix action                                                   |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------ |
-| `unauthorized`           | `signed_out` (unknown, expired or replaced credential)                                                                     | "Not sent: signed out of myself.md"                         | Sign in again                                                |
-| `unauthorized`           | `disconnected` (removed on myself.md)                                                                                      | "Not sent: this device was disconnected on myself.md"       | Sign in again                                                |
-| `unauthorized`           | `wrong_app`                                                                                                                | "Not sent: myself.md rejected this data type"               | Update the app                                               |
-| `quota_exceeded`         | `storage_full`                                                                                                             | "Not sent: myself.md storage is full"                       | Manage storage (`fix_url`)                                   |
-| `quota_exceeded`         | `plan_inactive`                                                                                                            | "Not sent: your myself.md plan has ended"                   | Manage storage (`fix_url`)                                   |
-| `quota_exceeded`         | `app_plan_inactive` (this app's own paid plan ended)                                                                       | "Not sent: this app's paid plan has ended"                  | Restore purchase, then `PUT /v1/connection/purchase`         |
-| `consent_required` (403) | `guardian_consent_required` (a child whose guardian hasn't given verified consent; [child-data-law.md](child-data-law.md)) | "Not sent: a parent or guardian needs to approve myself.md" | Guardian approves on myself.md (`fix_url` = `/cloud/family`) |
+| `error`                  | `reason`                                                                                                                   | Run history text (suggested)                                 | Fix action                                                   |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------ |
+| `unauthorized`           | `signed_out` (unknown, expired or replaced credential)                                                                     | "Not sent: signed out of myself.md"                          | Sign in again                                                |
+| `unauthorized`           | `disconnected` (removed on myself.md)                                                                                      | "Not sent: this device was disconnected on myself.md"        | Sign in again                                                |
+| `unauthorized`           | `wrong_app`                                                                                                                | "Not sent: myself.md rejected this data type"                | Update the app                                               |
+| `quota_exceeded`         | `storage_full`                                                                                                             | "Not sent: myself.md storage is full"                        | Manage storage (`fix_url`)                                   |
+| `quota_exceeded`         | `plan_inactive`                                                                                                            | "Not sent: your myself.md plan has ended"                    | Manage storage (`fix_url`)                                   |
+| `quota_exceeded`         | `app_plan_inactive` (this app's own paid plan ended)                                                                       | "Not sent: this app's paid plan has ended"                   | Restore purchase, then `PUT /v1/connection/purchase`         |
+| `consent_required` (403) | `guardian_consent_required` (a child whose guardian hasn't given verified consent; [child-data-law.md](child-data-law.md)) | "Not sent: a parent or guardian needs to approve myself.md"  | Guardian approves on myself.md (`fix_url` = `/cloud/family`) |
+| `history_limit` (403)    | `history_limit` (a day before `backfill.earliest_date`; §3)                                                                | "Not sent: older than the history your myself.md plan keeps" | Plus on myself.md (`fix_url`)                                |
 
 ### Repeats and dedupe
 
@@ -266,6 +267,14 @@ verified; the rule is sharing's `guardianConsentState` (not legal advice; a lawy
 - Partitions are per connection: `(app, device, profile, artifact_kind, owner_date)`. Within a
   partition the v1 promotion rule holds: the newest complete revision is authoritative, a partial
   never displaces a complete one. The receipt's `partition` view describes that partition. Two
+- **Only the latest upload of a day is kept** (owner decision, 23 December 2026). When an upload
+  makes a revision authoritative, the partition's other partial revisions are deleted: their files
+  and index rows go and they stop counting against quota. A partial that arrives after the
+  complete one is deleted at once. Complete revisions stay. `known` still answers `true` for the
+  deleted partials' bytes, and re-sending them returns `accepted` with the current partition,
+  storing nothing. So `partial_revision_present` is `false` once a day is complete.
+- Bytes that are already stored, or that the owner deleted, cost no quota at admission, so a
+  repeat is never refused as `storage_full`.
   devices or two automations never overwrite each other.
 - Older revisions stay in history (full history is the product); they count toward storage until
   the person deletes them.
@@ -296,8 +305,21 @@ changed days" locally don't need it; it's for reinstalls, a second automation an
 
 When myself.md is first added as a destination, the app offers "Also send history from [date]".
 
-- `GET /v1/connection` returns `backfill.earliest_date` (the oldest day the plan accepts;
-  placeholder: no limit during the beta) and `storage.available_bytes`.
+- `GET /v1/connection` returns `backfill.earliest_date`, the oldest day the plan accepts, and
+  `storage.available_bytes`. **History limit** (owner decision, 23 December 2026): the included
+  plan accepts days up to one year before the myself.md Cloud account was created. The date is
+  the account's creation date in UTC minus 366 days, so no time zone loses a day. Older history
+  is a Plus feature; one year is a placeholder (`includedHistoryDays`) until Plus is priced.
+  Clip "Also send history from [date]" to `earliest_date`.
+- A new upload for a day before `earliest_date` gets `403` with a `myselfmd.transport_error`
+  body, `error` and `reason` both `"history_limit"`, and `fix_url` `/cloud/apps`; nothing is
+  stored. It isn't a receipt, because agent-data v1 receipts have exactly four rejection codes.
+  Like every `403`, don't retry it automatically. Show it as a failed run ("Not sent: older than
+  the history your myself.md plan keeps"). Builds that predate it read an unknown `403` as
+  storage full: wrong text, but no retry and the same fix page. Bytes already stored or deleted keep their usual
+  answer. With the plan's date in hand this only happens on a race, such as a stale status.
+  Synthetic staging widens the limit (`CLOUD_TEST_HISTORY_DAYS`) so its reserved old test dates
+  keep working; local fixtures enforce it.
 - Send newest day first, one request at a time (no parallel uploads per device), so recent data
   lands first if storage runs out. Stop at the first `quota_exceeded` and show it in run history.
 - Send header `Myselfmd-Upload: backfill` on backfill requests (`scheduled` or `manual` otherwise).

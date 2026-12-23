@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { parseInsight } from '../../core/data-share.js';
 import { regionOf, storeIn } from './accounts.js';
+import { readDirectory } from './sharing-store.js';
 
 /**
  * @param {Env} env
@@ -31,6 +32,13 @@ export function scheduledViewer(account) {
     principal: 'agent',
     client: { kind: 'scheduled', id: 'weekly-insights', name: 'Weekly insights' },
   };
+}
+
+/** Agents and insights are off below the age of digital consent (owner decision, 23 December 2026).
+ * @param {Env} env @param {string} account */
+export async function agentsAllowed(env, account) {
+  const directory = await readDirectory(env.DIRECTORY, account, []);
+  return directory.get(account)?.consentAgeReached === true;
 }
 
 /** Names never go into stored text: another person is `{{person:1}}`, the first cited owner who
@@ -72,7 +80,7 @@ const othersIn = (inputs, account) =>
  */
 export async function storeInsights(env, account, findings, now) {
   const region = await regionOf(env, account);
-  if (!region) return 0;
+  if (!region || !(await agentsAllowed(env, account))) return 0;
   const viewer = scheduledViewer(account);
   const checked = await Promise.all(
     findings.map(async (value) => {
@@ -99,6 +107,7 @@ export async function storeInsights(env, account, findings, now) {
  * @param {number} limit
  */
 export async function visibleInsights(env, viewer, region, limit) {
+  if (!(await agentsAllowed(env, viewer.account))) return [];
   const stored = /** @type {import('./insights-schema.js').StoredInsight[]} */ (
     await storeIn(env, viewer.account, region).storedInsights(viewer.account)
   );

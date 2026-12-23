@@ -4,7 +4,7 @@
 // with each consent and refuses any other version, so a record always names the text shown.
 // Change the text only together with the version.
 
-export const noticeVersion = '2026-12-22-draft';
+export const noticeVersion = '2026-12-23-draft';
 export const noticeStatus = 'draft_pending_legal_review';
 export const noticeTitle = 'Your consent for your child’s data';
 
@@ -48,6 +48,6 @@ export const noticeSections = /** @type {const} */ ([
   },
   {
     heading: 'Contact',
-    body: 'myself.md, support@myself.md. [Owner: add the operator’s legal name, postal address and phone number.] Our full privacy policy is at myself.md/privacy.',
+    body: 'myself.md is run by Isotech LLC, 76-6182 Lehua Rd, Kailua-Kona, HI 96740, USA. Phone (808) 384-1335, email support@myself.md. Our full privacy policy is at myself.md/privacy.',
   },
 ]);
