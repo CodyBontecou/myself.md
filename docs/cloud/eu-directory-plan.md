@@ -154,6 +154,11 @@ child's own store, so they make no query to the family directory:
   check, as before. The backfill (step 3) gives every family member a marker and copy, with
   `refreshGates`, before the tables move. After that, `child_age_known` leaves `credentialRoute`.
 
+**Before release (owner step):** production's `DIRECTORY` needs
+`CREATE TABLE IF NOT EXISTS consent_gates(account_id TEXT PRIMARY KEY);` before any release that
+contains this code; without it every upload fails. Staging applies `directory.sql` on every deploy
+(ingest's #117).
+
 Measured in the Node test world (`verify-consent-gate.js`): a refused child upload makes 1
 directory query instead of 3. Adults outside a family are unchanged (1).
 
