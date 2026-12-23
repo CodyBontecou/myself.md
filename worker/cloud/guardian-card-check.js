@@ -22,6 +22,8 @@ const encoder = new TextEncoder();
 export class CardCheckRefused extends Error {}
 /** Stripe isn't configured with a test key, or it failed: nothing was recorded; retry is safe. */
 export class CardCheckUnavailable extends Error {}
+/** Stripe is still handling the same request (same idempotency key) or a lock on the charge. */
+class StripeBusy extends CardCheckUnavailable {}
 
 /** @param {StripeEnv} env @returns {string|null} the test-mode secret key, or null */
 function testKey(env) {
@@ -70,11 +72,40 @@ async function stripe(env, method, path, form, idempotencyKey) {
   }
   const body = await response.json().catch(() => null);
   if (response.status === 404) throw new CardCheckRefused('Unknown card check.');
+  // The webhook and the guardian's return can refund at the same moment with one idempotency key:
+  // Stripe answers the second 409 (its only use of 409) until the first finishes, or 429
+  // lock_timeout on the charge.
+  if (response.status === 409 || (response.status === 429 && body?.error?.code === 'lock_timeout'))
+    throw new StripeBusy('The card check is still being processed. Try again.');
   if (!response.ok || body === null)
     throw new CardCheckUnavailable('The card check service failed. Try again.');
   // Stripe marks live objects `livemode: true` (a Refund carries no such field at all).
   if (body.livemode === true) throw new CardCheckUnavailable('Only test-mode card checks run.');
   return body;
+}
+
+/**
+ * Refund the check, once. A concurrent call with the same key waits for the first and gets its
+ * answer (Stripe replays the stored response), so retry briefly instead of failing.
+ * @param {StripeEnv} env @param {string} sessionId @param {string} paymentIntent
+ */
+async function refundOnce(env, sessionId, paymentIntent) {
+  const call = () =>
+    stripe(
+      env,
+      'POST',
+      '/refunds',
+      { payment_intent: paymentIntent, reason: 'requested_by_customer' },
+      `guardian-check-refund-${sessionId}`,
+    );
+  for (const wait of [300, 700, 1500])
+    try {
+      return await call();
+    } catch (error) {
+      if (!(error instanceof StripeBusy)) throw error;
+      await new Promise((done) => setTimeout(done, wait));
+    }
+  return call();
 }
 
 /** The newest pending consent per purpose. @param {Db} db @param {string} child @param {string} guardian */
@@ -155,13 +186,7 @@ export async function completeCardCheck(env, db, sessionId, options) {
     throw new CardCheckRefused('The card check wasn’t completed.');
   if (session.amount_total !== checkAmount || typeof session.payment_intent !== 'string')
     throw new CardCheckRefused('Unknown card check.');
-  const refund = await stripe(
-    env,
-    'POST',
-    '/refunds',
-    { payment_intent: session.payment_intent, reason: 'requested_by_customer' },
-    `guardian-check-refund-${sessionId}`,
-  );
+  const refund = await refundOnce(env, sessionId, session.payment_intent);
   if (refund.status === 'failed' || refund.status === 'canceled')
     throw new CardCheckUnavailable('The refund didn’t go through. Try again.');
   const evidence = `${evidencePrefix}${session.payment_intent}`;

@@ -4,6 +4,7 @@
    it opens each page and fails on a failed /api/cloud call, a console error or an overflow.
 
    CLOUD_LIVE_ORIGIN       the Worker, e.g. https://myself-md-staging.costream.workers.dev
+   CLOUD_LIVE_ASK=1        also ask the in-app agent one question (counts toward the month)
    CLOUD_LIVE_REVIEWER     path to a JSON file with {"password"} for the reviewer account; read
                            here, never printed. Use synthetic-data accounts only.
    CLOUD_LIVE_EXPORT=1     also start an export from Apps and storage (it writes a zip that the
@@ -42,6 +43,12 @@ async function visit(page, width, label, path) {
   await page.waitForURL(`${origin}${path}`);
   await page.waitForLoadState('networkidle');
   await page.getByRole('heading', { level: 1 }).first().waitFor();
+  // networkidle doesn't wait again after an in-app navigation: wait for the page's own loading
+  // text to go, so its calls have answered before the checks.
+  await page
+    .getByText(/^Loading/)
+    .first()
+    .waitFor({ state: 'detached', timeout: 30000 });
   assert.equal(await page.getByRole('alert').count(), 0, `${path} shows an error at ${width}px`);
   const overflow = Number(
     await page.evaluate('document.documentElement.scrollWidth - window.innerWidth'),
@@ -72,6 +79,29 @@ async function exportOnce(page) {
   );
 }
 
+/** Asks the in-app agent one question about sleep (staging's stand-in model matches measure
+ * names) and checks an answer or a plain refusal shows. Counts toward the month's questions.
+ * @param {import('playwright').Page} page */
+async function askOnce(page) {
+  await page.getByRole('textbox', { name: 'Message' }).fill('How did I sleep last week?');
+  await page.getByRole('button', { name: 'Send' }).click();
+  const log = page.getByRole('log', { name: 'Conversation' });
+  await page
+    .getByRole('status')
+    .filter({ hasText: 'Reading your data' })
+    .waitFor({ state: 'detached', timeout: 60000 });
+  const refused = await log.getByRole('alert').count();
+  // Your question is a div; any paragraph in the log is the answer.
+  const paragraphs = await log.locator('p').count();
+  await page.screenshot({ path: '.local/cloud-live/cloud-agents-ask-1440.png', fullPage: true });
+  assert.ok(refused > 0 || paragraphs > 0, 'an answer or a refusal shows');
+  console.log(
+    refused > 0
+      ? `Ask refused: ${await log.getByRole('alert').first().innerText()}`
+      : 'Ask answered.',
+  );
+}
+
 /** @param {import('playwright').Browser} browser @param {number} width */
 async function check(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme: 'dark' });
@@ -81,9 +111,15 @@ async function check(browser, width) {
     if (message.type() === 'error') problems.push(message.text());
   });
   page.on('pageerror', (error) => problems.push(error.message));
+  /** @type {Set<string>} */
+  const answered = new Set();
   page.on('response', (response) => {
     const url = new URL(response.url());
-    if (url.pathname.startsWith('/api/cloud') && response.status() >= 400)
+    if (response.status() < 400) answered.add(url.pathname);
+    // The agent's plain refusals (no plan, no app, month used, no model) are answers, not failures.
+    const refusal =
+      url.pathname === '/api/cloud/agent/ask' && [403, 404, 429, 503].includes(response.status());
+    if (url.pathname.startsWith('/api/cloud') && response.status() >= 400 && !refusal)
       problems.push(`${response.request().method()} ${url.pathname} → ${response.status()}`);
   });
   await page.route(`${origin}/**`, async (route) => {
@@ -117,7 +153,18 @@ async function check(browser, width) {
     Promise.resolve(),
   );
   if (process.env.CLOUD_LIVE_EXPORT === '1' && width === 1440) await exportOnce(page);
+  if (process.env.CLOUD_LIVE_ASK === '1' && width === 1440) {
+    await visit(page, width, 'Agents and insights', '/cloud/agents');
+    await askOnce(page);
+  }
   assert.deepEqual(problems, [], `no failed calls or console errors at ${width}px`);
+  // Me, Agents and Apps read the live agent routes, not a stand-in.
+  ['/api/cloud/insights', '/api/cloud/assistants', '/api/cloud/agent/use'].forEach((path) =>
+    assert.ok(
+      answered.has(path),
+      `${path} answered at ${width}px; answered: ${[...answered].filter((p) => p.startsWith('/api/')).join(', ')}`,
+    ),
+  );
   await page.close();
 }
 

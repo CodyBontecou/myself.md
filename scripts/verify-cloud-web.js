@@ -79,7 +79,9 @@ async function verifyApps(page, width) {
   );
   assert.ok(await page.getByText('Daily to myself.md · Every day at 07:00').isVisible());
   assert.ok(await page.getByText('Included with your Health.md purchase.').isVisible());
-  assert.ok(await page.getByText('[AGENT ALLOWANCE]').isVisible());
+  // Questions asked this month; the included number is a placeholder and not shown as a limit.
+  await page.getByText('12 questions').waitFor();
+  assert.equal(await page.getByText('100').count(), 0);
   await page.screenshot({ path: `.local/cloud-web/apps-${width}.png`, fullPage: true });
 
   const disconnect = page.getByRole('button', {
@@ -474,8 +476,9 @@ async function verifyAgents(page, width) {
   const weekly = page.getByRole('region', { name: 'Weekly insights' });
   await weekly.getByText('You and Riley both sleep less on Sunday nights.').waitFor();
   assert.equal(await weekly.locator('article').count(), 4);
+  await weekly.getByText('Patterns in your data, not medical advice.').waitFor();
   const assistants = page.getByRole('list', { name: 'Connected assistants' });
-  await assistants.getByText('Used 2 h ago').waitFor();
+  await assistants.getByText('Last connected 2 h ago').waitFor();
   await page.getByText(`${origin}/mcp`).waitFor();
   const send = page.getByRole('button', { name: 'Send' });
   assert.equal(await send.isDisabled(), true);

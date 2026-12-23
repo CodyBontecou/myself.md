@@ -32,7 +32,7 @@ const steadyTogether = 3;
 const minute = 60;
 
 /** @type {Record<string, Measure>} */
-const measures = {
+export const measures = {
   sleep: measure('sleep', 'sleep', 'sleep', 'duration', 15 * minute),
   deep: measure('deep', 'deep sleep', 'sleep', 'duration', 10 * minute),
   rem: measure('rem', 'REM sleep', 'sleep', 'duration', 10 * minute),
@@ -56,7 +56,7 @@ function measure(key, label, group, unit, minDifference) {
  * metrics are never read for insights.
  * @type {Record<string, [string, number]>}
  */
-const healthMetrics = {
+export const healthMetrics = {
   'healthmd.health_data#/sleep/totalDuration': ['sleep', 1],
   'healthmd.health_data#/sleep/total_hours': ['sleep', 3600],
   'healthmd.health_data#/sleep/deepSleep': ['deep', 1],
@@ -242,7 +242,7 @@ const squareError = (values, average) =>
   values.length;
 
 /** @param {Measure} of @param {number} value */
-function amount(of, value) {
+export function amount(of, value) {
   if (of.format === 'duration') {
     const minutes = Math.round(value / 60);
     const hours = Math.floor(minutes / 60);
@@ -457,7 +457,7 @@ function split(driver, outcome) {
 // ---------------------------------------------------------------- wording
 
 /** Conditions, treatment, causes and orders: an insight describes a pattern and nothing more. */
-const refusedWords =
+export const refusedWords =
   /diagnos|disease|disorder|syndrome|depress|anxi|insomni|apn(?:o)?ea|arrhythm|fibrillat|hypertens|pregnan|medicat|medicine|\bdos(?:e|age)|\bcure|\btreat|\bcaus(?:e|es|ed|ing)\b|\bbecause\b|\bdue to\b|\bleads? to\b|\bdoctor|emergency|you (?:should|must|need to)/i;
 
 /**
@@ -470,12 +470,23 @@ export function wordingProblem(text, pattern) {
   if (refusedWords.test(text)) return 'words';
   const people = pattern.inputs.length > 1;
   if (text.includes('{{person:1}}') !== people) return 'person';
-  let rest = text.replaceAll('{{person:1}}', '');
+  const rest = text.replaceAll('{{person:1}}', '');
   if (/[{}]/.test(rest)) return 'person';
-  const amounts = Object.values(pattern.facts).flatMap(
-    (fact) => fact.match(/\d[\d,]*(?: h(?: \d+ min)?| min| steps| kcal| bpm| ms)?/g) ?? [],
+  return hasOtherNumbers(rest, [...Object.values(pattern.facts), '4 weeks']) ? 'number' : null;
+}
+
+/** Whether the text has a number that isn't an amount in one of the facts, written as given.
+ * A date counts whole: "9 December" doesn't allow "9 h".
+ * @param {string} text @param {readonly string[]} facts */
+export function hasOtherNumbers(text, facts) {
+  const amounts = facts.flatMap(
+    (fact) =>
+      fact.match(
+        /\d[\d,]*(?: h(?: \d+ min)?| min| steps| kcal| bpm| ms| weeks?| days?| nights?| (?:January|February|March|April|May|June|July|August|September|October|November|December))?/g,
+      ) ?? [],
   );
-  for (const written of sorted([...amounts, '4 weeks'], (a, b) => b.length - a.length))
+  let rest = text;
+  for (const written of sorted([...new Set(amounts)], (a, b) => b.length - a.length))
     rest = rest.replace(new RegExp(`(?<![\\d.,])${written}(?![\\d]|[.,]\\d)`, 'g'), '');
-  return /\d/.test(rest) ? 'number' : null;
+  return /\d/.test(rest);
 }

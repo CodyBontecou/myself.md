@@ -152,6 +152,8 @@ function selectionCategory(selection, table) {
  * @returns {ShareCategory|null}
  */
 export function metricCategory(metricId) {
+  // Derived from screen time records (core/late-phone-use.js); visible exactly when they are.
+  if (metricId === 'screentime.late_phone_minutes') return 'screen_time';
   const hash = metricId.indexOf('#');
   if (hash < 0) return null;
   const schema = metricId.slice(0, hash);

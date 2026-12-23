@@ -27,6 +27,7 @@
 /** @typedef {import('./synthetic-family.js').FamilyState} FamilyState */
 /** @typedef {import('./synthetic-sharing.js').WireIntent} WireIntent */
 /** @typedef {import('./synthetic-agents.js').Insight} Insight */
+/** @typedef {import('./synthetic-agents.js').InsightList} InsightList */
 /** GET /api/cloud/family/consent-notice; `{child}` stands for the child's name.
  * @typedef {{version:string,status:string,title:string,sections:{heading:string,body:string}[]}} ConsentNotice */
 /**
@@ -68,9 +69,10 @@
  *   consentNotice:()=>Promise<ConsentNotice>,
  *   withdrawConsent:(input:{child:string,purpose:import('./synthetic-family.js').ConsentPurpose})=>Promise<FamilyState&{withdrawn:{purpose:string,consents:number}}>,
  *   deleteChildData:(child:string,selection:DeleteSelection)=>Promise<CloudJob>,
- *   insights:(input:{limit:number})=>Promise<Insight[]>,
+ *   insights:(input:{limit:number})=>Promise<InsightList>,
  *   askAgent:(input:{question:string})=>Promise<import('./synthetic-agents.js').AgentAnswer>,
  *   assistants:()=>Promise<import('./synthetic-agents.js').Assistant[]|null>,
+ *   agentUse:()=>Promise<import('./synthetic-agents.js').AgentUse>,
  * }} CloudSource
  */
 

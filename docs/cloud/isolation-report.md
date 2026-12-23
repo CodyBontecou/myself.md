@@ -3,13 +3,14 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 23 December 2026: every case passes on staging (71 of 71). One low finding is open (8). The gate is not complete yet:** see "Not covered yet".
+**Status, 23 December 2026: every case passes on staging (88 of 88, build cde3a59), and no finding
+is open. The gate is not complete:** the EU requirement isn't met yet (see "Not covered yet").
 
 ## Running it
 
 - `npm run verify:isolation -- --base https://myself-md-staging.costream.workers.dev` runs against
   staging. **This is the gate.** It signs in through the real OAuth flow as the synthetic testers
-  (`staging.md`), so only one run can be active at a time. It takes about five minutes, most of it
+  (`staging.md`), so only one run can be active at a time. It takes about seven minutes, most of it
   waiting out the sign-in server's per-address limits (3 sign-ins per 10 s, 20 tokens and 30
   authorizations a minute).
 - `npm run verify:isolation` starts a local Worker with the production entry point and takes about
@@ -40,7 +41,7 @@ It exits 0 only if every case passes and every account it made could be deleted.
 | 5   | Medium   | sharing           | Assistants can list a child's contacts                             | fixed (#75)      |
 | 6   | Medium   | sharing           | Every sharing refusal answers `503 Retry later` on a real Worker   | fixed (#75)      |
 | 7   | Low      | sharing           | Relatives deleting their accounts at the same moment can get a 503 | fixed (#75, #76) |
-| 8   | Low      | ingest or sharing | A guardian who has just paid can get a 503                         | open             |
+| 8   | Low      | ingest or sharing | A guardian who has just paid can get a 503                         | fixed (#90)      |
 
 As found, before the fixes:
 
@@ -64,9 +65,10 @@ As found, before the fixes:
 7. Deleting an account updates its relatives' stores. If a relative's store was wiped a moment
    earlier, the call fails (`no such table: sharing_owner`). Seen only locally.
 
-8. Finishing a card check right after paying answered 503 once in each staging run with real test
-   cards, and worked on a retry two seconds later. Nothing leaks. The likely cause, not confirmed:
-   the webhook and the guardian's return ask Stripe for the same refund at the same moment.
+8. Finishing a card check right after paying answered 503 in all three staging runs with real test
+   cards before the fix, and worked on a retry. Nothing leaked. The likely cause is the webhook and
+   the guardian's return asking Stripe for the same refund at once; Stripe's own log wasn't checked.
+   The suite no longer retries, and the first run after the fix passed.
 
 ## Where EU data sits
 
@@ -84,5 +86,7 @@ As found, before the fixes:
 - **Required and not met:** the EU promise also covers account and family details (owner decision,
   23 December 2026). The directory database holding them has no EU jurisdiction. The test for it is
   on branch `cloud-isolation-eu` and joins the suite with the split (#87).
-- The in-app agent, scheduled insights and findings that cite hidden records (agents session).
+- A real model. "Ask your data" and the weekly insights have run only with the stand-in. The suite
+  covers what they read, who sees the result and when it disappears, not what a real model writes or
+  how it reacts to instructions hidden in a question.
 - Reaching the age of digital consent: it depends on the date, so only in-process suites cover it.

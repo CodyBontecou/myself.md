@@ -26,7 +26,7 @@ export async function joinFamily(organizer, joiner, invite) {
     body: invite.role === 'child' ? { confirm_role: 'child' } : {},
   });
 }
-const japaneseTeen = { role: 'child', birth_month: bornYearsAgo(14), country: 'JP' };
+export const japaneseTeen = { role: 'child', birth_month: bornYearsAgo(14), country: 'JP' };
 const americanChild = { role: 'child', birth_month: bornYearsAgo(8), country: 'US' };
 
 /** An earlier run that was cut short may have left this account's data. @param {Person} person */

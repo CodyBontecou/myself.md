@@ -6,7 +6,7 @@ import { PageHeader, Panel, ago, apps } from './ui.js';
 /** @typedef {import('./source.js').Viewer} Viewer */
 /** @typedef {import('./synthetic-agents.js').AgentAnswer} AgentAnswer */
 /** @typedef {import('./synthetic-agents.js').Assistant} Assistant */
-/** @typedef {import('./source.js').Insight} Insight */
+/** @typedef {import('./source.js').InsightList} InsightList */
 /** @typedef {{id:number,role:'you',text:string}|{id:number,role:'agent',answer:AgentAnswer}|{id:number,role:'error',text:string}} Message */
 
 const examples = ['Why was I so tired last week?', 'Do I sleep better on days I walk more?'];
@@ -50,7 +50,7 @@ export function AgentsPage({ source, viewer }) {
   const [messages, setMessages] = useState(/** @type {Message[]} */ ([]));
   const [question, setQuestion] = useState('');
   const [asking, setAsking] = useState(false);
-  const [insights, setInsights] = useState(/** @type {Insight[]|null} */ (null));
+  const [insights, setInsights] = useState(/** @type {InsightList|null} */ (null));
   const [assistants, setAssistants] = useState(
     /** @type {Assistant[]|null|undefined} */ (undefined),
   );
@@ -65,7 +65,7 @@ export function AgentsPage({ source, viewer }) {
         return undefined;
       })
       .catch(() => {
-        if (active) setInsights([]);
+        if (active) setInsights({ insights: [], note: '' });
       });
     source
       .assistants()
@@ -125,7 +125,8 @@ export function AgentsPage({ source, viewer }) {
               <div className="flex flex-col gap-2.5">
                 <p className="m-0 text-[#bcbcbc]">
                   Ask about your sleep, places or screen time. Answers say what they read, and point
-                  out patterns, never diagnoses.
+                  out patterns, never diagnoses. Each question is answered on its own, so say which
+                  days you mean.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {examples.map((text) => (
@@ -181,6 +182,7 @@ export function AgentsPage({ source, viewer }) {
                 <input
                   className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#454545] bg-[#080808] px-3.5 text-[#ededed]"
                   placeholder="Ask about your sleep, places or screen time"
+                  maxLength={500}
                   value={question}
                   onChange={(event) => setQuestion(event.target.value)}
                 />
@@ -201,23 +203,28 @@ export function AgentsPage({ source, viewer }) {
               <p role="status" className="m-0 text-[#aaaaaa]">
                 Loading…
               </p>
-            ) : insights.length === 0 ? (
+            ) : insights.insights.length === 0 ? (
               <p className="m-0 text-[#bcbcbc]">
                 No insights yet. They arrive every Monday, from your own data and what people share
                 with you.
               </p>
             ) : (
-              insights.map((insight) => (
-                <article
-                  key={insight.id}
-                  className="flex flex-col gap-1 border-t border-border pt-2.5 first:border-0 first:pt-0"
-                >
-                  <p className="m-0 text-pretty">{insight.text}</p>
-                  <span className="text-xs text-[#9a9a9a]">
-                    {insight.apps.map((app) => apps[app].name).join(' · ')} · {insight.basis}
-                  </span>
-                </article>
-              ))
+              <>
+                {insights.insights.map((insight) => (
+                  <article
+                    key={insight.id}
+                    className="flex flex-col gap-1 border-t border-border pt-2.5 first:border-0 first:pt-0"
+                  >
+                    <p className="m-0 text-pretty">{insight.text}</p>
+                    <span className="text-xs text-[#9a9a9a]">
+                      {insight.apps.map((app) => apps[app].name).join(' · ')} · {insight.basis}
+                    </span>
+                  </article>
+                ))}
+                {insights.note ? (
+                  <p className="m-0 text-xs text-[#9a9a9a]">{insights.note}</p>
+                ) : null}
+              </>
             )}
           </Panel>
           <Panel id="assistants" title="Your own assistants">
@@ -242,25 +249,28 @@ export function AgentsPage({ source, viewer }) {
             </div>
             {assistants === null ? (
               <p className="m-0 text-xs text-[#9a9a9a]">
-                The assistants you’ve connected aren’t listed here yet. Each of their reads of
-                someone else’s data shows in that person’s “Who looked at my data”.
+                The assistants you’ve connected couldn’t be listed. Reload the page to try again.
               </p>
             ) : assistants?.length ? (
-              <ul aria-label="Connected assistants" className="m-0 flex list-none flex-col p-0">
-                {assistants.map((assistant) => (
-                  <li
-                    key={assistant.client_id}
-                    className="flex min-h-9 items-center justify-between border-t border-border first:border-0"
-                  >
-                    <span>{assistant.name}</span>
-                    <span className="text-xs text-[#9a9a9a]">
-                      {assistant.last_used
-                        ? `Used ${ago(assistant.last_used, source.now)}`
-                        : 'Not used yet'}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <ul aria-label="Connected assistants" className="m-0 flex list-none flex-col p-0">
+                  {assistants.map((assistant) => (
+                    <li
+                      key={assistant.client_id}
+                      className="flex min-h-9 items-center justify-between border-t border-border first:border-0"
+                    >
+                      <span>{assistant.name}</span>
+                      <span className="text-xs text-[#9a9a9a]">
+                        Last connected {ago(assistant.last_used, source.now)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="m-0 text-xs text-[#9a9a9a]">
+                  Each assistant chooses the name shown here. Their reads of someone else’s data
+                  show in that person’s “Who looked at my data”.
+                </p>
+              </>
             ) : (
               assistants && <p className="m-0 text-[#9a9a9a]">No assistants connected yet.</p>
             )}

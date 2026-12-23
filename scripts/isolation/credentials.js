@@ -111,7 +111,7 @@ export function credentialCases({ test, world, people, connections }) {
         purchase: {
           store: 'test',
           product_id: 'com.codybontecou.obsidianhealth.unlock',
-          reference: `${ana.subject}-cross`,
+          reference: ana.purchase('cross'),
           expires_at: null,
         },
       },
@@ -129,7 +129,7 @@ export function credentialCases({ test, world, people, connections }) {
         purchase: {
           store: 'test',
           product_id: 'com.bontecou.isome.lifetime',
-          reference: `${ana.subject}-whereday`,
+          reference: ana.purchase('whereday'),
           expires_at: null,
         },
       },

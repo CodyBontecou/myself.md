@@ -1,5 +1,6 @@
 // Exports, EU accounts and account deletion. Runs last of the adults' cases: it deletes eve.
 import assert from 'node:assert/strict';
+import { assistantsOf } from './assistants.js';
 import { healthDay, records } from './world.js';
 
 const intent = { what: { type: 'some', categories: ['sleep'], metric_ids: [] } };
@@ -97,6 +98,10 @@ export function exportCases({ test, world, people, connections }) {
         const answer = await eve.call(path, { authorization: `Bearer ${token}` });
         assert.deepEqual(world.canaries(answer.text), [], `an old token at ${path}`);
       }
+    const listed = await eve.call('/api/cloud/assistants', { authorization: `Bearer ${oldWeb}` });
+    assert.ok(!listed.value?.assistants?.length, 'an old token lists no assistants');
+    // On the web only, before her assistant signs in again.
+    assert.deepEqual(await assistantsOf(eve), [], 'no assistant is connected any more');
     const own = await eve.query(null, records('common'));
     assert.ok(own.status === 404 || own.value.items.length === 0, 'signing in again finds nothing');
     assert.deepEqual((await eve.ok('/api/cloud/shares')).shares, []);

@@ -2,8 +2,10 @@
 // same route, so the visibility check on every view is one code path.
 import { z } from 'zod';
 import { existingAccount } from './accounts.js';
+import { queueInsightRun } from './insights-schedule.js';
 import { visibleInsights } from './insights.js';
 import { people, viewerOf } from './sharing-routes.js';
+import { syntheticLoginAllowed } from './test-purchases.js';
 
 const notMedicalAdvice = 'Patterns in your data, not medical advice.';
 
@@ -18,6 +20,14 @@ function json(body, status = 200) {
  */
 export async function cloudInsightsRequest(request, env, caller) {
   const url = new URL(request.url);
+  // The synthetic staging Worker only, never myself.md: queue a run for the caller's own account.
+  if (url.pathname === '/api/cloud/insights/run' && syntheticLoginAllowed(env)) {
+    if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405);
+    const account = await existingAccount(env, caller.subject);
+    if (!account) return json({ error: 'not_found' }, 404);
+    const queued = await queueInsightRun(env, account.accountId);
+    return json({ queued }, queued ? 202 : 503);
+  }
   if (url.pathname !== '/api/cloud/insights') return null;
   if (request.method !== 'GET') return json({ error: 'Use GET.' }, 405);
   const limit = z.coerce

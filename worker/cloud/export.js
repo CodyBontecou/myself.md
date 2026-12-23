@@ -12,6 +12,7 @@ import {
   zipPartLimit,
 } from '../../core/zip.js';
 import { decryptArtifact } from './crypto.js';
+import { insightFiles } from './insights-export.js';
 import * as ownerIndex from './owner-index.js';
 
 const exportKeepMs = 7 * 86_400_000;
@@ -83,9 +84,9 @@ function entryName(sql, sha256) {
   return `${row.app}/${row.artifact_kind}/${row.owner_date}/${sha256}.${extension}`;
 }
 
-/** manifest.json: connections, every revision, coverage; never values or credentials.
- * @param {SqlStorage} sql @param {string} region @param {number} now */
-function manifest(sql, region, now) {
+/** manifest.json: connections, every revision, insight files, coverage; never values or credentials.
+ * @param {SqlStorage} sql @param {string} region @param {{file:string, count:number}[]} insights @param {number} now */
+function manifest(sql, region, insights, now) {
   const connections = sql
     .exec(
       `SELECT id, app, device_name, platform, profile_name, schedule, created, last_upload_at, disconnected_at
@@ -138,9 +139,11 @@ function manifest(sql, region, now) {
     notes: [
       'Each file is an artifact as its app uploaded it, named by its id. Every stored revision is included; "readable" marks the ones the read API serves.',
       'An artifact changed by a delete on myself.md has the deleted values replaced with null, and its id is not the SHA-256 of its bytes.',
+      'insights/ holds one file per week of the findings written from your own data. Findings that use data someone shares with you are not included.',
     ],
     connections,
     revisions,
+    insights,
     coverage: ownerIndex.coverage(sql),
   };
 }
@@ -289,8 +292,16 @@ export async function exportStep(host, now) {
       if (pendingBytes >= r2PartBytes) await flush(false);
     }
     if (!more) {
+      const weeks = insightFiles(sql, accountId);
+      for (const { file, insights } of weeks) {
+        const week = { schema: 'myselfmd.cloud_insights', schema_version: 1, insights };
+        const text = `${JSON.stringify(week, null, 2)}\n`;
+        // oxlint-disable-next-line no-await-in-loop -- entries are written in order
+        await addEntry(file, new TextEncoder().encode(text), new Date(now));
+      }
+      const listed = weeks.map(({ file, insights }) => ({ file, count: insights.length }));
       const body = new TextEncoder().encode(
-        `${JSON.stringify(manifest(sql, host.meta('region') ?? 'us', now), null, 2)}\n`,
+        `${JSON.stringify(manifest(sql, host.meta('region') ?? 'us', listed, now), null, 2)}\n`,
       );
       await addEntry('manifest.json', body, new Date(now));
       await finishPart();

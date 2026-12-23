@@ -152,9 +152,13 @@ with `202` and the job. The store's alarm writes it in steps (about 15 s or 48 M
 - One zip per part, each under 2 GB and 65,000 files (so plain zip, no ZIP64). Every stored
   artifact is included as uploaded, every revision, at `<app>/<artifact_kind>/<owner_date>/<artifact id>.<json|ndjson>`.
   An artifact changed by a delete keeps its id; its deleted values are `null`.
+- `insights/<Monday>.json` (`schema: "myselfmd.cloud_insights"`), one per week that has any: the
+  findings written from this account's own data, with text, basis and cited record ids. A finding
+  that cites anyone else's records is left out, because bulk download is a separate permission in
+  sharing. So is one whose cited records are gone.
 - `manifest.json` (`schema: "myselfmd.cloud_export"`): connections (device, automation, schedule,
   dates; no credentials), every revision with its file, completeness and whether it is readable,
-  and coverage.
+  the insight files with their counts (`insights: [{file, count}]`), and coverage.
 - Kept in the account's own region bucket under `acct/<account>/exports/<job>/`, so EU stays in
   the EU and account deletion removes it. Expires after 7 days (`status: "expired"`).
 
@@ -179,7 +183,7 @@ for fresh links. A tampered or expired link gives `403`, and an expired export g
 ```
 
 `files` and `bytes` count stored artifacts and their uncompressed size. Each part's `files`
-includes its `manifest.json`. MCP: `export_cloud_data` starts it, and `get_cloud_job` polls it and
+includes its insight files and `manifest.json`. MCP: `export_cloud_data` starts it, and `get_cloud_job` polls it and
 returns the links.
 
 ## `POST /api/cloud/account/delete` — Built

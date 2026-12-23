@@ -28,6 +28,10 @@ jobs:
         run: npm run verify:artifact-redaction
       - name: Zip writer opens in standard tools
         run: npm run verify:zip
+      - name: Late phone use matches screentime.md's vectors
+        run: npm run verify:late-phone-use
+      - name: Late phone use is derived in the store
+        run: npm run verify:late-use-store
       - name: Staging isolation
         run: npm run verify:cloud-staging
       - name: Agent Data record indexing matches the Health.md reference reader

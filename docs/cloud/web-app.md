@@ -71,7 +71,7 @@ Gaps in the live source, for the owning sessions:
 | `requestConsent({child, purpose, notice_version})`      | `POST /api/cloud/family/consents` (sharing)                                                              |
 | `startCardCheck(child)`, `completeCardCheck(session)`   | `POST /api/cloud/family/consents/card-check`, `…/complete` (sharing #44)                                 |
 | `accessLog({viewer, assistantsOnly, before, limit})`    | `GET /api/cloud/access-log` (sharing)                                                                    |
-| `insights({limit})`                                     | Weekly insights store (agents backend, not started)                                                      |
+| `insights({limit})`                                     | `GET /api/cloud/insights?limit` → `{insights, note}` ([agents.md](agents.md))                            |
 
 The synthetic sharing source (`dashboard/cloud/synthetic-sharing.js`) returns the same JSON as
 `sharing-api.md`, with per-viewer handles and no account ids. It keeps intents like the owner store
@@ -94,7 +94,8 @@ Rules the pages keep, whatever the source:
 - **Apps and storage:** the `GET /api/cloud/apps` overview as documented, used as is. The page shows
   `profile_name · schedule` per connection, each `last_failure.reason` with its fix, disconnected
   connections with "What it sent stays here", and the storage bar per app. With `quota_bytes: null`
-  (no limit announced) it shows the amount used ("1.2 GB used") with no bar; agent use renders `[AGENT ALLOWANCE]` until the agents work exists.
+  (no limit announced) it shows the amount used ("1.2 GB used") with no bar; agent use shows the questions asked this month (`GET /api/cloud/agent/use`), without the
+  included number, which is a placeholder; `[AGENT ALLOWANCE]` stays if that call fails.
   Delete offers all data, one app, or either limited to a date range (metric deletion stays on MCP
   and the API; the page has no metric picker). Export and delete poll the job until it finishes.
   A finished export lists its parts (size and files) with a Download link each; the links are
@@ -205,31 +206,37 @@ Rules the pages keep, whatever the source:
   (`healthmd.healthkit_records#metric:sleep_total`, `…#metric:steps`). Whereday's time away and
   screentime.md's daily total are placeholders until those apps name daily numeric metrics.
 
-### Agents and insights backend (not started)
+### Agents and insights backend
 
 `/cloud/agents` is built against a stub (`dashboard/cloud/synthetic-agents.js`): the preview shows
 the canvas's answer to every question, four insights and two assistants. The live source returns
-no insights, answers asks with "Your agent isn't available yet." and shows the MCP address with a
-note that connected assistants aren't listed yet. The shapes below are the page's proposal; the
-backend may change them, and the page follows.
+weekly insights from `GET /api/cloud/insights`, sends asks to `POST /api/cloud/agent/ask` and lists
+connected assistants from `GET /api/cloud/assistants`. Shapes not yet built
+are the page's proposal; the backend may change them, and the page follows.
 
-1. **Ask your data:** `POST /api/cloud/agent/ask {question}` for the signed-in viewer, reading
+1. **Ask your data (built, [agents.md](agents.md)):** the page caps a question at 500 characters
+   and says each one stands alone (no follow-up context). A refusal (`{error, message}`: 400,
+   403, 404, 429, 503) shows its `message` in the conversation. `POST /api/cloud/agent/ask {question}` for the signed-in viewer, reading
    only through the per-viewer Read API (own data plus what is shared with them), so every read of
    someone else's data lands in their access log as `in_app_agent`. Returns (or streams)
    `{paragraphs:string[], items:string[], citations:[{app, label}], caveat}`: `citations` say what
    it read by app ("sleep · 7 nights"), and `caveat` is the "patterns, not diagnosis" line for
    health questions. Agents may only read (no tool that shares, deletes or changes family). Errors:
    429 with a plain message when the month's agent allowance is used up.
-2. **Weekly insights (route built, [agents.md](agents.md); the weekly run too, not yet its schedule):**
+2. **Weekly insights (route built, [agents.md](agents.md); and the weekly run too):**
    `GET /api/cloud/insights?limit` returns `{insights: [{id, created_at, text, apps, basis,
 people}], note}`, made every Monday. `basis` names the counts and, when it uses someone else's data, whose ("Uses
    Riley's shared sleep · hidden if Riley stops sharing"). Filter each with
    `insightVisibleTo(env, viewer, insight)` on every read (read-api.md), so a stopped share hides
-   it at once. Me shows the first two.
-3. **Connected assistants:** `GET /api/cloud/assistants` returns the viewer's OAuth MCP clients
-   `[{client_id, name, last_used}]` (from the auth server's grants). Revoking one is a later
-   addition (a human-only action). Until it exists the page shows `<origin>/mcp` with Copy.
-4. **Agent allowance** used this month, for Apps and storage (`[INCLUDED AGENT USE]`).
+   it at once. Me shows the first two. Both pages show `note` under the list, and a failed
+   insights call leaves the rest of Me working.
+3. **Connected assistants (built):** `GET /api/cloud/assistants` returns the viewer's OAuth MCP
+   clients `{assistants: [{client_id, name, last_used}]}`. The page lists each with "Last connected
+   …" (`last_used` is the last connection or renewal, not each read) and says each assistant chose
+   its own name. Revoking one is a later addition (a human-only action).
+4. **Agent allowance** used this month, for Apps and storage: `GET /api/cloud/agent/use` returns
+   `{month, questions_used, questions_included}` (built). The page shows the questions used, not
+   the included number, which is a placeholder until pricing is set.
 5. **MCP:** `myselfmd_list_insights` (built), same route. Asking the in-app agent has no MCP equivalent by
    design: an MCP client is itself the agent and reads the same tools.
 
@@ -250,7 +257,8 @@ family membership and account actions are human-only by contract (an agent crede
 | Accept a share invite           | Handoff: the person opens the link and accepts while signed in                             | By contract     |
 | Me, Agents: insights            | `myselfmd_list_insights` (agents backend)                                                  | Built (agents)  |
 | Agents: ask your data           | None by design: an MCP client is the agent, reading the same tools                         | By design       |
-| Agents: connected assistants    | Read tool with the assistants route (agents backend)                                       | Not started     |
+| Agents: connected assistants    | `myselfmd_list_assistants` (agents backend)                                                | Built (agents)  |
+| Apps and storage: agent use     | `myselfmd_agent_use` (agents backend)                                                      | Built (agents)  |
 | Sharing grid, contacts          | `myselfmd_get_sharing` (read-only, `manage_url`) (sharing)                                 | Built (sharing) |
 | Create, change or stop a share  | Handoff: `manage_url` `/cloud/sharing`                                                     | By contract     |
 | Create or withdraw invite links | Handoff: `manage_url` `/cloud/sharing/new`                                                 | By contract     |

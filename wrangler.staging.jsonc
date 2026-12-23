@@ -28,6 +28,19 @@
     { "binding": "CLOUD_US", "bucket_name": "myself-md-staging-cloud" },
     { "binding": "CLOUD_EU", "bucket_name": "myself-md-staging-cloud-eu", "jurisdiction": "eu" },
   ],
+  // Weekly insight runs, one account per message (docs/cloud/agents.md).
+  "queues": {
+    "producers": [{ "binding": "INSIGHTS_QUEUE", "queue": "myself-md-staging-insights" }],
+    "consumers": [
+      {
+        "queue": "myself-md-staging-insights",
+        "max_batch_size": 1,
+        "max_retries": 3,
+        "retry_delay": 600,
+        "max_concurrency": 10,
+      },
+    ],
+  },
   "ratelimits": [
     {
       "name": "ANALYTICS_LIMITER",
@@ -92,6 +105,8 @@
     "CLOUD_TEST_HISTORY_DAYS": "36500",
     // Synthetic testers tester-1 … tester-12 (own password, SYNTHETIC_PASSWORD); refused on myself.md.
     "SYNTHETIC_LOGIN_ENABLED": "1",
+    // Insights are worded without a model provider; refused on myself.md (worker/cloud/model.js).
+    "MODEL_STAND_IN": "1",
     "GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT": "",
   },
 }

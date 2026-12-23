@@ -48,12 +48,16 @@ function sqlOf(db) {
         return { toArray: () => [], one: () => undefined };
       }
       const rows = /** @type {any[]} */ (db.prepare(query).all(...bindings));
-      return { toArray: () => rows, one: () => rows[0] };
+      return {
+        toArray: () => rows,
+        one: () => rows[0],
+        [Symbol.iterator]: () => rows[Symbol.iterator](),
+      };
     },
   };
 }
 /** @param {DatabaseSync} db */
-function d1Of(db) {
+export function d1Of(db) {
   const d1 = {
     /** @param {string} query */
     prepare(query) {

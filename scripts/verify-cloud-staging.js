@@ -20,6 +20,7 @@ function vars(path) {
   ).vars;
 }
 const production = vars('wrangler.jsonc');
+assert.equal(production.MODEL_STAND_IN, undefined, 'production config has no stand-in model');
 const staging = vars('wrangler.staging.jsonc');
 /** @param {Record<string,string>} value */
 const env = (value) => ({ PUBLIC_URL: '', PUBLIC_URL_ALIASES: '', ...value });

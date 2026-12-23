@@ -11,10 +11,11 @@ tables, and it can't share, delete or change anything.
 | ------------------------------------------------------------ | ----------- |
 | Stored insights, `GET /api/cloud/insights`, MCP list tool    | Built       |
 | Weekly run for one person, against a stand-in for the model  | Built       |
-| Its schedule, a real model, cost per run                     | Not started |
-| Ask your data (`POST /api/cloud/agent/ask`)                  | Not started |
-| Connected assistants (`GET /api/cloud/assistants`), MCP read | Not started |
-| Agent allowance used this month, cost per user               | Not started |
+| Its schedule; production has no queue yet (owner step)       | Built       |
+| A real model, cost per run                                   | Not started |
+| Ask your data (`POST /api/cloud/agent/ask`), stand-in model  | Built       |
+| Connected assistants (`GET /api/cloud/assistants`), MCP read | Built       |
+| Questions used this month (`GET /api/cloud/agent/use`), MCP  | Built       |
 
 **Below the age of digital consent, agents and insights are off** (owner decision, 23 December
 2026). `agentsAllowed` (`worker/cloud/insights.js`) decides it before anything is read, stored or
@@ -22,8 +23,8 @@ listed, and turns on by itself when the person reaches that age.
 
 ## The weekly run
 
-`runWeeklyInsights(env, account, now)` (`worker/cloud/insights-job.js`) writes one person's
-insights. Nothing calls it on a schedule yet.
+`runWeeklyInsights(env, account, now, week)` (`worker/cloud/insights-job.js`) writes one person's
+insights.
 
 1. **Who:** an existing account, past the age of digital consent, with an active plan.
 2. **Reads** the last 56 days, up to yesterday, as the person's `scheduled` agent through `readAs`:
@@ -54,6 +55,65 @@ together; so the count in "records cited" is lower than the number of records re
 
 Each run logs one line, `{"insight_run":{outcome, people, records, patterns, refused, stored, model,
 input_tokens, output_tokens, ms}}`: no ids, text or values, and no provider error messages.
+
+## The schedule
+
+`worker/cloud/insights-schedule.js`. On Mondays the daily cron queues one message per account with
+an active paid app, holding only the account id and the week. The queue `INSIGHTS_QUEUE` runs one
+account per message, at most 10 at once.
+
+- **Once a week:** the person's store claims the week (`insight_runs`), so a message delivered
+  twice writes once. A run that dies gives its week up after 30 minutes.
+- **Retries:** a failed model gives the week back and is tried again after 10 minutes, up to 3
+  times. After that the week is skipped.
+- **Production:** `wrangler.jsonc` has no queue binding, so Mondays do nothing there. Turning it
+  on is an owner step: create the queue, then add the binding and consumer as in
+  `wrangler.staging.jsonc`.
+- **Staging** has the queue `myself-md-staging-insights` (created by `staging:deploy`) and no cron.
+  `POST /api/cloud/insights/run` queues a run for the signed-in synthetic account. It exists only
+  where `syntheticLoginAllowed`, so never on myself.md.
+
+## Ask your data
+
+`POST /api/cloud/agent/ask {question}` (`worker/cloud/ask.js`, numbers in `core/ask-data.js`), up to
+500 characters. Returns `{paragraphs, items, citations: [{app, label}], caveat}`. Read-only, and each
+question stands alone: nothing earlier is sent along.
+
+1. **Choose:** the model gets the question, the ten daily measures and `{{person:n}}` for each adult
+   who shares, and picks up to 4 measures, whose data, and 1 to 56 days ending yesterday. It can't
+   ask for anything else, so sensitive categories, place names and app names are out of reach.
+2. **Read:** code reads only that, as the person's `in_app_agent`. Reading someone else's data shows
+   in their access log.
+3. **Word:** the model gets averages, highest and lowest days and the latest 14 daily values, and
+   writes the answer. Unlike the weekly job, this sends daily values and dates to the model.
+4. **Check:** an answer with a number or person that isn't in the facts, or with medical or causal
+   words, is replaced by the facts in fixed sentences. The other person's sharing is checked again;
+   if it stopped meanwhile, the answer isn't shown.
+
+- **Names:** sharing names become `{{person:n}}` before the question leaves, when written as in the
+  sharing profile (case matters). A name written another way does reach the model, and so does
+  anything else the person types.
+- **Urgent signs** (chest pain, trouble breathing, self-harm and similar) get a fixed answer that
+  points to emergency services and a doctor. Nothing is read, sent or counted. English only, and a
+  word list: it will miss some.
+- **Refused:** 403 for outside assistants (they have the read tools), children below the age of
+  digital consent, and no active plan; 429 when the month's questions are used up; 503 without a
+  model or when it fails. Every refusal has a `message` for the page.
+- **Allowance:** `monthlyAsks` = 100, a placeholder until the owner decides. A failed question isn't
+  counted. The store keeps only the count per month.
+- **Logs:** one line `{"agent_ask": …}` with counts. Questions and answers are never stored or logged.
+
+## Connected assistants and monthly use
+
+`worker/cloud/assistants.js`, read-only, the same for the web page and MCP.
+
+- `GET /api/cloud/assistants` (`myselfmd_list_assistants`) returns `{assistants: [{client_id, name,
+last_used}]}` from the sign-in database: the OAuth clients the person allowed, without myself.md's
+  own apps. `last_used` is when it last connected or renewed its access (tokens last 5 minutes), not
+  each read. An assistant picks its own name, so the page must not present it as verified.
+  Disconnecting one isn't built. A child sees their list on the web, and their assistant gets none.
+- `GET /api/cloud/agent/use` (`myselfmd_agent_use`) returns `{month, questions_used,
+questions_included}`. Months are UTC. Both are 0 below the age of digital consent.
 
 ## The model
 
@@ -86,7 +146,8 @@ in the contract's form, `inputs: [{owner, record_ids}]`.
   store that cites the deleted records stops showing at once, and its row goes within 12 weeks.
   Account deletion drops the whole store.
 - **Kept** 12 weeks: older ones are removed when a run stores new ones.
-- Not yet in "export everything" (ingest's `export.js`).
+- In "export everything" (`insights-export.js`): only findings that cite nothing but the person's own
+  current records. The ones built on shared data are shown in the app but never put in the zip.
 
 ### `GET /api/cloud/insights?limit=20`
 

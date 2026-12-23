@@ -167,6 +167,11 @@ export function createWorld(target) {
 
     // ---------------------------------------------------------------- collecting
 
+    /** The store's reference for this person's purchase; like a real one, it doesn't name them.
+     * @param {string} app */
+    purchase(app) {
+      return sha(`${this.subject}-${app}`).slice(0, 24);
+    }
     /** @param {Connection['app']} app @param {string} [device] @param {string} [profile] @returns {Promise<Answer>} */
     connectRaw(app, device = 'phone', profile = 'daily') {
       return this.call('/v1/connections', {
@@ -182,7 +187,7 @@ export function createWorld(target) {
           purchase: {
             store: 'test',
             product_id: products[app],
-            reference: `${this.subject}-${app}`,
+            reference: this.purchase(app),
             expires_at: null,
           },
         },
@@ -451,6 +456,18 @@ export function healthDay(person, date, steps = 4321) {
         },
       ],
     },
+  });
+}
+/** A night's sleep and a symptom, without canaries: insights read numbers, not notes.
+ * @param {Person} person @param {string} date @param {number} seconds */
+export function sleepDay(person, date, seconds) {
+  return artifact('health_data_daily', 'healthmd.health_data', 8, date, {
+    schema: 'healthmd.health_data',
+    schema_version: 8,
+    date,
+    source: person.subject,
+    sleep: { totalDuration: seconds },
+    symptoms: { headache: seconds < 25_000 ? 5 : 0 },
   });
 }
 /** A day with nothing sensitive or unclassified, so a bulk share may include the whole artifact.

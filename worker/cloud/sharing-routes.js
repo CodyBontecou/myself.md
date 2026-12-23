@@ -795,9 +795,14 @@ async function sharesOut(env, me, state) {
  * One number per owner date for a daily metric, as the viewer may read it. Days without a record
  * are absent. Returns null when the metric's records aren't numbers.
  * @param {any} store @param {object} viewer @param {string} owner @param {string} metric @param {string} start @param {string} end
- * @returns {Promise<Array<{date:string, value:number}>|null>}
+ * @returns {Promise<Array<{date:string, value:number, provisional?:boolean}>|null>}
  */
 async function dailySeries(store, viewer, owner, metric, start, end) {
+  // Derived in the store, judged there against the records it comes from (read.js lateUseAs).
+  if (metric === 'screentime.late_phone_minutes')
+    return /** @type {Array<{date:string, value:number, provisional:boolean}>} */ (
+      refusalThrown(await store.lateUseAs(viewer, { owner, start, end }))
+    );
   /** @type {Map<string, {source:string, value:number}>} */
   const days = new Map();
   /** @type {string|null} */

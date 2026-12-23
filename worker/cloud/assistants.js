@@ -1,0 +1,133 @@
+// The person's connected assistants and this month's use of the in-app agent
+// (docs/cloud/agents.md). Same routes for the web page and MCP. Read-only.
+import { z } from 'zod';
+import { sorted } from '../../core/collections.js';
+import { appOfClient } from '../../core/cloud-apps.js';
+import { existingAccount, storeIn } from './accounts.js';
+import { monthlyAsks } from './ask.js';
+import { agentsAllowed } from './insights.js';
+import { viewerOf } from './sharing-routes.js';
+
+/** myself.md's own clients and the apps that upload aren't assistants. */
+const ownClients = new Set(['myselfmd-phone', 'myselfmd-dashboard']);
+
+/** @param {unknown} body @param {number} [status] */
+const json = (body, status = 200) =>
+  Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+
+/** The app's own name for itself, chosen when it registered: shown as plain, short text.
+ * @param {unknown} name */
+function shownName(name) {
+  const text = String(name ?? '')
+    .replaceAll(/[\p{C}\p{Z}]+/gu, ' ')
+    .trim();
+  return [...text].slice(0, 60).join('') || 'Unnamed assistant';
+}
+
+/**
+ * Assistants the person allowed, latest used first. `last_used` is the last time one connected or
+ * renewed its access, which it does every few minutes while in use; single reads aren't recorded.
+ * @param {Env} env @param {string} subject
+ */
+async function assistantsOf(env, subject) {
+  const user = subject.slice(`${env.ACCOUNT_NAMESPACE || env.OAUTH_ISSUER}|`.length);
+  const { results } = await env.IDENTITY.prepare(
+    `SELECT c.clientId, c.name, MAX(a.updatedAt) allowed,
+       (SELECT MAX(r.createdAt) FROM oauthRefreshToken r WHERE r.userId=?1 AND r.clientId=c.clientId) renewed,
+       (SELECT MAX(t.createdAt) FROM oauthAccessToken t WHERE t.userId=?1 AND t.clientId=c.clientId) issued
+     FROM oauthConsent a JOIN oauthClient c ON c.clientId=a.clientId
+     WHERE a.userId=?1 AND COALESCE(c.disabled,0)=0 GROUP BY c.clientId`,
+  )
+    .bind(user)
+    .all();
+  const assistants = results
+    .filter(({ clientId: id }) => !ownClients.has(String(id)) && !appOfClient(String(id)))
+    .map((row) => ({
+      client_id: String(row.clientId),
+      name: shownName(row.name),
+      last_used: new Date(
+        Math.max(
+          ...[row.allowed, row.renewed, row.issued].flatMap((date) =>
+            date === null ? [] : new Date(/** @type {string|number} */ (date)).getTime(),
+          ),
+        ),
+      ).toISOString(),
+    }));
+  return sorted(assistants, (a, b) => (a.last_used < b.last_used ? 1 : -1));
+}
+
+/**
+ * Route these paths for a verified caller. Returns null for other paths.
+ * @param {Request} request @param {Env} env @param {import('./sharing-routes.js').Caller} caller
+ */
+export async function cloudAssistantsRequest(request, env, caller) {
+  const { pathname } = new URL(request.url);
+  if (pathname !== '/api/cloud/assistants' && pathname !== '/api/cloud/agent/use') return null;
+  if (request.method !== 'GET') return json({ error: 'Use GET.' }, 405);
+  const me = await existingAccount(env, caller.subject);
+  const allowed = me !== null && (await agentsAllowed(env, me.accountId));
+  if (pathname === '/api/cloud/assistants') {
+    // A child's assistant reads nothing; the child sees their own list on the web.
+    const isPerson = viewerOf(caller, me?.accountId ?? '').principal === 'person';
+    const listed = isPerson || !me || allowed;
+    return json({ assistants: listed ? await assistantsOf(env, caller.subject) : [] });
+  }
+  const month = new Date().toISOString().slice(0, 7);
+  return json({
+    month,
+    questions_used: allowed
+      ? await storeIn(env, me.accountId, me.region).asksUsed(me.accountId, month)
+      : 0,
+    questions_included: allowed ? monthlyAsks : 0,
+  });
+}
+
+/**
+ * @param {Env} env @param {import('@modelcontextprotocol/server').McpServer} mcp
+ * @param {string} subject @param {string|null} client the OAuth client
+ */
+export function registerCloudAssistantTools(env, mcp, subject, client) {
+  /** @param {string} name @param {string} path @param {string} title @param {string} description */
+  const read = (name, path, title, description) =>
+    mcp.registerTool(
+      name,
+      {
+        title,
+        description,
+        inputSchema: z.object({}).strict(),
+        annotations: {
+          title,
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      async () => {
+        const response = await cloudAssistantsRequest(
+          new Request(`${env.PUBLIC_URL}${path}`),
+          env,
+          // Never the web client: an MCP caller is always an agent, whatever it claims.
+          { subject, client: client === 'myselfmd-dashboard' ? 'mcp' : (client ?? 'mcp') },
+        );
+        const text = response ? await response.text() : '{"error":"not_found"}';
+        return {
+          content: [{ type: /** @type {const} */ ('text'), text }],
+          structuredContent: /** @type {Record<string, unknown>} */ (JSON.parse(text)),
+          ...(response?.ok ? {} : { isError: true }),
+        };
+      },
+    );
+  read(
+    'myselfmd_list_assistants',
+    '/api/cloud/assistants',
+    'List your connected assistants',
+    'List the assistants you allowed to read your myself.md data over MCP, with when each last connected or renewed its access. Each assistant chose its own name. Read-only: this can’t disconnect one.',
+  );
+  read(
+    'myselfmd_agent_use',
+    '/api/cloud/agent/use',
+    'See this month’s “Ask your data” use',
+    'How many questions the person asked the agent on the myself.md website this month (UTC), and how many are included. Your own reads over MCP don’t count.',
+  );
+}

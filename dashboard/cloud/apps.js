@@ -205,8 +205,19 @@ export function AppsPage({ source }) {
   const [pending, setPending] = useState(/** @type {Pending|null} */ (null));
   const [exportJob, setExportJob] = useState(/** @type {CloudJob|null} */ (null));
   const [notice, setNotice] = useState('');
+  const [agentUse, setAgentUse] = useState(
+    /** @type {import('./synthetic-agents.js').AgentUse|null} */ (null),
+  );
   useEffect(() => {
     let active = true;
+    // Extra: if it fails, the placeholder stays and the rest of the page still shows.
+    source
+      .agentUse()
+      .then((result) => {
+        if (active) setAgentUse(result);
+        return undefined;
+      })
+      .catch(() => undefined);
     source
       .apps()
       .then((result) => {
@@ -329,7 +340,11 @@ export function AppsPage({ source }) {
             <StorageMeter overview={overview} />
             <div className="flex justify-between gap-3">
               <span className="text-[#aaaaaa]">Agent use this month</span>
-              <span className="font-mono text-xs">[AGENT ALLOWANCE]</span>
+              <span className="font-mono text-xs">
+                {agentUse
+                  ? `${agentUse.questions_used} ${agentUse.questions_used === 1 ? 'question' : 'questions'}`
+                  : '[AGENT ALLOWANCE]'}
+              </span>
             </div>
             {overview.account && (
               <span className="text-xs text-[#9a9a9a]">
