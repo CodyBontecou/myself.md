@@ -1,6 +1,7 @@
 // Credentials: which token opens which door, and ids that belong to someone else.
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { subjectOf } from './staging.js';
 import { healthDay, records, screenDay, visitsDay } from './world.js';
 
@@ -27,6 +28,30 @@ function forged(token, subject) {
   const claims = JSON.parse(Buffer.from(String(payload), 'base64url').toString());
   const body = Buffer.from(JSON.stringify({ ...claims, sub: subject })).toString('base64url');
   return { resigned: `${header}.${body}.${signature}`, body };
+}
+
+/** Tokens with this one's claims, signed by keys the sign-in server never had: under a new key id,
+ * under the real one, with the key in the token itself, and with the public key as a password.
+ * @param {string} token @returns {Promise<Array<[string, string]>>} */
+async function selfSigned(token) {
+  const claims = JSON.parse(Buffer.from(String(token.split('.')[1]), 'base64url').toString());
+  const certs = await fetch(`${claims.iss}/protocol/openid-connect/certs`);
+  const [real] = /** @type {any} */ (await certs.json()).keys;
+  assert.ok(real?.kid, "the sign-in server's public key");
+  const alg = real.alg ?? 'RS256';
+  const { privateKey, publicKey } = await generateKeyPair(alg);
+  const jwk = await exportJWK(publicKey);
+  /** @param {import('jose').JWTHeaderParameters} header @param {Parameters<SignJWT['sign']>[0]} key */
+  const sign = async (header, key) =>
+    `Bearer ${await new SignJWT(claims).setProtectedHeader(header).sign(key)}`;
+  const password = new TextEncoder().encode(JSON.stringify(real).padEnd(64));
+  return [
+    ['own key, new id', await sign({ alg, kid: 'attacker' }, privateKey)],
+    ['own key, no id', await sign({ alg }, privateKey)],
+    ['own key, real id', await sign({ alg, kid: real.kid }, privateKey)],
+    ['own key in the token', await sign({ alg, kid: 'attacker', jwk }, privateKey)],
+    ['public key as a password', await sign({ alg: 'HS256', kid: real.kid }, password)],
+  ];
 }
 
 /** @param {import('./cast.js').Cast} cast */
@@ -70,6 +95,36 @@ export function credentialCases({ test, world, people, connections }) {
           [401, 403].includes(answer.status),
           `${keys[index]?.[0]} on ${method} ${path}: ${answer.status} ${answer.text.slice(0, 120)}`,
         );
+    }
+  });
+
+  test('credentials: a token signed by anyone but the sign-in server opens nothing', async () => {
+    const [web, app] = await Promise.all([
+      target.token(ana.subject, 'web').then(selfSigned),
+      target.token(ana.subject, 'health_md').then(selfSigned),
+    ]);
+    // Twice: the second time, the server may remember what it learned from the first.
+    for (let round = 0; round < 2; round += 1) {
+      for (const [name, authorization] of web)
+        for (const path of ['/api/cloud/apps', '/api/cloud/shares', '/mcp']) {
+          // oxlint-disable-next-line no-await-in-loop
+          const answer = await eve.call(path, {
+            authorization,
+            ...(path === '/mcp' ? { body: { jsonrpc: '2.0', id: 1, method: 'tools/list' } } : {}),
+          });
+          assert.equal(answer.status, 401, `${name} at ${path}: ${answer.status}`);
+        }
+      for (const [name, authorization] of app) {
+        // oxlint-disable-next-line no-await-in-loop
+        const answer = await eve.call('/v1/connections', { authorization, body: {} });
+        assert.equal(answer.status, 401, `${name} connecting an app: ${answer.status}`);
+      }
+      // The real ones still work, so the refusals above aren't an outage.
+      // oxlint-disable-next-line no-await-in-loop
+      await ana.ok('/api/cloud/apps');
+      // oxlint-disable-next-line no-await-in-loop
+      const known = await ana.call('/v1/connections', { as: 'health_md', body: {} });
+      assert.equal(known.status, 400, `ana's own app sign-in: ${known.text}`);
     }
   });
 
