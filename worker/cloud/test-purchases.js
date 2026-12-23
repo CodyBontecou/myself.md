@@ -10,9 +10,13 @@ export function testPurchasesAllowed(env) {
 /** Synthetic staging testers (docs/cloud/staging.md): usernames tester-1 … tester-12 sign in at
  * /reviewer-login with their own password, created on first sign-in. Only on the synthetic staging
  * Worker: refused on the production origin or issuer whatever the flags say.
- * @param {{PUBLIC_URL:string,PUBLIC_URL_ALIASES:string,OAUTH_ISSUER?:string,SYNTHETIC_LOGIN_ENABLED?:string,SYNTHETIC_PASSWORD?:string}} env */
+ * @param {{PUBLIC_URL?:string,PUBLIC_URL_ALIASES?:string,OAUTH_ISSUER?:string,SYNTHETIC_LOGIN_ENABLED?:string,SYNTHETIC_PASSWORD?:string}} env */
 export function syntheticLoginAllowed(env) {
-  const origins = [env.PUBLIC_URL, env.OAUTH_ISSUER ?? '', ...env.PUBLIC_URL_ALIASES.split(',')];
+  const origins = [
+    env.PUBLIC_URL ?? '',
+    env.OAUTH_ISSUER ?? '',
+    ...(env.PUBLIC_URL_ALIASES ?? '').split(','),
+  ];
   if (origins.filter(Boolean).some((origin) => new URL(origin).hostname === 'myself.md'))
     return false;
   return (

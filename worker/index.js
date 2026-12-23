@@ -383,7 +383,7 @@ export default {
         (typeof payload.iat !== 'number' || !(await reviewerActive(env, payload.iat)))
       )
         return json({ error: 'Reviewer access is revoked.' }, 401);
-      if (payload.sub.startsWith('synthetic-') && !syntheticLoginAllowed(env))
+      if (payload.sub.startsWith('synthetic-tester-') && !syntheticLoginAllowed(env))
         return json({ error: 'Synthetic testers are disabled.' }, 401);
       const subject = `${env.ACCOUNT_NAMESPACE}|${payload.sub}`;
       if (url.pathname.startsWith('/api/cloud/')) {

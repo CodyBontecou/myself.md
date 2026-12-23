@@ -199,7 +199,8 @@ export function identityOptions(database, config) {
             if (
               (account.userId === reviewerUserId &&
                 (account.providerId !== 'credential' || account.accountId !== reviewerUserId)) ||
-              (account.userId.startsWith('synthetic-') && account.providerId !== 'credential')
+              (account.userId.startsWith('synthetic-tester-') &&
+                account.providerId !== 'credential')
             )
               throw new APIError('FORBIDDEN', {
                 message: 'Reviewer accounts cannot connect social logins.',
@@ -212,7 +213,7 @@ export function identityOptions(database, config) {
           before: async (session) => {
             if (session.userId === reviewerUserId && !config.reviewerEnabled)
               throw new APIError('FORBIDDEN', { message: 'Reviewer access is disabled.' });
-            if (session.userId.startsWith('synthetic-') && !config.syntheticEnabled)
+            if (session.userId.startsWith('synthetic-tester-') && !config.syntheticEnabled)
               throw new APIError('FORBIDDEN', { message: 'Synthetic testers are disabled.' });
           },
         },
