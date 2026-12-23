@@ -1,18 +1,17 @@
 import { z } from 'zod';
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
 import { createHmac } from 'node:crypto';
 import { createIdentity } from '../server/identity.js';
 import { connectedAccountsPage } from '../server/account-links.js';
 import { BillingStore } from '../server/billing-store.js';
+import { identityDatabases } from './identity-fixture.js';
 
 const issuer = 'http://localhost:3000/auth/realms/myselfmd';
 const namespace = 'fixture';
 const secret = 'account-linking-fixture-secret-at-least-32-characters';
-const database = new DatabaseSync(':memory:');
-database.exec(readFileSync('worker/identity.sql', 'utf8'));
+const { db: database, people, split } = identityDatabases();
 const auth = createIdentity(database, {
+  ...split,
   issuer,
   secret,
   resource: 'http://localhost:3000/mcp',
@@ -162,7 +161,7 @@ assert.equal(
   null,
 );
 assert.equal(
-  database
+  people
     .prepare("SELECT count(*) count FROM account WHERE providerId='google' AND userId='paid'")
     .get()?.count,
   1,
@@ -177,7 +176,7 @@ assert.equal(
 assert.equal(billing.snapshot(`${namespace}|other`).unlocked, false);
 assert.throws(
   () =>
-    database
+    people
       .prepare(
         "INSERT INTO account (id,accountId,providerId,userId,createdAt,updatedAt) VALUES ('duplicate','new-google','google','other',0,0)",
       )

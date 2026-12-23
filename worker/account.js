@@ -38,6 +38,7 @@ import { qrPng } from './qrcode.js';
 import { DurableMap } from './queues.js';
 import { importRows, exportRows, batchSchema } from './import.js';
 import { registerTicket, findTicket, digest } from './tickets.js';
+import { peopleDatabase } from './identity-people.js';
 /** @augments {DurableObject<Env>} */
 export class Account extends DurableObject {
   /** @param {DurableObjectState} ctx @param {Env} env */
@@ -81,9 +82,8 @@ export class Account extends DurableObject {
       fetch,
       async (subject) => {
         const id = subject.slice(subject.indexOf('|') + 1);
-        const owner = await this.env.IDENTITY.prepare(
-          'SELECT id FROM "account" WHERE "userId"=? AND "providerId"=? AND "accountId"=?',
-        )
+        const owner = await peopleDatabase(this.env)
+          .prepare('SELECT id FROM "account" WHERE "userId"=? AND "providerId"=? AND "accountId"=?')
           .bind(id, 'github', '20440899')
           .first();
         if (owner) return 'owner';
@@ -120,7 +120,8 @@ export class Account extends DurableObject {
       pushTokens: this.exportSchedules.pushTokens,
       accountEmail: async (subject) => {
         const id = subject.slice(subject.indexOf('|') + 1);
-        const row = await this.env.IDENTITY.prepare('SELECT email FROM "user" WHERE id=?')
+        const row = await peopleDatabase(this.env)
+          .prepare('SELECT email FROM "user" WHERE id=?')
           .bind(id)
           .first();
         return typeof row?.email === 'string' ? row.email : null;

@@ -42,3 +42,7 @@ jobs:
         run: npm run verify:insights
       - name: Cloud app API end to end (local workerd, synthetic data)
         run: npm run verify:cloud-app-api
+      - name: Sign-in flows, one database (local workerd, fixture data)
+        run: node scripts/verify-native-sign-in.js && node scripts/verify-account-linking.js && npm run verify:identity
+      - name: Sign-in flows, people data in a second database (local workerd, fixture data)
+        run: npm run verify:identity-split

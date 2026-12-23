@@ -72,6 +72,13 @@
       "database_name": "myself-md-staging-sharing-eu",
       "database_id": "bc6bc779-f4d7-48d6-adea-c467295c37f0",
     },
+    {
+      // Names, emails, sign-in accounts and sessions (docs/cloud/identity-eu-plan.md), created
+      // with jurisdiction eu; `staging.js deploy` refuses to deploy if it isn't in the EU.
+      "binding": "IDENTITY_EU",
+      "database_name": "myself-md-staging-identity-eu",
+      "database_id": "dbcbc3a2-f8cd-4cb7-8ef2-0f0d2a8424a1",
+    },
   ],
   "durable_objects": {
     "bindings": [
