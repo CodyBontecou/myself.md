@@ -91,6 +91,24 @@ export async function tightenGates(env, stores, accounts, nowMs, known = {}) {
   );
 }
 
+/** The gate for a known age and consent (no directory read).
+ * @param {string|null} birthMonth @param {string|null} country @param {boolean} collection @param {number} nowMs
+ * @returns {ConsentGate} */
+export function gateFor(birthMonth, country, collection, nowMs) {
+  const requiredUntil =
+    birthMonth !== null && guardianConsentRequired(birthMonth, String(country), nowMs)
+      ? guardianConsentRequiredUntil(birthMonth, String(country))
+      : null;
+  return { requiredUntil, collection: requiredUntil === null || collection };
+}
+
+/** Write copies already worked out from rows the caller read (fail closed: before the commit,
+ * and only states at least as tight as what the commit leaves).
+ * @param {Env} env @param {Stores} stores @param {ReadonlyArray<[string, ConsentGate]>} gates @param {number} nowMs */
+export async function placeGates(env, stores, gates, nowMs) {
+  await Promise.all(gates.map(([account, gate]) => place(env, stores, account, gate, nowMs)));
+}
+
 /** After a commit: each copy says what the directory says.
  * @param {Env} env @param {Stores} stores @param {readonly string[]} accounts @param {number} nowMs */
 export async function refreshGates(env, stores, accounts, nowMs) {

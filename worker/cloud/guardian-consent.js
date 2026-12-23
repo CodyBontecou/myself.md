@@ -84,11 +84,12 @@ export function consentRecordOf(row) {
 
 /**
  * The guardian starts a consent: they have been shown `noticeVersion`. Pending until verified.
+ * A statement, for the caller's batch.
  * @param {Db} db
  * @param {{consentId:string, child:string, guardian:string, purpose:ConsentPurpose, noticeVersion:string, nowMs:number}} input
  */
-export async function requestConsent(db, input) {
-  await db
+export function requestConsentStatement(db, input) {
+  return db
     .prepare(
       "INSERT INTO guardian_consents(consent_id,child,guardian,purpose,notice_version,status,requested) VALUES(?,?,?,?,?,'pending',?)",
     )
@@ -99,8 +100,7 @@ export async function requestConsent(db, input) {
       input.purpose,
       input.noticeVersion,
       input.nowMs,
-    )
-    .run();
+    );
 }
 
 /**
@@ -129,16 +129,14 @@ export async function recordVerifiedConsent(db, input) {
 
 /**
  * The guardian withdraws a consent: every pending or verified consent for `purpose` between them
- * and `child` becomes `withdrawn`, so `guardianConsentState` stops counting it at once. Returns
- * how many were withdrawn.
+ * and `child` becomes `withdrawn`, so `guardianConsentState` stops counting it at once. A
+ * statement, for the caller's batch; its result's `meta.changes` is how many were withdrawn.
  * @param {Db} db @param {{child:string, guardian:string, purpose:ConsentPurpose}} input
  */
-export async function withdrawConsent(db, input) {
-  const result = await db
+export function withdrawConsentStatement(db, input) {
+  return db
     .prepare(
       "UPDATE guardian_consents SET status='withdrawn' WHERE child=? AND guardian=? AND purpose=? AND status IN ('pending','verified')",
     )
-    .bind(input.child, input.guardian, input.purpose)
-    .run();
-  return Number(result.meta?.changes ?? 0);
+    .bind(input.child, input.guardian, input.purpose);
 }
