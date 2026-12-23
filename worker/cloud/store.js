@@ -1343,6 +1343,14 @@ export class CloudStore extends DurableObject {
     return refusalAsData(() => readAs(this, viewer, operation));
   }
 
+  /** Store sweep (store-sweep.js): waking runs the migrations; a pending backfill gets its alarm.
+   * @returns {Promise<{pending:boolean}>} */
+  async seriesBackfill() {
+    const pending = seriesBackfillPending(this.sql);
+    if (pending) await this.scheduleWork();
+    return { pending };
+  }
+
   /** Fixture check that the series index matches `records` (docs/cloud/series-index.md). */
   seriesCheck() {
     return seriesCheck(this.sql, (text) => sha256Hex(new TextEncoder().encode(text)));

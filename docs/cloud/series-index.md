@@ -109,8 +109,16 @@ The alarm then converts them file by file, in id order and about 2,000 records a
   delete that runs meanwhile leaves no orphan runs.
 
 A store starts its backfill the first time it wakes after the deploy. Before sharing switches reads,
-every store must be done: inactive accounts need a sweep that touches each store, which is planned
-with the switch.
+every store must be done, so the store sweep wakes inactive ones:
+
+- `POST /v1/ops/store-sweep` (worker/cloud/store-sweep.js) wakes a page of stores in account id
+  order and reports how many still have a backfill pending. It answers 404 unless
+  `STORE_SWEEP_ENABLED=1` and the `Sweep <secret>` header matches `STORE_SWEEP_SECRET`. It returns
+  counts only.
+- `scripts/store-sweep.js` repeats whole passes until no store is pending. On staging, run
+  `node scripts/staging.js sweep`; the secret is generated into `.local/staging/secrets.json`.
+- On production it's an owner step: set the variable and the secret, run the script with
+  `STORE_SWEEP_ORIGIN` and `STORE_SWEEP_SECRET`, then turn the variable off again.
 
 ## Agreed with sharing (review of this document)
 

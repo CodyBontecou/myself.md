@@ -7,6 +7,7 @@
 // Secrets are generated on first use into .local/staging/ (ignored, mode 0600) and are new
 // random values: nothing comes from production. The only sign-in is the fictional reviewer
 // account, whose password is in .local/staging/reviewer.json.
+import { sweepStores } from './store-sweep.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
@@ -98,7 +99,15 @@ function quote(value) {
 /** New random secrets, kept between deploys so stored data stays readable. */
 function secrets() {
   const path = join(directory, 'secrets.json');
-  if (existsSync(path)) return JSON.parse(readFileSync(path, 'utf8'));
+  if (existsSync(path)) {
+    // Secrets added after the first deploy are generated once and kept; nothing is replaced.
+    const value = JSON.parse(readFileSync(path, 'utf8'));
+    if (!value.STORE_SWEEP_SECRET) {
+      value.STORE_SWEEP_SECRET = randomBytes(32).toString('base64url');
+      writeFileSync(path, JSON.stringify(value, null, 2), { mode: 0o600 });
+    }
+    return value;
+  }
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const value = {
     CLOUD_MASTER_KEY: randomBytes(32).toString('hex'),
@@ -106,6 +115,7 @@ function secrets() {
     CLOUD_READ_SECRET: randomBytes(32).toString('base64url'),
     IDENTITY_SECRET: randomBytes(32).toString('base64url'),
     IMPORT_SECRET: randomBytes(32).toString('base64url'),
+    STORE_SWEEP_SECRET: randomBytes(32).toString('base64url'),
     // Throwaway key so the identity server starts; Apple sign-in is not set up on staging.
     APPLE_AUTH_PRIVATE_KEY: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
     APPLE_AUTH_TEAM_ID: 'STAGINGNA0',
@@ -284,6 +294,8 @@ if (command === 'deploy') {
   wrangler(['deploy', '--secrets-file', secretsFile]);
   await setUpDatabases();
   await smoke();
+} else if (command === 'sweep') {
+  await sweepStores(origin, String(secrets().STORE_SWEEP_SECRET));
 } else if (command === 'check') {
   console.log('staging config is isolated from production');
 } else if (command === 'smoke') {
