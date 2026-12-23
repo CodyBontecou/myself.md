@@ -19,7 +19,7 @@ assert.equal(await modelFor({ PUBLIC_URL: 'https://staging.test' }, 'x'), null, 
 let sent = [];
 /** @type {() => Response} */
 let reply = () => new Response();
-globalThis.fetch = async (/** @type {any} */ url, /** @type {any} */ init) => {
+const fakeFetch = async (/** @type {any} */ url, /** @type {any} */ init) => {
   sent.push({
     url: String(url),
     headers: new Headers(init?.headers),
@@ -27,6 +27,8 @@ globalThis.fetch = async (/** @type {any} */ url, /** @type {any} */ init) => {
   });
   return reply();
 };
+// Not `globalThis.fetch =`: that would change fetch's type in every script.
+Object.assign(globalThis, { fetch: fakeFetch });
 /** @param {Record<string, unknown>} changes */
 const message = (changes) => () =>
   Response.json({
