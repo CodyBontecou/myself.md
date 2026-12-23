@@ -65,7 +65,17 @@ Object.assign(config.vars, {
   IDENTITY_ENABLED: '0',
   CLOUD_TEST_QUOTA_BYTES: '600000',
   CLOUD_TEST_ROUTES: '1',
+  // Opens the synthetic-only insight run; a var, as wrangler drops secrets production doesn't list.
+  SYNTHETIC_LOGIN_ENABLED: '1',
+  SYNTHETIC_PASSWORD: randomBytes(24).toString('hex'),
+  MODEL_STAND_IN: '1',
 });
+// Production has no insights queue yet; the staging one runs here, in local workerd.
+config.queues = JSON.parse(
+  readFileSync('wrangler.staging.jsonc', 'utf8')
+    .replace(/^\s*\/\/.*$/gm, '')
+    .replace(/,\s*([}\]])/g, '$1'),
+).queues;
 writeFileSync(configPath, JSON.stringify(config));
 writeFileSync(
   join(directory, '.dev.vars'),
@@ -754,6 +764,39 @@ try {
   assert.equal((await bearer('/api/cloud/insights?limit=51', web)).status, 400);
   const insightTool = await mcp.callTool({ name: 'myselfmd_list_insights', arguments: {} });
   assert.deepEqual(insightTool.structuredContent, insights.value);
+  // A whole run on workerd: 8 weeks of nights with short Sundays, the queue, the job, the list.
+  const sleeper = await connected201(await accessToken('person-insights', 'healthmd-phone'), {
+    ...healthConnect(),
+    purchase: testPurchase('com.codybontecou.obsidianhealth.unlock', 'insights-1'),
+  });
+  for (let back = 56; back > 0; back--) {
+    const at = new Date(Date.now() - back * 86_400_000);
+    const date = at.toISOString().slice(0, 10);
+    const bytes = Buffer.from(
+      JSON.stringify({
+        schema: 'healthmd.health_data',
+        schema_version: 8,
+        date,
+        sleep: { totalDuration: 27_000 + (back % 5) * 120 - (at.getUTCDay() === 0 ? 5400 : 0) },
+      }),
+    );
+    // oxlint-disable-next-line no-await-in-loop -- ordered uploads to one store
+    const sent = await upload(sleeper.upload_credential, healthManifest(bytes, date), bytes);
+    assert.equal(sent.value.outcome, 'accepted', JSON.stringify(sent.value));
+  }
+  const sleeperWeb = await dashboardToken('person-insights', 'myselfmd-dashboard');
+  assert.equal((await bearer('/api/cloud/insights/run', sleeperWeb)).status, 405);
+  assert.equal((await bearer('/api/cloud/insights/run', sleeperWeb, 'POST')).status, 202);
+  /** @type {any[]} */
+  let written = [];
+  for (let attempt = 0; attempt < 80 && !written.length; attempt++) {
+    // oxlint-disable-next-line no-await-in-loop -- polling the queue's consumer
+    await new Promise((done) => setTimeout(done, 250));
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    written = (await bearer('/api/cloud/insights', sleeperWeb)).value.insights;
+  }
+  assert.match(written[0]?.text ?? '', /^On Sunday nights, your average sleep was 6 h/);
+  assert.equal(written[0].basis, 'Based on 56 of the last 56 nights · 56 records cited');
   await mcp.close();
 
   // ------------------------------------------------------------ export (storage-api.md)

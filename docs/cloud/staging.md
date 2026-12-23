@@ -43,7 +43,7 @@ that doesn't start with `sk_test_`.
 
 ## Operating
 
-- `npm run staging:deploy`: isolation check, dashboard build, deploy with the staging secrets,
+- `npm run staging:deploy`: isolation check, dashboard build, the insights queue if missing, deploy with the staging secrets,
   identity/directory/analytics schemas, app clients for the staging origin, the test account, then
   a smoke test (health, discovery, unauthenticated connect refused, sign-in page up).
 - `npm run staging:smoke`: smoke test only.
