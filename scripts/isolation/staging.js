@@ -1,0 +1,234 @@
+// The deployed staging Worker as a target: real OAuth sign-ins as the synthetic testers
+// (docs/cloud/staging.md). There are twelve, three of them in the EU, and they belong to this
+// suite: each run deletes what an earlier one left. Run one at a time.
+import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+/** @typedef {import('./local.js').ClientKind} ClientKind */
+/** @typedef {{client:string, redirect:string, scope:string, resource?:string}} OAuthClient */
+/** @typedef {{username:string, cookies:Map<string,string>|null, login:Promise<void>|null, tokens:Map<ClientKind, Promise<{token:string, until:number}>>}} Account */
+
+/** @param {number} ms */
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+const settled = () => undefined;
+const signInBurst = 3;
+const signInWindow = 10_500;
+
+/** Fetch, waiting out the sign-in server's per-address limit. @param {string|URL} url @param {RequestInit} [init] @param {number} [tries] @returns {Promise<Response>} */
+async function patient(url, init, tries = 4) {
+  const response = await fetch(url, { redirect: 'manual', ...init });
+  if (response.status !== 429 || !tries) return response;
+  await response.body?.cancel();
+  const seconds = Number(
+    response.headers.get('x-retry-after') ?? response.headers.get('retry-after') ?? 10,
+  );
+  await wait((Math.min(seconds, 60) + 0.5) * 1000);
+  return patient(url, init, tries - 1);
+}
+
+/** @param {Account} account @param {Response} response */
+function keepCookies(account, response) {
+  account.cookies ??= new Map();
+  for (const cookie of response.headers.getSetCookie()) {
+    const [pair] = cookie.split(';');
+    const at = String(pair).indexOf('=');
+    account.cookies.set(String(pair).slice(0, at), String(pair).slice(at + 1));
+  }
+}
+
+/** @param {Account} account */
+const cookieHeader = (account) =>
+  [...(account.cookies ?? [])].map(([name, value]) => `${name}=${value}`).join('; ');
+
+/** @param {string} base @returns {Promise<import('./local.js').Target>} */
+export async function stagingTarget(base) {
+  const origin = new URL(base).origin;
+  assert.notEqual(new URL(origin).hostname, 'myself.md', 'never production');
+  const secrets = JSON.parse(
+    readFileSync(join(homedir(), '.config/myself-md-staging/synthetic.json'), 'utf8'),
+  );
+  const issuer = `${origin}/auth/realms/myselfmd`;
+  assert.equal(new URL(secrets.loginURL).origin, origin, 'the password belongs to this origin');
+
+  const registered = await patient(`${issuer}/oauth2/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_name: 'Isolation suite assistant',
+      redirect_uris: ['http://127.0.0.1:8976/callback'],
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      scope: 'myselfmd offline_access',
+    }),
+  });
+  const registration = /** @type {any} */ (await registered.json());
+  assert.ok(registration.client_id, `register ${registered.status}`);
+  /** @type {Record<ClientKind, OAuthClient>} */
+  const clients = {
+    health_md: app('healthmd-phone', 'healthmd://myself-md/oauth'),
+    whereday: app('whereday-phone', 'whereday://myself-md/oauth'),
+    screentime_md: app('screentime-phone', 'screentimemd://myself-md/oauth'),
+    web: {
+      client: 'myselfmd-dashboard',
+      redirect: `${origin}/dashboard/callback`,
+      scope: 'openid profile email myselfmd offline_access',
+    },
+    assistant: {
+      client: registration.client_id,
+      redirect: 'http://127.0.0.1:8976/callback',
+      scope: 'myselfmd offline_access',
+      // As MCP clients do (RFC 8707); without it the token isn't for /mcp.
+      resource: `${origin}/mcp`,
+    },
+  };
+
+  /** @type {Map<string, Account>} */
+  const accounts = new Map();
+  const us = Array.from({ length: 9 }, (_, index) => `tester-${index + 1}`);
+  const eu = ['tester-10', 'tester-11', 'tester-12'];
+
+  // Password sign-ins go in bursts, as the limit counts them.
+  let burst = Promise.resolve();
+  let inBurst = 0;
+  /** @returns {Promise<void>} */
+  function turn() {
+    if (inBurst === signInBurst) {
+      inBurst = 0;
+      burst = burst.then(() => wait(signInWindow));
+    }
+    inBurst += 1;
+    return burst;
+  }
+
+  /** One client's token over the person's browser session, signing in first if there is none.
+   * @param {Account} account @param {OAuthClient} client */
+  async function authorize(account, client) {
+    const verifier = randomBytes(32).toString('base64url');
+    const state = randomBytes(16).toString('base64url');
+    /** @type {URL} */
+    let next = new URL(`${issuer}/protocol/openid-connect/auth`);
+    next.search = new URLSearchParams({
+      client_id: client.client,
+      response_type: 'code',
+      scope: client.scope,
+      redirect_uri: client.redirect,
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256',
+      state,
+      ...(client.resource ? { resource: client.resource } : {}),
+    }).toString();
+    /** @type {RequestInit} */
+    let init = {};
+    for (let hop = 0; hop < 8; hop += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each redirect needs the previous answer
+      const response = await patient(next, {
+        ...init,
+        headers: { ...init.headers, Cookie: cookieHeader(account) },
+      });
+      keepCookies(account, response);
+      const location = response.headers.get('location');
+      assert.ok(location, `${account.username} ${client.client} hop ${hop}: ${response.status}`);
+      next = new URL(location, origin);
+      init = {};
+      if (next.href.startsWith(client.redirect)) {
+        assert.equal(next.searchParams.get('state'), state);
+        const code = next.searchParams.get('code');
+        assert.ok(code, `no code: ${next.searchParams.get('error')}`);
+        // oxlint-disable-next-line no-await-in-loop
+        const answer = await patient(`${issuer}/oauth2/token`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            grant_type: 'authorization_code',
+            client_id: client.client,
+            code,
+            redirect_uri: client.redirect,
+            code_verifier: verifier,
+            ...(client.resource ? { resource: client.resource } : {}),
+          }),
+        });
+        // oxlint-disable-next-line no-await-in-loop
+        const value = /** @type {any} */ (await answer.json());
+        assert.ok(value.access_token, `token ${answer.status}: ${value.error}`);
+        return {
+          token: String(value.access_token),
+          until: Date.now() + (Number(value.expires_in ?? 300) - 60) * 1000,
+        };
+      }
+      const query = next.search.slice(1);
+      const form = { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded' };
+      if (next.pathname.endsWith('/consent')) {
+        next = new URL(`${issuer}/consent`);
+        init = {
+          method: 'POST',
+          headers: form,
+          body: new URLSearchParams({ accept: 'true', oauth_query: query }),
+        };
+      } else if (next.pathname.endsWith('/login') || next.pathname.endsWith('/sign-in')) {
+        // oxlint-disable-next-line no-await-in-loop
+        await turn();
+        next = new URL(`${issuer}/reviewer-login`);
+        init = {
+          method: 'POST',
+          headers: form,
+          body: new URLSearchParams({
+            username: account.username,
+            password: secrets.password,
+            oauth_query: query,
+          }),
+        };
+      }
+    }
+    throw new Error(`${account.username}: sign-in did not finish`);
+  }
+
+  /** @param {string} person @param {ClientKind} client @returns {Promise<string>} */
+  async function token(person, client) {
+    const account = accounts.get(person);
+    assert.ok(account, `${person} has no tester`);
+    const known = await account.tokens.get(client);
+    if (known && known.until > Date.now()) return known.token;
+    if (known) account.tokens.delete(client);
+    const pending = account.tokens.get(client);
+    if (pending) return (await pending).token;
+    // One flow at a time per person: they share a browser session.
+    const before = account.login ?? Promise.resolve();
+    const made = before.then(() => authorize(account, clients[client]));
+    account.tokens.set(client, made);
+    account.login = made.then(settled, () => {
+      account.tokens.delete(client);
+    });
+    return (await made).token;
+  }
+
+  return {
+    origin,
+    local: false,
+    token,
+    headers: () => ({}),
+    close: async () => {},
+    enroll: (person, country) => {
+      const username = country === 'US' ? (us.shift() ?? eu.pop()) : eu.shift();
+      assert.ok(username, 'more people than testers');
+      accounts.set(person, { username, cookies: null, login: null, tokens: new Map() });
+    },
+    forget: (person) => {
+      const account = accounts.get(person);
+      if (account) Object.assign(account, { cookies: null, tokens: new Map() });
+    },
+  };
+}
+
+/** @param {string} client @param {string} redirect @returns {OAuthClient} */
+function app(client, redirect) {
+  return { client, redirect, scope: 'myselfmd.connect' };
+}
+/** The account a token was issued to. @param {string} token */
+export function subjectOf(token) {
+  return String(JSON.parse(Buffer.from(String(token.split('.')[1]), 'base64url').toString()).sub);
+}

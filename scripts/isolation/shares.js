@@ -24,7 +24,7 @@ function onDays(tags) {
 
 /** @param {import('./cast.js').Cast} cast */
 export function shareCases({ test, world, people, connections, expectSees }) {
-  const { ana, ben, cat, dan, eve, fay } = people;
+  const { ana, ben, cat, dan, eve } = people;
   /** @param {import('./world.js').Person} viewer */
   const anaFor = async (viewer) => {
     const handle = await viewer.handleOf(ana);
@@ -43,7 +43,7 @@ export function shareCases({ test, world, people, connections, expectSees }) {
   };
   const reset = async () => {
     await ana.stopAll();
-    for (const viewer of [ben, cat, dan, eve, fay, people.kid]) world.allow(viewer, ana, []);
+    for (const viewer of [ben, cat, dan, eve]) world.allow(viewer, ana, []);
   };
 
   test('shares: with none, family and strangers get an empty store', async () => {
@@ -109,7 +109,7 @@ export function shareCases({ test, world, people, connections, expectSees }) {
     await reset();
     await share({ audience: { type: 'family' }, what: some(['sleep']) });
     await expectSees(ben, ana, onDays(['sleep']));
-    for (const outsider of [cat, dan, eve, fay])
+    for (const outsider of [cat, dan, eve])
       // oxlint-disable-next-line no-await-in-loop
       assert.equal(await outsider.handleOf(ana), null, `${outsider.name} can't even name ana`);
   });
@@ -311,7 +311,7 @@ export function shareCases({ test, world, people, connections, expectSees }) {
       const token = String(made.invite.link).split('#')[1];
       // oxlint-disable-next-line no-await-in-loop
       await Promise.all(
-        [cat, dan, eve, fay].map((person) =>
+        [cat, dan, eve].map((person) =>
           person.call(`/api/cloud/invites/${token}/accept`, { body: {} }),
         ),
       );
@@ -389,10 +389,12 @@ export function shareCases({ test, world, people, connections, expectSees }) {
 
 /** Ana's data: everything the share cases look for. @param {import('./world.js').Person} ana @param {import('./cast.js').Connections} connections */
 export async function seedAna(ana, connections) {
-  await ana.send(connections.anaHealth, healthDay(ana, '2026-03-15'));
-  await ana.send(connections.anaHealth, healthDay(ana, '2026-03-16'));
-  await ana.send(connections.anaHealth, plainDay(ana, '2026-03-17'));
-  await ana.send(connections.anaWhereday, visitsDay(ana, '2026-03-15'));
-  await ana.send(connections.anaWhereday, pointsDay(ana, '2026-03-15'));
-  await ana.send(connections.anaScreen, screenDay(ana, '2026-03-15'));
+  await Promise.all([
+    ana.send(connections.anaHealth, healthDay(ana, '2026-03-15')),
+    ana.send(connections.anaHealth, healthDay(ana, '2026-03-16')),
+    ana.send(connections.anaHealth, plainDay(ana, '2026-03-17')),
+    ana.send(connections.anaWhereday, visitsDay(ana, '2026-03-15')),
+    ana.send(connections.anaWhereday, pointsDay(ana, '2026-03-15')),
+    ana.send(connections.anaScreen, screenDay(ana, '2026-03-15')),
+  ]);
 }

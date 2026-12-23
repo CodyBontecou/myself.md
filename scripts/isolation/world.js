@@ -73,8 +73,9 @@ export function createWorld(target) {
     constructor(name, country) {
       this.name = name;
       this.country = country;
+      this.local = target.local;
       this.subject = `iso-${run}-${name}`;
-      /** @type {Client|null} */
+      /** @type {Promise<Client>|null} */
       this.client = null;
     }
     /** @param {string} tag @param {string} date */
@@ -106,6 +107,9 @@ export function createWorld(target) {
         ...(body === undefined ? {} : { body }),
       });
       const text = await response.text();
+      // A sign-in the server doesn't accept would make every "gets nothing" case pass for nothing.
+      if (options.authorization === undefined && response.status === 401)
+        throw new Error(`${this.name}'s own sign-in was refused at ${method} ${path}: ${text}`);
       observe(this.name, `${method} ${path.split('?')[0]}`, text);
       let value = null;
       try {
@@ -126,26 +130,33 @@ export function createWorld(target) {
     }
     /** An MCP tool call through this person's outside assistant. @param {string} name @param {Record<string, unknown>} [input] @returns {Promise<any>} */
     async tool(name, input = {}) {
-      if (!this.client) {
-        this.client = new Client({ name: 'isolation-suite', version: '1' });
-        await this.client.connect(
-          new StreamableHTTPClientTransport(new URL(`${target.origin}/mcp`), {
-            fetch: async (url, init) => {
-              const headers = new Headers(init?.headers);
-              const token = await target.token(this.subject, 'assistant');
-              headers.set('Authorization', `Bearer ${token}`);
-              return fetch(url, { ...init, headers });
-            },
-          }),
-        );
-      }
-      const result = await this.client.callTool({ name, arguments: input });
+      this.client ??= this.assistant();
+      const client = await this.client;
+      const result = await client.callTool({ name, arguments: input });
       observe(this.name, `MCP ${name}`, JSON.stringify(result));
       return result;
     }
-    async tools() {
-      await this.tool('myselfmd_get_family');
-      return (await /** @type {Client} */ (this.client).listTools()).tools.map((tool) => tool.name);
+    async assistant() {
+      const client = new Client({ name: 'isolation-suite', version: '1' });
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(`${target.origin}/mcp`), {
+          fetch: async (url, init) => {
+            const headers = new Headers(init?.headers);
+            const token = await target.token(this.subject, 'assistant');
+            headers.set('Authorization', `Bearer ${token}`);
+            return fetch(url, { ...init, headers });
+          },
+        }),
+      );
+      return client;
+    }
+    /** Delete the account, its data and its sign-in. */
+    async erase() {
+      const client = await this.client?.catch(() => null);
+      this.client = null;
+      await client?.close().catch(() => {});
+      await this.ok('/api/cloud/account/delete', { body: { confirm: 'delete my account' } });
+      target.forget(this.subject);
     }
 
     // ---------------------------------------------------------------- collecting
@@ -247,10 +258,10 @@ export function createWorld(target) {
     /** What this person can see of `owner`, as `tag@date` canaries over both detail levels.
      * @param {string|null} owner @param {'web'|'assistant'|'mcp'} [via] */
     async sees(owner, via = 'web') {
-      const items = [
-        ...(await this.items(owner, records('common'), via)),
-        ...(await this.items(owner, records('lossless'), via)),
-      ];
+      const items = await Promise.all([
+        this.items(owner, records('common'), via),
+        this.items(owner, records('lossless'), via),
+      ]);
       return sortedSet(canaries(JSON.stringify(items)).map(({ tag, day }) => `${tag}@${day}`));
     }
 
@@ -287,6 +298,7 @@ export function createWorld(target) {
     person(name, country = 'US') {
       const person = new Person(name, country);
       people.set(name, person);
+      target.enroll(person.subject, country);
       return person;
     },
     /** From now on `reader` may receive these canary tags of `owner` (none by default).
@@ -298,19 +310,13 @@ export function createWorld(target) {
     },
     /** Delete every account this run made. @returns {Promise<string[]>} accounts that remain */
     async cleanUp() {
-      /** @type {string[]} */
-      const left = [];
-      for (const person of people.values()) {
-        // oxlint-disable-next-line no-await-in-loop -- one at a time keeps staging sign-in under its limit
-        await person.client?.close().catch(() => {});
-        try {
-          // oxlint-disable-next-line no-await-in-loop
-          await person.ok('/api/cloud/account/delete', { body: { confirm: 'delete my account' } });
-        } catch (error) {
-          left.push(`${person.subject}: ${error instanceof Error ? error.message : 'unknown'}`);
-        }
-      }
-      return left;
+      const everyone = [...people.values()];
+      const erased = await Promise.allSettled(everyone.map((person) => person.erase()));
+      return erased.flatMap((result, index) =>
+        result.status === 'rejected'
+          ? [`${everyone[index]?.subject}: ${String(result.reason).slice(0, 300)}`]
+          : [],
+      );
     },
   };
 }

@@ -5,9 +5,9 @@ import { records } from './world.js';
 
 const what = { type: 'some', categories: ['sleep'], metric_ids: [] };
 
-/** @param {import('./cast.js').Cast} cast */
-export function refusalCases({ test, people }) {
-  const { ana, kid, eve } = people;
+/** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
+export function refusalCases({ test, people }, { kid }) {
+  const { ana, eve } = people;
   test('refusals: a cursor that is not valid answers 400', async () => {
     const answer = await ana.query(null, records('common'), { cursor: 'AAAA.AAAA' });
     assert.equal(answer.status, 400, answer.text);

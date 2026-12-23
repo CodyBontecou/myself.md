@@ -20,12 +20,15 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
 /** @typedef {'health_md'|'whereday'|'screentime_md'|'web'|'assistant'} ClientKind */
 /**
- * Where the suite runs. `token` signs a person in for one client and returns an access token.
+ * Where the suite runs. `token` signs a person in for one client and returns an access token,
+ * `enroll` assigns them an account, and `forget` drops a deleted account's sign-in.
  * @typedef {{
  *   origin: string,
  *   local: boolean,
  *   token(person: string, client: ClientKind): Promise<string>,
  *   headers(country: string): Record<string, string>,
+ *   enroll(person: string, country: string): void,
+ *   forget(person: string): void,
  *   close(): Promise<void>,
  * }} Target
  */
@@ -116,6 +119,7 @@ export async function localTarget() {
     }
     await new Promise((closed) => identity.close(closed));
     closeSync(output);
+    writeFileSync('.local/isolation-worker.log', readFileSync(logPath));
     rmSync(directory, { recursive: true, force: true });
   };
   /** @param {number} attempts @returns {Promise<void>} */
@@ -141,6 +145,8 @@ export async function localTarget() {
     origin,
     local: true,
     close,
+    enroll: () => {},
+    forget: () => {},
     headers: (country) => ({ 'x-myselfmd-test-country': country }),
     token: (person, client) => {
       const reads = client === 'web' || client === 'assistant';
