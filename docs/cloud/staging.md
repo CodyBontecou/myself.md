@@ -50,7 +50,7 @@ that doesn't start with `sk_test_`.
 - `npm run staging:e2e`: smoke, then the app and web flow over HTTPS as the test account: reviewer
   sign-in for the Health.md app client and the web dashboard, connect with a test purchase, upload,
   dedupe and `known`, Apps and storage, delete, web disconnect (`disconnected`), with per-step
-  timings. It uses and deletes only the reserved day 2000-01-01; don't use that date for app tests.
+  timings. It also uploads a screentime.md evening and next morning and reads `screentime.late_phone_minutes` from `/api/cloud/series`. It uses and deletes only the reserved days 1999-12-31 and 2000-01-01; don't use those dates for app tests.
 - The test account is shared by every app session. Delete only your own synthetic dates or
   connections; deleting an app or everything affects the others.
 - To wipe staging, delete its Worker, databases and buckets by name; production is unaffected.

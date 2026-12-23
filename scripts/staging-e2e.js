@@ -1,8 +1,9 @@
 // End to end against the deployed staging Worker (docs/cloud/staging.md), over HTTPS, the way an app
 // and the web page use it: the fictional reviewer signs in through the real OAuth flow, Health.md
-// connects with a test purchase and uploads a synthetic day, the web reads Apps and storage, deletes
-// that day and disconnects the connection. App sessions share the test account, so the check uses
-// and deletes only the reserved day 2000-01-01. Timings per step go to stdout (measure-first); no
+// connects with a test purchase and uploads a synthetic day, screentime.md uploads a phone's evening
+// and next morning and the web reads screentime.late_phone_minutes from /api/cloud/series, then the
+// web reads Apps and storage, deletes those days and disconnects. App sessions share the test
+// account, so the check uses and deletes only the reserved days 1999-12-31 and 2000-01-01. Timings per step go to stdout (measure-first); no
 // values or credentials are printed.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
@@ -126,6 +127,13 @@ export async function stagingEndToEnd(target) {
       scope: 'myselfmd.connect',
     }),
   );
+  const screenToken = await timed('sign_in_screentime', () =>
+    signIn(target, {
+      client: 'screentime-phone',
+      redirect: 'screentimemd://myself-md/oauth',
+      scope: 'myselfmd.connect',
+    }),
+  );
   const web = await timed('sign_in_web', () =>
     signIn(target, {
       client: 'myselfmd-dashboard',
@@ -232,6 +240,57 @@ export async function stagingEndToEnd(target) {
     });
     return { status: response.status, value: /** @type {any} */ (await response.json()) };
   };
+  // Late phone use: 20 minutes from 23:00 on the evening and 15 minutes from 01:00 the next morning
+  // make 35 minutes for 1999-12-31, final once both days are stored (core/late-phone-use.js).
+  const screen = await connectApp(origin, screenToken, 'screentime_md', run);
+  const evening = '1999-12-31';
+  /** @param {string} start @param {string} end @param {number} minutes */
+  const usage = (start, end, minutes) => ({
+    type: 'applications',
+    source: 'native-usage',
+    start,
+    end,
+    native: {
+      identifier: 'com.sample.chat',
+      displayName: 'Sample chat',
+      durationMs: minutes * 60_000,
+      granularity: 'hourly-aggregate',
+      deviceName: 'Staging e2e',
+    },
+  });
+  for (const [day, record] of /** @type {const} */ ([
+    [evening, usage(`${evening}T23:00:00Z`, `${date}T00:00:00Z`, 20)],
+    [date, usage(`${date}T01:00:00Z`, `${date}T02:00:00Z`, 15)],
+  ])) {
+    // oxlint-disable-next-line no-await-in-loop -- two days, in order
+    const sent = await ingest(origin, screen.credential, 'screentime_device_day', day, {
+      format: 'screentime.md.device-day.v1',
+      device: { id: 'staging-e2e-phone', name: 'Staging e2e', platform: 'ios', kind: 'phone' },
+      date: day,
+      timezone: 'Etc/UTC',
+      updatedAt: `${day}T23:59:00Z`,
+      partial: false,
+      run,
+      records: [record],
+    });
+    assert.equal(sent.outcome, 'accepted', JSON.stringify(sent));
+  }
+  const lateUse = await timed('late_use_series', async () => {
+    /** @param {number} attempt @returns {Promise<any>} */
+    const poll = async (attempt) => {
+      const series = await webCall(
+        `/api/cloud/series?metric=screentime.late_phone_minutes&start=${evening}&end=${evening}`,
+      );
+      assert.equal(series.status, 200, JSON.stringify(series.value));
+      const day = series.value.series[0]?.days[0];
+      if ((day && !day.provisional) || attempt >= 30) return day;
+      await new Promise((done) => setTimeout(done, 1000));
+      return poll(attempt + 1);
+    };
+    return poll(0);
+  });
+  assert.deepEqual(lateUse, { date: evening, value: 35, provisional: false }, 'late phone use');
+
   const overview = await timed('apps_overview', () => webCall('/api/cloud/apps'));
   assert.equal(overview.status, 200, JSON.stringify(overview.value));
   const health = overview.value.apps.find((/** @type {any} */ app) => app.app === 'health_md');
@@ -244,7 +303,7 @@ export async function stagingEndToEnd(target) {
 
   const deleted = await timed('delete_day', () =>
     webCall('/api/cloud/delete', 'POST', {
-      selection: { type: 'dates', start_date: date, end_date: date },
+      selection: { type: 'dates', start_date: evening, end_date: date },
       confirm: 'delete',
     }),
   );
@@ -256,6 +315,10 @@ export async function stagingEndToEnd(target) {
   const after = await webCall('/api/cloud/apps');
   const healthAfter = after.value.apps.find((/** @type {any} */ app) => app.app === 'health_md');
   assert.notEqual(healthAfter?.first_date, date, 'the reserved day is gone');
+  const gone = await webCall(
+    `/api/cloud/series?metric=screentime.late_phone_minutes&start=${evening}&end=${evening}`,
+  );
+  assert.deepEqual(gone.value.series[0]?.days, [], 'late phone use is gone with its days');
 
   const disconnect = await timed('disconnect', () =>
     webCall(`/api/cloud/connections/${connected.connection_id}/disconnect`, 'POST'),
@@ -264,11 +327,73 @@ export async function stagingEndToEnd(target) {
   const refused = await upload();
   assert.equal(refused.status, 401);
   assert.equal(refused.value.reason, 'disconnected');
+  const screenOff = await webCall(
+    `/api/cloud/connections/${screen.connection_id}/disconnect`,
+    'POST',
+  );
+  assert.equal(screenOff.status, 200, JSON.stringify(screenOff.value));
 
   console.log(
     JSON.stringify({ origin, run, timings_ms: timings, first_ingest_server_timing: first.timing }),
   );
   console.log(`staging end-to-end passed: ${origin}`);
+}
+
+/** Connect an app with a test purchase. @param {string} origin @param {string} token
+ * @param {'screentime_md'} app @param {string} run @returns {Promise<{connection_id:string, credential:string}>} */
+async function connectApp(origin, token, app, run) {
+  const response = await fetch(`${origin}/v1/connections`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      app,
+      device: { id: `staging-e2e-${app}`, name: 'Staging e2e', platform: 'apple' },
+      profile: { id: 'daily', name: 'Daily to myself.md', schedule: 'Every day' },
+      purchase: {
+        store: 'test',
+        product_id: 'tech.isolated.screentime.lifetime',
+        reference: `staging-${app}-${run}`,
+        expires_at: null,
+      },
+    }),
+  });
+  const value = /** @type {any} */ (await response.json());
+  assert.equal(response.status, 201, JSON.stringify(value));
+  return { connection_id: value.connection_id, credential: String(value.upload_credential) };
+}
+
+/** Upload one JSON app file. @param {string} origin @param {string} credential @param {string} kind
+ * @param {string} date @param {unknown} content @returns {Promise<any>} */
+async function ingest(origin, credential, kind, date, content) {
+  const bytes = new TextEncoder().encode(JSON.stringify(content));
+  const line = new TextEncoder().encode(
+    `${JSON.stringify({
+      schema: 'myselfmd.app_data_ingest',
+      schema_version: 1,
+      artifact_kind: kind,
+      platform: 'apple',
+      artifact_schema: 'screentime.md.device-day',
+      artifact_schema_version: 1,
+      owner_date: date,
+      physical_format: 'json',
+      media_type: 'application/json',
+      byte_count: bytes.length,
+      sha256: sha(bytes),
+      completeness: { type: 'complete' },
+    })}\n`,
+  );
+  const body = new Uint8Array(line.length + bytes.length);
+  body.set(line);
+  body.set(bytes, line.length);
+  const response = await fetch(`${origin}/v1/ingest`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${credential}`,
+      'Content-Type': 'application/x-healthmd-agent-data-ingest',
+    },
+    body,
+  });
+  return response.json();
 }
 
 /** Synthetic testers (docs/cloud/staging.md): tester-12 signs in, connects Health.md and lands in
