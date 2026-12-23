@@ -230,6 +230,18 @@ assert.match(
   );
 }
 
+// Names of people who don't share, or were hidden, stay here too.
+{
+  name.run('teen_c', 'Morgan');
+  directoryDb.prepare('INSERT INTO shared_hidden VALUES(?,?)').run('parent_a', 'friend_e');
+  sent = [];
+  const { body } = await ask('parent_a', 'Do I sleep more than Morgan and Dana?');
+  assert.match(body.paragraphs[0], /^I can’t use data from (Morgan or Dana|Dana or Morgan) here/);
+  assert.match(body.items[0], /^Your average sleep/);
+  assert.ok(sent.length > 0 && !/Morgan|Dana/.test(JSON.stringify(sent)));
+  directoryDb.exec('DELETE FROM shared_hidden');
+}
+
 // ---------------------------------------------------------------- a model that misbehaves
 
 /** The next answer's words. @param {string} text */
