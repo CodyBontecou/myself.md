@@ -42,6 +42,10 @@ Stripe (guardian card check): `.local/staging/secrets.json` may hold `STRIPE_SEC
 `STRIPE_WEBHOOK_SECRET` in **test mode only**; deploys keep them, and `staging:deploy` refuses a key
 that doesn't start with `sk_test_`.
 
+Claude (insights and Ask your data): the same file may hold `ANTHROPIC_API_KEY`, a key for staging
+only. Once it's deployed, staging sends its synthetic data to Anthropic and each run costs money.
+Without it, staging uses fixed words.
+
 ## Operating
 
 - `npm run staging:deploy`: isolation check, dashboard build, the insights queue if missing, deploy with the staging secrets,

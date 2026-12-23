@@ -23,6 +23,8 @@ function vars(path) {
 const production = vars('wrangler.jsonc');
 assert.equal(production.MODEL_STAND_IN, undefined, 'production config has no stand-in model');
 const staging = vars('wrangler.staging.jsonc');
+for (const config of [production, staging])
+  assert.equal(config.ANTHROPIC_API_KEY, undefined, 'the Claude key is a secret, never config');
 /** @param {Record<string,string>} value */
 const env = (value) => ({ PUBLIC_URL: '', PUBLIC_URL_ALIASES: '', ...value });
 

@@ -1,0 +1,128 @@
+// Claude behind modelFor (worker/cloud/model.js, claude.js), with a stand-in for its HTTP API:
+// where it may run, what is sent, and that only a complete answer is used. No network, no key.
+import assert from 'node:assert/strict';
+import { workerModule } from './cloud-world.js';
+
+const { modelFor } = await workerModule('../worker/cloud/model.js');
+const key = 'synthetic-key';
+const staging = { PUBLIC_URL: 'https://staging.test', ANTHROPIC_API_KEY: key };
+
+for (const place of [
+  { PUBLIC_URL: 'https://myself.md' },
+  { PUBLIC_URL_ALIASES: 'https://other.test,https://myself.md' },
+])
+  // oxlint-disable-next-line eslint/no-await-in-loop -- two quick checks
+  assert.equal(await modelFor({ ...staging, ...place, MODEL_STAND_IN: '1' }, 'x'), null);
+assert.equal(await modelFor({ PUBLIC_URL: 'https://staging.test' }, 'x'), null, 'no key, no model');
+
+/** @type {{url:string, headers:Headers, body:any}[]} */
+let sent = [];
+/** @type {() => Response} */
+let reply = () => new Response();
+const fakeFetch = async (/** @type {any} */ url, /** @type {any} */ init) => {
+  sent.push({
+    url: String(url),
+    headers: new Headers(init?.headers),
+    body: JSON.parse(String(init?.body)),
+  });
+  return reply();
+};
+// Not `globalThis.fetch =`: that would change fetch's type in every script.
+Object.assign(globalThis, { fetch: fakeFetch });
+/** @param {Record<string, unknown>} changes */
+const message = (changes) => () =>
+  Response.json({
+    id: 'msg_1',
+    type: 'message',
+    role: 'assistant',
+    model: 'claude-opus-5-6',
+    content: [
+      { type: 'thinking', thinking: '', signature: 's' },
+      { type: 'text', text: '{"a":1}' },
+    ],
+    stop_reason: 'end_turn',
+    usage: { input_tokens: 10, output_tokens: 5 },
+    ...changes,
+  });
+
+// Claude wins over the stand-in when both are set, as on staging.
+const model = await modelFor({ ...staging, MODEL_STAND_IN: '1' }, 'parent_a');
+assert.equal(model.provider, 'Anthropic');
+const schema = { type: 'object', properties: {}, additionalProperties: false };
+const ask = () => model.ask({ system: 'Rules', input: '{"q":1}', schema, maxOutputTokens: 4000 });
+
+reply = message({});
+assert.deepEqual(await ask(), {
+  output: { a: 1 },
+  usage: { model: 'claude-opus-5-6', input_tokens: 10, output_tokens: 5 },
+});
+{
+  const [{ url, headers, body } = assert.fail('nothing sent')] = sent;
+  assert.match(url, /^https:\/\/api\.anthropic\.com\/v1\/messages/);
+  assert.equal(headers.get('authorization'), `Bearer ${key}`);
+  assert.deepEqual(body, {
+    model: 'claude-opus-5-6',
+    max_tokens: 4000,
+    system: 'Rules',
+    messages: [{ role: 'user', content: '{"q":1}' }],
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
+    fallbacks: 'default',
+  });
+  assert.ok(!JSON.stringify([...headers, body]).includes('parent_a'), 'no account id');
+}
+
+// Billed, but unusable.
+for (const changes of [
+  { stop_reason: 'refusal', content: [] },
+  { stop_reason: 'max_tokens' },
+  { stop_reason: 'schema_enforcement_failed' },
+  { content: [{ type: 'text', text: '{"a":' }] },
+  { content: [] },
+]) {
+  reply = message(changes);
+  // oxlint-disable-next-line eslint/no-await-in-loop -- one reply at a time
+  const { output, usage } = await ask();
+  assert.equal(output, null, JSON.stringify(changes));
+  assert.equal(usage.output_tokens, 5);
+}
+
+// A refused first try is paid for too.
+reply = message({
+  model: 'claude-opus-4-8',
+  usage: {
+    input_tokens: 12,
+    output_tokens: 6,
+    iterations: [
+      { type: 'message', model: 'claude-opus-5-6', input_tokens: 10, output_tokens: 1 },
+      { type: 'fallback_message', model: 'claude-opus-4-8', input_tokens: 12, output_tokens: 6 },
+    ],
+  },
+});
+assert.deepEqual((await ask()).usage, {
+  model: 'claude-opus-4-8',
+  input_tokens: 22,
+  output_tokens: 7,
+});
+
+// An error reaches the caller, after one retry, and prints nothing.
+{
+  /** @type {unknown[]} */
+  const printed = [];
+  const originals = { ...console };
+  for (const level of /** @type {const} */ (['log', 'info', 'warn', 'error', 'debug']))
+    console[level] = (...words) => void printed.push(words);
+  sent = [];
+  reply = () => Response.json({ type: 'error', error: { type: 'api_error' } }, { status: 500 });
+  try {
+    await assert.rejects(ask);
+  } finally {
+    Object.assign(console, originals);
+  }
+  assert.equal(sent.length, 2);
+  // Node 22 prints its own notice about SQLite, at any moment.
+  assert.deepEqual(
+    printed.filter((words) => !String(words).includes('ExperimentalWarning')),
+    [],
+  );
+}
+console.log('model verified: where it runs, what is sent, unusable answers, usage');

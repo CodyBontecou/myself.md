@@ -263,6 +263,13 @@ const used = () =>
   assert.equal((await ask('parent_a', 'How is my sleep?')).status, 503);
   assert.ok(!lines.join('').includes('How is'), 'a provider’s message isn’t logged');
   assert.equal(used(), before, 'a question that failed doesn’t count');
+  model.ask = async () => ({
+    output: null,
+    usage: { model: 'x', input_tokens: 9, output_tokens: 9 },
+  });
+  assert.equal((await ask('parent_a', 'How is my sleep?')).status, 503);
+  assert.match(lines.join(''), /"output_tokens":9/, 'its cost is logged');
+  assert.equal(used(), before + 1, 'one that was paid for does');
   model.ask = standIn;
   while (used() < 100) storeOf('parent_a').takeAsk('parent_a', month, 100);
   const { status, body } = await ask('parent_a', 'How is my sleep?');

@@ -131,7 +131,8 @@ export async function cloudAskRequest(request, env, caller) {
   } catch {
     // Not logged in detail: a provider's message can quote the question.
   } finally {
-    if (report.outcome === 'failed') await store.returnAsk(account, month);
+    // Given back only when it cost nothing, so failing questions can't run up an unlimited bill.
+    if (report.outcome === 'failed' && !report.output_tokens) await store.returnAsk(account, month);
     report.ms = Date.now() - started;
     console.log(JSON.stringify({ agent_ask: report }));
   }
