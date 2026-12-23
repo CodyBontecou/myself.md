@@ -1,8 +1,8 @@
-// The EU promise covers account and family details as well as health data (owner decision,
-// 2026-12-23): an EU account's sharing name, family membership, birth month, country and guardian
-// consents must be in no database outside the EU jurisdiction. Nothing the Worker answers shows
-// where a row sits, so this reads the staging databases themselves, looking only for this run's
-// synthetic accounts. A row that only routes an account to its region is allowed.
+// The EU promise covers family and sharing details as well as health data (owner decisions,
+// 2026-12-23; docs/cloud/eu-directory-plan.md, option A): everyone's, US accounts included, are in
+// one database under the EU jurisdiction and in no other. Nothing the Worker answers shows where a
+// row sits, so this reads the staging databases themselves. A row that only routes an account to
+// its region is allowed.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -11,6 +11,18 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const config = 'wrangler.staging.jsonc';
+/** The tables that move to the EU database, whoever their rows are about. */
+const moved = [
+  'cloud_profiles',
+  'families',
+  'family_names',
+  'family_members',
+  'family_invites',
+  'minor_ages',
+  'guardian_consents',
+  'share_edges',
+  'shared_hidden',
+];
 /** Columns that make a row a family or age detail, whatever its table is called. */
 const detailColumns = new Set(['family_id', 'birth_month', 'country', 'guardian', 'purpose']);
 
@@ -27,7 +39,8 @@ async function wrangler(args) {
 const select = async (database, sql) =>
   (await wrangler(['d1', 'execute', database, '--remote', '--command', sql]))[0].results;
 
-/** Tables of `database` holding a sharing name, or an account in a row of family or age details.
+/** Tables of `database` holding a sharing name, or an account in a row of family or age details,
+ * and those of the moved tables that have any row at all.
  * @param {string} database @param {string[]} names @param {string[]} accounts */
 async function holding(database, names, accounts) {
   const columns = await select(
@@ -54,45 +67,71 @@ async function holding(database, names, accounts) {
     const found = texts.flatMap((row) => needles.map((needle) => `instr(${row}, '${needle}')`));
     return `EXISTS(SELECT 1 FROM "${table}" WHERE ${found.join(' OR ')}) AS "${table}"`;
   });
-  if (!checks.length) return [];
-  const [row] = await select(database, `SELECT ${checks.join(', ')}`);
-  return Object.keys(row).filter((table) => row[table]);
+  if (!checks.length) return { found: [], filled: [] };
+  const present = moved.filter((table) => tables.has(table));
+  const filled = present.map((table) => `EXISTS(SELECT 1 FROM "${table}") AS "any ${table}"`);
+  const [row] = await select(database, `SELECT ${[...checks, ...filled].join(', ')}`);
+  return {
+    found: [...tables.keys()].filter((table) => row[table]),
+    filled: present.filter((table) => row[`any ${table}`]),
+  };
 }
 
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
 export function euCases({ test, people }, { tot }) {
-  const { dan } = people;
-  test('EU: account and family details are only in EU databases', async () => {
-    // Both are EU accounts on staging: a member of a US organizer's family, and a child.
+  const { ana, dan } = people;
+  test('EU: family and sharing details are only in EU databases, for everyone', async () => {
+    const ward = await ana.handleOf(tot);
+    // One of each kind of row: a share, and a hidden view of it.
+    await ana.share({ audience: { type: 'family' }, what: { type: 'all' } });
+    const hidden = await tot.call(`/api/cloud/shared-with-me/${await tot.handleOf(ana)}/hidden`, {
+      method: 'PUT',
+      body: { hidden: true },
+    });
+    assert.ok(ward && hidden.status < 300, `hiding: ${hidden.status}`);
+    // Dan and tot are EU accounts on staging, tot in a US organizer's family; ana is a US one.
     const accounts = await Promise.all(
-      [dan, tot].map(async (person) => {
-        assert.equal((await person.ok('/api/cloud/apps')).account.region, 'eu', person.name);
+      [ana, dan, tot].map(async (person) => {
+        const region = person === ana ? 'us' : 'eu';
+        assert.equal((await person.ok('/api/cloud/apps')).account.region, region, person.name);
         // The person's own export link is the one place that shows an account id.
-        const id = /\/exports\/eu\/([\w-]+)\//.exec((await person.export()).parts[0].url)?.[1];
+        const url = (await person.export()).parts[0].url;
+        const id = /\/exports\/(?:eu|us)\/([\w-]+)\//.exec(url)?.[1];
         assert.ok(id, `${person.name}'s account id`);
         return id;
       }),
     );
-    const names = [dan.subject, tot.subject];
+    const names = [ana.subject, dan.subject, tot.subject];
     const text = readFileSync(config, 'utf8');
     const databases = [...text.matchAll(/"database_name":\s*"([\w-]+)"/g)].map((m) => String(m[1]));
     assert.ok(databases.length, 'staging has databases');
     const places = await Promise.all(
       databases.map(async (database) => {
         const { jurisdiction } = await wrangler(['d1', 'info', database]);
-        const tables = await holding(database, names, accounts);
-        return { eu: jurisdiction === 'eu', tables: tables.map((table) => `${database}.${table}`) };
+        const { found, filled } = await holding(database, names, accounts);
+        const tables = [...new Set([...found, ...filled])];
+        return {
+          eu: jurisdiction === 'eu',
+          filled,
+          tables: tables.map((table) => `${database}.${table}`),
+        };
       }),
     );
-    // If nothing is found anywhere, the search is broken, not the promise kept.
-    assert.ok(
-      places.some((place) => place.tables.length),
-      'the search finds these accounts',
-    );
+    // If these rows are found nowhere, the search is broken, not the promise kept.
+    const anywhere = new Set(places.flatMap((place) => place.filled));
+    for (const table of [
+      'cloud_profiles',
+      'family_members',
+      'minor_ages',
+      'share_edges',
+      'shared_hidden',
+    ])
+      assert.ok(anywhere.has(table), `the search finds ${table}`);
     assert.deepEqual(
       places.filter((place) => !place.eu).flatMap((place) => place.tables),
       [],
-      'EU details in databases outside the EU',
+      'family and sharing details in databases outside the EU',
     );
+    await ana.stopAll();
   });
 }
