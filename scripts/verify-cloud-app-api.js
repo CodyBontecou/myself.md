@@ -1393,7 +1393,8 @@ try {
   console.log('cloud app API checks passed');
   passed = true;
 } finally {
-  if (worker) {
+  // A Worker that already died (its port was taken) never emits another exit.
+  if (worker && worker.exitCode === null && worker.signalCode === null) {
     worker.kill('SIGTERM');
     await once(worker, 'exit');
   }
