@@ -11,7 +11,7 @@ const sleep = { type: 'some', categories: ['sleep'], metric_ids: [] };
 
 /** One answer. The real model can fail and say so (503); asking again is what a person would do.
  * @param {Person} person @param {string} question @returns {Promise<any>} */
-async function ask(person, question) {
+export async function ask(person, question) {
   const first = await person.call('/api/cloud/agent/ask', { body: { question } });
   if (first.status === 200) return first.value;
   assert.equal(first.status, 503, first.text);
@@ -19,7 +19,7 @@ async function ask(person, question) {
   return person.ok('/api/cloud/agent/ask', { body: { question } });
 }
 /** Reads of `owner`'s data by `reader`'s in-app agent. @param {Person} owner @param {Person} reader @returns {Promise<any[]>} */
-const agentReads = async (owner, reader) =>
+export const agentReads = async (owner, reader) =>
   (await owner.ok('/api/cloud/access-log?limit=200')).entries.filter(
     (/** @type {any} */ entry) =>
       entry.client.kind === 'in_app_agent' && entry.viewer.name === reader.subject,
@@ -27,9 +27,9 @@ const agentReads = async (owner, reader) =>
 /** @param {Person} person @param {string} name */
 const rename = (person, name) => person.ok('/api/cloud/profile', { method: 'PUT', body: { name } });
 /** @param {any} answer @returns {string[]} */
-const labelsOf = (answer) => answer.citations.map((/** @type {any} */ item) => item.label);
+export const labelsOf = (answer) => answer.citations.map((/** @type {any} */ item) => item.label);
 /** What the answer says, without its citations. @param {any} answer */
-const wordsOf = (answer) => [...answer.paragraphs, ...answer.items].join('\n');
+export const wordsOf = (answer) => [...answer.paragraphs, ...answer.items].join('\n');
 /** Every length of sleep in the answer is a true one of these people's. @param {any} answer
  * @param {readonly Person[]} people @param {number} nights */
 function onlyTrue(answer, people, nights) {
