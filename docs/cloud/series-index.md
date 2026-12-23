@@ -105,8 +105,12 @@ An alarm step converts existing `records` rows file by file (≤ 2,000 rows a st
 `records` stays until the read switch. New uploads dual-write from the first PR. The step is
 idempotent, and a file's runs are replaced as a whole.
 
-## Open for sharing
+## Agreed with sharing (review of this document)
 
-- Is a cursor of (owner_date, series_id, idx) enough, given that `series_id` is insertion order
-  within a date? Or do you want `(owner_date, pointer, idx)`?
-- The 50,000 `maxScan` budget counts samples today. Should it count expanded samples or runs?
+- The cursor is `(owner_date, series_id, idx)`, with NULL `owner_date` ordered last. Any run split
+  or drop bumps the store revision in the same transaction, so cursors from before it expire.
+- `maxScan` counts runs read plus samples expanded.
+- Share windows never force expansion. Only a time filter that cuts a run does.
+- Per-sample times come from the file. Measure the R2 reads this costs before adding a
+  `series.times` column.
+- `locate` and `existing` keep today's row shape, and `existing` is one batched query.
