@@ -81,7 +81,8 @@ async function exportOnce(page) {
 
 /** Asks the in-app agent one question about sleep (staging's stand-in model matches measure
  * names) and checks an answer or a plain refusal shows. Counts toward the month's questions.
- * @param {import('playwright').Page} page */
+ * Returns whether the permission was off at the start.
+ * @param {import('playwright').Page} page @returns {Promise<boolean>} */
 async function askOnce(page) {
   // Off until the person turns it on. If it was off, turn it on for this question (the stand-in
   // sends nothing) and off again after, so the shared reviewer is left as it was.
@@ -118,6 +119,7 @@ async function askOnce(page) {
       console.log('Turned on for the question, then off again.');
     }
   }
+  return wasOff;
 }
 
 /** A stubbed permission read. @param {string} status @param {string} title @param {string} version */
@@ -183,7 +185,9 @@ async function check(browser, width) {
   /** @type {string[]} */
   const problems = [];
   page.on('console', (message) => {
-    if (message.type() === 'error') problems.push(message.text());
+    // The stubbed "words changed" answer logs its 409 as a failed load.
+    if (message.type() === 'error' && !/status of 409/.test(message.text()))
+      problems.push(message.text());
   });
   page.on('pageerror', (error) => problems.push(error.message));
   /** @type {Set<string>} */
@@ -233,9 +237,23 @@ async function check(browser, width) {
   if (process.env.CLOUD_LIVE_EXPORT === '1' && width === 1440) await exportOnce(page);
   if (process.env.CLOUD_LIVE_ASK === '1' && width === 1440) {
     await visit(page, width, 'Agents and insights', '/cloud/agents');
-    await askOnce(page);
+    const wasOff = await askOnce(page);
+    await stubbedPermission(page, width);
+    // The real state after everything: the reviewer is left as it was (ingest's post-deploy check
+    // expects needs_permission).
+    await visit(page, width, 'Me', '/cloud');
+    const final = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/cloud/agent/permission' &&
+        response.request().method() === 'GET',
+    );
+    await visit(page, width, 'Agents and insights', '/cloud/agents');
+    const { status } = /** @type {{status:string}} */ (await (await final).json());
+    console.log(`Reviewer's agent permission at the end: ${status}.`);
+    if (wasOff) assert.equal(status, 'needs_permission', 'the reviewer is left off');
+  } else {
+    await stubbedPermission(page, width);
   }
-  await stubbedPermission(page, width);
   assert.deepEqual(problems, [], `no failed calls or console errors at ${width}px`);
   // Me, Agents and Apps read the live agent routes, not a stand-in.
   [
