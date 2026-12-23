@@ -6,3 +6,30 @@ export function testPurchasesAllowed(env) {
   if (origins.some((origin) => new URL(origin).hostname === 'myself.md')) return false;
   return env.ALLOW_HTTP_DEV === '1' || env.CLOUD_TEST_PURCHASES === '1';
 }
+
+/** Synthetic staging testers (docs/cloud/staging.md): usernames tester-1 … tester-12 sign in at
+ * /reviewer-login with their own password, created on first sign-in. Only on the synthetic staging
+ * Worker: refused on the production origin or issuer whatever the flags say.
+ * @param {{PUBLIC_URL:string,PUBLIC_URL_ALIASES:string,OAUTH_ISSUER?:string,SYNTHETIC_LOGIN_ENABLED?:string,SYNTHETIC_PASSWORD?:string}} env */
+export function syntheticLoginAllowed(env) {
+  const origins = [env.PUBLIC_URL, env.OAUTH_ISSUER ?? '', ...env.PUBLIC_URL_ALIASES.split(',')];
+  if (origins.filter(Boolean).some((origin) => new URL(origin).hostname === 'myself.md'))
+    return false;
+  return (
+    env.SYNTHETIC_LOGIN_ENABLED === '1' &&
+    typeof env.SYNTHETIC_PASSWORD === 'string' &&
+    env.SYNTHETIC_PASSWORD.length >= 24
+  );
+}
+
+/** Testers 1–12; 10–12 hold their data in the EU. */
+const syntheticTesterCount = 12;
+
+/** The tester number and fixed region of a synthetic user id (`synthetic-tester-<n>-<random>`),
+ * else null. @param {string} userId */
+export function syntheticTester(userId) {
+  const match = /^synthetic-tester-(\d{1,2})-[A-Za-z0-9_-]{8,}$/.exec(userId);
+  const number = match ? Number(match[1]) : 0;
+  if (number < 1 || number > syntheticTesterCount) return null;
+  return { number, region: /** @type {'us'|'eu'} */ (number >= 10 ? 'eu' : 'us') };
+}

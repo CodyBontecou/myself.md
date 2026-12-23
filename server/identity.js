@@ -18,7 +18,7 @@ const nativeReturnSchema = z.object({
 /**
  * appleBundleId enables native Sign in with Apple ID tokens issued to the iOS app; googleNativeClientIds
  * enables native Google ID tokens issued to the app's iOS/Android clients. Both are phone-only.
- * @typedef {{issuer:string,secret:string,resource:string,resources?:string[],githubId:string,githubSecret:string,appleId:string,appleSecret:string,appleBundleId?:string,googleId?:string,googleSecret?:string,googleNativeClientIds?:string[],reviewerEnabled?:boolean}} IdentityConfig
+ * @typedef {{issuer:string,secret:string,resource:string,resources?:string[],githubId:string,githubSecret:string,appleId:string,appleSecret:string,appleBundleId?:string,googleId?:string,googleSecret?:string,googleNativeClientIds?:string[],reviewerEnabled?:boolean,syntheticEnabled?:boolean}} IdentityConfig
  */
 /** @param {import('better-auth').BetterAuthOptions['database']} database @param {IdentityConfig} config @returns {import('better-auth').BetterAuthOptions} */
 export function identityOptions(database, config) {
@@ -146,7 +146,17 @@ export function identityOptions(database, config) {
           }
         }
         if (ctx.path === '/sign-in/email') {
-          if (!config.reviewerEnabled || ctx.body?.email !== reviewerEmail)
+          const email = ctx.body?.email;
+          const tester =
+            typeof email === 'string' ? /^tester-(\d{1,2})@staging\.invalid$/.exec(email) : null;
+          if (tester && config.syntheticEnabled) {
+            // Synthetic staging testers only (provisioned by the reviewer form, never signed up).
+            const user = await ctx.context.internalAdapter.findUserByEmail(email);
+            if (!user?.user.id.startsWith(`synthetic-tester-${tester[1]}-`))
+              throw new APIError('UNAUTHORIZED', { message: 'Reviewer sign-in failed.' });
+            return;
+          }
+          if (!config.reviewerEnabled || email !== reviewerEmail)
             throw new APIError('UNAUTHORIZED', { message: 'Reviewer sign-in failed.' });
           const user = await ctx.context.internalAdapter.findUserByEmail(reviewerEmail);
           if (user?.user.id !== reviewerUserId)
@@ -176,7 +186,7 @@ export function identityOptions(database, config) {
       user: {
         create: {
           before: async (user) => {
-            if (user.email === reviewerEmail)
+            if (user.email === reviewerEmail || user.email?.endsWith('@staging.invalid'))
               throw new APIError('FORBIDDEN', {
                 message: 'Reviewer identities are provisioned by the operator.',
               });
@@ -187,8 +197,9 @@ export function identityOptions(database, config) {
         create: {
           before: async (account) => {
             if (
-              account.userId === reviewerUserId &&
-              (account.providerId !== 'credential' || account.accountId !== reviewerUserId)
+              (account.userId === reviewerUserId &&
+                (account.providerId !== 'credential' || account.accountId !== reviewerUserId)) ||
+              (account.userId.startsWith('synthetic-') && account.providerId !== 'credential')
             )
               throw new APIError('FORBIDDEN', {
                 message: 'Reviewer accounts cannot connect social logins.',
@@ -201,6 +212,8 @@ export function identityOptions(database, config) {
           before: async (session) => {
             if (session.userId === reviewerUserId && !config.reviewerEnabled)
               throw new APIError('FORBIDDEN', { message: 'Reviewer access is disabled.' });
+            if (session.userId.startsWith('synthetic-') && !config.syntheticEnabled)
+              throw new APIError('FORBIDDEN', { message: 'Synthetic testers are disabled.' });
           },
         },
       },

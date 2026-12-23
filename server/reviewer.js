@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { Buffer } from 'node:buffer';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { identityPageStyles } from './identity-page-style.js';
 
 /** Reserved application identity; never reuse or link a person's social identity. */
@@ -7,9 +8,19 @@ export const reviewerEmail = 'reviewer@myself.invalid';
 
 /** Password entry is an owner/reviewer browser handoff, not an MCP credential input.
  * @param {Request} request @param {ReturnType<import('./identity.js').createIdentity>} auth
- * @param {boolean} enabled @param {string[]} [formDestinations] Server-validated OAuth callback sources. */
-export async function reviewerLoginPage(request, auth, enabled, formDestinations = []) {
-  if (!enabled) return Response.json({ error: 'Reviewer access is unavailable.' }, { status: 404 });
+ * @param {boolean} enabled @param {string[]} [formDestinations] Server-validated OAuth callback sources.
+ * @param {{password:string, ensure:(number:number)=>Promise<string>}|null} [synthetic] Synthetic
+ * staging testers (tester-1 … tester-12): their own password, and `ensure` creates the user on
+ * first sign-in and returns its email. Null everywhere but the synthetic staging Worker. */
+export async function reviewerLoginPage(
+  request,
+  auth,
+  enabled,
+  formDestinations = [],
+  synthetic = null,
+) {
+  if (!enabled && !synthetic)
+    return Response.json({ error: 'Reviewer access is unavailable.' }, { status: 404 });
   const url = new URL(request.url);
   const base = url.pathname.replace(/\/reviewer-login$/, '');
   const headers = {
@@ -51,12 +62,25 @@ export async function reviewerLoginPage(request, auth, enabled, formDestinations
     return Response.json({ error: 'Invalid reviewer sign-in request.' }, { status: 403 });
   const form = await request.formData();
   const password = form.get('password');
-  if (
-    form.get('username') !== 'reviewer' ||
-    typeof password !== 'string' ||
-    password.length < 16 ||
-    password.length > 128
-  )
+  const username = form.get('username');
+  const tester = typeof username === 'string' ? /^tester-(\d{1,2})$/.exec(username) : null;
+  if (typeof password !== 'string' || password.length < 16 || password.length > 128)
+    return Response.json({ error: 'Reviewer sign-in failed.' }, { status: 401 });
+  /** @type {string} */
+  let email = reviewerEmail;
+  if (tester && synthetic) {
+    const number = Number(tester[1]);
+    const expected = Buffer.from(synthetic.password);
+    const given = Buffer.from(password);
+    if (
+      number < 1 ||
+      number > 12 ||
+      given.length !== expected.length ||
+      !timingSafeEqual(given, expected)
+    )
+      return Response.json({ error: 'Reviewer sign-in failed.' }, { status: 401 });
+    email = await synthetic.ensure(number);
+  } else if (username !== 'reviewer' || !enabled)
     return Response.json({ error: 'Reviewer sign-in failed.' }, { status: 401 });
   const oauthQuery = form.get('oauth_query');
   const authHeaders = new Headers(request.headers);
@@ -67,7 +91,7 @@ export async function reviewerLoginPage(request, auth, enabled, formDestinations
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({
-        email: reviewerEmail,
+        email,
         password,
         callbackURL: `${url.origin}/dashboard`,
         ...(typeof oauthQuery === 'string' && oauthQuery ? { oauth_query: oauthQuery } : {}),
