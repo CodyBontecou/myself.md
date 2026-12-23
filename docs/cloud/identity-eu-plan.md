@@ -1,7 +1,8 @@
 # Sign-in data in the EU (plan)
 
-Status: proposal; needs an owner decision. Owner decision, 23 December 2026: the EU promise covers
-sign-in name and email (`IDENTITY`). This plan measures what moving it costs and proposes how.
+Status: option B decided by the owner on 23 December 2026, with IP addresses in rate-limit records
+hashed, and every sign-in flow tested before it ships. Built on staging; production waits for the
+owner steps below. The EU promise covers sign-in name and email (`IDENTITY`).
 
 ## What signed-in requests touch today
 
@@ -64,3 +65,58 @@ Do B, after the cheap wins:
 3. Measure sign-in and refresh from a US client before and after.
 4. Production: the owner creates the EU D1 and the binding, then the copy runs (scoped, with the
    owner).
+
+## As built (option B)
+
+- `server/identity-split.js` routes Better Auth's models: `user`, `account`, `session` and
+  `verification` (which can hold an email while two sign-in methods are linked) go to the people
+  database, bound as `IDENTITY_EU`. Everything else stays in `IDENTITY`. Without `IDENTITY_EU`,
+  everything stays in `IDENTITY` as before; production runs that way until the owner steps.
+- **Stand-ins.** D1 enforces the global tables' foreign keys to `user` and `session`, and their
+  cascades remove a deleted person's tokens and consents and detach an ended session's tokens. So
+  the global database keeps an id-only stand-in of each user (name `''`, email set to the id, no
+  picture) and session (no IP address or browser). The router writes it next to the real row, keeps
+  a session's expiry in step, and deletes it first. Rebuilding the tables without foreign keys would
+  need `DROP TABLE`, whose implicit delete would fire those same cascades.
+- A join across the two databases throws, rather than reading the wrong one. Better Auth's own
+  joins (session to user, user to account) stay inside the people database.
+- **Rate limits** (all modes, production included once deployed): rows keep
+  HMAC-SHA256(`IDENTITY_SECRET`, IP and path), never the address. A request is one upsert statement
+  (Better Auth's storage made two or more). A refused one changes nothing, and reads only its retry
+  time.
+- Raw queries for names, emails and sign-in accounts (account page, analytics operators, connected
+  logins, deletion, synthetic testers) read `peopleDatabase(env)`.
+
+Statements per step, measured in-process (`scripts/verify-identity-split.js`; fixture data):
+
+| Step             | Before, one database | After, one database | After, split: global + EU |
+| ---------------- | -------------------- | ------------------- | ------------------------- |
+| Authorize        | 10                   | 9                   | 6 + 3                     |
+| Token for a code | 16                   | 15                  | 8 + 5                     |
+| Token refresh    | 11                   | 10                  | 9 + 1                     |
+
+At about 140 ms per EU statement from a US Worker, that is about +1.1 s per US sign-in (8 EU
+statements, `verification` included) and +140 ms per token refresh (it reads the user).
+
+Tests: `npm run verify:identity-split` runs every sign-in suite (Apple, GitHub and Google web and
+native sign-in, account linking, reviewer and synthetic sign-in, consent, refresh, sign-out, account
+deletion) with the people in a second database. At the end it checks that the Worker's global
+database held no person's details. CI runs it, and the one-database suites, in the cloud workflow.
+
+## Moving existing data
+
+`scripts/identity-split-data.js` copies people into the EU database (`INSERT OR IGNORE`, so a row
+the new version wrote wins). It then scrubs the global rows to stand-ins, refusing while any user or
+session is missing from the EU. The order around the deploy that binds `IDENTITY_EU` is: copy,
+deploy, copy again, scrub. Otherwise the new version would treat returning people as new. `staging.js
+deploy` does this on every deploy.
+
+## Owner steps (production)
+
+1. Create the EU database: `wrangler d1 create myself-md-identity-eu --jurisdiction eu`, then apply
+   `worker/identity-people.sql` to it.
+2. Copy: `node scripts/identity-split-data.js copy --config wrangler.jsonc --from myself-md-identity
+--to myself-md-identity-eu`.
+3. Bind it as `IDENTITY_EU` in `wrangler.jsonc` and deploy (scoped).
+4. A few minutes later, once no old version serves requests, copy again, then run the same command
+   with `scrub`.

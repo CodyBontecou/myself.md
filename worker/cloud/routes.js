@@ -32,6 +32,7 @@ import { guardianConsentState, sharingSummary } from './sharing.js';
 import { refusalThrown } from './sharing-store.js';
 import { historyDays } from './test-purchases.js';
 import { readBytes } from '../request.js';
+import { peopleDatabase } from '../identity-people.js';
 
 /** @typedef {import('../../core/cloud-apps.js').CloudApp} CloudApp */
 /** @typedef {import('./accounts.js').Region} Region */
@@ -719,7 +720,10 @@ async function accountLabel(env, accountId) {
       .pop() ?? '';
   const user =
     env.IDENTITY_ENABLED === '1' && userId
-      ? await env.IDENTITY.prepare('SELECT name,email FROM "user" WHERE id=?').bind(userId).first()
+      ? await peopleDatabase(env)
+          .prepare('SELECT name,email FROM "user" WHERE id=?')
+          .bind(userId)
+          .first()
       : null;
   return {
     display_name: typeof user?.name === 'string' && user.name ? user.name : null,

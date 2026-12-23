@@ -16,6 +16,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { hashPassword } from 'better-auth/crypto';
 import { reviewerEmail, reviewerUserId } from '../server/reviewer.js';
+import { copyPeople, scrubGlobal, wranglerD1 } from './identity-split-data.js';
 import { cloudAppClientsSql } from '../server/cloud-app-clients.js';
 import { stagingEndToEnd, stagingTesters } from './staging-e2e.js';
 
@@ -180,23 +181,45 @@ function setUpQueues() {
     if (!listed.includes(queue)) wrangler(['queues', 'create', queue]);
 }
 
-/** The family and sharing D1 must be in the EU jurisdiction (docs/cloud/eu-directory-plan.md). */
-function checkSharingInEu() {
-  const sharing = staging.d1_databases.find(
-    (/** @type {any} */ d) => d.binding === 'SHARING_DIRECTORY',
-  );
-  assert.ok(sharing, 'SHARING_DIRECTORY is bound');
-  const info = JSON.parse(wrangler(['d1', 'info', sharing.database_name, '--json']));
-  assert.equal(info.uuid, sharing.database_id, 'SHARING_DIRECTORY id matches');
-  assert.equal(info.jurisdiction, 'eu', 'SHARING_DIRECTORY is in the EU jurisdiction');
+/** The family and sharing D1 (docs/cloud/eu-directory-plan.md) and the names, emails and sign-in
+ * accounts (docs/cloud/identity-eu-plan.md) must be in the EU jurisdiction. Returns the name.
+ * @param {string} binding */
+function checkInEu(binding) {
+  const database = staging.d1_databases.find((/** @type {any} */ d) => d.binding === binding);
+  assert.ok(database, `${binding} is bound`);
+  const info = JSON.parse(wrangler(['d1', 'info', database.database_name, '--json']));
+  assert.equal(info.uuid, database.database_id, `${binding} id matches`);
+  assert.equal(info.jurisdiction, 'eu', `${binding} is in the EU jurisdiction`);
+  return String(database.database_name);
+}
+
+const identity = 'myself-md-staging-identity';
+const identityD1 = wranglerD1(configPath);
+/** Before the deploy that reads people from the EU database: its tables, and every existing
+ * person's rows copied there (scripts/identity-split-data.js). */
+async function preparePeopleInEu() {
+  const people = checkInEu('IDENTITY_EU');
+  d1(people, readFileSync('worker/identity-people.sql', 'utf8'));
+  if (hasTable(identity, 'user'))
+    console.log(
+      'people copied to EU:',
+      await copyPeople(identityD1.query(identity), identityD1.execute(people)),
+    );
+  return people;
 }
 
 async function setUpDatabases() {
-  checkSharingInEu();
+  checkInEu('SHARING_DIRECTORY');
   // Idempotent (IF NOT EXISTS): the family and sharing tables in the EU database.
   d1('myself-md-staging-sharing-eu', readFileSync('worker/sharing-directory.sql', 'utf8'));
-  const identity = 'myself-md-staging-identity';
   if (!hasTable(identity, 'user')) d1(identity, readFileSync('worker/identity.sql', 'utf8'));
+  // Rows the previous version wrote during the deploy, then the global rows become stand-ins.
+  const people = await preparePeopleInEu();
+  await scrubGlobal(
+    identityD1.query(identity),
+    identityD1.query(people),
+    identityD1.execute(identity),
+  );
   d1(identity, readFileSync('worker/migrations/reviewer-access.sql', 'utf8'));
   d1(identity, cloudAppClientsSql(origin));
   d1(identity, firstPartyClientsSql());
@@ -209,9 +232,16 @@ async function setUpDatabases() {
     d1(
       identity,
       [
+        // The id-only stand-in (server/identity-split.js); the reviewer's details go to the EU.
+        `INSERT OR IGNORE INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (${quote(reviewerUserId)},'',${quote(reviewerUserId)},1,${now},${now});`,
+        `INSERT OR REPLACE INTO reviewer_access VALUES (${quote(reviewerUserId)},1,${Math.floor(now / 1000)});`,
+      ].join('\n'),
+    );
+    d1(
+      people,
+      [
         `INSERT OR IGNORE INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (${quote(reviewerUserId)},'Synthetic tester',${quote(reviewerEmail)},1,${now},${now});`,
         `INSERT OR REPLACE INTO account (id,accountId,providerId,userId,password,createdAt,updatedAt) VALUES ('myselfmd-reviewer-credential',${quote(reviewerUserId)},'credential',${quote(reviewerUserId)},${quote(hash)},${now},${now});`,
-        `INSERT OR REPLACE INTO reviewer_access VALUES (${quote(reviewerUserId)},1,${Math.floor(now / 1000)});`,
       ].join('\n'),
     );
     writeFileSync(
@@ -290,6 +320,8 @@ if (command === 'deploy') {
     'staging refuses a Stripe key that is not test mode (sk_test_…)',
   );
   setUpQueues();
+  // People are in the EU database before the version that reads them from there goes live.
+  await preparePeopleInEu();
   // Durable Objects and buckets need the Worker; databases are set up before traffic matters.
   wrangler(['deploy', '--secrets-file', secretsFile]);
   await setUpDatabases();
