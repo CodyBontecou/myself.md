@@ -61,9 +61,32 @@ const scheduledReads = async (owner, reader) =>
       entry.client.kind === 'scheduled' && entry.viewer.name === reader.subject,
   );
 
+/** Ben and kid join ana's family again, each with eight weeks of sleep; kid's is shared with it.
+ * @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
+export function insightPeople({ test, people, connections }, { kid }) {
+  const { ana, ben, cat } = people;
+  test('agents: a family with eight weeks of data', async () => {
+    await cat.call(`/api/cloud/family/members/${await cat.handleOf(kid)}`, { method: 'DELETE' });
+    await ana.stopAll();
+    await joinFamily(ana, ben, { role: 'member' });
+    await joinFamily(ana, kid, japaneseTeen);
+    const [benHealth, kidHealth] = await Promise.all([
+      ben.connect('health_md'),
+      kid.connect('health_md'),
+    ]);
+    await Promise.all([
+      eightWeeks(ana, connections.anaHealth),
+      eightWeeks(ben, benHealth),
+      eightWeeks(kid, kidHealth),
+    ]);
+    const ward = await ana.handleOf(kid);
+    assert.equal((await ana.share(family, `?owner=${ward}`)).status, 200, "the child's share");
+  });
+}
+
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
-export function insightCases({ test, world, people, connections }, { kid }) {
-  const { ana, ben, cat, eve } = people;
+export function insightCases({ test, world, people }, { kid }) {
+  const { ana, ben, eve } = people;
   /** Ben's own findings always show; those about ana show or don't. @param {boolean} shown @param {string} when */
   const aboutAna = async (shown, when) => {
     const insights = await list(ben);
@@ -87,22 +110,7 @@ export function insightCases({ test, world, people, connections }, { kid }) {
   };
 
   test('insights: a finding uses what a relative shares, and only its reader sees it', async () => {
-    await cat.call(`/api/cloud/family/members/${await cat.handleOf(kid)}`, { method: 'DELETE' });
-    await ana.stopAll();
-    await joinFamily(ana, ben, { role: 'member' });
-    await joinFamily(ana, kid, japaneseTeen);
-    const [benHealth, kidHealth] = await Promise.all([
-      ben.connect('health_md'),
-      kid.connect('health_md'),
-    ]);
-    await Promise.all([
-      eightWeeks(ana, connections.anaHealth),
-      eightWeeks(ben, benHealth),
-      eightWeeks(kid, kidHealth),
-    ]);
     await anaShares({ sensitive: ['symptoms'] });
-    const ward = await ana.handleOf(kid);
-    assert.equal((await ana.share(family, `?owner=${ward}`)).status, 200, "the child's share");
     const insights = await runFor(ben);
     await aboutAna(true, 'while shared');
     assert.deepEqual(about(insights, kid), [], "a child's data is in nobody else's finding");
