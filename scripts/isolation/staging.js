@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 /** @typedef {import('./local.js').ClientKind} ClientKind */
-/** @typedef {{client:string, redirect:string, scope:string, resource?:string}} OAuthClient */
+/** @typedef {import('./local.js').OAuthClient} OAuthClient */
 /** @typedef {{username:string, cookies:Map<string,string>|null, login:Promise<void>|null, tokens:Map<ClientKind, Promise<{token:string, until:number}>>}} Account */
 
 /** @param {number} ms */
@@ -105,12 +105,12 @@ export async function stagingTarget(base) {
     return burst;
   }
 
-  /** One client's token over the person's browser session, signing in first if there is none.
-   * @param {Account} account @param {OAuthClient} client */
-  async function authorize(account, client) {
+  /** Ask for an authorization code over the person's browser session, signing in first if there is
+   * none and accepting the consent page. @param {Account} account @param {OAuthClient} client
+   * @returns {Promise<{code:string|null, verifier:string, why:string}>} no code when refused */
+  async function codeFor(account, client) {
     const verifier = randomBytes(32).toString('base64url');
     const state = randomBytes(16).toString('base64url');
-    /** @type {URL} */
     let next = new URL(`${issuer}/protocol/openid-connect/auth`);
     next.search = new URLSearchParams({
       client_id: client.client,
@@ -132,33 +132,18 @@ export async function stagingTarget(base) {
       });
       keepCookies(account, response);
       const location = response.headers.get('location');
-      assert.ok(location, `${account.username} ${client.client} hop ${hop}: ${response.status}`);
+      // Only a real refusal counts as one.
+      assert.ok(
+        response.status !== 429 && response.status < 500,
+        `${client.client} hop ${hop}: ${response.status}`,
+      );
+      if (!location) return { code: null, verifier, why: `hop ${hop}: ${response.status}` };
       next = new URL(location, origin);
       init = {};
       if (next.href.startsWith(client.redirect)) {
-        assert.equal(next.searchParams.get('state'), state);
         const code = next.searchParams.get('code');
-        assert.ok(code, `no code: ${next.searchParams.get('error')}`);
-        // oxlint-disable-next-line no-await-in-loop
-        const answer = await patient(`${issuer}/oauth2/token`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({
-            grant_type: 'authorization_code',
-            client_id: client.client,
-            code,
-            redirect_uri: client.redirect,
-            code_verifier: verifier,
-            ...(client.resource ? { resource: client.resource } : {}),
-          }),
-        });
-        // oxlint-disable-next-line no-await-in-loop
-        const value = /** @type {any} */ (await answer.json());
-        assert.ok(value.access_token, `token ${answer.status}: ${value.error}`);
-        return {
-          token: String(value.access_token),
-          until: Date.now() + (Number(value.expires_in ?? 300) - 60) * 1000,
-        };
+        if (code) assert.equal(next.searchParams.get('state'), state);
+        return { code, verifier, why: String(next.searchParams.get('error')) };
       }
       const query = next.search.slice(1);
       const form = { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded' };
@@ -169,7 +154,7 @@ export async function stagingTarget(base) {
           headers: form,
           body: new URLSearchParams({ accept: 'true', oauth_query: query }),
         };
-      } else if (next.pathname.endsWith('/login') || next.pathname.endsWith('/sign-in')) {
+      } else if (next.pathname.endsWith('/login')) {
         // oxlint-disable-next-line no-await-in-loop
         await turn();
         next = new URL(`${issuer}/reviewer-login`);
@@ -184,7 +169,35 @@ export async function stagingTarget(base) {
         };
       }
     }
-    throw new Error(`${account.username}: sign-in did not finish`);
+    return { code: null, verifier, why: 'too many redirects' };
+  }
+  /** One request to the token endpoint. @param {Record<string,string>} form @returns {Promise<{status:number, value:any}>} */
+  async function redeem(form) {
+    const response = await patient(`${issuer}/oauth2/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(form),
+    });
+    assert.ok(response.status !== 429 && response.status < 500, `token: ${response.status}`);
+    return { status: response.status, value: await response.json().catch(() => null) };
+  }
+  /** @param {Account} account @param {OAuthClient} client */
+  async function authorize(account, client) {
+    const { code, verifier, why } = await codeFor(account, client);
+    assert.ok(code, `${account.username} ${client.client} got no code: ${why}`);
+    const { status, value } = await redeem({
+      grant_type: 'authorization_code',
+      client_id: client.client,
+      code,
+      redirect_uri: client.redirect,
+      code_verifier: verifier,
+      ...(client.resource ? { resource: client.resource } : {}),
+    });
+    assert.ok(value?.access_token, `token ${status}: ${value?.error}`);
+    return {
+      token: String(value.access_token),
+      until: Date.now() + (Number(value.expires_in ?? 300) - 60) * 1000,
+    };
   }
 
   /** @param {string} person @param {ClientKind} client @returns {Promise<string>} */
@@ -213,6 +226,17 @@ export async function stagingTarget(base) {
     headers: () => ({}),
     close: async () => {},
     pay: null,
+    oauth: {
+      clients,
+      redeem,
+      code: (person, client) => {
+        const account = accounts.get(person);
+        assert.ok(account, `${person} has no tester`);
+        const asked = (account.login ?? Promise.resolve()).then(() => codeFor(account, client));
+        account.login = asked.then(settled, settled);
+        return asked;
+      },
+    },
     enroll: (person, country) => {
       const username = country === 'US' ? (us.shift() ?? eu.pop()) : eu.shift();
       assert.ok(username, 'more people than testers');

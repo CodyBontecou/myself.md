@@ -14,6 +14,7 @@ import { credentialCases } from './isolation/credentials.js';
 import { exportCases } from './isolation/exports.js';
 import { familyCases } from './isolation/family.js';
 import { localTarget } from './isolation/local.js';
+import { oauthCases } from './isolation/oauth.js';
 import { refusalCases } from './isolation/refusals.js';
 import { shareCases } from './isolation/shares.js';
 import { stagingTarget } from './isolation/staging.js';
@@ -50,6 +51,7 @@ async function runArea(area) {
     });
     if (area === 'adults') {
       credentialCases(cast);
+      if (target.oauth) oauthCases(cast, target.oauth);
       shareCases(cast);
       exportCases(cast);
     } else {
