@@ -32,7 +32,7 @@ import { fakeStripe } from './fake-stripe.js';
 /**
  * Where the suite runs. `token` signs a person in for one client and returns an access token,
  * `enroll` assigns them an account, `forget` drops a deleted account's sign-in,
- * and `pay` completes a guardian's card check (null where the suite can't).
+ * and `pay` tries to pay a guardian's card check with a test card.
  * @typedef {{
  *   origin: string,
  *   local: boolean,
@@ -41,7 +41,7 @@ import { fakeStripe } from './fake-stripe.js';
  *   enroll(person: string, country: string): void,
  *   forget(person: string): void,
  *   oauth: OAuth | null,
- *   pay: ((checkout: string) => void) | null,
+ *   pay(checkout: string, card: 'good' | 'declined'): Promise<void>,
  *   close(): Promise<void>,
  * }} Target
  */

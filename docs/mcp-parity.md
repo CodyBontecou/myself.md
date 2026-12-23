@@ -27,14 +27,14 @@ Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:clo
 
 ## myself.md Cloud web app: Agents and insights (stub) — 22 December 2026 (cloud branch)
 
-| Web capability (`/cloud/agents`) | MCP                                               | Notes                                                                |
-| -------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------- |
-| Ask your data                    | None by design                                    | An MCP client is itself the agent and reads the same Read API tools. |
-| Weekly insights                  | `myselfmd_list_insights`                          | Built; the page still runs on a synthetic stub until it is wired.    |
-| Connected assistants             | Read tool over the assistants route (not started) | Live page shows only the `/mcp` address until the route exists.      |
-| Copy the MCP address             | Not needed                                        | The agent is already connected to it.                                |
+| Web capability (`/cloud/agents`) | MCP                                               | Notes                                                                 |
+| -------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------- |
+| Ask your data                    | None by design                                    | An MCP client is itself the agent and reads the same Read API tools.  |
+| Weekly insights                  | `myselfmd_list_insights`                          | Built; the page and the tool read the same `GET /api/cloud/insights`. |
+| Connected assistants             | Read tool over the assistants route (not started) | Live page shows only the `/mcp` address until the route exists.       |
+| Copy the MCP address             | Not needed                                        | The agent is already connected to it.                                 |
 
-The backend this needs is listed in [docs/cloud/web-app.md](cloud/web-app.md#agents-and-insights-backend-not-started). Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`.
+The backend this needs is listed in [docs/cloud/web-app.md](cloud/web-app.md#agents-and-insights-backend-in-progress). Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`.
 
 ## myself.md Cloud web app: Across apps — 22 December 2026 (cloud branch)
 
