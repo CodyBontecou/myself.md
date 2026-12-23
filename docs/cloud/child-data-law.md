@@ -135,6 +135,9 @@ guardian's pending consents for that child (collection, disclosure or both).
 - **Test mode only** until launch. A key other than `sk_test_…`, or a session Stripe reports as
   live, is refused, so no real card can be charged. Without a key the routes answer
   `"verification": "unavailable"` and a child who needs consent stays blocked.
+- **The family beta has no children who need consent** (owner, 2026-12-23). So it runs without
+  live Stripe keys: a child who needs consent stays blocked, as above. Live keys and the
+  production `consent_gates` table (eu-directory-plan.md) are launch steps.
 - **For the lawyer:** 312.5(b)(2)(ii) accepts a payment card "in connection with a monetary
   transaction" that "provides notification of each discrete transaction to the primary account
   holder". We charge and then refund. Two things need confirming: that a refunded charge still
