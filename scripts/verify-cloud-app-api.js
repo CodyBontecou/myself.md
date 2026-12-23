@@ -532,6 +532,39 @@ try {
   const again = await upload(health.upload_credential, healthManifest(day, '2026-03-15'), day);
   assert.equal(again.value.outcome, 'accepted', 'stored bytes cost no quota');
 
+  // ------------------------------------------------------------ history limit (app-api.md §3)
+  // One year before the account was created (UTC, one day of slack); older days need Plus.
+  const historyConnection = await connected201(
+    await accessToken('person-history', 'healthmd-phone'),
+    {
+      ...healthConnect(),
+      purchase: testPurchase('com.codybontecou.obsidianhealth.unlock', 'history-1'),
+    },
+  );
+  const earliest = (await status(historyConnection.upload_credential)).value.backfill.earliest_date;
+  assert.match(earliest, /^\d{4}-\d{2}-\d{2}$/);
+  const yearAgo = new Date(Date.now() - 367 * 86_400_000).toISOString().slice(0, 10);
+  const yearAgoLater = new Date(Date.now() - 364 * 86_400_000).toISOString().slice(0, 10);
+  assert.ok(earliest >= yearAgo && earliest <= yearAgoLater, `${earliest} is a year back`);
+  const ancient = syntheticHealthDay('2020-06-01', 2);
+  const tooOld = await upload(
+    historyConnection.upload_credential,
+    healthManifest(ancient, '2020-06-01'),
+    ancient,
+  );
+  assert.equal(tooOld.status, 403, tooOld.text);
+  assert.equal(tooOld.value.schema, 'myselfmd.transport_error');
+  assert.equal(tooOld.value.error, 'history_limit');
+  assert.equal(tooOld.value.reason, 'history_limit');
+  assert.equal(tooOld.value.fix_url, `${origin}/cloud/apps`);
+  const edge = syntheticHealthDay(earliest, 2);
+  assert.equal(
+    (await upload(historyConnection.upload_credential, healthManifest(edge, earliest), edge)).value
+      .outcome,
+    'accepted',
+    'the earliest day itself is accepted',
+  );
+
   // ------------------------------------------------------------ known
   const knownResult = await request('/v1/ingest/known', health.upload_credential, 'POST', {
     items: [
