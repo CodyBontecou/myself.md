@@ -167,6 +167,11 @@ export function createWorld(target) {
 
     // ---------------------------------------------------------------- collecting
 
+    /** The store's reference for this person's purchase; like a real one, it doesn't name them.
+     * @param {string} app */
+    purchase(app) {
+      return sha(`${this.subject}-${app}`).slice(0, 24);
+    }
     /** @param {Connection['app']} app @param {string} [device] @param {string} [profile] @returns {Promise<Answer>} */
     connectRaw(app, device = 'phone', profile = 'daily') {
       return this.call('/v1/connections', {
@@ -182,7 +187,7 @@ export function createWorld(target) {
           purchase: {
             store: 'test',
             product_id: products[app],
-            reference: `${this.subject}-${app}`,
+            reference: this.purchase(app),
             expires_at: null,
           },
         },
