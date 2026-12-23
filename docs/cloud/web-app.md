@@ -220,7 +220,7 @@ backend may change them, and the page follows.
    it read by app ("sleep · 7 nights"), and `caveat` is the "patterns, not diagnosis" line for
    health questions. Agents may only read (no tool that shares, deletes or changes family). Errors:
    429 with a plain message when the month's agent allowance is used up.
-2. **Weekly insights (route built, [agents.md](agents.md); the weekly run too, not yet its schedule):**
+2. **Weekly insights (route built, [agents.md](agents.md); and the weekly run too):**
    `GET /api/cloud/insights?limit` returns `{insights: [{id, created_at, text, apps, basis,
 people}], note}`, made every Monday. `basis` names the counts and, when it uses someone else's data, whose ("Uses
    Riley's shared sleep · hidden if Riley stops sharing"). Filter each with

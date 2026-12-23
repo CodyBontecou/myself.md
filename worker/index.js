@@ -33,6 +33,7 @@ import { reviewerUserId } from '../server/reviewer.js';
 import { cloudAppRequest } from './cloud/routes.js';
 import { cloudExportDownload, cloudStorageRequest } from './cloud/storage.js';
 import { cloudInsightsRequest } from './cloud/insights-routes.js';
+import { queueWeeklyInsights, runQueuedInsights } from './cloud/insights-schedule.js';
 import { cloudSharingRequest } from './cloud/sharing-routes.js';
 import { stripeWebhook } from './cloud/guardian-card-check.js';
 import { syntheticLoginAllowed } from './cloud/test-purchases.js';
@@ -89,8 +90,8 @@ async function boundedJson(request, limit) {
 const limitPublicRead = createPublicReadLimiter();
 const limitPlayStatus = createPublicReadLimiter();
 export default {
-  /** @param {ScheduledController} _controller @param {Env} env */
-  async scheduled(_controller, env) {
+  /** @param {ScheduledController} controller @param {Env} env */
+  async scheduled(controller, env) {
     await createAnalytics(env).cleanup();
     await env.DIRECTORY.prepare('DELETE FROM tickets WHERE expires<?').bind(Date.now()).run();
     if (env.IDENTITY_ENABLED === '1') {
@@ -105,6 +106,11 @@ export default {
         ),
       ]);
     }
+    await queueWeeklyInsights(env, controller.scheduledTime);
+  },
+  /** @param {MessageBatch} batch @param {Env} env */
+  async queue(batch, env) {
+    await runQueuedInsights(env, batch);
   },
   /** @param {Request} request @param {Env} env */
   async fetch(request, env) {
