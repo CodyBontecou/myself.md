@@ -97,23 +97,36 @@ comes with these limits on EU round trips per request:
    retry-safe.
 
 `scripts/verify-eu-trips.js` (in `verify:sharing`) counts round trips per route, and those that
-touch a moved table, and fails past each route's limit. Its limits start at today's numbers and go
-down as batching lands. Measured on 23 December 2026, after the consent gate (trips on moved
-tables, of all trips):
+touch a moved table, and fails past each route's limit. Each batching PR lowers the limits.
+Trips on moved tables, before batching (23 December 2026) → now:
 
-| Route                                            | Moved / all  |
-| ------------------------------------------------ | ------------ |
-| `POST /api/cloud/read`                           | 1 / 2        |
-| `/v1/ingest` (a gated child, refused)            | 1 / 1        |
-| `GET /api/cloud/family`                          | 13 / 14      |
-| `POST /api/cloud/family/consents`                | 20 / 21      |
-| `POST /api/cloud/family/consents/withdraw`       | 20 / 25      |
-| `GET /api/cloud/shares`, `PUT /api/cloud/shares` | 5 / 6, 6 / 7 |
-| `GET /api/cloud/contacts`, `…/shared-with-me`    | 4 / 5        |
-| `DELETE /api/cloud/family/members/:id`           | 19 / 25      |
+| Route                                      | Before | Now |
+| ------------------------------------------ | ------ | --- |
+| `POST /api/cloud/read`                     | 1      | 1   |
+| `/v1/ingest` (a gated child, refused)      | 1      | 1   |
+| `GET /api/cloud/family`                    | 13     | 1   |
+| `POST /api/cloud/family/consents`          | 20     | 2   |
+| `POST /api/cloud/family/consents/withdraw` | 20     | 2   |
+| `GET /api/cloud/shares`                    | 5      | 2   |
+| `PUT /api/cloud/shares`                    | 6      | 4   |
+| `GET /api/cloud/contacts`                  | 4      | 1   |
+| `GET /api/cloud/shared-with-me`            | 4      | 2   |
+| `DELETE /api/cloud/family/members/:id`     | 19     | 3   |
 
-The read API is already within its limit. The upload's one trip is `credentialRoute`'s
-transitional `EXISTS(minor_ages)`, which goes after the backfill.
+How:
+
+- **Pages** read in one `db.batch` keyed on the caller.
+- **Family changes** start from one snapshot batch, and run their write in the batch that reads
+  their answer.
+- **Share listing** heals D1's hints in the batch of its directory read.
+
+Still above 2, and why:
+
+- **Saving a share (4):** the route looks up the family, the store reads the directory, writes
+  the edge, then the page reads names.
+- **Removing a member (3):** the removed member's family shares end in their own store.
+- **Uploads (1):** `credentialRoute`'s transitional `EXISTS(minor_ages)`, which goes after the
+  backfill.
 
 ## Steps
 

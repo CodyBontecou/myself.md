@@ -29,6 +29,8 @@ for (const [account, region] of /** @type {Array<[string, 'us'|'eu']>} */ ([
   ['gate_kid', 'eu'],
   ['gate_kid2', 'us'],
   ['gate_adult', 'us'],
+  ['gate_parent2', 'us'],
+  ['gate_kid3', 'us'],
 ])) {
   people[/** @type {keyof typeof people} */ (account)] = [null, null, 1, region];
   directoryDb
@@ -107,6 +109,8 @@ for (const [account, name] of /** @type {Array<[string, string]>} */ ([
   ['gate_kid', 'Ari'],
   ['gate_kid2', 'Noa'],
   ['gate_adult', 'Pat'],
+  ['gate_parent2', 'Lou'],
+  ['gate_kid3', 'Mo'],
 ]))
   // oxlint-disable-next-line no-await-in-loop -- ordered setup
   assert.equal((await call(account, 'PUT', '/api/cloud/profile', { name })).status, 200);
@@ -251,6 +255,43 @@ assert.equal(copyRefuses('gate_kid'), true, 'no guardian, no consent');
 assert.equal(marked('gate_parent'), false, 'the deleted account’s marker goes');
 assert.equal(await tryUpload(kidCredential, '2026-03-17'), 'guardian_consent_required');
 
+// ---------------------------------------------------------------- a child removed from the family
+
+assert.equal(
+  (await call('gate_parent2', 'POST', '/api/cloud/family', { name: 'Gate 2' })).status,
+  200,
+);
+const kid3Invite = (
+  await call('gate_parent2', 'POST', '/api/cloud/family/invites', {
+    role: 'child',
+    birth_month: `${year - 10}-01`,
+    country: 'US',
+  })
+).body.invite.link.split('#')[1];
+assert.equal(
+  (
+    await call('gate_kid3', 'POST', `/api/cloud/invites/${kid3Invite}/accept`, {
+      confirm_role: 'child',
+    })
+  ).status,
+  200,
+);
+directoryDb
+  .prepare(
+    "INSERT INTO guardian_consents VALUES('gate-c3',?,?,'collection','v','verified','signed_form','fixture',0,0)",
+  )
+  .run('gate_kid3', 'gate_parent2');
+await refreshGates(env, { regionOf, storeIn }, ['gate_kid3'], Date.now());
+assert.equal(copyRefuses('gate_kid3'), false);
+const kid3Handle = (await call('gate_parent2', 'GET', '/api/cloud/contacts')).body.people.find(
+  (/** @type {any} */ p) => p.name === 'Mo',
+).id;
+assert.equal(
+  (await call('gate_parent2', 'DELETE', `/api/cloud/family/members/${kid3Handle}`)).status,
+  200,
+);
+assert.equal(copyRefuses('gate_kid3'), true, 'removed from the family: no guardian, no consent');
+
 console.log(
-  'consent gate: markers, copies without birth month, uploads, fail closed, withdrawal, joining and guardian deletion passed',
+  'consent gate: markers, copies without birth month, uploads, fail closed, withdrawal, joining, removal and guardian deletion passed',
 );
