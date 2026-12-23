@@ -8,6 +8,19 @@ import { joinFamily } from './cast.js';
 const complete = (person, id) =>
   person.call('/api/cloud/family/consents/card-check/complete', { body: { session_id: id } });
 
+/** The guardian returns after paying. A 503 means Stripe failed or was busy, for example with the
+ * webhook refunding the same payment, and is documented as safe to retry.
+ * @param {import('./world.js').Person} guardian @param {string} id @param {number} [tries] */
+async function finish(guardian, id, tries = 4) {
+  const answer = await complete(guardian, id);
+  if (answer.status === 503 && tries > 1) {
+    console.log(`     card check answered 503, retrying: ${answer.value?.message}`);
+    await new Promise((done) => setTimeout(done, 2000));
+    return finish(guardian, id, tries - 1);
+  }
+  assert.equal(answer.status, 200, answer.text);
+}
+
 const sleep = { type: 'some', categories: ['sleep'], metric_ids: [] };
 
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
@@ -358,7 +371,7 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
       for (const person of [tot, ben, eve])
         // oxlint-disable-next-line no-await-in-loop
         refused(await complete(person, collection), `${person.name} finishes ana's check`);
-      assert.equal((await complete(ana, collection)).status, 200);
+      await finish(ana, collection);
       await tot.send(totHealth, day);
     });
     test('consent: agreeing to collection does not allow sharing', async () => {
@@ -368,7 +381,7 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
     test('consent: disclosure allows the guardian, not the child, to share', async () => {
       disclosure = await ask('disclosure');
       await world.target.pay(disclosure, 'good');
-      assert.equal((await complete(ana, disclosure)).status, 200);
+      await finish(ana, disclosure);
       refused(await tot.share({ audience: { type: 'family' }, what: sleep }), 'the child shares');
       const shared = await shareForTot();
       assert.equal(shared.status, 200, shared.text);
