@@ -169,11 +169,20 @@ const overMcp = async (account, client) => {
 };
 assert.deepEqual(await overMcp('parent_a', agent), (await list('parent_a')).body);
 
-// A child under the age of digital consent sees their own; their outside assistant sees nothing.
+// Off below the age of digital consent: nothing is stored, and a row that is there isn't shown.
 const childSleep = await ids('child_d', sleep);
-await storeInsights(env, 'child_d', [finding('Child’s own.', [['child_d', childSleep]])], now);
-assert.deepEqual(await texts('child_d'), ['Child’s own.']);
+const childs = finding('Child’s own.', [['child_d', childSleep]]);
+assert.equal(await storeInsights(env, 'child_d', [childs], now), 0);
+const { inputs, ...childFinding } = childs;
+storeOf('child_d').saveInsights(
+  'child_d',
+  [{ insight_id: 'ins_child', finding: childFinding, inputs }],
+  now,
+);
+assert.deepEqual(await texts('child_d'), []);
 assert.deepEqual((await overMcp('child_d', 'myselfmd-dashboard')).insights, []);
+directoryDb.exec("UPDATE family_members SET consent_age_reached=1 WHERE account_id='child_d'");
+assert.deepEqual(await texts('child_d'), ['Child’s own.'], 'shown from that age on');
 
 // ---------------------------------------------------------------- hiding and losing access
 

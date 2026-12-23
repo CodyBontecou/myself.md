@@ -3,17 +3,19 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 23 December 2026: every case passes on staging (67 of 67), and no finding is open. The gate is not complete yet:** see "Not covered yet".
+**Status, 23 December 2026: every case passes on staging (71 of 71). One low finding is open (8). The gate is not complete yet:** see "Not covered yet".
 
 ## Running it
 
 - `npm run verify:isolation -- --base https://myself-md-staging.costream.workers.dev` runs against
   staging. **This is the gate.** It signs in through the real OAuth flow as the synthetic testers
-  (`staging.md`), so only one run can be active at a time. It takes about three minutes, most of it
+  (`staging.md`), so only one run can be active at a time. It takes about five minutes, most of it
   waiting out the sign-in server's per-address limits (3 sign-ins per 10 s, 20 tokens and 30
   authorizations a minute).
 - `npm run verify:isolation` starts a local Worker with the production entry point and takes about
   20 seconds. It signs its own tokens, so it is for writing cases and checking fixes.
+- On staging, the consent cases pay with Stripe test cards. They read the test-mode key from ingest's
+  staging secrets while running, with the owner's permission; it is never printed or stored.
 - Add `--only <text>` for the cases whose name contains the text (some build on earlier ones).
 
 It exits 0 only if every case passes and every account it made could be deleted. Timings go to
@@ -29,15 +31,16 @@ It exits 0 only if every case passes and every account it made could be deleted.
 
 ## Findings
 
-| #   | Severity | Owner   | Problem                                                            | Status           |
-| --- | -------- | ------- | ------------------------------------------------------------------ | ---------------- |
-| 1   | High     | sharing | A child removed from their family is treated as an adult           | fixed (#75)      |
-| 2   | High     | ingest  | A child's outside assistant can export all of the child's data     | fixed (#73)      |
-| 3   | High     | sharing | Several people can accept one single-use share invite              | fixed (#75)      |
-| 4   | High     | sharing | Several people can join with one single-use family invite          | fixed (#75)      |
-| 5   | Medium   | sharing | Assistants can list a child's contacts                             | fixed (#75)      |
-| 6   | Medium   | sharing | Every sharing refusal answers `503 Retry later` on a real Worker   | fixed (#75)      |
-| 7   | Low      | sharing | Relatives deleting their accounts at the same moment can get a 503 | fixed (#75, #76) |
+| #   | Severity | Owner             | Problem                                                            | Status           |
+| --- | -------- | ----------------- | ------------------------------------------------------------------ | ---------------- |
+| 1   | High     | sharing           | A child removed from their family is treated as an adult           | fixed (#75)      |
+| 2   | High     | ingest            | A child's outside assistant can export all of the child's data     | fixed (#73)      |
+| 3   | High     | sharing           | Several people can accept one single-use share invite              | fixed (#75)      |
+| 4   | High     | sharing           | Several people can join with one single-use family invite          | fixed (#75)      |
+| 5   | Medium   | sharing           | Assistants can list a child's contacts                             | fixed (#75)      |
+| 6   | Medium   | sharing           | Every sharing refusal answers `503 Retry later` on a real Worker   | fixed (#75)      |
+| 7   | Low      | sharing           | Relatives deleting their accounts at the same moment can get a 503 | fixed (#75, #76) |
+| 8   | Low      | ingest or sharing | A guardian who has just paid can get a 503                         | open             |
 
 As found, before the fixes:
 
@@ -61,6 +64,10 @@ As found, before the fixes:
 7. Deleting an account updates its relatives' stores. If a relative's store was wiped a moment
    earlier, the call fails (`no such table: sharing_owner`). Seen only locally.
 
+8. Finishing a card check right after paying answered 503 once in each staging run with real test
+   cards, and worked on a retry two seconds later. Nothing leaks. The likely cause, not confirmed:
+   the webhook and the guardian's return ask Stripe for the same refund at the same moment.
+
 ## Where EU data sits
 
 - **Files, measured on staging** by ingest's `node scripts/staging.js testers` (#78, `staging.md`): an
@@ -69,12 +76,13 @@ As found, before the fixes:
 - **Records, code-reviewed, not measured:** a Durable Object's location can't be seen from outside.
   `storeIn` (`worker/cloud/accounts.js`) is the only place that opens an account's store, and it
   uses `jurisdiction('eu')` for every EU account except in local fixtures.
-- Neither covers the shared directory database (accounts, families, sharing names), which isn't
-  split by region.
+- **Not in the EU yet:** the shared directory database (accounts, families, sharing names), which isn't
+  split by region. See "Not covered yet".
 
 ## Not covered yet
 
-- Verified guardian consent on staging. The local run covers it with a fake Stripe: what consent
-  opens, what withdrawing it closes, and replayed checks. Staging needs a Stripe test-mode key.
+- **Required and not met:** the EU promise also covers account and family details (owner decision,
+  23 December 2026). The directory database holding them has no EU jurisdiction. The test for it is
+  on branch `cloud-isolation-eu` and joins the suite with the split (#87).
 - The in-app agent, scheduled insights and findings that cite hidden records (agents session).
 - Reaching the age of digital consent: it depends on the date, so only in-process suites cover it.

@@ -214,38 +214,41 @@ export function failure(reason, app) {
   }[reason];
 }
 
-/** Storage used of the plan's quota, with one bar segment per app. The quota stays a
- * placeholder while it is null (pricing not set).
+/** Storage used of the plan's quota, with one bar segment per app. While the quota is null
+ * (no limit announced) it shows the amount used alone, with no bar.
  * @param {{overview:import('./source.js').CloudApps,className?:string}} props */
 export function StorageMeter({ overview, className = '' }) {
   const { plan } = overview;
-  const total = plan.quota_bytes ?? Math.max(plan.used_bytes, 1);
+  const quota = plan.quota_bytes;
   return (
     <div className={`flex flex-col gap-1.5 ${className}`}>
       <div className="flex justify-between gap-3">
         <span className="text-[#aaaaaa]">Storage</span>
         <span className="font-mono text-xs">
-          {formatBytes(plan.used_bytes)} of{' '}
-          {plan.quota_bytes === null ? '[INCLUDED STORAGE]' : formatBytes(plan.quota_bytes)}
+          {quota === null
+            ? `${formatBytes(plan.used_bytes)} used`
+            : `${formatBytes(plan.used_bytes)} of ${formatBytes(quota)}`}
         </span>
       </div>
-      <div
-        aria-hidden="true"
-        className="flex h-1.5 gap-0.5 overflow-hidden rounded-sm bg-[#242424]"
-      >
-        {overview.apps.map((entry) =>
-          entry.used_bytes > 0 ? (
-            <span
-              key={entry.app}
-              className="h-1.5"
-              style={{
-                width: `${Math.min(100, (entry.used_bytes / total) * 100)}%`,
-                background: apps[entry.app].color,
-              }}
-            />
-          ) : null,
-        )}
-      </div>
+      {quota === null ? null : (
+        <div
+          aria-hidden="true"
+          className="flex h-1.5 gap-0.5 overflow-hidden rounded-sm bg-[#242424]"
+        >
+          {overview.apps.map((entry) =>
+            entry.used_bytes > 0 ? (
+              <span
+                key={entry.app}
+                className="h-1.5"
+                style={{
+                  width: `${Math.min(100, (entry.used_bytes / Math.max(quota, 1)) * 100)}%`,
+                  background: apps[entry.app].color,
+                }}
+              />
+            ) : null,
+          )}
+        </div>
+      )}
     </div>
   );
 }
