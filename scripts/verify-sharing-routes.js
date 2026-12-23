@@ -572,6 +572,16 @@ const stored = () => storeOf('child_d').scanRecords(null, null, 10).records.leng
 assert.deepEqual((await call('nobody', 'GET', '/api/cloud/shares')).body.shares, []);
 assert.deepEqual(leaks, [], 'no account id in any response');
 
+// Two people accept one share invite at the same moment: only one gets the share (isolation #72).
+{
+  const raced = await call('friend_e', 'POST', '/api/cloud/shares/invites', { intent: intent({}) });
+  const link = String(raced.body.invite.link).split('#')[1];
+  const answers = await Promise.all(
+    ['stranger_g', 'parent_b'].map((who) => call(who, 'POST', `/api/cloud/invites/${link}/accept`)),
+  );
+  assert.equal(answers.filter((a) => a.status === 200).length, 1, JSON.stringify(answers));
+}
+
 console.log(
   'sharing routes: names, handles, contacts, shares, invites, shared with me, reads, series, access log and a guardian’s delete passed',
 );

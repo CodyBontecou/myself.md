@@ -5,7 +5,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { citedVisible, manageShares, readAs, sharingCatalogChanged } from './sharing.js';
 import * as ownerIndex from './owner-index.js';
 import { sharingSchema } from './sharing-schema.js';
-import { bindOwner } from './sharing-store.js';
+import { bindOwner, refusalAsData } from './sharing-store.js';
 import {
   deleteInsightsOfMissingRecords,
   insightsSchema,
@@ -1154,7 +1154,7 @@ export class CloudStore extends DurableObject {
 
   /** Per-viewer read, delegated to sharing. @param {unknown} viewer @param {unknown} operation */
   async readAs(viewer, operation) {
-    return readAs(this, viewer, operation);
+    return refusalAsData(() => readAs(this, viewer, operation));
   }
 
   /** Whether a viewer may read all these records now (insights), delegated to sharing.
@@ -1180,6 +1180,9 @@ export class CloudStore extends DurableObject {
 
   /** Share management by a signed-in person, delegated to sharing. @param {unknown} actor @param {unknown} action */
   async manageShares(actor, action) {
-    return manageShares(this, actor, action);
+    // This account is being deleted (destroyAccount): its shares went with it, so another
+    // account's deletion reaching it at the same moment has nothing left to end.
+    if (this.ctx.storage.kv.get('purge')) return { value: null };
+    return refusalAsData(() => manageShares(this, actor, action));
   }
 }
