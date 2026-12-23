@@ -6,7 +6,7 @@ import { PageHeader, Panel, ago, apps } from './ui.js';
 /** @typedef {import('./source.js').Viewer} Viewer */
 /** @typedef {import('./synthetic-agents.js').AgentAnswer} AgentAnswer */
 /** @typedef {import('./synthetic-agents.js').Assistant} Assistant */
-/** @typedef {import('./source.js').Insight} Insight */
+/** @typedef {import('./source.js').InsightList} InsightList */
 /** @typedef {{id:number,role:'you',text:string}|{id:number,role:'agent',answer:AgentAnswer}|{id:number,role:'error',text:string}} Message */
 
 const examples = ['Why was I so tired last week?', 'Do I sleep better on days I walk more?'];
@@ -50,7 +50,7 @@ export function AgentsPage({ source, viewer }) {
   const [messages, setMessages] = useState(/** @type {Message[]} */ ([]));
   const [question, setQuestion] = useState('');
   const [asking, setAsking] = useState(false);
-  const [insights, setInsights] = useState(/** @type {Insight[]|null} */ (null));
+  const [insights, setInsights] = useState(/** @type {InsightList|null} */ (null));
   const [assistants, setAssistants] = useState(
     /** @type {Assistant[]|null|undefined} */ (undefined),
   );
@@ -65,7 +65,7 @@ export function AgentsPage({ source, viewer }) {
         return undefined;
       })
       .catch(() => {
-        if (active) setInsights([]);
+        if (active) setInsights({ insights: [], note: '' });
       });
     source
       .assistants()
@@ -201,23 +201,28 @@ export function AgentsPage({ source, viewer }) {
               <p role="status" className="m-0 text-[#aaaaaa]">
                 Loading…
               </p>
-            ) : insights.length === 0 ? (
+            ) : insights.insights.length === 0 ? (
               <p className="m-0 text-[#bcbcbc]">
                 No insights yet. They arrive every Monday, from your own data and what people share
                 with you.
               </p>
             ) : (
-              insights.map((insight) => (
-                <article
-                  key={insight.id}
-                  className="flex flex-col gap-1 border-t border-border pt-2.5 first:border-0 first:pt-0"
-                >
-                  <p className="m-0 text-pretty">{insight.text}</p>
-                  <span className="text-xs text-[#9a9a9a]">
-                    {insight.apps.map((app) => apps[app].name).join(' · ')} · {insight.basis}
-                  </span>
-                </article>
-              ))
+              <>
+                {insights.insights.map((insight) => (
+                  <article
+                    key={insight.id}
+                    className="flex flex-col gap-1 border-t border-border pt-2.5 first:border-0 first:pt-0"
+                  >
+                    <p className="m-0 text-pretty">{insight.text}</p>
+                    <span className="text-xs text-[#9a9a9a]">
+                      {insight.apps.map((app) => apps[app].name).join(' · ')} · {insight.basis}
+                    </span>
+                  </article>
+                ))}
+                {insights.note ? (
+                  <p className="m-0 text-xs text-[#9a9a9a]">{insights.note}</p>
+                ) : null}
+              </>
             )}
           </Panel>
           <Panel id="assistants" title="Your own assistants">

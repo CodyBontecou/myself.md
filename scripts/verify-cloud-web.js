@@ -474,6 +474,7 @@ async function verifyAgents(page, width) {
   const weekly = page.getByRole('region', { name: 'Weekly insights' });
   await weekly.getByText('You and Riley both sleep less on Sunday nights.').waitFor();
   assert.equal(await weekly.locator('article').count(), 4);
+  await weekly.getByText('Patterns in your data, not medical advice.').waitFor();
   const assistants = page.getByRole('list', { name: 'Connected assistants' });
   await assistants.getByText('Used 2 h ago').waitFor();
   await page.getByText(`${origin}/mcp`).waitFor();
