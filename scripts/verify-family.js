@@ -330,7 +330,7 @@ const collectionRow = () =>
   const sessions = new Map();
   /** @type {Array<{payment_intent:string|null, key:string|null}>} */
   const refunds = [];
-  const fake = { liveSession: false, refund: 'succeeded', gets: 0 };
+  const fake = { liveSession: false, refund: 'succeeded', gets: 0, busy: 0 };
   const realFetch = globalThis.fetch;
   globalThis.fetch = /** @type {any} */ (
     async (/** @type {string} */ url, /** @type {any} */ init) => {
@@ -369,6 +369,14 @@ const collectionRow = () =>
       }
       if (path === '/v1/refunds' && init.method === 'POST') {
         if (fake.refund === 'error') return Response.json({ error: {} }, { status: 500 });
+        if (fake.busy > 0) {
+          // Stripe while another request with the same idempotency key is in flight.
+          fake.busy -= 1;
+          return Response.json(
+            { error: { type: 'idempotency_error', code: 'idempotency_key_in_use' } },
+            { status: 409 },
+          );
+        }
         if (fake.refund !== 'succeeded')
           return Response.json({ id: 're_test', status: fake.refund });
         refunds.push({
@@ -466,8 +474,11 @@ const collectionRow = () =>
   assert.equal((await signed(event, nowS - 3600)).status, 400, 'replayed');
   assert.equal(fake.gets, gets, 'an unsigned call doesn’t reach Stripe');
 
-  // Paid: the webhook refunds and verifies; the guardian's return finds it done.
+  // Paid: the webhook refunds and verifies; the guardian's return finds it done. The guardian's
+  // return was refunding at the same moment: Stripe answers 409 until it finishes (isolation).
+  fake.busy = 2;
   assert.equal((await signed(event, nowS)).status, 200);
+  assert.equal(fake.busy, 0);
   assert.deepEqual(refunds, [
     { payment_intent: `pi_test_${id.slice(8)}`, key: `guardian-check-refund-${id}` },
   ]);
