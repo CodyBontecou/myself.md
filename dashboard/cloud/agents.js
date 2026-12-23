@@ -55,6 +55,8 @@ export function AgentsPage({ source, viewer }) {
     /** @type {Assistant[]|null|undefined} */ (undefined),
   );
   const [copied, setCopied] = useState(false);
+  // Who answers: "Anthropic", or null when fixed words answer and nothing is sent.
+  const [provider, setProvider] = useState(/** @type {string|null} */ (null));
   const mcpUrl = `${location.origin}/mcp`;
   useEffect(() => {
     let active = true;
@@ -67,6 +69,13 @@ export function AgentsPage({ source, viewer }) {
       .catch(() => {
         if (active) setInsights({ insights: [], note: '' });
       });
+    source
+      .agentUse()
+      .then((use) => {
+        if (active) setProvider(use.provider ?? null);
+        return undefined;
+      })
+      .catch(() => undefined);
     source
       .assistants()
       .then((result) => {
@@ -191,6 +200,16 @@ export function AgentsPage({ source, viewer }) {
                 Send
               </button>
             </form>
+            {provider && (
+              <p className="m-0 text-xs text-[#9a9a9a]">
+                To answer, myself.md sends your question and the data it needs, including daily
+                values, dates and what others share with you, to {provider}
+                {provider === 'Anthropic' ? ', which makes the Claude AI models' : ''}.{' '}
+                <a className="underline" href="/privacy">
+                  Privacy policy
+                </a>
+              </p>
+            )}
           </div>
         </section>
         <div className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
@@ -223,6 +242,11 @@ export function AgentsPage({ source, viewer }) {
                 ))}
                 {insights.note ? (
                   <p className="m-0 text-xs text-[#9a9a9a]">{insights.note}</p>
+                ) : null}
+                {provider === 'Anthropic' ? (
+                  <p className="m-0 text-xs text-[#9a9a9a]">
+                    Written with Claude by Anthropic, from your data and what others share with you.
+                  </p>
                 ) : null}
               </>
             )}
