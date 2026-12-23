@@ -180,6 +180,9 @@ async function verifySharing(page, width) {
   await page.getByRole('button', { name: /^Casey/ }).click();
   await page.getByRole('checkbox', { name: 'Heart' }).check();
   await page.getByText('Casey, and the AI assistants they connect').waitFor();
+  const anthropic =
+    'Their myself.md insights and answers can also send what you share to Anthropic';
+  await page.getByText(anthropic, { exact: false }).waitFor();
   assert.ok((await overflow(page)) <= 0, `/cloud/sharing/new overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/share-${width}.png`, fullPage: true });
   await page.getByRole('button', { name: 'Share', exact: true }).click();
@@ -191,6 +194,7 @@ async function verifySharing(page, width) {
   await page.getByRole('checkbox', { name: 'Everything that isn’t sensitive' }).check();
   await page.getByRole('button', { name: 'Create invite link' }).click();
   await page.getByRole('heading', { level: 1, name: 'Send this link yourself' }).waitFor();
+  await page.getByText(anthropic, { exact: false }).waitFor();
   await page.getByRole('link', { name: 'Done' }).click();
   await row('Invite link').waitFor();
   await page.getByRole('button', { name: 'Withdraw' }).click();
@@ -410,6 +414,8 @@ async function verifyGuardian(page, width) {
   await page.getByRole('heading', { name: 'What Jordan will see' }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Share', exact: true }).isDisabled(), true);
   assert.ok((await overflow(page)) <= 0, `ward share form overflows at ${width}px`);
+  // A child's data below the age of digital consent is never sent to a model provider.
+  assert.equal(await page.getByText('to Anthropic', { exact: false }).count(), 0);
   await page.screenshot({ path: `.local/cloud-web/share-ward-${width}.png`, fullPage: true });
   await page.getByRole('link', { name: 'Give consent on the Family page' }).click();
   await page.getByRole('heading', { level: 1, name: 'Lee family' }).waitFor();
@@ -477,6 +483,14 @@ async function verifyAgents(page, width) {
   await weekly.getByText('You and Riley both sleep less on Sunday nights.').waitFor();
   assert.equal(await weekly.locator('article').count(), 4);
   await weekly.getByText('Patterns in your data, not medical advice.').waitFor();
+  await weekly
+    .getByText('Written with Claude by Anthropic, from your data and what others share with you.')
+    .waitFor();
+  await page.getByText(/sends your question and the data it needs, .+ to Anthropic/).waitFor();
+  assert.equal(
+    await page.getByRole('link', { name: 'Privacy policy' }).getAttribute('href'),
+    '/privacy',
+  );
   const assistants = page.getByRole('list', { name: 'Connected assistants' });
   await assistants.getByText('Last connected 2 h ago').waitFor();
   await page.getByText(`${origin}/mcp`).waitFor();
