@@ -98,7 +98,7 @@ question stands alone: nothing earlier is sent along.
   points to emergency services and a doctor. Nothing is read, sent or counted. English only, and a
   word list: it will miss some.
 - **Refused:** 403 for outside assistants (they have the read tools), children below the age of
-  digital consent, and no active plan; 429 when the month's questions are used up; 503 without a
+  digital consent, accounts whose data is stored in the EU (`not_in_region`), and no active plan; 429 when the month's questions are used up; 503 without a
   model or when it fails. Every refusal has a `message` for the page.
 - **Allowance:** `monthlyAsks` = 100, a placeholder; the owner sets the number before launch. A failed
   question isn't counted unless the model was paid for it. The store keeps only the count per month.
@@ -114,18 +114,33 @@ last_used}]}` from the sign-in database: the OAuth clients the person allowed, w
   each read. An assistant picks its own name, so the page must not present it as verified.
   Disconnecting one isn't built. A child sees their list on the web, and their assistant gets none.
 - `GET /api/cloud/agent/use` (`myselfmd_agent_use`) returns `{month, questions_used,
-questions_included, provider}`. Months are UTC. `provider` is `"Anthropic"` when Claude words the
+questions_included, status, provider}`. Months are UTC. `status` is `"ready"`, `"not_in_region"`
+  (data stored in the EU) or `"not_available"` (a child, no account, or no model). `provider` is `"Anthropic"` when Claude words the
   answers and insights, null with the stand-in or no model. Below the age of digital consent both
   counts are 0 and `provider` is null.
 
 ## The model
 
-`modelFor(env, account)` (`worker/cloud/model.js`) is the only way to a language model. It returns
-`{paidBy: 'myself.md'|'person', ask({system, input, schema, maxOutputTokens})}` or null, so the
+`modelFor(env, me)` (`worker/cloud/model.js`) is the only way to a language model. It returns
+`{provider, paidBy: 'myself.md'|'person', ask({system, input, schema, maxOutputTokens})}` or null, so the
 provider, the model and whose key pays can change without touching callers. Owner decisions, 23
 December 2026: myself.md pays, on its own Claude key, with a monthly question allowance per person;
 both the weekly insights and Ask your data may send daily values and dates to Anthropic, including
 what others share with the person.
+
+**Data stored in the EU goes to no model yet** (owner decision, 23 December 2026). Claude's own API
+can't be limited to the EU (only `us` or `global`). `routes` in `model.js` says, for each region's
+accounts, whether there is a model and which regions' data it `takes`: `us` takes `us`, `eu` has
+none. The stand-in follows the same routes. So:
+
+- an EU account can't ask (403 `not_in_region`, before anything is read or sent) and its weekly run
+  ends as `no_region`; `GET /api/cloud/agent/use` gives `status: "not_in_region"`;
+- an EU relative's shared data isn't read for a US account, and their sharing name is still replaced
+  before a question is sent. The answer says it couldn't use their data. The weekly run also leaves
+  out earlier findings that cite them;
+- shares, the web pages and people's own assistants over MCP work as before.
+
+To open it, add an EU provider in `modelFor` and its route. It may then take `us` data as well.
 
 **Claude** (`worker/cloud/claude.js`) answers wherever the `ANTHROPIC_API_KEY` secret is set and
 `MODEL_STAND_IN` isn't, except on myself.md: `modelFor` refuses it there until the isolation tests pass with the real model, and
@@ -139,8 +154,6 @@ uses it once `MODEL_STAND_IN` is removed from `wrangler.staging.jsonc` and deplo
 - The request carries no account id or other identifier. SDK logging is off.
 - Anthropic deletes API data within 30 days, keeps flagged content for up to 2 years, and doesn't
   train on it by default. Opus 5.6 can't be used with zero retention without Anthropic's approval.
-  Claude can't be limited to the EU (only `us` or `global`), so data of EU accounts leaves the EU
-  when an insight or answer is written.
 - `core/privacy.js`, "Insights and Ask your data", tells people all this. Keep it true when what is
   sent, the provider or the retention changes.
 - A child's shared data is still never sent: their guardian's notice names no model provider.
