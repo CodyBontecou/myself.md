@@ -71,7 +71,7 @@ Gaps in the live source, for the owning sessions:
 | `requestConsent({child, purpose, notice_version})`      | `POST /api/cloud/family/consents` (sharing)                                                              |
 | `startCardCheck(child)`, `completeCardCheck(session)`   | `POST /api/cloud/family/consents/card-check`, `…/complete` (sharing #44)                                 |
 | `accessLog({viewer, assistantsOnly, before, limit})`    | `GET /api/cloud/access-log` (sharing)                                                                    |
-| `insights({limit})`                                     | Weekly insights store (agents backend, not started)                                                      |
+| `insights({limit})`                                     | `GET /api/cloud/insights?limit` → `{insights, note}` ([agents.md](agents.md))                            |
 
 The synthetic sharing source (`dashboard/cloud/synthetic-sharing.js`) returns the same JSON as
 `sharing-api.md`, with per-viewer handles and no account ids. It keeps intents like the owner store
@@ -205,11 +205,11 @@ Rules the pages keep, whatever the source:
   (`healthmd.healthkit_records#metric:sleep_total`, `…#metric:steps`). Whereday's time away and
   screentime.md's daily total are placeholders until those apps name daily numeric metrics.
 
-### Agents and insights backend (not started)
+### Agents and insights backend (in progress)
 
 `/cloud/agents` is built against a stub (`dashboard/cloud/synthetic-agents.js`): the preview shows
 the canvas's answer to every question, four insights and two assistants. The live source returns
-no insights, answers asks with "Your agent isn't available yet." and shows the MCP address with a
+weekly insights from `GET /api/cloud/insights`, answers asks with "Your agent isn't available yet." and shows the MCP address with a
 note that connected assistants aren't listed yet. The shapes below are the page's proposal; the
 backend may change them, and the page follows.
 
@@ -225,7 +225,8 @@ backend may change them, and the page follows.
 people}], note}`, made every Monday. `basis` names the counts and, when it uses someone else's data, whose ("Uses
    Riley's shared sleep · hidden if Riley stops sharing"). Filter each with
    `insightVisibleTo(env, viewer, insight)` on every read (read-api.md), so a stopped share hides
-   it at once. Me shows the first two.
+   it at once. Me shows the first two. Both pages show `note` under the list, and a failed
+   insights call leaves the rest of Me working.
 3. **Connected assistants:** `GET /api/cloud/assistants` returns the viewer's OAuth MCP clients
    `[{client_id, name, last_used}]` (from the auth server's grants). Revoking one is a later
    addition (a human-only action). Until it exists the page shows `<origin>/mcp` with Copy.
