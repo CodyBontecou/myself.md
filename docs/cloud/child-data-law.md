@@ -153,10 +153,12 @@ guardian's pending consents for that child (collection, disclosure or both).
 
 **Notice: _draft, pending legal review._** Source: `core/parental-notice.js`. The server records the
 notice version with each consent, refuses any other version, and serves the text at
-`GET /api/cloud/family/consent-notice`; `myselfmd_get_family` returns it too. The owner still has
-to add the operator's legal name, postal address and phone number (312.4(d)(1)).
+`GET /api/cloud/family/consent-notice`; `myselfmd_get_family` returns it too. Operator details
+(312.4(d)(1)) are in, from the owner on 23 December 2026: Isotech LLC, 76-6182 Lehua Rd,
+Kailua-Kona, HI 96740, (808) 384-1335. Version `2026-12-23-draft`; consents recorded under
+`2026-12-22-draft` (staging tests only) keep that version.
 
-#### Your consent for your child’s data (version `2026-12-22-draft`)
+#### Your consent for your child’s data (version `2026-12-23-draft`)
 
 **Why we’re asking.** The law asks us to get a parent or guardian’s consent before we store or share data from a child under the age of digital consent where they live (13 in the US and UK, 13 to 16 in the EU). Until you consent, we don’t store anything [child]’s apps send, and nothing of theirs is shared.
 
@@ -176,7 +178,7 @@ to add the operator's legal name, postal address and phone number (312.4(d)(1)).
 
 **How long we keep it.** Until you or [child] delete it, or the account is deleted. When [child] reaches the age of digital consent, they take over their own data and sharing, and your consent is no longer needed.
 
-**Contact.** myself.md, support@myself.md. [Owner: add the operator’s legal name, postal address and phone number.] Our full privacy policy is at myself.md/privacy.
+**Contact.** myself.md is run by Isotech LLC, 76-6182 Lehua Rd, Kailua-Kona, HI 96740, USA. Phone (808) 384-1335, email support@myself.md. Our full privacy policy is at myself.md/privacy.
 
 **Not built.** These were recommended by the research but go beyond what we found to be required:
 
