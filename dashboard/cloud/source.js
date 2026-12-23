@@ -7,9 +7,10 @@
 /** @typedef {'7d'|'30d'|'1y'|'all'} RangeId */
 /** @typedef {{id:string,name:string,age:number|null,relation:'self'|'family'|'outside'}} Person */
 /** @typedef {{id:string,name:string,plan:string,since:string,family:{id:string,name:string,size:number}|null}} Viewer */
-/** @typedef {{date:string,value:number|null}} DayValue */
+/** `provisional`: the value may still change (screentime.md's next morning hasn't arrived).
+ * @typedef {{date:string,value:number|null,provisional?:boolean}} DayValue */
 /** A filled series for charts: every date in range, null where the owner has no record. @typedef {{owner:string|null,metric:string,label:string,app:AppId,unit:'minutes'|'count',per:'night'|'day',days:DayValue[]}} Series */
-/** GET /api/cloud/series. Days with no record are absent. @typedef {{metric_id:string,unit:null,series:{owner:string|null,days:{date:string,value:number}[]}[]}} SeriesResponse */
+/** GET /api/cloud/series. Days with no record are absent. @typedef {{metric_id:string,unit:null,series:{owner:string|null,days:{date:string,value:number,provisional?:boolean}[]}[]}} SeriesResponse */
 /** @typedef {'signed_out'|'disconnected'|'wrong_app'|'storage_full'|'plan_inactive'|'app_plan_inactive'} FailureReason */
 /** @typedef {{connection_id:string,app:AppId,device_name:string,platform:string,profile_name:string,schedule:string,connected_at:string,disconnected_at:string|null,last_upload_at:string|null,last_failure:{reason:FailureReason,at:string}|null,days:number,first_date:string|null,last_date:string|null}} Connection */
 /** @typedef {{app:AppId,used_bytes:number,artifacts:number,first_date:string|null,last_date:string|null,connections:Connection[]}} StoredApp */
@@ -116,6 +117,16 @@ export const metrics = /** @type {const} */ ([
     category: 'places',
   },
   {
+    // Derived on the server from screentime.md's phone device-days: minutes from 23:00 to 04:00,
+    // under the evening's date (owner decision, 2026-12-23).
+    metric: 'screentime.late_phone_minutes',
+    label: 'Phone use after 11 pm',
+    app: 'screentime_md',
+    per: 'night',
+    unit: 'minutes',
+    category: 'screen_time',
+  },
+  {
     metric: 'screen_time_total',
     label: 'Screen time',
     app: 'screentime_md',
@@ -126,7 +137,10 @@ export const metrics = /** @type {const} */ ([
 ]);
 /** One metric per app on the Me page. */
 export const strandMetrics = metrics.filter(
-  (item) => item.metric !== 'healthmd.healthkit_records#metric:steps',
+  (item) =>
+    !['healthmd.healthkit_records#metric:steps', 'screentime.late_phone_minutes'].includes(
+      item.metric,
+    ),
 );
 
 const day = 86400000;
@@ -136,13 +150,19 @@ export function addDays(date, offset) {
 }
 
 /** Every date from start to end, with null where the response has no record.
- * @param {{date:string,value:number}[]} days @param {string} start @param {string} end @returns {DayValue[]} */
+ * @param {{date:string,value:number,provisional?:boolean}[]} days @param {string} start @param {string} end @returns {DayValue[]} */
 export function fillDays(days, start, end) {
-  const known = new Map(days.map((entry) => [entry.date, entry.value]));
+  const known = new Map(days.map((entry) => [entry.date, entry]));
   /** @type {DayValue[]} */
   const out = [];
-  for (let date = start; date <= end; date = addDays(date, 1))
-    out.push({ date, value: known.get(date) ?? null });
+  for (let date = start; date <= end; date = addDays(date, 1)) {
+    const entry = known.get(date);
+    out.push(
+      entry?.provisional
+        ? { date, value: entry.value ?? null, provisional: true }
+        : { date, value: entry?.value ?? null },
+    );
+  }
   return out;
 }
 
@@ -161,13 +181,17 @@ function noise(key) {
   return ((hash >>> 0) % 10000) / 10000;
 }
 
-/** @type {Record<string, {base:number,swing:number,gap:number}>} */
+/** `invert` runs the measure against the shared wave: late phone nights are short-sleep nights.
+ * @type {Record<string, {base:number,swing:number,gap:number,invert?:boolean}>} */
 const shapes = {
   'healthmd.healthkit_records#metric:sleep_total': { base: 425, swing: 55, gap: 0.06 },
   'healthmd.healthkit_records#metric:steps': { base: 9200, swing: 3200, gap: 0.03 },
   time_away_from_home: { base: 200, swing: 120, gap: 0.04 },
   screen_time_total: { base: 228, swing: 70, gap: 0.03 },
+  'screentime.late_phone_minutes': { base: 45, swing: 38, gap: 0.05, invert: true },
 };
+/** Measures whose latest day waits for the next morning's file. */
+const provisionalLast = new Set(['screentime.late_phone_minutes']);
 
 const people = /** @type {const} */ ({
   jordan: { id: 'acct_jordan', name: 'Jordan', age: null, relation: 'self' },
@@ -317,7 +341,7 @@ export function createSyntheticSource(options = {}) {
           if (owner !== null && !sharesWithViewer(owner, info.category)) return { owner, days: [] };
           const seed = owner ?? 'me';
           const first = owner === null ? historyStart : '2025-06-01';
-          /** @type {{date:string,value:number}[]} */
+          /** @type {{date:string,value:number,provisional?:boolean}[]} */
           const days = [];
           for (let date = start; date <= end; date = addDays(date, 1)) {
             const index = Math.round((Date.parse(date) - Date.parse(historyStart)) / day);
@@ -326,7 +350,9 @@ export function createSyntheticSource(options = {}) {
               owner === 'h_sam' && date >= addDays(end, -18) && date <= addDays(end, -14);
             if (date < first || away || noise(`${seed}:${metric}:gap:${date}`) < shape.gap)
               continue;
-            const wave = Math.sin(index * 0.9 + seed.length) * 0.6 + Math.cos(index * 2.1) * 0.4;
+            const wave =
+              (Math.sin(index * 0.9 + seed.length) * 0.6 + Math.cos(index * 2.1) * 0.4) *
+              (shape.invert ? -1 : 1);
             const jitter = noise(`${seed}:${metric}:${date}`) - 0.5;
             const bias = owner === null ? 0 : (noise(`${seed}:${metric}`) - 0.5) * shape.swing;
             days.push({
@@ -334,6 +360,8 @@ export function createSyntheticSource(options = {}) {
               value: Math.max(0, Math.round(shape.base + bias + shape.swing * (wave + jitter))),
             });
           }
+          const latest = days.at(-1);
+          if (provisionalLast.has(metric) && latest?.date === today) latest.provisional = true;
           return { owner, days };
         }),
       };

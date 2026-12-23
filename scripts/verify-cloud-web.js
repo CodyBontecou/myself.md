@@ -499,11 +499,16 @@ async function verifyAgents(page, width) {
 async function verifyAcross(page, width) {
   await page.goto(`${origin}/cloud/across`);
   await page.getByRole('heading', { level: 1, name: 'Across apps' }).waitFor();
-  await page.getByRole('img', { name: /^Sleep and screen time over 90 days/ }).waitFor();
-  await page.getByRole('img', { name: /^\d+ nights: sleep against screen time/ }).waitFor();
+  // Default: sleep against phone use after 11 pm (owner decision, 2026-12-23).
+  await page.getByRole('img', { name: /^Sleep and phone use after 11 pm over 90 days/ }).waitFor();
   await page
-    .getByText(/^On the \d+ nights with more than .+ of screen time, your sleep averaged/)
+    .getByRole('img', { name: /^\d+ nights: sleep against phone use after 11 pm/ })
     .waitFor();
+  await page
+    .getByText(/^On the \d+ nights with more than .+ of phone use after 11 pm, your sleep averaged/)
+    .waitFor();
+  // Last night's value waits for this morning's screen time: a hollow dot and a note.
+  await page.getByText('Hollow dots may still change', { exact: false }).waitFor();
   assert.ok((await overflow(page)) <= 0, `/cloud/across overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/across-${width}.png`, fullPage: true });
   await page

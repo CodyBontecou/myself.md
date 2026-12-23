@@ -65,6 +65,13 @@
       "database_name": "myself-md-staging-directory",
       "database_id": "7508e101-a4bb-4ffe-b1d4-72c421af856f",
     },
+    {
+      // Family and sharing details of every account (docs/cloud/eu-directory-plan.md), created
+      // with jurisdiction eu; `staging.js deploy` refuses to deploy if it isn't in the EU.
+      "binding": "SHARING_DIRECTORY",
+      "database_name": "myself-md-staging-sharing-eu",
+      "database_id": "bc6bc779-f4d7-48d6-adea-c467295c37f0",
+    },
   ],
   "durable_objects": {
     "bindings": [

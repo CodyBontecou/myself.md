@@ -192,9 +192,11 @@ Rules the pages keep, whatever the source:
   one measure with the rest, computed in the page from your own numbers, and says it's a
   pattern, not a diagnosis. Days missing from either app are left out, never zero. Fewer than 6
   days with both and it says so instead. "Ask about this" opens Agents and insights. The canvas's
-  "Show the 90 records" is dropped for now (owner, 2026-12-23). Not built: "Phone use after
-  11 pm" (no such daily metric yet; screen time total stands in, and on the live source Whereday and
-  screentime.md have no daily metric yet, so only Health.md pairs show data).
+  "Show the 90 records" is dropped for now (owner, 2026-12-23). The default is sleep
+  against "Phone use after 11 pm" (`screentime.late_phone_minutes`, derived on the server from
+  screentime.md's phone device-days; owner, 2026-12-23). A day marked `provisional` (the next
+  morning's file hasn't arrived) is a hollow dot, with a note. Whereday and screentime.md's total
+  have no daily metric on the live source yet, so those pairs show no data there.
 - **Who looked at my data:** `GET /api/cloud/access-log` (`viewer`, `assistants_only`,
   `before`, `limit=50`), newest first and grouped by day. Each read names the person or "their
   assistant", how they read it (on the web, through an MCP client, in an app, a scheduled task),
