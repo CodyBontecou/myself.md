@@ -1,7 +1,7 @@
 // myself.md Cloud app API: /v1/connections, /v1/connection, /v1/ingest (docs/cloud/app-api.md).
 // Apps sign in with a per-app OAuth client, exchange the short-lived access token for an
 // upload-only credential, and upload one artifact per request with it.
-import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
+import { verifyAccessToken } from '../identity-keys.js';
 import { z } from 'zod';
 import {
   appOfClient,
@@ -31,7 +31,6 @@ import {
 import { guardianConsentState, sharingSummary } from './sharing.js';
 import { refusalThrown } from './sharing-store.js';
 import { historyDays } from './test-purchases.js';
-import { identityJwks } from '../identity.js';
 import { readBytes } from '../request.js';
 
 /** @typedef {import('../../core/cloud-apps.js').CloudApp} CloudApp */
@@ -201,11 +200,7 @@ async function connectToken(request, env) {
   const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
   if (!token || token.startsWith('mup_')) return null;
   try {
-    const jwks = createRemoteJWKSet(
-      new URL(`${env.OAUTH_ISSUER}/protocol/openid-connect/certs`),
-      env.IDENTITY_ENABLED === '1' ? { [customFetch]: () => identityJwks(env) } : {},
-    );
-    const { payload } = await jwtVerify(token, jwks, {
+    const { payload } = await verifyAccessToken(env, token, {
       issuer: env.OAUTH_ISSUER,
       audience: [env.PUBLIC_URL, ...env.PUBLIC_URL_ALIASES.split(',').filter(Boolean)].map(
         (origin) => `${origin}/v1`,

@@ -12,7 +12,7 @@ import {
 import { publicHTML, publicPages } from '../core/public-site.js';
 import { datasetDocument } from '../server/dataset-pages.js';
 import { z } from 'zod';
-import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
+import { verifyAccessToken } from './identity-keys.js';
 import { randomBytes } from 'node:crypto';
 import { verifyMigrationPurchase } from '../server/migration-purchases.js';
 import { readHealthMdPlaySubscription } from '../server/health-md-subscriptions.js';
@@ -23,12 +23,7 @@ import { assets, dashboardPolicy } from '../server/dashboard-assets.js';
 import { readBytes } from './request.js';
 import { migrationRequest } from './import.js';
 import { digest, findTicket, registerTicket } from './tickets.js';
-import {
-  continueProviderLogin,
-  identityRequest,
-  identityJwks,
-  reviewerActive,
-} from './identity.js';
+import { continueProviderLogin, identityRequest, reviewerActive } from './identity.js';
 import { reviewerUserId } from '../server/reviewer.js';
 import { cloudAppRequest } from './cloud/routes.js';
 import { cloudExportDownload, cloudStorageRequest } from './cloud/storage.js';
@@ -359,15 +354,7 @@ export default {
       if (!token) return unauthorized(env, url.pathname === chatgptMcpPath);
       let payload;
       try {
-        const jwks = createRemoteJWKSet(
-          new URL(`${env.OAUTH_ISSUER}/protocol/openid-connect/certs`),
-          env.IDENTITY_ENABLED === '1'
-            ? {
-                [customFetch]: () => identityJwks(env),
-              }
-            : {},
-        );
-        ({ payload } = await jwtVerify(token, jwks, {
+        ({ payload } = await verifyAccessToken(env, token, {
           issuer: env.OAUTH_ISSUER,
           audience: [
             `${env.PUBLIC_URL}${url.pathname === chatgptMcpPath ? chatgptMcpPath : '/mcp'}`,
