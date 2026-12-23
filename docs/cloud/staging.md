@@ -72,5 +72,14 @@ from there and never print or commit it.
   checked in `verify:cloud-staging`). Production config has no such flag. Better Auth sign-up and
   social linking stay refused for these users, and their tokens are refused once the gate is off.
 - **Rate limit:** Better Auth's per-IP sign-in limit applies. Pace sign-ins and retry on `429`.
-- `node scripts/staging.js testers` checks the path with tester-12: a wrong password is refused,
-  the account lands in the EU, and deleting it and signing in again gives an empty account.
+- `node scripts/staging.js testers` checks the path with tester-12:
+  - a wrong password is refused, and the account lands in the EU;
+  - **EU placement:** an uploaded day and its export zip are read straight from the staging
+    buckets with wrangler. They're in the EU-jurisdiction bucket (`myself-md-staging-cloud-eu`)
+    and not in the US one;
+  - deleting the account removes the file from the EU bucket, and signing in again gives an
+    empty account.
+
+  It uses tester-12, so tell the isolation session before running it. The Durable Object's
+  jurisdiction can't be read from outside. It comes from `storeIn` (`worker/cloud/accounts.js`),
+  which uses `CLOUD_STORES.jurisdiction('eu')` for EU accounts outside local fixtures.

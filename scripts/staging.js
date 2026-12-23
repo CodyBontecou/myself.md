@@ -265,11 +265,35 @@ if (command === 'deploy') {
   await smoke();
 } else if (command === 'testers') {
   const kept = secrets();
-  await stagingTesters({
-    origin,
-    issuer: staging.vars.OAUTH_ISSUER,
-    password: String(kept.SYNTHETIC_PASSWORD),
-  });
+  const buckets = Object.fromEntries(
+    staging.r2_buckets.map((/** @type {any} */ bucket) => [bucket.binding, bucket]),
+  );
+  await stagingTesters(
+    { origin, issuer: staging.vars.OAUTH_ISSUER, password: String(kept.SYNTHETIC_PASSWORD) },
+    (region, key) => {
+      const bucket = buckets[region === 'eu' ? 'CLOUD_EU' : 'CLOUD_US'];
+      try {
+        execFileSync(
+          resolve('node_modules/.bin/wrangler'),
+          [
+            'r2',
+            'object',
+            'get',
+            `${bucket.bucket_name}/${key}`,
+            '--remote',
+            '--pipe',
+            ...(bucket.jurisdiction ? ['--jurisdiction', bucket.jurisdiction] : []),
+            '--config',
+            configPath,
+          ],
+          { stdio: ['ignore', 'ignore', 'ignore'] },
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  );
 } else if (command === 'e2e') {
   await smoke();
   const reviewer = JSON.parse(readFileSync(join(directory, 'reviewer.json'), 'utf8'));

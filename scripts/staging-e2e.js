@@ -272,10 +272,12 @@ export async function stagingEndToEnd(target) {
 }
 
 /** Synthetic testers (docs/cloud/staging.md): tester-12 signs in, connects Health.md and lands in
- * the EU; a wrong password is refused; deleting the account and signing in again gives a new,
- * empty account. Uses only tester-12.
- * @param {{origin:string,issuer:string,password:string}} target */
-export async function stagingTesters(target) {
+ * the EU; its uploaded file is in the EU bucket and not the US one; a wrong password is refused;
+ * deleting the account removes the file and signing in again gives a new, empty account. Uses only
+ * tester-12.
+ * @param {{origin:string,issuer:string,password:string}} target
+ * @param {(region:'us'|'eu', key:string) => boolean} objectExists Reads the staging bucket directly. */
+export async function stagingTesters(target, objectExists) {
   const tester = { ...target, username: 'tester-12' };
   await assert.rejects(
     signIn({ ...tester, password: `${target.password}x` }, dashboard(target)),
@@ -312,11 +314,69 @@ export async function stagingTesters(target) {
   });
   assert.equal(connected.status, 201, JSON.stringify(connected.value));
   assert.equal((await call(web, '/api/cloud/apps')).value.account.region, 'eu');
+  // Where the bytes are: one synthetic day, then its R2 key from the export link's account id.
+  const date = '2000-01-02';
+  const bytes = new TextEncoder().encode(
+    JSON.stringify({ schema: 'healthmd.health_data', schema_version: 8, date, run: Date.now() }),
+  );
+  const line = new TextEncoder().encode(
+    `${JSON.stringify({
+      schema: 'healthmd.agent_data_ingest',
+      schema_version: 1,
+      artifact_kind: 'health_data_daily',
+      platform: 'apple',
+      artifact_schema: 'healthmd.health_data',
+      artifact_schema_version: 8,
+      owner_date: date,
+      physical_format: 'json',
+      media_type: 'application/json',
+      byte_count: bytes.length,
+      sha256: sha(bytes),
+      completeness: { type: 'complete' },
+    })}\n`,
+  );
+  const body = new Uint8Array(line.length + bytes.length);
+  body.set(line);
+  body.set(bytes, line.length);
+  const stored = await fetch(`${target.origin}/v1/ingest`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${connected.value.upload_credential}`,
+      'Content-Type': 'application/x-healthmd-agent-data-ingest',
+    },
+    body,
+  });
+  assert.equal(stored.status, 200, await stored.clone().text());
+  /** @type {any} */
+  let job = (await call(web, '/api/cloud/export', 'POST')).value;
+  for (let attempt = 0; attempt < 60 && job.status === 'running'; attempt++) {
+    // oxlint-disable-next-line no-await-in-loop -- polling the export job
+    await new Promise((done) => setTimeout(done, 1000));
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    job = (await call(web, `/api/cloud/jobs/${job.job_id}`)).value;
+  }
+  assert.equal(job.status, 'completed', JSON.stringify(job));
+  const [, region, accountId] =
+    /\/api\/cloud\/exports\/(us|eu)\/([A-Za-z0-9_-]+)\//.exec(job.parts[0].url) ?? [];
+  assert.equal(region, 'eu', 'the export link is in the EU');
+  const key = `acct/${accountId}/${date}/${sha(bytes)}`;
+  assert.ok(objectExists('eu', key), 'the file is in the EU bucket');
+  assert.ok(!objectExists('us', key), 'and not in the US bucket');
+  assert.ok(objectExists('eu', `acct/${accountId}/exports/${job.job_id}/part-1.zip`));
   const deleted = await call(web, '/api/cloud/account/delete', 'POST', {
     confirm: 'delete my account',
   });
   assert.equal(deleted.status, 202, JSON.stringify(deleted.value));
   assert.equal(deleted.value.state, 'completed', JSON.stringify(deleted.value));
+  // The store's alarm removes the account's files from the EU bucket.
+  /** @param {number} attempt @returns {Promise<boolean>} */
+  const gone = async (attempt) => {
+    if (!objectExists('eu', key)) return true;
+    if (attempt >= 20) return false;
+    await new Promise((done) => setTimeout(done, 3000));
+    return gone(attempt + 1);
+  };
+  assert.ok(await gone(0), 'deleting the account removed the file');
   const again = await signIn(tester, dashboard(target));
   const fresh = (await call(again, '/api/cloud/apps')).value;
   assert.equal(fresh.account, null, 'a new, empty account after deletion');
