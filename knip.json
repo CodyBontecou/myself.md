@@ -51,6 +51,7 @@
     "launch-video/render.js",
     "worker/cloud/accounts.js",
     "worker/cloud/insights.js",
+    "worker/cloud/insights-job.js",
     "worker/cloud/sharing.js",
     "worker/cloud/sharing-schema.js"
   ]

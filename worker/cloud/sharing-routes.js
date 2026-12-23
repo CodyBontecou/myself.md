@@ -156,6 +156,33 @@ async function relatedAccounts(env, me) {
   return new Set(rows.results.map((row) => String(row.id)).filter((id) => id !== me));
 }
 
+/**
+ * Accounts with a share that reaches `me`, and whether `me` hid them. From the directory's hints:
+ * the owner's store still decides what `me` may read.
+ * @param {Env} env @param {string} me
+ */
+export async function sharedOwners(env, me) {
+  const edges = await env.DIRECTORY.prepare(
+    `SELECT DISTINCT e.owner, a.region FROM share_edges e JOIN cloud_accounts a ON a.account_id=e.owner
+     WHERE (e.audience_type='person' AND e.audience_id=?1)
+        OR (e.audience_type='family' AND e.audience_id=(SELECT family_id FROM family_members WHERE account_id=?1))`,
+  )
+    .bind(me)
+    .all();
+  const hidden = new Set(
+    (
+      await env.DIRECTORY.prepare('SELECT owner FROM shared_hidden WHERE viewer=?').bind(me).all()
+    ).results.map((row) => String(row.owner)),
+  );
+  return edges.results
+    .map((row) => ({
+      owner: String(row.owner),
+      region: /** @type {'us'|'eu'} */ (String(row.region)),
+      hidden: hidden.has(String(row.owner)),
+    }))
+    .filter(({ owner }) => owner !== me);
+}
+
 /** Names and handles for `me`. @param {Env} env @param {string} me */
 export async function people(env, me) {
   const key = await handleKey(env);
@@ -555,34 +582,18 @@ export async function cloudSharingRequest(request, env, caller) {
     if (path === '/api/cloud/shared-with-me') {
       if (method !== 'GET') return json({ error: 'Use GET.' }, 405);
       if (!me) return json({ account: null, owners: [] });
-      const edges = await env.DIRECTORY.prepare(
-        `SELECT DISTINCT e.owner, a.region FROM share_edges e JOIN cloud_accounts a ON a.account_id=e.owner
-         WHERE (e.audience_type='person' AND e.audience_id=?1)
-            OR (e.audience_type='family' AND e.audience_id=(SELECT family_id FROM family_members WHERE account_id=?1))`,
-      )
-        .bind(me.accountId)
-        .all();
-      const hidden = new Set(
-        (
-          await env.DIRECTORY.prepare('SELECT owner FROM shared_hidden WHERE viewer=?')
-            .bind(me.accountId)
-            .all()
-        ).results.map((row) => String(row.owner)),
-      );
+      const owners = await sharedOwners(env, me.accountId);
       const views = await Promise.all(
-        edges.results
-          .map((row) => [String(row.owner), /** @type {'us'|'eu'} */ (String(row.region))])
-          .filter(([owner]) => owner !== me.accountId)
-          .map(async ([owner, region]) => ({
-            owner: /** @type {string} */ (owner),
-            view: /** @type {any} */ (
-              await manageIn(
-                storeIn(env, /** @type {string} */ (owner), /** @type {'us'|'eu'} */ (region)),
-                actor(me),
-                { owner, type: 'viewer_summary' },
-              )
-            ),
-          })),
+        owners.map(async ({ owner, region, hidden }) => ({
+          owner,
+          hidden,
+          view: /** @type {any} */ (
+            await manageIn(storeIn(env, owner, region), actor(me), {
+              owner,
+              type: 'viewer_summary',
+            })
+          ),
+        })),
       );
       const covered = views.filter((v) => v.view.covered);
       const named = await (await people(env, me.accountId)).describe(covered.map((v) => v.owner));
@@ -592,7 +603,7 @@ export async function cloudSharingRequest(request, env, caller) {
           categories: v.view.categories,
           expires: v.view.expires,
           via: v.view.via,
-          hidden: hidden.has(v.owner),
+          hidden: v.hidden,
         })),
       });
     }
