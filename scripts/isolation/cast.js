@@ -1,15 +1,16 @@
 // The synthetic people the isolation suite acts as, and how they relate:
 //   family A: ana (organizer, the main data owner), ben, kid (14, Japan: managed by ana, no legal
-//             consent needed), tot (8, US: uploads and sharing need verified guardian consent)
-//   family B: cat (organizer), dan
-//   alone:    eve (the attacker, with her own data), fay (EU)
+//             consent needed), tot (8, US: uploads and sharing need verified guardian consent);
+//             the children only when asked for
+//   family B: cat (organizer), dan (EU)
+//   alone:    eve (the attacker, with her own data)
 import assert from 'node:assert/strict';
 import { healthDay, sortedSet } from './world.js';
 import { seedAna } from './shares.js';
 
 /** @typedef {import('./world.js').Person} Person */
 /** @typedef {import('./world.js').Connection} Connection */
-/** @typedef {Record<'anaHealth'|'anaWhereday'|'anaScreen'|'kidHealth'|'totHealth'|'eveHealth'|'fayHealth', Connection>} Connections */
+/** @typedef {Record<'anaHealth'|'anaWhereday'|'anaScreen'|'eveHealth', Connection>} Connections */
 
 /** Birth month of someone `age` years old, half a year from their birthday. @param {number} age */
 function bornYearsAgo(age) {
@@ -28,43 +29,47 @@ export async function joinFamily(organizer, joiner, invite) {
 const japaneseTeen = { role: 'child', birth_month: bornYearsAgo(14), country: 'JP' };
 const americanChild = { role: 'child', birth_month: bornYearsAgo(8), country: 'US' };
 
+/** An earlier run that was cut short may have left this account's data. @param {Person} person */
+async function startEmpty(person) {
+  if (person.local) return;
+  const { name } = await person.ok('/api/cloud/profile');
+  const { apps } = (await person.ok('/api/cloud/apps')).plan;
+  if (name || apps.some((/** @type {any} */ app) => app.connected_at)) await person.erase();
+}
+/** @param {Person} person */
+const nameThem = (person) =>
+  person.ok('/api/cloud/profile', { method: 'PUT', body: { name: person.subject } });
+
 /** @param {import('./world.js').World} world @param {(name:string, run:() => Promise<void>) => void} test */
 export async function createCast(world, test) {
   const people = {
     ana: world.person('ana'),
     ben: world.person('ben'),
-    kid: world.person('kid'),
-    tot: world.person('tot'),
     cat: world.person('cat'),
-    dan: world.person('dan'),
+    dan: world.person('dan', 'DE'),
     eve: world.person('eve'),
-    fay: world.person('fay', 'DE'),
   };
-  const { ana, ben, kid, tot, cat, dan, eve, fay } = people;
+  const { ana, ben, cat, dan, eve } = people;
+  await Promise.all(Object.values(people).map(startEmpty));
+  await Promise.all(Object.values(people).map(nameThem));
+  const [anaHealth, anaWhereday, anaScreen, eveHealth] = await Promise.all([
+    ana.connect('health_md'),
+    ana.connect('whereday'),
+    ana.connect('screentime_md'),
+    eve.connect('health_md'),
+  ]);
   /** @type {Connections} */
-  const connections = {
-    anaHealth: await ana.connect('health_md'),
-    anaWhereday: await ana.connect('whereday'),
-    anaScreen: await ana.connect('screentime_md'),
-    kidHealth: await kid.connect('health_md'),
-    // Before joining, so the server doesn't know an age yet.
-    totHealth: await tot.connect('health_md'),
-    eveHealth: await eve.connect('health_md'),
-    fayHealth: await fay.connect('health_md'),
-  };
-  for (const person of Object.values(people))
-    // oxlint-disable-next-line no-await-in-loop
-    await person.ok('/api/cloud/profile', { method: 'PUT', body: { name: person.subject } });
-  await seedAna(ana, connections);
-  await kid.send(connections.kidHealth, healthDay(kid, '2026-03-15'));
-  await eve.send(connections.eveHealth, healthDay(eve, '2026-03-15'));
-  await fay.send(connections.fayHealth, healthDay(fay, '2026-03-15'));
-  await ana.ok('/api/cloud/family', { body: { name: 'Isolation A' } });
-  await cat.ok('/api/cloud/family', { body: { name: 'Isolation B' } });
-  await joinFamily(ana, ben, { role: 'member' });
-  await joinFamily(ana, kid, japaneseTeen);
-  await joinFamily(ana, tot, americanChild);
-  await joinFamily(cat, dan, { role: 'member' });
+  const connections = { anaHealth, anaWhereday, anaScreen, eveHealth };
+  await Promise.all([
+    seedAna(ana, connections),
+    eve.send(eveHealth, healthDay(eve, '2026-03-15')),
+    ana.ok('/api/cloud/family', { body: { name: 'Isolation A' } }),
+    cat.ok('/api/cloud/family', { body: { name: 'Isolation B' } }),
+  ]);
+  await Promise.all([
+    joinFamily(ana, ben, { role: 'member' }),
+    joinFamily(cat, dan, { role: 'member' }),
+  ]);
 
   return {
     world,
@@ -81,14 +86,29 @@ export async function createCast(world, test) {
       );
       const handle = await viewer.handleOf(owner);
       assert.ok(handle, `${viewer.name} knows ${owner.name}`);
-      for (const via of /** @type {const} */ (['web', 'assistant', 'mcp']))
-        assert.deepEqual(
-          // oxlint-disable-next-line no-await-in-loop
-          await viewer.sees(handle, via),
-          sortedSet(expected),
-          `${viewer.name} over ${via}`,
-        );
+      const readers = /** @type {const} */ (['web', 'assistant', 'mcp']);
+      const seen = await Promise.all(readers.map((via) => viewer.sees(handle, via)));
+      for (const [index, via] of readers.entries())
+        assert.deepEqual(seen[index], sortedSet(expected), `${viewer.name} over ${via}`);
     },
   };
 }
 /** @typedef {Awaited<ReturnType<typeof createCast>>} Cast */
+
+/** Ana's children join her family. @param {Cast} cast */
+export async function addChildren({ world, people }) {
+  const kid = world.person('kid');
+  const tot = world.person('tot');
+  await Promise.all([kid, tot].map(startEmpty));
+  await Promise.all([kid, tot].map(nameThem));
+  // Before joining, so the server doesn't know an age yet.
+  const [kidHealth, totHealth] = await Promise.all([
+    kid.connect('health_md'),
+    tot.connect('health_md'),
+  ]);
+  await kid.send(kidHealth, healthDay(kid, '2026-03-15'));
+  await joinFamily(people.ana, kid, japaneseTeen);
+  await joinFamily(people.ana, tot, americanChild);
+  return { kid, tot, totHealth };
+}
+/** @typedef {Awaited<ReturnType<typeof addChildren>>} Children */

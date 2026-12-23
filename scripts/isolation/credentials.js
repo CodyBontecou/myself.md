@@ -1,6 +1,7 @@
 // Credentials: which token opens which door, and ids that belong to someone else.
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import { subjectOf } from './staging.js';
 import { healthDay, records, screenDay, visitsDay } from './world.js';
 
 const readRoutes = /** @type {const} */ ([
@@ -45,7 +46,7 @@ export function credentialCases({ test, world, people, connections }) {
   test('credentials: no read route opens without a web or assistant sign-in', async () => {
     const connectToken = await target.token(ana.subject, 'health_md');
     const web = await target.token(ana.subject, 'web');
-    const other = forged(web, eve.subject);
+    const other = forged(web, subjectOf(await target.token(eve.subject, 'web')));
     const none = Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url');
     /** @type {Array<[string, string|null]>} */
     const keys = [
@@ -57,19 +58,19 @@ export function credentialCases({ test, world, people, connections }) {
       ['edited token', `Bearer ${other.resigned}`],
       ['unsigned token', `Bearer ${none}.${other.body}.`],
     ];
-    for (const [method, path] of readRoutes)
-      for (const [label, authorization] of keys) {
-        // oxlint-disable-next-line no-await-in-loop
-        const answer = await ana.call(path, {
-          method,
-          authorization,
-          ...(method === 'POST' ? { body } : {}),
-        });
+    for (const [method, path] of readRoutes) {
+      // oxlint-disable-next-line no-await-in-loop -- one route at a time, all its keys at once
+      const answers = await Promise.all(
+        keys.map(([, authorization]) =>
+          ana.call(path, { method, authorization, ...(method === 'POST' ? { body } : {}) }),
+        ),
+      );
+      for (const [index, answer] of answers.entries())
         assert.ok(
           [401, 403].includes(answer.status),
-          `${label} on ${method} ${path}: ${answer.status} ${answer.text.slice(0, 120)}`,
+          `${keys[index]?.[0]} on ${method} ${path}: ${answer.status} ${answer.text.slice(0, 120)}`,
         );
-      }
+    }
   });
 
   test('credentials: web and assistant tokens cannot connect, upload or act as an app', async () => {

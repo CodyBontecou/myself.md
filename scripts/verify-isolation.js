@@ -3,28 +3,33 @@
 // and MCP. Nothing here imports the implementation.
 //
 //   npm run verify:isolation                    a local Worker (needs `npm run dashboard:build`)
+//   npm run verify:isolation -- --base <url>    the staging Worker, as its synthetic testers
 //   npm run verify:isolation -- --only <text>   the cases whose name contains the text
 //
 // Every case runs even after a failure. Exit 0: all passed; 1: a case failed or data leaked.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { createCast } from './isolation/cast.js';
+import { addChildren, createCast } from './isolation/cast.js';
 import { credentialCases } from './isolation/credentials.js';
 import { familyCases } from './isolation/family.js';
 import { localTarget } from './isolation/local.js';
 import { refusalCases } from './isolation/refusals.js';
 import { shareCases } from './isolation/shares.js';
+import { stagingTarget } from './isolation/staging.js';
 import { createWorld } from './isolation/world.js';
 
-const areas = { credentials: credentialCases, shares: shareCases, family: familyCases };
-const { values: options } = parseArgs({ options: { only: { type: 'string', default: '' } } });
+/** Each area has its own people; together they need the twelve accounts staging has. */
+const areas = /** @type {const} */ (['adults', 'family']);
+const { values: options } = parseArgs({
+  options: { base: { type: 'string', default: '' }, only: { type: 'string', default: '' } },
+});
 const started = performance.now();
-const target = await localTarget();
+const target = options.base ? await stagingTarget(options.base) : await localTarget();
 /** @type {Array<{area:string, name:string, ok:boolean, ms:number, error:string|null}>} */
 const results = [];
 
 /** One area with its own people, so areas run at the same time without affecting each other.
- * @param {keyof typeof areas} area */
+ * @param {typeof areas[number]} area */
 async function runArea(area) {
   const world = createWorld(target);
   /** @type {Array<{name:string, run:() => Promise<void>}>} */
@@ -42,8 +47,15 @@ async function runArea(area) {
     const cast = await createCast(world, (name, run) => {
       if (name.includes(options.only)) cases.push({ name, run });
     });
-    if (area === 'family') refusalCases(cast);
-    areas[area](cast);
+    if (area === 'adults') {
+      credentialCases(cast);
+      shareCases(cast);
+    } else {
+      const children = await addChildren(cast);
+      refusalCases(cast, children);
+      familyCases(cast, children);
+    }
+    console.log(`${area}: set up in ${Math.round(performance.now() - setup)} ms`);
     for (const { name, run } of cases) {
       const begin = performance.now();
       const before = world.leaks.size;
@@ -62,14 +74,15 @@ async function runArea(area) {
   } catch (thrown) {
     record(`${area}: setup`, setup, thrown instanceof Error ? thrown.message : String(thrown));
   } finally {
-    for (const account of await world.cleanUp()) console.error(`not cleaned up: ${account}`);
+    // The members of a family delete their accounts at the same moment.
+    const begin = performance.now();
+    const left = await world.cleanUp();
+    record(`${area}: every account can be deleted`, begin, left.length ? left.join('\n') : null);
   }
 }
 
 try {
-  await Promise.all(
-    /** @type {Array<keyof typeof areas>} */ (Object.keys(areas)).map((area) => runArea(area)),
-  );
+  await Promise.all(areas.map((area) => runArea(area)));
 } finally {
   await target.close();
 }

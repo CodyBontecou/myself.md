@@ -6,9 +6,9 @@ import { joinFamily } from './cast.js';
 
 const sleep = { type: 'some', categories: ['sleep'], metric_ids: [] };
 
-/** @param {import('./cast.js').Cast} cast */
-export function familyCases({ test, world, people, connections, expectSees }) {
-  const { ana, ben, kid, tot, cat, dan, eve } = people;
+/** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
+export function familyCases({ test, world, people, expectSees }, { kid, tot, totHealth }) {
+  const { ana, ben, cat, dan, eve } = people;
 
   test('children: a guardian or relative sees nothing of a child without a share', async () => {
     for (const viewer of [ana, ben]) {
@@ -110,7 +110,7 @@ export function familyCases({ test, world, people, connections, expectSees }) {
     });
 
   test('children: without verified consent nothing is stored or shared', async () => {
-    const upload = await tot.upload(connections.totHealth, healthDay(tot, '2026-03-15'));
+    const upload = await tot.upload(totHealth, healthDay(tot, '2026-03-15'));
     assert.equal(upload.status, 403, upload.text);
     assert.equal(upload.value.reason, 'guardian_consent_required');
     const connect = await tot.connectRaw('health_md', 'second');
@@ -127,10 +127,7 @@ export function familyCases({ test, world, people, connections, expectSees }) {
       body: { child, purpose: 'collection', notice_version: notice.version },
     });
     assert.equal(pending.status, 202, pending.text);
-    assert.equal(
-      (await tot.upload(connections.totHealth, healthDay(tot, '2026-03-15'))).status,
-      403,
-    );
+    assert.equal((await tot.upload(totHealth, healthDay(tot, '2026-03-15'))).status, 403);
     const invented = await ana.call('/api/cloud/family/consents/card-check/complete', {
       body: { session_id: 'cs_test_invented' },
     });
@@ -282,6 +279,28 @@ export function familyCases({ test, world, people, connections, expectSees }) {
       body: { intent: { ...familyIntent('sleep'), audience: { type: 'invite' } } },
     });
     refused(made, 'a 14-year-old with no guardian creates a share');
+  });
+  test('family: people racing for one family invite cannot all get in', async () => {
+    // Neither ben nor dan is in a family by now, and eve never was.
+    for (let round = 0; round < 3; round += 1) {
+      // oxlint-disable-next-line no-await-in-loop
+      const made = await cat.ok('/api/cloud/family/invites', { body: { role: 'member' } });
+      const token = String(made.invite.link).split('#')[1];
+      // oxlint-disable-next-line no-await-in-loop
+      const answers = await Promise.all(
+        [ben, dan, eve].map((person) =>
+          person.call(`/api/cloud/invites/${token}/accept`, { body: {} }),
+        ),
+      );
+      const joined = answers.filter((answer) => answer.status === 200).length;
+      // oxlint-disable-next-line no-await-in-loop
+      await Promise.all(
+        [ben, dan, eve].map((person) =>
+          person.call('/api/cloud/family/leave', { body: { confirm: 'leave' } }),
+        ),
+      );
+      assert.equal(joined, 1, `round ${round}: ${joined} people joined with a one-use invite`);
+    }
   });
   test('children: another family cannot take a child in as an adult', async () => {
     await joinFamily(cat, kid, { role: 'member' }).catch(() => {});
