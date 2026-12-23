@@ -15,7 +15,8 @@ is open. The family beta is not cleared yet:**
 
 **The family beta starts without children who need a guardian's consent** (owner decision, 23 December
 2026). Nothing has to be switched off for that: the consent cases pay with Stripe test cards, and the
-card check has no live mode yet, so a real child who needs consent can't upload or be shared.
+card check has no live mode yet, so a real child who needs consent can't upload or be shared. Live Stripe
+keys wait for launch.
 
 **EU accounts' data stays out of Anthropic for now** (owner decision, 23 December 2026), because
 Claude can't be kept in the EU. An EU route may come later. Until then, someone in the EU gets no
