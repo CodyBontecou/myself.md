@@ -292,6 +292,9 @@ export function identityOptions(database, config) {
                 'myselfmd.connect',
               ],
               resources: config.resources ?? [config.resource],
+              // Raised only with the general limit (staging; signInRateLimit), by the same
+              // factor. Otherwise the plugin's defaults apply unchanged.
+              ...oauthRateLimits(config.rateLimitMax),
               clientRegistrationDefaultResources: config.resources ?? [config.resource],
               grantTypes: ['authorization_code', 'refresh_token'],
               accessTokenExpiresIn: 300,
@@ -356,4 +359,25 @@ function preserveAuthorizationPrompt(plugin) {
 /** @param {import('better-auth').BetterAuthOptions['database']} database @param {IdentityConfig} config */
 export function createIdentity(database, config) {
   return betterAuth(identityOptions(database, config));
+}
+
+/** The OAuth provider's per-endpoint limits (its defaults: token 20, authorize 30, introspect 100,
+ * revoke 30, register 5, userinfo 60 a minute), scaled by how far the general sign-in limit was
+ * raised above 60. Nothing when it wasn't, so production keeps the defaults.
+ * @param {number|undefined} generalMax */
+export function oauthRateLimits(generalMax) {
+  if (!generalMax || generalMax <= 60) return {};
+  const factor = generalMax / 60;
+  /** @param {number} max */
+  const per = (max) => ({ window: 60, max: Math.round(max * factor) });
+  return {
+    rateLimit: {
+      token: per(20),
+      authorize: per(30),
+      introspect: per(100),
+      revoke: per(30),
+      register: per(5),
+      userinfo: per(60),
+    },
+  };
 }
