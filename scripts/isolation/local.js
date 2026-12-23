@@ -20,6 +20,15 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { fakeStripe } from './fake-stripe.js';
 
 /** @typedef {'health_md'|'whereday'|'screentime_md'|'web'|'assistant'} ClientKind */
+/** @typedef {{client:string, redirect:string, scope:string, resource?:string}} OAuthClient */
+/**
+ * The real sign-in server, step by step.
+ * @typedef {{
+ *   clients: Record<ClientKind, OAuthClient>,
+ *   code(person: string, client: OAuthClient): Promise<{code:string|null, verifier:string, why:string}>,
+ *   redeem(form: Record<string, string>): Promise<{status:number, value:any}>,
+ * }} OAuth
+ */
 /**
  * Where the suite runs. `token` signs a person in for one client and returns an access token,
  * `enroll` assigns them an account, `forget` drops a deleted account's sign-in,
@@ -31,6 +40,7 @@ import { fakeStripe } from './fake-stripe.js';
  *   headers(country: string): Record<string, string>,
  *   enroll(person: string, country: string): void,
  *   forget(person: string): void,
+ *   oauth: OAuth | null,
  *   pay: ((checkout: string) => void) | null,
  *   close(): Promise<void>,
  * }} Target
@@ -186,6 +196,7 @@ export default worker;
     close,
     enroll: () => {},
     forget: () => {},
+    oauth: null,
     pay: stripe.pay,
     headers: (country) => ({ 'x-myselfmd-test-country': country }),
     token: (person, client) => {

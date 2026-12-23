@@ -3,8 +3,7 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 23 December 2026: every case passes on staging (61 of 61, build 31d120b), and no finding
-is open. The gate is not complete yet:** see "Not covered yet".
+**Status, 23 December 2026: every case passes on staging (67 of 67), and no finding is open. The gate is not complete yet:** see "Not covered yet".
 
 ## Running it
 
@@ -20,7 +19,7 @@ is open. The gate is not complete yet:** see "Not covered yet".
 It exits 0 only if every case passes and every account it made could be deleted. Timings go to
 `.perf/isolation.json`.
 
-- Two groups run at the same time, each with its own synthetic people: credentials, shares and exports
+- Two groups run at the same time, each with its own synthetic people: credentials, OAuth clients, shares and exports
   (five people), families and children (seven).
 - **Leak detector.** Each uploaded value carries a canary naming its owner, kind and day. Every
   response anyone receives is searched for canaries that reader may not have, whichever case is
@@ -75,7 +74,6 @@ As found, before the fixes:
 
 ## Not covered yet
 
-- OAuth client and scope confusion at the sign-in server.
 - Verified guardian consent on staging. The local run covers it with a fake Stripe: what consent
   opens, what withdrawing it closes, and replayed checks. Staging needs a Stripe test-mode key.
 - The in-app agent, scheduled insights and findings that cite hidden records (agents session).
