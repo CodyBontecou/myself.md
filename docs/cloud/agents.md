@@ -91,7 +91,7 @@ question stands alone: nothing earlier is sent along.
    words, is replaced by the facts in fixed sentences. The other person's sharing is checked again;
    if it stopped meanwhile, the answer isn't shown.
 
-- **Names:** sharing names become `{{person:n}}` before the question leaves, when written as in the
+- **Names:** sharing names of family, contacts and everyone who shares, hidden people included, become `{{person:n}}` before the question leaves, when written as in the
   sharing profile (case matters). A name written another way does reach the model, and so does
   anything else the person types.
 - **Urgent signs** (chest pain, trouble breathing, self-harm and similar) get a fixed answer that

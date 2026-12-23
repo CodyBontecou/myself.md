@@ -17,7 +17,7 @@ import { existingAccount, planOf, storeIn } from './accounts.js';
 import { peopleSharing, readRange } from './agent-reads.js';
 import { agentsAllowed, insightVisibleTo } from './insights.js';
 import { modelFor, permitted, regionsTaken } from './model.js';
-import { people, viewerOf } from './sharing-routes.js';
+import { relatedNames, viewerOf } from './sharing-routes.js';
 
 /** Placeholder until the owner sets the included use; it also bounds what one account can cost. */
 export const monthlyAsks = 100;
@@ -173,9 +173,12 @@ async function answerQuestion(env, { accountId: account, region }, model, questi
 
   // Names stay here: the model sees {{person:n}} in the question and in the facts.
   const others = await peopleSharing(env, { accountId: account, region });
-  const named = await (await people(env, account)).describe(others.map(({ owner }) => owner));
-  const names = others.map(({ owner }) => named.get(owner)?.name ?? null);
-  const tokens = others.map((_, index) => `{{person:${index + 1}}}`);
+  const related = await relatedNames(env, account);
+  // Everyone this person knows here, after those who share: family, and people they share with or hid.
+  const listed = new Set(others.map(({ owner }) => owner));
+  const known = [...listed, ...[...related.keys()].filter((owner) => !listed.has(owner))];
+  const names = known.map((owner) => related.get(owner) ?? null);
+  const tokens = known.map((_, index) => `{{person:${index + 1}}}`);
   const asked = hideNames(question, names);
   const offered = tokens.filter((_, index) => others[index]?.used);
   /** @param {string} text */
