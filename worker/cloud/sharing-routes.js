@@ -10,7 +10,14 @@ import { sorted } from '../../core/collections.js';
 import { shareCategories } from '../../core/metric-registry.js';
 import { accountOf, existingAccount, regionOf, storeIn } from './accounts.js';
 import { readDirectory, refusalThrown, SharingError, tokenHash } from './sharing-store.js';
-import { consentAgeReached, isBirthMonth, isCountry } from '../../core/consent-age.js';
+import {
+  consentAgeReached,
+  guardianConsentRequired,
+  guardianConsentRequiredUntil,
+  isBirthMonth,
+  isCountry,
+} from '../../core/consent-age.js';
+import { refreshGates, tightenGates } from './consent-gate.js';
 import {
   consentRecords,
   guardianConsentState,
@@ -1067,6 +1074,26 @@ async function familyInviteRequest(request, env, invite, me) {
     return json({ error: 'conflict', message: 'You’re already in a family. Leave it first.' }, 409);
   const now = Date.now();
   const child = invite.role === 'child';
+  const stores = { regionOf, storeIn };
+  // The store-held consent gate stops counting consent before the directory says "child", and is
+  // refreshed from the directory after (consent-gate.js), whether or not this accept wins.
+  await tightenGates(
+    env,
+    stores,
+    [me.accountId],
+    now,
+    child
+      ? {
+          requiredUntil: guardianConsentRequired(
+            String(invite.birthMonth),
+            String(invite.country),
+            now,
+          )
+            ? guardianConsentRequiredUntil(String(invite.birthMonth), String(invite.country))
+            : null,
+        }
+      : {},
+  );
   // One use, even when several people accept at once: a batch is one transaction, and each
   // write happens only while the invite is still open, so only the first batch joins.
   const stillOpen = "EXISTS (SELECT 1 FROM family_invites WHERE invite_id=? AND status='open')";
@@ -1097,6 +1124,7 @@ async function familyInviteRequest(request, env, invite, me) {
       .prepare("UPDATE family_invites SET status='accepted' WHERE invite_id=? AND status='open'")
       .bind(invite.inviteId),
   ]);
+  await refreshGates(env, stores, [me.accountId], now);
   if (!joined?.meta?.changes)
     return json({ error: 'not_found', message: 'This invite link is no longer valid.' }, 404);
   return json({ status: 'joined' });
@@ -1137,6 +1165,8 @@ async function familyChange(request, env, me, path, method) {
         )
         .bind(me.accountId, familyId, 'organizer', null, 1, now),
     ]);
+    // Every family member gets a consent gate marker, so the marker doesn't reveal a child.
+    await refreshGates(env, { regionOf, storeIn }, [me.accountId], now);
     return json(await familyState(env, me));
   }
   if (!mine) return notFound();
@@ -1198,10 +1228,13 @@ async function familyChange(request, env, me, path, method) {
       .bind(account)
       .first();
     if (wards) return conflict('A guardian stays while their children are in the family.');
+    // Without a guardian no consent counts: the gate tightens first (consent-gate.js).
+    await tightenGates(env, { regionOf, storeIn }, [account], now);
     await db.batch([
       db.prepare('DELETE FROM family_members WHERE account_id=?').bind(account),
       // The child's age stays (minor_ages): leaving doesn't end what we know (child-data-law.md).
     ]);
+    await refreshGates(env, { regionOf, storeIn }, [account], now);
     await familySharesEnd(env, account);
     return null;
   };
@@ -1394,11 +1427,16 @@ async function familyChange(request, env, me, path, method) {
     const ward = await wardOf(input.data.child);
     if (ward.refused) return ward.refused;
     const child = /** @type {string} */ (ward.child);
+    // A withdrawal reaches the store-held gate first (consent-gate.js).
+    if (input.data.purpose === 'collection')
+      await tightenGates(env, { regionOf, storeIn }, [child], now);
     const withdrawn = await withdrawConsent(db, {
       child,
       guardian: me.accountId,
       purpose: input.data.purpose,
     });
+    if (input.data.purpose === 'collection')
+      await refreshGates(env, { regionOf, storeIn }, [child], now);
     // Withdrawing consent to sharing stops every share of the child's data at once. Withdrawing
     // consent to storing stops uploads (ingest's gate); deleting is a separate choice.
     if (input.data.purpose === 'disclosure') {

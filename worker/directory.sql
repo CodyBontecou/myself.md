@@ -26,3 +26,5 @@ CREATE INDEX IF NOT EXISTS cloud_purchases_account ON cloud_purchases(account_id
 CREATE TABLE IF NOT EXISTS invite_routes(token_hash TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('share', 'family')), owner TEXT NOT NULL, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS cloud_profiles(account_id TEXT PRIMARY KEY, name TEXT NOT NULL, updated INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS shared_hidden(viewer TEXT NOT NULL, owner TEXT NOT NULL, PRIMARY KEY(viewer, owner));
+-- Routing only: this account's store holds a consent gate copy, so uploads ask the store (worker/cloud/consent-gate.js). Set for every family member, not only children.
+CREATE TABLE IF NOT EXISTS consent_gates(account_id TEXT PRIMARY KEY);
