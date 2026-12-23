@@ -1,0 +1,300 @@
+// Per-series record index, write half (docs/cloud/series-index.md). Consecutive array elements of
+// one file that share every indexed field but their index are one `series` run; each sample keeps
+// one `record_lookup` row for exact lookup by id. Written next to `records` until reads switch.
+import { recordIdentity } from '../../core/agent-data-records.js';
+
+/** @typedef {{exec: (query: string, ...bindings: Array<string|number|null>) => {toArray(): Record<string, any>[], one(): Record<string, any>}}} SqlLike */
+/** @typedef {import('./owner-index.js').StagedRecord} StagedRecord */
+
+/** Store migration step (appended to store.js `migrations`). */
+export const seriesMigration = `CREATE TABLE series(
+     series_id INTEGER PRIMARY KEY, artifact_id TEXT NOT NULL, minting_artifact_id TEXT,
+     app TEXT NOT NULL, metric_ids TEXT NOT NULL, source_id TEXT NOT NULL, schema TEXT NOT NULL,
+     schema_version INTEGER, detail_level TEXT NOT NULL, capture_status TEXT NOT NULL,
+     owner_date TEXT, pointer TEXT NOT NULL, idx_base INTEGER, count INTEGER NOT NULL,
+     first_start TEXT, last_end TEXT, byte_length INTEGER NOT NULL);
+   CREATE INDEX series_date ON series(owner_date, series_id);
+   CREATE INDEX series_artifact ON series(artifact_id);
+   CREATE TABLE record_lookup(
+     record_id TEXT PRIMARY KEY, series_id INTEGER NOT NULL, idx INTEGER NOT NULL) WITHOUT ROWID;`;
+
+/** The array pointer and index of an array element's locator, else null.
+ * @param {StagedRecord['locator']} locator */
+function element(locator) {
+  if (locator.type !== 'json_pointer') return null;
+  const match = /^(.*)\/(0|[1-9]\d*)$/.exec(locator.pointer);
+  return match ? { pointer: String(match[1]), idx: Number(match[2]) } : null;
+}
+
+/** Fields every sample of a run shares. @param {string} app @param {StagedRecord} record */
+const runKey = (app, record) =>
+  JSON.stringify([
+    app,
+    record.metric_ids,
+    record.source_id,
+    record.schema,
+    record.schema_version,
+    record.detail_level,
+    record.capture_status,
+    record.owner_date,
+  ]);
+
+/** @param {string|null} a @param {string|null} b @param {1|-1} sign */
+const pick = (a, b, sign) => (a === null ? b : b === null ? a : a < b === sign < 0 ? a : b);
+
+/**
+ * Index one staged batch of a new file (idempotent: samples already looked up are skipped). A run
+ * continues the file's last run when the batch picks up where it ended. Every id here was minted
+ * from `artifactId` (routes.js), so a run's ids are recomputable from it.
+ * @param {SqlLike} sql @param {string} artifactId @param {string} app @param {readonly StagedRecord[]} records
+ */
+export function stageSeries(sql, artifactId, app, records) {
+  /** @type {Set<string>} */
+  const known = new Set();
+  for (let at = 0; at < records.length; at += 100) {
+    const ids = records.slice(at, at + 100).map((record) => record.record_id);
+    for (const row of sql
+      .exec(
+        `SELECT record_id FROM record_lookup WHERE record_id IN (${ids.map(() => '?').join(',')})`,
+        ...ids,
+      )
+      .toArray())
+      known.add(String(row.record_id));
+  }
+  const last = sql
+    .exec('SELECT * FROM series WHERE artifact_id=? ORDER BY series_id DESC LIMIT 1', artifactId)
+    .toArray()[0];
+  /** @type {{id:number|null, key:string, pointer:string, base:number|null, count:number, first:string|null, last:string|null, bytes:number, record:StagedRecord|null, samples:Array<{id:string, idx:number}>}|null} */
+  let run = last
+    ? {
+        id: Number(last.series_id),
+        key: JSON.stringify([
+          String(last.app),
+          JSON.parse(String(last.metric_ids)),
+          String(last.source_id),
+          String(last.schema),
+          last.schema_version === null ? null : Number(last.schema_version),
+          String(last.detail_level),
+          String(last.capture_status),
+          last.owner_date === null ? null : String(last.owner_date),
+        ]),
+        pointer: String(last.pointer),
+        base: last.idx_base === null ? null : Number(last.idx_base),
+        count: Number(last.count),
+        first: last.first_start === null ? null : String(last.first_start),
+        last: last.last_end === null ? null : String(last.last_end),
+        bytes: Number(last.byte_length),
+        record: null,
+        samples: [],
+      }
+    : null;
+  /** @type {NonNullable<typeof run>[]} */
+  const runs = [];
+  for (const record of records) {
+    if (known.has(record.record_id)) {
+      if (run) runs.push(run);
+      run = null;
+      continue;
+    }
+    known.add(record.record_id);
+    const at = element(record.locator);
+    const key = runKey(app, record);
+    if (
+      run &&
+      at &&
+      run.base !== null &&
+      run.key === key &&
+      run.pointer === at.pointer &&
+      run.base + run.count === at.idx
+    ) {
+      run.count += 1;
+      run.first = pick(run.first, record.start_time, -1);
+      run.last = pick(run.last, record.end_time, 1);
+      run.bytes += record.byte_length;
+      run.samples.push({ id: record.record_id, idx: at.idx });
+      continue;
+    }
+    if (run) runs.push(run);
+    run = {
+      id: null,
+      key,
+      pointer: at ? at.pointer : JSON.stringify(record.locator),
+      base: at ? at.idx : null,
+      count: 1,
+      first: record.start_time,
+      last: record.end_time,
+      bytes: record.byte_length,
+      record,
+      samples: [{ id: record.record_id, idx: at ? at.idx : 0 }],
+    };
+  }
+  if (run) runs.push(run);
+  for (const item of runs) {
+    if (item.samples.length === 0) continue;
+    if (item.id === null) {
+      const record = /** @type {StagedRecord} */ (item.record);
+      item.id = Number(
+        sql
+          .exec(
+            `INSERT INTO series(artifact_id,minting_artifact_id,app,metric_ids,source_id,schema,schema_version,detail_level,capture_status,owner_date,pointer,idx_base,count,first_start,last_end,byte_length)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING series_id`,
+            artifactId,
+            artifactId,
+            app,
+            JSON.stringify(record.metric_ids),
+            record.source_id,
+            record.schema,
+            record.schema_version,
+            record.detail_level,
+            record.capture_status,
+            record.owner_date,
+            item.pointer,
+            item.base,
+            item.count,
+            item.first,
+            item.last,
+            item.bytes,
+          )
+          .one().series_id,
+      );
+    } else
+      sql.exec(
+        'UPDATE series SET count=?, first_start=?, last_end=?, byte_length=? WHERE series_id=?',
+        item.count,
+        item.first,
+        item.last,
+        item.bytes,
+        item.id,
+      );
+    for (const sample of item.samples)
+      sql.exec('INSERT INTO record_lookup VALUES(?,?,?)', sample.id, item.id, sample.idx);
+  }
+}
+
+/** Remove a file's runs and their lookup rows. @param {SqlLike} sql @param {string} artifactId */
+export function dropSeries(sql, artifactId) {
+  sql.exec(
+    'DELETE FROM record_lookup WHERE series_id IN (SELECT series_id FROM series WHERE artifact_id=?)',
+    artifactId,
+  );
+  sql.exec('DELETE FROM series WHERE artifact_id=?', artifactId);
+}
+
+/**
+ * A redaction: the surviving samples move to the redacted file, every other sample's lookup row
+ * goes, and each run splits around the removed indices. New runs keep the minting file and
+ * pointer, so the survivors' ids still recompute. Runs of one keep their row.
+ * @param {SqlLike} sql @param {string} artifactId @param {string} redactedId @param {readonly string[]} survivors
+ */
+export function redactSeries(sql, artifactId, redactedId, survivors) {
+  const keep = new Set(survivors);
+  const runs = sql.exec('SELECT * FROM series WHERE artifact_id=?', artifactId).toArray();
+  for (const row of runs) {
+    const seriesId = Number(row.series_id);
+    const samples = sql
+      .exec('SELECT record_id, idx FROM record_lookup WHERE series_id=? ORDER BY idx', seriesId)
+      .toArray()
+      .map((sample) => ({ id: String(sample.record_id), idx: Number(sample.idx) }));
+    sql.exec('DELETE FROM record_lookup WHERE series_id=?', seriesId);
+    sql.exec('DELETE FROM series WHERE series_id=?', seriesId);
+    /** @type {Array<Array<{id:string, idx:number}>>} */
+    const pieces = [];
+    for (const sample of samples) {
+      if (!keep.has(sample.id)) continue;
+      const piece = pieces.at(-1);
+      const previous = piece?.at(-1);
+      if (piece && previous && previous.idx + 1 === sample.idx) piece.push(sample);
+      else pieces.push([sample]);
+    }
+    for (const piece of pieces) {
+      const share = piece.length / Math.max(samples.length, 1);
+      const created = Number(
+        sql
+          .exec(
+            `INSERT INTO series(artifact_id,minting_artifact_id,app,metric_ids,source_id,schema,schema_version,detail_level,capture_status,owner_date,pointer,idx_base,count,first_start,last_end,byte_length)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING series_id`,
+            redactedId,
+            row.minting_artifact_id,
+            row.app,
+            row.metric_ids,
+            row.source_id,
+            row.schema,
+            row.schema_version,
+            row.detail_level,
+            row.capture_status,
+            row.owner_date,
+            row.pointer,
+            row.idx_base === null ? null : (piece[0]?.idx ?? 0),
+            piece.length,
+            // A piece's own times and size need its samples; until reads measure whether that's
+            // worth an R2 read, the run's bounds and a share of its bytes stand in.
+            row.first_start,
+            row.last_end,
+            Math.round(Number(row.byte_length) * share),
+          )
+          .one().series_id,
+      );
+      for (const sample of piece)
+        sql.exec('INSERT INTO record_lookup VALUES(?,?,?)', sample.id, created, sample.idx);
+    }
+  }
+}
+
+/**
+ * Fixture check of conditions 1, 2 and 5: every `records` row has exactly one lookup row, in a
+ * run of the same file, and its id recomputes from the run; no lookup row is left over.
+ * @param {SqlLike} sql @param {(text: string) => Promise<string>} sha256Hex
+ * @returns {Promise<{records:number, runs:number, problems:string[]}>}
+ */
+export async function seriesCheck(sql, sha256Hex) {
+  const rows = sql
+    .exec(
+      `SELECT r.record_id, r.artifact_id, s.series_id, s.artifact_id series_artifact,
+         s.minting_artifact_id, s.pointer, s.idx_base, s.metric_ids, l.idx
+       FROM records r LEFT JOIN record_lookup l ON l.record_id = r.record_id
+       LEFT JOIN series s ON s.series_id = l.series_id`,
+    )
+    .toArray();
+  /** @type {string[]} */
+  const problems = [];
+  const recomputed = await Promise.all(
+    rows.map((row) => {
+      if (row.series_id === null || row.minting_artifact_id === null) return Promise.resolve(null);
+      const locator =
+        row.idx_base === null
+          ? JSON.parse(String(row.pointer))
+          : { type: 'json_pointer', pointer: `${String(row.pointer)}/${Number(row.idx)}` };
+      return sha256Hex(
+        recordIdentity(
+          String(row.minting_artifact_id),
+          locator,
+          JSON.parse(String(row.metric_ids)),
+        ),
+      );
+    }),
+  );
+  rows.forEach((row, index) => {
+    const id = String(row.record_id).slice(0, 12);
+    if (row.series_id === null) problems.push(`${id}: no lookup row`);
+    else if (row.series_artifact !== row.artifact_id) problems.push(`${id}: run in another file`);
+    else if (recomputed[index] !== row.record_id) problems.push(`${id}: id does not recompute`);
+  });
+  const extra = Number(
+    sql
+      .exec(
+        'SELECT COUNT(*) n FROM record_lookup l WHERE NOT EXISTS (SELECT 1 FROM records r WHERE r.record_id = l.record_id)',
+      )
+      .one().n,
+  );
+  if (extra) problems.push(`${extra} lookup rows without a record`);
+  const orphans = Number(
+    sql
+      .exec(
+        'SELECT COUNT(*) n FROM series s WHERE NOT EXISTS (SELECT 1 FROM record_lookup l WHERE l.series_id = s.series_id)',
+      )
+      .one().n,
+  );
+  if (orphans) problems.push(`${orphans} runs without samples`);
+  const runs = Number(sql.exec('SELECT COUNT(*) n FROM series').one().n);
+  return { records: rows.length, runs, problems: problems.slice(0, 20) };
+}
