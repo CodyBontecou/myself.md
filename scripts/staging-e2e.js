@@ -244,20 +244,6 @@ export async function stagingEndToEnd(target) {
   // make 35 minutes for 1999-12-31, final once both days are stored (core/late-phone-use.js).
   const screen = await connectApp(origin, screenToken, 'screentime_md', run);
   const evening = '1999-12-31';
-  /** @param {string} start @param {string} end @param {number} minutes */
-  const usage = (start, end, minutes) => ({
-    type: 'applications',
-    source: 'native-usage',
-    start,
-    end,
-    native: {
-      identifier: 'com.sample.chat',
-      displayName: 'Sample chat',
-      durationMs: minutes * 60_000,
-      granularity: 'hourly-aggregate',
-      deviceName: 'Staging e2e',
-    },
-  });
   for (const [day, record] of /** @type {const} */ ([
     [evening, usage(`${evening}T23:00:00Z`, `${date}T00:00:00Z`, 20)],
     [date, usage(`${date}T01:00:00Z`, `${date}T02:00:00Z`, 15)],
@@ -275,20 +261,18 @@ export async function stagingEndToEnd(target) {
     });
     assert.equal(sent.outcome, 'accepted', JSON.stringify(sent));
   }
-  const lateUse = await timed('late_use_series', async () => {
-    /** @param {number} attempt @returns {Promise<any>} */
-    const poll = async (attempt) => {
-      const series = await webCall(
-        `/api/cloud/series?metric=screentime.late_phone_minutes&start=${evening}&end=${evening}`,
-      );
-      assert.equal(series.status, 200, JSON.stringify(series.value));
-      const day = series.value.series[0]?.days[0];
-      if ((day && !day.provisional) || attempt >= 30) return day;
-      await new Promise((done) => setTimeout(done, 1000));
-      return poll(attempt + 1);
-    };
-    return poll(0);
-  });
+  /** @param {number} attempt @returns {Promise<any>} */
+  const poll = async (attempt) => {
+    const series = await webCall(
+      `/api/cloud/series?metric=screentime.late_phone_minutes&start=${evening}&end=${evening}`,
+    );
+    assert.equal(series.status, 200, JSON.stringify(series.value));
+    const day = series.value.series[0]?.days[0];
+    if ((day && !day.provisional) || attempt >= 30) return day;
+    await new Promise((done) => setTimeout(done, 1000));
+    return poll(attempt + 1);
+  };
+  const lateUse = await timed('late_use_series', () => poll(0));
   assert.deepEqual(lateUse, { date: evening, value: 35, provisional: false }, 'late phone use');
 
   const overview = await timed('apps_overview', () => webCall('/api/cloud/apps'));
@@ -337,6 +321,24 @@ export async function stagingEndToEnd(target) {
     JSON.stringify({ origin, run, timings_ms: timings, first_ingest_server_timing: first.timing }),
   );
   console.log(`staging end-to-end passed: ${origin}`);
+}
+
+/** One fictional app record of a screentime.md phone day.
+ * @param {string} start @param {string} end @param {number} minutes */
+function usage(start, end, minutes) {
+  return {
+    type: 'applications',
+    source: 'native-usage',
+    start,
+    end,
+    native: {
+      identifier: 'com.sample.chat',
+      displayName: 'Sample chat',
+      durationMs: minutes * 60_000,
+      granularity: 'hourly-aggregate',
+      deviceName: 'Staging e2e',
+    },
+  };
 }
 
 /** Connect an app with a test purchase. @param {string} origin @param {string} token
