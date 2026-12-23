@@ -21,8 +21,12 @@ EU jurisdiction (staging runs it in East US).
 | `cloud_credentials`, `invite_routes`, `tickets` | hashes → account                         | routing                                             |
 | `cloud_purchases`                               | store purchase → account                 | routing (ingest; needed for entitlement and dedupe) |
 
-Out of scope here: the `IDENTITY` D1 (sign-in name and email). Whether the promise covers it is
-an open owner question.
+Personal data that stays global, and isn't covered by this plan:
+
+- `cloud_accounts.subject`, a pseudonymous identity user id, needed to route an account;
+- `cloud_purchases.reference`, a store purchase reference, needed for entitlement and dedupe;
+- the `IDENTITY` D1 (sign-in name and email). Whether the promise covers it is an open owner
+  question.
 
 ## Proposal: one EU directory for all family and sharing details (option A)
 
@@ -65,13 +69,24 @@ numbers are an upper bound:
 Moved without other changes, the family page would take about 1.8 s from the US. So the move
 comes with these limits on EU round trips per request:
 
-1. **Uploads: 0.** Ingest's consent gate reads a copy kept in the child's own store, which is
-   already in the child's region:
-   - a child's birth month, country and consent state are written by sharing whenever they
-     change, through a server-only store action;
-   - no copy means "not a child";
-   - the store applies the age by date.
-     Ingest keeps its gate; only where it reads from changes.
+1. **Uploads: 0.** Ingest's consent gate reads a copy kept in the person's own store, which is
+   already in their region. Conditions agreed with ingest:
+   - **Fail closed.**
+     - A routing-only marker on `cloud_accounts` says a person's store holds a gate copy.
+     - It is set for **every account in a family**, not only children, so the global database
+       doesn't reveal who is a child.
+     - A marker with no copy refuses. The copy is written before the EU commit that makes someone
+       a child.
+     - A withdrawal or loss of consent is written to the copy first. Then the D1 change.
+   - **The copy** holds whether the person is a child, their birth month and country, and the
+     state of each consent (collection, disclosure). Sharing writes it through a server-only store
+     action; the store applies the age by date.
+   - **Every gate uses it:** `/v1/ingest`, `/v1/connections`, `PUT /v1/connection/purchase`,
+     and `credentialRoute`'s `EXISTS(minor_ages)`.
+   - It is **left out of the export**.
+   - **Isolation tests:**
+     - a withdrawal refuses the next upload;
+     - a failed copy write refuses rather than allows.
 2. **Read API: 1.** `readDirectory`, its family lookup and the viewer's consent state go into
    one query, or one `db.batch`.
 3. **Pages and MCP tools: at most 2.**
