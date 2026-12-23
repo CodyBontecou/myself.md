@@ -62,12 +62,21 @@ As found, before the fixes:
 7. Deleting an account updates its relatives' stores. If a relative's store was wiped a moment
    earlier, the call fails (`no such table: sharing_owner`). Seen only locally.
 
+## Where EU data sits
+
+- **Files, measured on staging** by ingest's `node scripts/staging.js testers` (#78, `staging.md`): an
+  EU tester's day and export zip are in the EU-jurisdiction bucket and not in the US one, and the
+  day is gone from the EU bucket after account deletion.
+- **Records, code-reviewed, not measured:** a Durable Object's location can't be seen from outside.
+  `storeIn` (`worker/cloud/accounts.js`) is the only place that opens an account's store, and it
+  uses `jurisdiction('eu')` for every EU account except in local fixtures.
+- Neither covers the shared directory database (accounts, families, sharing names), which isn't
+  split by region.
+
 ## Not covered yet
 
 - OAuth client and scope confusion at the sign-in server.
-- What opens once a guardian's consent is verified (Stripe test mode), and what closes when it is
-  withdrawn.
-- Where EU data physically sits. The suite sees only the region the server reports for an account
-  and its export link.
+- Verified guardian consent on staging. The local run covers it with a fake Stripe: what consent
+  opens, what withdrawing it closes, and replayed checks. Staging needs a Stripe test-mode key.
 - The in-app agent, scheduled insights and findings that cite hidden records (agents session).
 - Reaching the age of digital consent: it depends on the date, so only in-process suites cover it.

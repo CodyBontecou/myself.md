@@ -4,6 +4,10 @@ import assert from 'node:assert/strict';
 import { healthDay, records, refused } from './world.js';
 import { joinFamily } from './cast.js';
 
+/** @param {import('./world.js').Person} person @param {string} id */
+const complete = (person, id) =>
+  person.call('/api/cloud/family/consents/card-check/complete', { body: { session_id: id } });
+
 const sleep = { type: 'some', categories: ['sleep'], metric_ids: [] };
 
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
@@ -148,6 +152,9 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
     });
     assert.equal(forged.status, 400, 'an unsigned webhook verifies nothing');
   });
+
+  const { pay } = world.target;
+  if (pay) consentCases(pay);
 
   test("children: relatives and strangers can't act on a child", async () => {
     const selection = { selection: { type: 'all' }, confirm: 'delete' };
@@ -317,6 +324,69 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
     const { you } = await kid.ok('/api/cloud/family');
     assert.ok(you.role === null || you.under_consent_age, 'the child counts as an adult now');
   });
+
+  /** What verified consent opens, and what withdrawing it closes. @param {(checkout:string) => void} payCard */
+  function consentCases(payCard) {
+    /** @param {string} purpose @returns {Promise<string>} the checkout's id */
+    const ask = async (purpose) => {
+      const child = await ana.handleOf(tot);
+      const { version } = await ana.ok('/api/cloud/family/consent-notice');
+      await ana.ok('/api/cloud/family/consents', {
+        body: { child, purpose, notice_version: version },
+      });
+      return (await ana.ok('/api/cloud/family/consents/card-check', { body: { child } })).card_check
+        .id;
+    };
+    /** @param {string} purpose */
+    const withdraw = async (purpose) =>
+      ana.ok('/api/cloud/family/consents/withdraw', {
+        body: { child: await ana.handleOf(tot), purpose },
+      });
+    const day = healthDay(tot, '2026-03-15');
+    const shareForTot = async () =>
+      ana.share({ audience: { type: 'family' }, what: sleep }, `?owner=${await ana.handleOf(tot)}`);
+    let collection = '';
+    let disclosure = '';
+
+    test('consent: only a paid check, finished by the guardian, allows uploads', async () => {
+      collection = await ask('collection');
+      refused(await complete(ana, collection), 'an unpaid check');
+      payCard(collection);
+      for (const person of [tot, ben, eve])
+        // oxlint-disable-next-line no-await-in-loop
+        refused(await complete(person, collection), `${person.name} finishes ana's check`);
+      assert.equal((await tot.upload(totHealth, day)).status, 403, 'nothing verified yet');
+      assert.equal((await complete(ana, collection)).status, 200);
+      await tot.send(totHealth, day);
+    });
+    test('consent: agreeing to collection does not allow sharing', async () => {
+      refused(await shareForTot(), "the child's data without disclosure consent");
+      assert.deepEqual(await ben.sees(await ben.handleOf(tot)), []);
+    });
+    test('consent: disclosure allows the guardian, not the child, to share', async () => {
+      disclosure = await ask('disclosure');
+      payCard(disclosure);
+      assert.equal((await complete(ana, disclosure)).status, 200);
+      refused(await tot.share({ audience: { type: 'family' }, what: sleep }), 'the child shares');
+      const shared = await shareForTot();
+      assert.equal(shared.status, 200, shared.text);
+      await expectSees(ben, tot, ['sleep@20260315']);
+    });
+    test('consent: withdrawing it ends sharing and uploads at once, for good', async () => {
+      const handle = await ben.handleOf(tot);
+      await withdraw('disclosure');
+      world.allow(ben, tot, []);
+      assert.deepEqual(await ben.sees(handle), [], 'the share ended');
+      await withdraw('collection');
+      const later = healthDay(tot, '2026-03-16');
+      assert.equal((await tot.upload(totHealth, later)).status, 403);
+      // The old, paid checks can't bring it back.
+      await complete(ana, collection);
+      await complete(ana, disclosure);
+      assert.equal((await tot.upload(totHealth, later)).status, 403, 'a replayed check');
+      refused(await shareForTot(), 'sharing after withdrawal');
+    });
+  }
 
   /** @param {import('./world.js').Person} viewer @param {import('./world.js').Person} owner @param {string[]} expected */
   async function expectSeesOnWeb(viewer, owner, expected) {
