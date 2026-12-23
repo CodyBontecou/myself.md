@@ -5,6 +5,8 @@ import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { reviewerEmail, reviewerUserId } from './reviewer.js';
 import { z } from 'zod';
 import { authDiagnosticLogger, recordAuthCallback } from './auth-diagnostics.js';
+import { hashedRateLimitStorage, splitIdentityDatabase } from './identity-split.js';
+import { createHmac } from 'node:crypto';
 
 const signInTimeoutSeconds = 15 * 60;
 const providerStateSchema = z.object({ expiresAt: z.number() }).passthrough();
@@ -18,12 +20,14 @@ const nativeReturnSchema = z.object({
 /**
  * appleBundleId enables native Sign in with Apple ID tokens issued to the iOS app; googleNativeClientIds
  * enables native Google ID tokens issued to the app's iOS/Android clients. Both are phone-only.
- * @typedef {{issuer:string,secret:string,resource:string,resources?:string[],githubId:string,githubSecret:string,appleId:string,appleSecret:string,appleBundleId?:string,googleId?:string,googleSecret?:string,googleNativeClientIds?:string[],reviewerEnabled?:boolean,syntheticEnabled?:boolean,rateLimitMax?:number}} IdentityConfig
+ * @typedef {{issuer:string,secret:string,resource:string,resources?:string[],githubId:string,githubSecret:string,appleId:string,appleSecret:string,appleBundleId?:string,googleId?:string,googleSecret?:string,googleNativeClientIds?:string[],reviewerEnabled?:boolean,syntheticEnabled?:boolean,rateLimitMax?:number,people?:object}} IdentityConfig
+ * `people` is the EU database for names, emails, sign-in accounts and sessions (identity-split.js);
+ * without it everything stays in `database`.
  */
 /** @param {import('better-auth').BetterAuthOptions['database']} database @param {IdentityConfig} config @returns {import('better-auth').BetterAuthOptions} */
 export function identityOptions(database, config) {
   return {
-    database,
+    database: config.people ? splitIdentityDatabase(config.people, database) : database,
     baseURL: config.issuer,
     basePath: new URL(config.issuer).pathname,
     secret: config.secret,
@@ -226,6 +230,14 @@ export function identityOptions(database, config) {
       window: 60,
       max: config.rateLimitMax ?? 60,
       ...signInBurstRule(config.rateLimitMax),
+      // Rows keep a keyed hash of the IP address and path, never the address itself.
+      ...(database && typeof database === 'object' && 'prepare' in database
+        ? {
+            customStorage: hashedRateLimitStorage(database, (key) =>
+              createHmac('sha256', config.secret).update(`rate-limit:${key}`).digest('base64url'),
+            ),
+          }
+        : {}),
     },
     advanced: {
       ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },

@@ -31,6 +31,13 @@ import { once } from 'node:events';
 import { createHmac, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { generateKeyPair, exportPKCS8, createRemoteJWKSet, jwtVerify } from 'jose';
 import { createIdentity } from '../server/identity.js';
+import {
+  identityDatabases,
+  identitySplit,
+  insertRow,
+  rateLimitKey,
+  seedSql,
+} from './identity-fixture.js';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import { createServer, request as requestHTTP } from 'node:http';
@@ -60,32 +67,30 @@ const directory = mkdtempSync(resolve('.local/identity-test-'));
 const log = join(directory, 'runtime.log');
 const output = openSync(log, 'a');
 const configPath = join(directory, 'wrangler.json');
-const db = new DatabaseSync(':memory:');
-db.exec(readFileSync('worker/identity.sql', 'utf8'));
+const { db, people, split } = identityDatabases();
 db.exec(readFileSync('worker/migrations/reviewer-access.sql', 'utf8'));
 const reviewerPassword = randomBytes(24).toString('base64url');
-db.prepare('INSERT INTO user VALUES (?,?,?,?,?,?,?)').run(
-  reviewerUserId,
-  'Fictional reviewer',
-  reviewerEmail,
-  1,
-  null,
-  Date.now(),
-  Date.now(),
-);
-db.prepare(
-  'INSERT INTO account(id,accountId,providerId,userId,password,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?)',
-).run(
-  'reviewer-credential',
-  reviewerUserId,
-  'credential',
-  reviewerUserId,
-  await hashPassword(reviewerPassword),
-  Date.now(),
-  Date.now(),
-);
+insertRow(db, people, 'user', {
+  id: reviewerUserId,
+  name: 'Fictional reviewer',
+  email: reviewerEmail,
+  emailVerified: 1,
+  image: null,
+  createdAt: Date.now(),
+  updatedAt: Date.now(),
+});
+insertRow(db, people, 'account', {
+  id: 'reviewer-credential',
+  accountId: reviewerUserId,
+  providerId: 'credential',
+  userId: reviewerUserId,
+  password: await hashPassword(reviewerPassword),
+  createdAt: Date.now(),
+  updatedAt: Date.now(),
+});
 db.prepare('INSERT INTO reviewer_access VALUES (?,1,0)').run(reviewerUserId);
 const auth = createIdentity(db, {
+  ...split,
   issuer,
   secret,
   resource: `${origin}/mcp`,
@@ -121,7 +126,7 @@ const forbiddenSignup = await auth.handler(
 );
 assert.equal(forbiddenSignup.ok, false);
 assert.equal(
-  db.prepare('SELECT id FROM user WHERE email=?').get('unexpected@example.test'),
+  people.prepare('SELECT id FROM user WHERE email=?').get('unexpected@example.test'),
   undefined,
 );
 await context.adapter.create({
@@ -196,12 +201,15 @@ const cookie = `${context.authCookies.sessionToken.name}=${encodeURIComponent(se
 const agedSession = await context.internalAdapter.createSession('original-user-id');
 assert.ok(agedSession);
 const sessionAge = 2 * 86400000;
-db.prepare('UPDATE session SET createdAt=?, updatedAt=?, expiresAt=? WHERE id=?').run(
-  agedSession.createdAt.getTime() - sessionAge,
-  agedSession.updatedAt.getTime() - sessionAge,
-  agedSession.expiresAt.getTime() - sessionAge,
-  agedSession.id,
-);
+for (const target of new Set([db, people]))
+  target
+    .prepare('UPDATE session SET createdAt=?, updatedAt=?, expiresAt=? WHERE id=?')
+    .run(
+      agedSession.createdAt.getTime() - sessionAge,
+      agedSession.updatedAt.getTime() - sessionAge,
+      agedSession.expiresAt.getTime() - sessionAge,
+      agedSession.id,
+    );
 const agedCookie = `${context.authCookies.sessionToken.name}=${encodeURIComponent(agedSession.token + '.' + createHmac('sha256', secret).update(agedSession.token).digest('base64'))}`;
 const logoutSession = await context.internalAdapter.createSession('original-user-id');
 assert.ok(logoutSession);
@@ -258,44 +266,26 @@ for (const [id, value] of [
     ),
   ],
 ])
-  db.prepare('INSERT INTO verification VALUES (?,?,?,?,?,?)').run(
-    id ?? '',
-    id?.startsWith('deletion-link-') || id?.startsWith('deletion-state-')
-      ? `auth-state:${id}`
-      : (id ?? ''),
-    value ?? '',
-    new Date(Date.now() + 3600000).toISOString(),
-    new Date().toISOString(),
-    new Date().toISOString(),
-  );
-const seed = [
-  'user',
-  'account',
-  'session',
-  'verification',
-  'oauthResource',
-  'oauthClient',
-  'oauthClientResource',
-  'reviewer_access',
-].flatMap((table) =>
-  db
-    .prepare(`SELECT * FROM "${table}"`)
-    .all()
-    .map(
-      (row) =>
-        `INSERT INTO "${table}" (${Object.keys(row)
-          .map((key) => `"${key}"`)
-          .join(',')}) VALUES (${Object.values(row)
-          .map((value) =>
-            value === null
-              ? 'NULL'
-              : typeof value === 'number'
-                ? value
-                : `'${String(value).replaceAll("'", "''")}'`,
-          )
-          .join(',')});`,
-    ),
-);
+  people
+    .prepare('INSERT INTO verification VALUES (?,?,?,?,?,?)')
+    .run(
+      id ?? '',
+      id?.startsWith('deletion-link-') || id?.startsWith('deletion-state-')
+        ? `auth-state:${id}`
+        : (id ?? ''),
+      value ?? '',
+      new Date(Date.now() + 3600000).toISOString(),
+      new Date().toISOString(),
+      new Date().toISOString(),
+    );
+const personalTables = ['user', 'account', 'session', 'verification'];
+const globalTables = ['oauthResource', 'oauthClient', 'oauthClientResource', 'reviewer_access'];
+// Split: people in the EU database; the global one gets the id-only stand-ins.
+const seed = identitySplit
+  ? seedSql(db, ['user', 'session', ...globalTables])
+  : seedSql(db, [...personalTables, ...globalTables]);
+const peopleSeedPath = join(directory, 'seed-people.sql');
+writeFileSync(peopleSeedPath, seedSql(people, personalTables).join('\n'), { mode: 0o600 });
 const seedPath = join(directory, 'seed.sql');
 writeFileSync(seedPath, seed.join('\n'), { mode: 0o600 });
 const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*([}\]])/g, '$1'));
@@ -313,6 +303,12 @@ Object.assign(config.vars, {
   MIGRATION_ENABLED: '1',
   REVIEWER_LOGIN_ENABLED: '1',
 });
+if (identitySplit)
+  config.d1_databases.push({
+    binding: 'IDENTITY_EU',
+    database_name: 'myself-md-identity-eu',
+    database_id: '00000000-0000-4000-8000-00000000e0e0',
+  });
 writeFileSync(configPath, JSON.stringify(config));
 const appleKey = await exportPKCS8(
   (await generateKeyPair('ES256', { extractable: true })).privateKey,
@@ -491,6 +487,24 @@ try {
     '--file',
     seedPath,
   ]);
+  if (identitySplit) {
+    /** @param {string} file */
+    const intoPeople = (file) =>
+      cli([
+        'd1',
+        'execute',
+        'myself-md-identity-eu',
+        '--local',
+        '--config',
+        configPath,
+        '--persist-to',
+        join(directory, 'state'),
+        '--file',
+        file,
+      ]);
+    await intoPeople(resolve('worker/identity-people.sql'));
+    await intoPeople(peopleSeedPath);
+  }
   await cli([
     'd1',
     'execute',
@@ -1652,7 +1666,7 @@ try {
     '--persist-to',
     join(directory, 'state'),
     '--command',
-    `INSERT INTO rateLimit(id,key,count,lastRequest) VALUES ('internal-jwks-limit','no-trusted-ip|/jwks',60,${Date.now()}),('public-jwks-limit','203.0.113.79|/jwks',60,${Date.now()}) ON CONFLICT(key) DO UPDATE SET count=60,lastRequest=excluded.lastRequest;`,
+    `INSERT INTO rateLimit(id,key,count,lastRequest) VALUES ('internal-jwks-limit','${rateLimitKey(secret, 'no-trusted-ip|/jwks')}',60,${Date.now()}),('public-jwks-limit','${rateLimitKey(secret, '203.0.113.79|/jwks')}',60,${Date.now()}) ON CONFLICT(key) DO UPDATE SET count=60,lastRequest=excluded.lastRequest;`,
   ]);
   const limitedJwks = await fetch(`${issuer}/protocol/openid-connect/certs`, {
     headers: { 'cf-connecting-ip': '203.0.113.79' },
@@ -2532,6 +2546,7 @@ try {
   let billingPartitions = 0;
   let cloudWritePartitions = 0;
   let identityPartitions = 0;
+  let splitChecked = false;
   const ownerKey = accountTokenKey(deletionPurchaseAccount.appAccountToken);
   for (const entry of readdirSync(join(directory, 'state'), {
     recursive: true,
@@ -2540,11 +2555,30 @@ try {
     if (!entry.isFile() || !entry.name.endsWith('.sqlite')) continue;
     const persisted = new DatabaseSync(join(entry.parentPath, entry.name), { readOnly: true });
     try {
-      if (
-        persisted
-          .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='verification'")
-          .get()
-      ) {
+      const hasTable = (/** @type {string} */ name) =>
+        persisted.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
+      if (identitySplit && hasTable('jwks')) {
+        // The Worker's global sign-in database kept no person's details through the whole run.
+        splitChecked = true;
+        for (const table of ['account', 'verification'])
+          assert.equal(persisted.prepare(`SELECT COUNT(*) n FROM ${table}`).get()?.n, 0, table);
+        assert.equal(
+          persisted.prepare("SELECT COUNT(*) n FROM user WHERE email<>id OR name<>''").get()?.n,
+          0,
+          'only id-only user stand-ins',
+        );
+        assert.equal(
+          persisted
+            .prepare(
+              'SELECT COUNT(*) n FROM session WHERE ipAddress IS NOT NULL OR userAgent IS NOT NULL',
+            )
+            .get()?.n,
+          0,
+          'only session stand-ins',
+        );
+      }
+      // Split: verification lives in the people database, the one without signing keys.
+      if (hasTable('verification') && (!identitySplit || !hasTable('jwks'))) {
         identityPartitions++;
         assert.equal(
           persisted
@@ -2616,6 +2650,7 @@ try {
   assert.ok(billingPartitions > 0);
   assert.ok(cloudWritePartitions > 0);
   assert.ok(identityPartitions > 0);
+  assert.equal(splitChecked, identitySplit);
   assert.ok(tombstoneFound, 'Account deletion preserves its Purchase ownership tombstone');
   const tombstone = new BillingStore(':memory:');
   try {
@@ -2640,6 +2675,19 @@ try {
     '--command',
     `UPDATE reviewer_access SET enabled=0 WHERE user_id='${reviewerUserId}'; DELETE FROM session WHERE userId='${reviewerUserId}'; DELETE FROM oauthAccessToken WHERE userId='${reviewerUserId}'; DELETE FROM oauthRefreshToken WHERE userId='${reviewerUserId}';`,
   ]);
+  if (identitySplit)
+    await cli([
+      'd1',
+      'execute',
+      'myself-md-identity-eu',
+      '--local',
+      '--config',
+      configPath,
+      '--persist-to',
+      join(directory, 'state'),
+      '--command',
+      `DELETE FROM session WHERE userId='${reviewerUserId}';`,
+    ]);
   child = spawn(
     resolve('node_modules/.bin/wrangler'),
     ['dev', '--config', configPath, '--port', port, '--persist-to', join(directory, 'state')],

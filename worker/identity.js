@@ -8,6 +8,7 @@ import { PairingError } from '../server/errors.js';
 import { decodeJwt } from 'jose';
 import { appleClientSecret, exchangeAppleCode, issuedToBundle } from '../server/apple-native.js';
 import { createIdentity } from '../server/identity.js';
+import { peopleDatabase } from './identity-people.js';
 import { recordPhoneTokenExchange } from '../server/auth-diagnostics.js';
 import { readBytes } from './request.js';
 import { z } from 'zod';
@@ -19,7 +20,9 @@ import { providerLogos } from '../server/provider-logos.js';
 /** @param {Env} env */
 async function identity(env) {
   const secret = await appleSecret(env, env.APPLE_AUTH_CLIENT_ID);
+  const people = peopleDatabase(env);
   const auth = createIdentity(env.IDENTITY, {
+    ...(people === env.IDENTITY ? {} : { people }),
     issuer: env.OAUTH_ISSUER,
     secret: env.IDENTITY_SECRET,
     resource: `${env.PUBLIC_URL}/mcp`,
@@ -331,9 +334,11 @@ export async function identityRequest(request, env) {
     );
   }
   if (path === '/connected-accounts') {
-    const ownershipIndex = await env.IDENTITY.prepare(
-      "SELECT name FROM sqlite_master WHERE type='index' AND name='account_provider_identity_unique'",
-    ).first();
+    const ownershipIndex = await peopleDatabase(env)
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type='index' AND name='account_provider_identity_unique'",
+      )
+      .first();
     if (!ownershipIndex)
       return Response.json(
         {
@@ -725,9 +730,14 @@ export async function deleteIdentity(env, subject) {
           hint: 'access_token',
         });
     }, Promise.resolve());
-  await env.IDENTITY.batch([
-    env.IDENTITY.prepare(
-      `DELETE FROM verification WHERE CASE WHEN json_valid(value) THEN
+  const people = peopleDatabase(env);
+  // Split sign-in data: the global stand-in first, whose cascades remove tokens and consents.
+  if (people !== env.IDENTITY)
+    await env.IDENTITY.prepare('DELETE FROM "user" WHERE id=?').bind(id).run();
+  await people.batch([
+    people
+      .prepare(
+        `DELETE FROM verification WHERE CASE WHEN json_valid(value) THEN
         (json_extract(value,'$.type')='authorization_code' AND (
           (json_type(value,'$.userId')='text' AND json_extract(value,'$.userId')=?) OR
           (json_type(value,'$.sessionId')='text' AND json_extract(value,'$.sessionId') IN
@@ -742,8 +752,9 @@ export async function deleteIdentity(env, subject) {
           json_type(value,'$.link.email')='text' AND
           json_type(value,'$.link.userId')='text' AND json_extract(value,'$.link.userId')=?
         ) ELSE 0 END`,
-    ).bind(id, id, id),
-    env.IDENTITY.prepare('DELETE FROM "user" WHERE id=?').bind(id),
+      )
+      .bind(id, id, id),
+    people.prepare('DELETE FROM "user" WHERE id=?').bind(id),
   ]);
 }
 
@@ -763,9 +774,11 @@ export async function identityLogins(env, subject) {
   const namespace = env.ACCOUNT_NAMESPACE || env.OAUTH_ISSUER;
   if (!subject.startsWith(`${namespace}|`)) throw new PairingError(403, 'Invalid account.');
   const userId = subject.slice(namespace.length + 1);
-  const user = await env.IDENTITY.prepare('SELECT id FROM user WHERE id=?').bind(userId).first();
+  const people = peopleDatabase(env);
+  const user = await people.prepare('SELECT id FROM user WHERE id=?').bind(userId).first();
   if (!user) throw new PairingError(410, 'Account no longer exists.');
-  const rows = await env.IDENTITY.prepare('SELECT providerId FROM account WHERE userId=?')
+  const rows = await people
+    .prepare('SELECT providerId FROM account WHERE userId=?')
     .bind(userId)
     .all();
   if (userId === reviewerUserId)
@@ -802,9 +815,8 @@ export async function reviewerActive(env, issuedAt) {
  * @param {Env} env @param {Awaited<ReturnType<typeof identity>>} auth @param {number} number */
 async function ensureSyntheticTester(env, auth, number) {
   const email = `tester-${number}@staging.invalid`;
-  const existing = await env.IDENTITY.prepare('SELECT id FROM "user" WHERE email=?')
-    .bind(email)
-    .first();
+  const people = peopleDatabase(env);
+  const existing = await people.prepare('SELECT id FROM "user" WHERE email=?').bind(email).first();
   if (existing) return email;
   const context = await auth.$context;
   const id = `synthetic-tester-${number}-${randomBytes(12).toString('base64url')}`;
@@ -813,14 +825,31 @@ async function ensureSyntheticTester(env, auth, number) {
   );
   const now = Date.now();
   // A concurrent first sign-in may win the email; its user is then the one signed in.
-  await env.IDENTITY.batch([
-    env.IDENTITY.prepare(
-      'INSERT OR IGNORE INTO "user" (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)',
-    ).bind(id, `Synthetic tester ${number}`, email, now, now),
-    env.IDENTITY.prepare(
-      `INSERT OR IGNORE INTO account (id,accountId,providerId,userId,password,createdAt,updatedAt)
+  await people.batch([
+    people
+      .prepare(
+        'INSERT OR IGNORE INTO "user" (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)',
+      )
+      .bind(id, `Synthetic tester ${number}`, email, now, now),
+    people
+      .prepare(
+        `INSERT OR IGNORE INTO account (id,accountId,providerId,userId,password,createdAt,updatedAt)
        SELECT ?,?,'credential',id,?,?,? FROM "user" WHERE id=?`,
-    ).bind(`${id}-credential`, id, hash, now, now, id),
+      )
+      .bind(`${id}-credential`, id, hash, now, now, id),
   ]);
+  if (people !== env.IDENTITY) {
+    // The global stand-in of whichever user won the email (identity-split.js).
+    const winner = await people
+      .prepare('SELECT id FROM "user" WHERE email=?')
+      .bind(email)
+      .first('id');
+    if (typeof winner === 'string')
+      await env.IDENTITY.prepare(
+        `INSERT OR IGNORE INTO "user" (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?1,'',?1,1,?2,?2)`,
+      )
+        .bind(winner, now)
+        .run();
+  }
   return email;
 }

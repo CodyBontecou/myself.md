@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { createIdentity } from '../server/identity.js';
@@ -9,6 +8,7 @@ import {
   recordAuthCallback,
   recordPhoneTokenExchange,
 } from '../server/auth-diagnostics.js';
+import { identityDatabases } from './identity-fixture.js';
 const originalInfo = console.info;
 const originalError = console.error;
 /** @type {unknown[][]} */
@@ -23,10 +23,10 @@ console.info = (event) => diagnosticEvents.push(event);
 const origin = 'https://native-return.test';
 const issuer = `${origin}/auth/realms/myselfmd`;
 const secret = randomBytes(32).toString('hex');
-const db = new DatabaseSync(':memory:');
-db.exec(readFileSync('worker/identity.sql', 'utf8'));
+const { db, people, split } = identityDatabases();
 db.exec(readFileSync('worker/migrations/reviewer-access.sql', 'utf8'));
 const auth = createIdentity(db, {
+  ...split,
   issuer,
   secret,
   resource: `${origin}/mcp`,
@@ -196,18 +196,21 @@ function nativeDestination(url, state) {
 // authorization. That refresh must not trigger the provider's sign-in continuation.
 await startNative();
 const browserAge = 2 * 86400000;
-db.prepare('UPDATE session SET createdAt=?, updatedAt=?, expiresAt=? WHERE id=?').run(
-  browserSession.createdAt.getTime() - browserAge,
-  browserSession.updatedAt.getTime() - browserAge,
-  browserSession.expiresAt.getTime() - browserAge,
-  browserSession.id,
-);
+for (const target of new Set([db, people]))
+  target
+    .prepare('UPDATE session SET createdAt=?, updatedAt=?, expiresAt=? WHERE id=?')
+    .run(
+      browserSession.createdAt.getTime() - browserAge,
+      browserSession.updatedAt.getTime() - browserAge,
+      browserSession.expiresAt.getTime() - browserAge,
+      browserSession.id,
+    );
 const conflict = await startNative();
 const conflictURL = destination(await complete(conflict, 'POST'));
 nativeDestination(conflictURL, conflict.state);
 assert.equal(conflictURL.searchParams.get('error'), 'account_not_linked');
 assert.equal(
-  db.prepare("SELECT count(*) AS n FROM account WHERE providerId='apple'").get()?.n,
+  people.prepare("SELECT count(*) AS n FROM account WHERE providerId='apple'").get()?.n,
   0,
   'Matching email and an existing browser session must not link or move an account',
 );
@@ -278,9 +281,9 @@ nativeDestination(replayedURL, replayed.state);
 assert.equal(replayedURL.searchParams.get('error'), 'state_mismatch');
 assert.equal(replayedURL.searchParams.has('code'), false);
 const missing = await startNative();
-db.prepare('DELETE FROM verification WHERE identifier=?').run(
-  `auth-state:${missing.providerState}`,
-);
+people
+  .prepare('DELETE FROM verification WHERE identifier=?')
+  .run(`auth-state:${missing.providerState}`);
 const missingURL = destination(await complete(missing, 'GET'));
 nativeDestination(missingURL, missing.state);
 assert.equal(missingURL.searchParams.get('error'), 'state_mismatch');
@@ -324,16 +327,15 @@ assert.equal(tamperedRecovery.pathname, `${new URL(issuer).pathname}/error`);
 // If the plugin cannot recover its continuation, the fallback cannot strand the
 // authentication sheet in Files or issue a code for an unrelated web login.
 const fallback = await startNative();
-const row = db
+const row = people
   .prepare('SELECT value FROM verification WHERE identifier=?')
   .get(`auth-state:${fallback.providerState}`);
 assert.ok(row);
 const saved = JSON.parse(String(row.value));
 delete saved.serverContext;
-db.prepare('UPDATE verification SET value=? WHERE identifier=?').run(
-  JSON.stringify(saved),
-  `auth-state:${fallback.providerState}`,
-);
+people
+  .prepare('UPDATE verification SET value=? WHERE identifier=?')
+  .run(JSON.stringify(saved), `auth-state:${fallback.providerState}`);
 const fallbackURL = destination(await complete(fallback, 'POST'));
 nativeDestination(fallbackURL, fallback.state);
 assert.equal(fallbackURL.searchParams.has('code'), false);
