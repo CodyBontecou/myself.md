@@ -3,14 +3,14 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 23 December 2026: every case passes on staging (79 of 79, build c570038), and no finding
+**Status, 23 December 2026: every case passes on staging (84 of 84, build 708c954), and no finding
 is open. The gate is not complete:** the EU requirement isn't met yet (see "Not covered yet").
 
 ## Running it
 
 - `npm run verify:isolation -- --base https://myself-md-staging.costream.workers.dev` runs against
   staging. **This is the gate.** It signs in through the real OAuth flow as the synthetic testers
-  (`staging.md`), so only one run can be active at a time. It takes about six minutes, most of it
+  (`staging.md`), so only one run can be active at a time. It takes about seven minutes, most of it
   waiting out the sign-in server's per-address limits (3 sign-ins per 10 s, 20 tokens and 30
   authorizations a minute).
 - `npm run verify:isolation` starts a local Worker with the production entry point and takes about
@@ -86,7 +86,7 @@ As found, before the fixes:
 - **Required and not met:** the EU promise also covers account and family details (owner decision,
   23 December 2026). The directory database holding them has no EU jurisdiction. The test for it is
   on branch `cloud-isolation-eu` and joins the suite with the split (#87).
-- The in-app agent ("Ask your data"), which isn't built, and insights worded by a real model. The
-  suite covers the weekly run with the model stand-in: what it reads, who sees a finding, and when
-  a finding disappears.
+- A real model. "Ask your data" and the weekly insights have run only with the stand-in. The suite
+  covers what they read, who sees the result and when it disappears, not what a real model writes or
+  how it reacts to instructions hidden in a question.
 - Reaching the age of digital consent: it depends on the date, so only in-process suites cover it.
