@@ -119,6 +119,10 @@ assert.deepEqual((await ask()).usage, {
     Object.assign(console, originals);
   }
   assert.equal(sent.length, 2);
-  assert.deepEqual(printed, []);
+  // Node 22 prints its own notice about SQLite, at any moment.
+  assert.deepEqual(
+    printed.filter((words) => !String(words).includes('ExperimentalWarning')),
+    [],
+  );
 }
 console.log('model verified: where it runs, what is sent, unusable answers, usage');
