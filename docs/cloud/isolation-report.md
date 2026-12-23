@@ -3,7 +3,7 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 23 December 2026: every case passes on staging (100 of 100, build f41b39c), and no finding
+**Status, 23 December 2026: every case passes on staging (101 of 101, build 7ce60d1), and no finding
 is open. The family beta is not cleared yet:**
 
 | Needed before the beta                         | Status                                                                |
