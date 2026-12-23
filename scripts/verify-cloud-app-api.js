@@ -833,6 +833,17 @@ try {
   assert.equal(weekFile.count, written.length);
   assert.equal(sleeperFiles[weekFile.file].insights[0].text, written[0].text);
   assert.equal(sleeperFiles[weekFile.file].insights[0].record_ids.length, 56);
+  for (const [name, path] of [
+    ['myselfmd_list_assistants', '/api/cloud/assistants'],
+    ['myselfmd_agent_use', '/api/cloud/agent/use'],
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- two calls
+    const page = await bearer(/** @type {string} */ (path), web);
+    assert.equal(page.status, 200);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const read = await mcp.callTool({ name: /** @type {string} */ (name), arguments: {} });
+    assert.deepEqual(read.structuredContent, page.value);
+  }
   await mcp.close();
 
   // ------------------------------------------------------------ export (storage-api.md)
