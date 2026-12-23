@@ -2,7 +2,7 @@
 // someone leaves. Runs last: it takes the families apart.
 import assert from 'node:assert/strict';
 import { healthDay, records, refused } from './world.js';
-import { joinFamily } from './cast.js';
+import { bornYearsAgo, joinFamily } from './cast.js';
 
 /** @param {import('./world.js').Person} person @param {string} id */
 const complete = (person, id) =>
@@ -137,6 +137,13 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
     // Asking for consent is not consent.
     const notice = await ana.ok('/api/cloud/family/consent-notice');
     const child = await ana.handleOf(tot);
+    for (const version of ['2026-12-22-draft', `${notice.version}x`, '']) {
+      // oxlint-disable-next-line no-await-in-loop
+      const old = await ana.call('/api/cloud/family/consents', {
+        body: { child, purpose: 'collection', notice_version: version },
+      });
+      refused(old, `consent to another notice, "${version}"`);
+    }
     const pending = await ana.call('/api/cloud/family/consents', {
       body: { child, purpose: 'collection', notice_version: notice.version },
     });
@@ -324,6 +331,19 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
     assert.ok(you.role === null || you.under_consent_age, 'the child counts as an adult now');
   });
 
+  // Kid, 14 in Japan, uploads without consent; the same age in Germany (16) needs it.
+  test("consent: the age that needs it is the one of the child's country", async () => {
+    await joinFamily(cat, dan, { role: 'child', birth_month: bornYearsAgo(14), country: 'DE' });
+    const connect = await dan.connectRaw('health_md');
+    assert.equal(connect.status, 403, connect.text);
+    const share = await cat.share(
+      { audience: { type: 'family' }, what: sleep },
+      `?owner=${await cat.handleOf(dan)}`,
+    );
+    refused(share, 'not even the guardian shares it');
+    assert.equal((await kid.connectRaw('health_md', 'japan')).status, 201, 'kid needs none');
+  });
+
   /** What verified consent opens, and what withdrawing it closes. */
   function consentCases() {
     /** @param {string} purpose @returns {Promise<string>} the checkout's id */
@@ -391,6 +411,13 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
       await complete(ana, disclosure);
       assert.equal((await tot.upload(totHealth, later)).status, 403, 'a replayed check');
       refused(await shareForTot(), 'sharing after withdrawal');
+    });
+    test("consent: withdrawing deletes nothing, and the guardian can delete the child's data", async () => {
+      assert.ok((await tot.sees(null)).length > 0, 'the child still has what was stored');
+      await ana.ok(`/api/cloud/family/children/${await ana.handleOf(tot)}/delete`, {
+        body: { selection: { type: 'all' }, confirm: 'delete' },
+      });
+      assert.deepEqual(await tot.sees(null), [], 'nothing is left');
     });
   }
 

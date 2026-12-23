@@ -13,7 +13,7 @@ import { seedAna } from './shares.js';
 /** @typedef {Record<'anaHealth'|'anaWhereday'|'anaScreen'|'eveHealth', Connection>} Connections */
 
 /** Birth month of someone `age` years old, half a year from their birthday. @param {number} age */
-function bornYearsAgo(age) {
+export function bornYearsAgo(age) {
   const now = new Date();
   const born = new Date(Date.UTC(now.getUTCFullYear() - age, now.getUTCMonth() - 6, 1));
   return born.toISOString().slice(0, 7);
