@@ -2,6 +2,8 @@
 // instead of read from the IDENTITY database on every request (about 90 ms each on staging). Only
 // the parsed key list is shared between requests; every fetch belongs to the request that makes
 // it. A token signed with a key not in the list refetches once, so key rotation needs no wait.
+// Trade-off: a signing key withdrawn from the JWKS stays trusted for up to five minutes in each
+// isolate (access tokens live five minutes too). To drop a compromised key at once, redeploy.
 import { createLocalJWKSet, jwtVerify } from 'jose';
 import { identityJwks } from './identity.js';
 
