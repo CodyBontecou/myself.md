@@ -244,6 +244,12 @@ people}], note}`, made every Monday. `basis` names the counts and, when it uses 
    form and its invite-link page always say the other person's insights and answers can send what
    you share to Anthropic, except on a child's share below the age of digital consent, which is
    never sent.
+   **Turning it on (built in the backend; the page needs it):** nothing works until the person agrees
+   once. `GET /api/cloud/agent/permission` returns `{allowed, status, provider, version, text:
+{title, body[], agree, decline}, …}`. While `status` is `"needs_permission"`, show `text` with
+   its two buttons in place of the question box; "agree" sends `POST` with `{allow: true, provider,
+version}` from that same read (409: read again and show the new text). When it is on, show an off
+   switch that sends `{allow: false}`. Asking without it answers 403 `permission_needed`.
 5. **Agent allowance** used this month, for Apps and storage: `GET /api/cloud/agent/use` returns
    `{month, questions_used, questions_included, status, provider}` (built). `status` `"not_in_region"`
    means the account's data is stored in the EU, where Ask your data and insights aren't offered yet:

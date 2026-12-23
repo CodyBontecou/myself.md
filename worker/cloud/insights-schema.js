@@ -16,6 +16,10 @@ const migrations = [
   `CREATE TABLE insight_runs(week TEXT PRIMARY KEY, started INTEGER NOT NULL, finished INTEGER);`,
   // Questions asked per month: counts only, never the question.
   `CREATE TABLE agent_use(month TEXT PRIMARY KEY, asks INTEGER NOT NULL);`,
+  // The one-time permission to send data to a model provider: the last one given, and its end.
+  `CREATE TABLE agent_permission(
+     only INTEGER PRIMARY KEY CHECK(only=1), provider TEXT NOT NULL, version TEXT NOT NULL,
+     agreed INTEGER NOT NULL, ended INTEGER);`,
 ];
 
 /** @param {SqlLike} sql */
@@ -95,6 +99,34 @@ export function asksUsed(sql, month) {
 /** Give one back when it couldn't be answered. @param {SqlLike} sql @param {string} month */
 export function returnAsk(sql, month) {
   sql.exec('UPDATE agent_use SET asks=asks-1 WHERE month=? AND asks>0', month);
+}
+
+/** @typedef {{provider:string, version:string, agreed:number, ended:number|null}} AgentPermission */
+
+/** @param {SqlLike} sql @returns {AgentPermission|null} */
+export function agentPermission(sql) {
+  const row = sql.exec('SELECT * FROM agent_permission').toArray()[0];
+  return row
+    ? {
+        provider: String(row.provider),
+        version: String(row.version),
+        agreed: Number(row.agreed),
+        ended: row.ended === null ? null : Number(row.ended),
+      }
+    : null;
+}
+/** @param {SqlLike} sql @param {string} provider @param {string} version @param {number} now */
+export function giveAgentPermission(sql, provider, version, now) {
+  sql.exec(
+    'INSERT OR REPLACE INTO agent_permission(only,provider,version,agreed,ended) VALUES(1,?,?,?,NULL)',
+    provider,
+    version,
+    now,
+  );
+}
+/** @param {SqlLike} sql @param {number} now */
+export function endAgentPermission(sql, now) {
+  sql.exec('UPDATE agent_permission SET ended=? WHERE ended IS NULL', now);
 }
 
 /** Newest first. Not yet checked for visibility. @param {SqlLike} sql @returns {StoredInsight[]} */

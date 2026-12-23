@@ -1,13 +1,13 @@
 // Claude behind modelFor (worker/cloud/model.js, claude.js), with a stand-in for its HTTP API:
 // where it may run, what is sent, and that only a complete answer is used. No network, no key.
 import assert from 'node:assert/strict';
-import { workerModule } from './cloud-world.js';
+import { env, storeOf, turnOnAgent, workerModule } from './cloud-world.js';
 
 const { modelFor, regionsTaken } = await workerModule('../worker/cloud/model.js');
 const key = 'synthetic-key';
 const us = { accountId: 'parent_a', region: 'us' };
 const eu = { accountId: 'friend_e', region: 'eu' };
-const staging = { PUBLIC_URL: 'https://staging.test', ANTHROPIC_API_KEY: key };
+const staging = { ...env, PUBLIC_URL: 'https://staging.test', ANTHROPIC_API_KEY: key };
 
 for (const place of [
   { PUBLIC_URL: 'https://myself.md' },
@@ -60,6 +60,18 @@ const model = await modelFor(staging, us);
 assert.equal(model.provider, 'Anthropic');
 const schema = { type: 'object', properties: {}, additionalProperties: false };
 const ask = () => model.ask({ system: 'Rules', input: '{"q":1}', schema, maxOutputTokens: 4000 });
+
+// Nothing is sent without permission for this company: the stand-in's doesn't count, nor older words.
+await assert.rejects(ask, /No permission/);
+turnOnAgent('parent_a');
+await assert.rejects(ask, /No permission/);
+storeOf('parent_a').giveAgentPermission('parent_a', 'Anthropic', '2020-01-01', Date.now());
+await assert.rejects(ask, /No permission/);
+turnOnAgent('parent_a', 'Anthropic');
+storeOf('parent_a').endAgentPermission('parent_a', Date.now());
+await assert.rejects(ask, /No permission/, 'turned off between two requests');
+assert.equal(sent.length, 0);
+turnOnAgent('parent_a', 'Anthropic');
 
 reply = message({});
 assert.deepEqual(await ask(), {

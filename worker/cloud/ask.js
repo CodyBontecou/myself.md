@@ -16,7 +16,7 @@ import { dailySeries, shiftDate } from '../../core/insight-patterns.js';
 import { existingAccount, planOf, storeIn } from './accounts.js';
 import { peopleSharing, readRange } from './agent-reads.js';
 import { agentsAllowed, insightVisibleTo } from './insights.js';
-import { modelFor, regionsTaken } from './model.js';
+import { modelFor, permitted, regionsTaken } from './model.js';
 import { people, viewerOf } from './sharing-routes.js';
 
 /** Placeholder until the owner sets the included use; it also bounds what one account can cost. */
@@ -111,6 +111,12 @@ export async function cloudAskRequest(request, env, caller) {
     );
   const model = await modelFor(env, me);
   if (!model) return refuse(503, 'not_available', 'Your agent isn’t available yet.');
+  if (!(await permitted(env, me, model.provider)))
+    return refuse(
+      403,
+      'permission_needed',
+      'Turn on Ask your data first. Nothing is sent until you do.',
+    );
 
   const store = storeIn(env, account, me.region);
   const month = new Date().toISOString().slice(0, 7);

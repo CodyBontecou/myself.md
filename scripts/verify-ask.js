@@ -10,12 +10,13 @@ import {
   env,
   manifestOf,
   storeOf,
+  turnOnAgent,
   upload,
   workerModule,
 } from './cloud-world.js';
 
 const { cloudAskRequest } = await workerModule('../worker/cloud/ask.js');
-const { modelFor } = await workerModule('../worker/cloud/model.js');
+const { standInModel: model } = await workerModule('../worker/cloud/model.js');
 const today = new Date().toISOString().slice(0, 10);
 
 /** Constant days, so every average is known. @param {string} account @param {number} hours */
@@ -95,7 +96,6 @@ async function ask(account, question, client = 'myselfmd-dashboard') {
 
 assert.equal((await ask('parent_a', 'How is my sleep?')).status, 503, 'no provider is connected');
 env.MODEL_STAND_IN = '1';
-const model = await modelFor(env, { region: 'us' });
 const standIn = model.ask;
 /** @type {any[]} */
 let sent = [];
@@ -104,6 +104,10 @@ model.ask = (/** @type {any} */ request) => {
   return standIn(request);
 };
 assert.equal((await ask('parent_a', 'How is my sleep?', 'some-assistant')).status, 403);
+{
+  const before = await ask('parent_a', 'How is my sleep?');
+  assert.deepEqual([before.status, before.body.error], [403, 'permission_needed']);
+}
 assert.equal((await ask('child_d', 'How is my sleep?')).status, 403, 'off for a child');
 assert.equal((await ask('nobody', 'How is my sleep?')).status, 404);
 assert.equal((await ask('stranger_g', 'How is my sleep?')).body.error, 'no_plan');
@@ -116,6 +120,7 @@ for (const question of ['', ' ', 'x'.repeat(501), 7])
   assert.deepEqual(body.citations, []);
 }
 assert.equal(sent.length, 0, 'none of these reached a model');
+turnOnAgent('parent_a');
 assert.equal((await log('parent_b')).length, 0, 'or read anything of Riley’s');
 
 // ---------------------------------------------------------------- an answer
@@ -189,6 +194,7 @@ assert.match(
     },
   );
   sent = [];
+  turnOnAgent('friend_e');
   const own = await ask('friend_e', 'How is my sleep?');
   assert.deepEqual([own.status, own.body.error], [403, 'not_in_region']);
   assert.equal(sent.length, 0, 'not even the question leaves');

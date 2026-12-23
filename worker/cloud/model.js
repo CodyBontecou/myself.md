@@ -1,6 +1,9 @@
 // The one place myself.md Cloud asks a language model (docs/cloud/agents.md, "The model"). Callers
 // know only this interface, so the provider, the model and whose key pays can change here without
 // touching them. myself.md pays, on its own Claude key (owner decision, 23 December 2026).
+import { permissionVersion } from '../../core/agent-permission.js';
+import { storeIn } from './accounts.js';
+
 /** @typedef {import('../../core/cloud-regions.js').Region} Region */
 
 /**
@@ -28,9 +31,36 @@ export function regionsTaken(region) {
   return routes[region]?.takes ?? [];
 }
 
-/** The model that answers for this account, or null when there is none.
- * @param {Env} env @param {{region:Region}} me @returns {Promise<Model|null>} */
+/** Whether this person agreed to send data to this provider, in today's words, and hasn't taken it
+ * back. @param {Env} env @param {import('./sharing-routes.js').Account} me @param {string|null} provider */
+export async function permitted(env, { accountId, region }, provider) {
+  const given = await storeIn(env, accountId, region).agentPermission(accountId);
+  return (
+    given !== null &&
+    given.ended === null &&
+    given.provider === (provider ?? '') &&
+    given.version === permissionVersion
+  );
+}
+
+/** The model that answers for this account, or null when there is none. It sends nothing without the
+ * person's permission, checked before every request, so turning it off stops a run half way too.
+ * @param {Env} env @param {import('./sharing-routes.js').Account} me @returns {Promise<Model|null>} */
 export async function modelFor(env, me) {
+  const model = await providerFor(env, me);
+  return (
+    model && {
+      ...model,
+      ask: async (request) => {
+        if (!(await permitted(env, me, model.provider))) throw new Error('No permission.');
+        return model.ask(request);
+      },
+    }
+  );
+}
+
+/** @param {Env} env @param {{region:Region}} me @returns {Promise<Model|null>} */
+async function providerFor(env, me) {
   // Synthetic accounts only until the isolation tests pass with the real model. Turning it on for
   // people is a change here, not a setting.
   if (isMyself(env) || !routes[me.region]) return null;
@@ -66,8 +96,9 @@ function standInOutput({ patterns, topics, people = [], question = '', facts = [
 }
 
 /** Answers without a model: the first patterns, or every fact, in their fixed words. It says nothing about the
- * quality or cost of a real one. @type {Model} */
-const standInModel = {
+ * quality or cost of a real one. Exported for the tests, which swap its `ask`.
+ * @public @type {Model} */
+export const standInModel = {
   provider: null,
   paidBy: 'myself.md',
   ask: async ({ input }) => {

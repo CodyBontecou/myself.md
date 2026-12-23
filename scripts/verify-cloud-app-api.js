@@ -790,6 +790,16 @@ try {
   }
   const sleeperWeb = await dashboardToken('person-insights', 'myselfmd-dashboard');
   assert.equal((await bearer('/api/cloud/insights/run', sleeperWeb)).status, 405);
+  // Off until the person turns it on, on the web: their assistant can't.
+  const permission = '/api/cloud/agent/permission';
+  const asks = (await bearer(permission, sleeperWeb)).value;
+  assert.equal(asks.allowed, false);
+  const agree = { allow: true, provider: asks.provider, version: asks.version };
+  const sleeperAgent = await dashboardToken('person-insights', 'some-assistant');
+  const byAssistant = await request(permission, sleeperAgent.slice(7), 'POST', agree);
+  assert.deepEqual([byAssistant.status, byAssistant.value.error], [403, 'handoff_required']);
+  const turnedOn = await request(permission, sleeperWeb.slice(7), 'POST', agree);
+  assert.deepEqual([turnedOn.status, turnedOn.value.allowed], [200, true]);
   assert.equal((await bearer('/api/cloud/insights/run', sleeperWeb, 'POST')).status, 202);
   /** @type {any[]} */
   let written = [];
@@ -840,6 +850,7 @@ try {
   for (const [name, path] of [
     ['myselfmd_list_assistants', '/api/cloud/assistants'],
     ['myselfmd_agent_use', '/api/cloud/agent/use'],
+    ['myselfmd_agent_permission', '/api/cloud/agent/permission'],
   ]) {
     // oxlint-disable-next-line no-await-in-loop -- two calls
     const page = await bearer(/** @type {string} */ (path), web);

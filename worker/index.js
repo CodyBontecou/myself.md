@@ -27,6 +27,7 @@ import { continueProviderLogin, identityRequest, reviewerActive } from './identi
 import { reviewerUserId } from '../server/reviewer.js';
 import { cloudAppRequest } from './cloud/routes.js';
 import { cloudExportDownload, cloudStorageRequest } from './cloud/storage.js';
+import { cloudAgentPermissionRequest } from './cloud/agent-permission.js';
 import { cloudAskRequest } from './cloud/ask.js';
 import { cloudAssistantsRequest } from './cloud/assistants.js';
 import { cloudInsightsRequest } from './cloud/insights-routes.js';
@@ -398,6 +399,11 @@ export default {
           client: typeof payload.azp === 'string' ? payload.azp : null,
         });
         if (asked) return asked;
+        const permission = await cloudAgentPermissionRequest(request, env, {
+          subject,
+          client: typeof payload.azp === 'string' ? payload.azp : null,
+        });
+        if (permission) return permission;
         const assistants = await cloudAssistantsRequest(request, env, {
           subject,
           client: typeof payload.azp === 'string' ? payload.azp : null,

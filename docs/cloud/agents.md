@@ -98,7 +98,7 @@ question stands alone: nothing earlier is sent along.
   points to emergency services and a doctor. Nothing is read, sent or counted. English only, and a
   word list: it will miss some.
 - **Refused:** 403 for outside assistants (they have the read tools), children below the age of
-  digital consent, accounts whose data is stored in the EU (`not_in_region`), and no active plan; 429 when the month's questions are used up; 503 without a
+  digital consent, accounts whose data is stored in the EU (`not_in_region`), people who haven't turned it on (`permission_needed`), and no active plan; 429 when the month's questions are used up; 503 without a
   model or when it fails. Every refusal has a `message` for the page.
 - **Allowance:** `monthlyAsks` = 100, a placeholder; the owner sets the number before launch. A failed
   question isn't counted unless the model was paid for it. The store keeps only the count per month.
@@ -114,7 +114,7 @@ last_used}]}` from the sign-in database: the OAuth clients the person allowed, w
   each read. An assistant picks its own name, so the page must not present it as verified.
   Disconnecting one isn't built. A child sees their list on the web, and their assistant gets none.
 - `GET /api/cloud/agent/use` (`myselfmd_agent_use`) returns `{month, questions_used,
-questions_included, status, provider}`. Months are UTC. `status` is `"ready"`, `"not_in_region"`
+questions_included, status, provider}`. Months are UTC. `status` is `"ready"`, `"needs_permission"`, `"not_in_region"`
   (data stored in the EU) or `"not_available"` (a child, no account, or no model). `provider` is `"Anthropic"` when Claude words the
   answers and insights, null with the stand-in or no model. Below the age of digital consent both
   counts are 0 and `provider` is null.
@@ -141,6 +141,31 @@ none. The stand-in follows the same routes. So:
 - shares, the web pages and people's own assistants over MCP work as before.
 
 To open it, add an EU provider in `modelFor` and its route. It may then take `us` data as well.
+
+### The one-time permission
+
+Owner decision, 23 December 2026: nothing is sent until the person agrees, once, and they can turn
+it off. `modelFor` checks it right before **every** request, so no caller can skip it and turning it
+off stops an answer or a run half way. It holds for the stand-in too, so tests and staging go
+through the same step.
+
+- **What is stored** (the person's own store, `agent_permission`): the company, the version of the
+  words shown, and when it was given and ended. Another company or a new version asks again. Deleting
+  the account deletes it.
+- **The words** are in `core/agent-permission.js`, sent with every read. Change the version when
+  their meaning changes, and keep `core/privacy.js` in step.
+- `GET /api/cloud/agent/permission` (`myselfmd_agent_permission`) returns `{allowed, status,
+provider, version, text: {title, body[], agree, decline}, agreed_at, turned_off_at}`.
+- `POST` the same path with `{allow: true, provider, version}`, copied from the read, turns it on. 409
+  `changed` when they are no longer current. Only the person on the website can: an assistant gets
+  403 `handoff_required`; a child 403 `not_available`; an EU account 403 `not_in_region`.
+- `POST {allow: false}` (`myselfmd_turn_off_agent`) turns it off. An assistant may do this for the
+  person, since it only sends less.
+- **Without it:** asking answers 403 `permission_needed` and the weekly run ends as `no_permission`,
+  both before anything is read. `GET /api/cloud/agent/use` has `status: "needs_permission"`. Insights
+  already written stay.
+- **It covers the person's own agent.** What they share can still be sent for someone who shares with
+  them and turned theirs on (owner decision); the text says so.
 
 **Claude** (`worker/cloud/claude.js`) answers wherever the `ANTHROPIC_API_KEY` secret is set and
 `MODEL_STAND_IN` isn't, except on myself.md: `modelFor` refuses it there until the isolation tests pass with the real model, and
