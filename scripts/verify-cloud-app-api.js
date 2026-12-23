@@ -1097,6 +1097,53 @@ try {
   );
   // Repeating is harmless.
   assert.equal((await deleteAccount(leaverWeb, { confirm: 'delete my account' })).status, 202);
+  // Relatives who share with each other delete their accounts at the same moment: each deletion
+  // ends the other's share into a store that is already being emptied, and both complete.
+  const pair = await Promise.all(
+    ['person-pair-a', 'person-pair-b'].map(async (person, index) => {
+      await connected201(await accessToken(person, 'healthmd-phone'), {
+        ...healthConnect(),
+        purchase: testPurchase('com.codybontecou.obsidianhealth.unlock', `pair-${index}`),
+      });
+      return dashboardToken(person, 'myselfmd-dashboard');
+    }),
+  );
+  const [pairA, pairB] = /** @type {[string, string]} */ (pair);
+  assert.equal(
+    (await sharingCall('/api/cloud/family', pairA, 'POST', { name: 'Pair' })).status,
+    200,
+  );
+  const pairInvite = await sharingCall('/api/cloud/family/invites', pairA, 'POST', {
+    role: 'member',
+  });
+  const pairToken = String(pairInvite.value.invite.link).split('#')[1];
+  assert.equal(
+    (await sharingCall(`/api/cloud/invites/${pairToken}/accept`, pairB, 'POST', {})).status,
+    200,
+  );
+  const pairShares = await Promise.all(
+    pair.map((token) =>
+      sharingCall('/api/cloud/shares', token, 'PUT', {
+        intent: {
+          audience: { type: 'family' },
+          what: { type: 'all' },
+          sensitive: [],
+          from: null,
+          until: null,
+          detail: 'summary',
+          bulk_download: false,
+        },
+      }),
+    ),
+  );
+  for (const share of pairShares) assert.equal(share.status, 200, JSON.stringify(share.value));
+  const together = await Promise.all(
+    pair.map((token) => deleteAccount(token, { confirm: 'delete my account' })),
+  );
+  for (const answer of together) {
+    assert.equal(answer.status, 202, JSON.stringify(answer.value));
+    assert.equal(answer.value.state, 'completed');
+  }
 
   // ------------------------------------------------------------ refresh purchase (app-api.md §5)
   // Wrapped as in connect, or bare; the stored purchase takes the new product, kind and expiry.
