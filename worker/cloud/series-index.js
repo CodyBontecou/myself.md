@@ -2,6 +2,7 @@
 // one file that share every indexed field but their index are one `series` run; each sample keeps
 // one `record_lookup` row for exact lookup by id. Written next to `records` until reads switch.
 import { recordIdentity } from '../../core/agent-data-records.js';
+import { sorted } from '../../core/collections.js';
 
 /** @typedef {{exec: (query: string, ...bindings: Array<string|number|null>) => {toArray(): Record<string, any>[], one(): Record<string, any>}}} SqlLike */
 /** @typedef {import('./owner-index.js').StagedRecord} StagedRecord */
@@ -45,10 +46,13 @@ const pick = (a, b, sign) => (a === null ? b : b === null ? a : a < b === sign <
 /**
  * Index one staged batch of a new file (idempotent: samples already looked up are skipped). A run
  * continues the file's last run when the batch picks up where it ended. Every id here was minted
- * from `artifactId` (routes.js), so a run's ids are recomputable from it.
+ * from `artifactId` (routes.js), so a run's ids are recomputable from it. With `minting` null
+ * (ids that don't recompute from any file this store still knows, see backfillSeries) every record
+ * is a run of one and its id lives only in `record_lookup`.
  * @param {SqlLike} sql @param {string} artifactId @param {string} app @param {readonly StagedRecord[]} records
+ * @param {string|null} [minting]
  */
-export function stageSeries(sql, artifactId, app, records) {
+export function stageSeries(sql, artifactId, app, records, minting = artifactId) {
   /** @type {Set<string>} */
   const known = new Set();
   for (let at = 0; at < records.length; at += 100) {
@@ -97,7 +101,7 @@ export function stageSeries(sql, artifactId, app, records) {
       continue;
     }
     known.add(record.record_id);
-    const at = element(record.locator);
+    const at = minting === null ? null : element(record.locator);
     const key = runKey(app, record);
     if (
       run &&
@@ -139,7 +143,7 @@ export function stageSeries(sql, artifactId, app, records) {
             `INSERT INTO series(artifact_id,minting_artifact_id,app,metric_ids,source_id,schema,schema_version,detail_level,capture_status,owner_date,pointer,idx_base,count,first_start,last_end,byte_length)
              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING series_id`,
             artifactId,
-            artifactId,
+            minting,
             app,
             JSON.stringify(record.metric_ids),
             record.source_id,
@@ -259,7 +263,10 @@ export async function seriesCheck(sql, sha256Hex) {
   const problems = [];
   const recomputed = await Promise.all(
     rows.map((row) => {
-      if (row.series_id === null || row.minting_artifact_id === null) return Promise.resolve(null);
+      if (row.series_id === null) return Promise.resolve(null);
+      // A run of one with no minting file: its id is the stored one (backfillSeries).
+      if (row.minting_artifact_id === null)
+        return Promise.resolve(row.idx_base === null ? String(row.record_id) : null);
       const locator =
         row.idx_base === null
           ? JSON.parse(String(row.pointer))
@@ -297,4 +304,119 @@ export async function seriesCheck(sql, sha256Hex) {
   if (orphans) problems.push(`${orphans} runs without samples`);
   const runs = Number(sql.exec('SELECT COUNT(*) n FROM series').one().n);
   return { records: rows.length, runs, problems: problems.slice(0, 20) };
+}
+
+/** Backfill (docs/cloud/series-index.md, migration): files indexed before the series index have
+ * `records` rows only. Pending while meta `series_backfill` exists; its value is the last file done.
+ * @param {SqlLike} sql */
+export function seriesBackfillPending(sql) {
+  return sql.exec("SELECT 1 FROM meta WHERE key='series_backfill'").toArray().length > 0;
+}
+
+/**
+ * One backfill step: up to about `budget` records, file by file in id order. A file gets runs when
+ * every record id recomputes from the file itself; otherwise (it was redacted before the series
+ * index, so its minting file is gone) each record is a run of one with its stored id. Files that
+ * already have runs (dual-written) are skipped. Call inside one transaction per step.
+ * @param {SqlLike} sql @param {(text: string) => Promise<string>} sha256Hex @param {number} [budget]
+ * @returns {Promise<{files:number, records:number, done:boolean}>}
+ */
+export async function backfillSeries(sql, sha256Hex, budget = 2000) {
+  const cursor = sql.exec("SELECT value FROM meta WHERE key='series_backfill'").toArray()[0];
+  if (!cursor) return { files: 0, records: 0, done: true };
+  let after = String(cursor.value);
+  let files = 0;
+  let records = 0;
+  /** @type {Array<{artifactId:string, app:string, rows:StagedRecord[], minting:string|null}>} */
+  const plans = [];
+  for (;;) {
+    const next = sql
+      .exec(
+        'SELECT artifact_id FROM records WHERE artifact_id > ? ORDER BY artifact_id LIMIT 1',
+        after,
+      )
+      .toArray()[0];
+    if (!next) break;
+    const artifactId = String(next.artifact_id);
+    after = artifactId;
+    if (sql.exec('SELECT 1 FROM series WHERE artifact_id=? LIMIT 1', artifactId).toArray().length)
+      continue;
+    const rows = sql
+      .exec('SELECT * FROM records WHERE artifact_id=?', artifactId)
+      .toArray()
+      .map((row) => ({
+        record_id: String(row.record_id),
+        locator: JSON.parse(String(row.locator)),
+        metric_ids: JSON.parse(String(row.metric_ids)),
+        source_id: String(row.source_id),
+        schema: String(row.schema),
+        schema_version: row.schema_version === null ? null : Number(row.schema_version),
+        detail_level: String(row.detail_level),
+        capture_status: String(row.capture_status),
+        owner_date: row.owner_date === null ? null : String(row.owner_date),
+        start_time: row.start_time === null ? null : String(row.start_time),
+        end_time: row.end_time === null ? null : String(row.end_time),
+        byte_length: Number(row.byte_length),
+        app: String(row.app),
+      }));
+    plans.push({
+      artifactId,
+      app: rows[0]?.app ?? '',
+      rows: /** @type {StagedRecord[]} */ (/** @type {unknown} */ (inDocumentOrder(rows))),
+      minting: artifactId,
+    });
+    files += 1;
+    records += rows.length;
+    if (records >= budget) break;
+  }
+  for (const plan of plans) {
+    // oxlint-disable-next-line no-await-in-loop -- a step's files, hashed one after another
+    const ids = await Promise.all(
+      plan.rows.map((row) =>
+        sha256Hex(recordIdentity(plan.artifactId, row.locator, row.metric_ids)),
+      ),
+    );
+    if (ids.some((id, index) => id !== plan.rows[index]?.record_id)) plan.minting = null;
+  }
+  // No await from here on: the store commits these writes together. Re-read each file, since a
+  // delete may have run while ids were hashed.
+  for (const plan of plans) {
+    if (
+      sql.exec('SELECT 1 FROM series WHERE artifact_id=? LIMIT 1', plan.artifactId).toArray().length
+    )
+      continue;
+    const still = new Set(
+      sql
+        .exec('SELECT record_id FROM records WHERE artifact_id=?', plan.artifactId)
+        .toArray()
+        .map((row) => String(row.record_id)),
+    );
+    const rows = plan.rows.filter((row) => still.has(row.record_id));
+    if (rows.length) stageSeries(sql, plan.artifactId, plan.app, rows, plan.minting);
+  }
+  const more = sql
+    .exec('SELECT 1 FROM records WHERE artifact_id > ? LIMIT 1', after)
+    .toArray().length;
+  if (more) sql.exec("UPDATE meta SET value=? WHERE key='series_backfill'", after);
+  else sql.exec("DELETE FROM meta WHERE key='series_backfill'");
+  return { files, records, done: !more };
+}
+
+/** Where a record sorts: array elements by pointer then index, other records after by locator.
+ * @param {{locator:{type:string, pointer?:string, line?:number}}} row */
+function documentKey(row) {
+  const at = row.locator.type === 'json_pointer' ? element(/** @type {any} */ (row.locator)) : null;
+  return at
+    ? { pointer: at.pointer, idx: at.idx }
+    : { pointer: JSON.stringify(row.locator), idx: -1 };
+}
+
+/** Array elements by pointer then numeric index, so consecutive elements form runs.
+ * @template {{locator:{type:string, pointer?:string, line?:number}}} T @param {T[]} rows */
+function inDocumentOrder(rows) {
+  return sorted(
+    rows.map((row) => ({ row, at: documentKey(row) })),
+    (a, b) =>
+      a.at.pointer < b.at.pointer ? -1 : a.at.pointer > b.at.pointer ? 1 : a.at.idx - b.at.idx,
+  ).map((item) => item.row);
 }

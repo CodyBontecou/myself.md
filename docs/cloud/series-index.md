@@ -96,14 +96,21 @@ Filter hints (metric, source, app, date range) apply to the run's columns. Time 
 
 ## Migration
 
-An alarm step converts existing `records` rows file by file (≤ 2,000 rows a step):
+Store migration 6 marks a store for backfill (meta `series_backfill`) when it has `records` rows.
+The alarm then converts them file by file, in id order and about 2,000 records a step
+(`backfillSeries`):
 
-1. Group by `artifact_id` and `locator` parent pointer.
-2. Check every id against the formula.
-3. Insert runs and lookup rows.
+- A file whose every id recomputes from the file itself gets real runs.
+- A file redacted before the series index has ids minted from a file that's gone. Each of its
+  records becomes a run of one with `minting_artifact_id` NULL, and the stored id lives only in
+  `record_lookup`. Later redactions carry the NULL forward.
+- Files that already have runs (dual-written since #113) are skipped.
+- Ids are hashed before the step's writes, and each file is re-read just before writing, so a
+  delete that runs meanwhile leaves no orphan runs.
 
-`records` stays until the read switch. New uploads dual-write from the first PR. The step is
-idempotent, and a file's runs are replaced as a whole.
+A store starts its backfill the first time it wakes after the deploy. Before sharing switches reads,
+every store must be done: inactive accounts need a sweep that touches each store, which is planned
+with the switch.
 
 ## Agreed with sharing (review of this document)
 

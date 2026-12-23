@@ -8,9 +8,15 @@ import { recordIdentity } from '../core/agent-data-records.js';
 
 /** @param {string} path @returns {Promise<any>} */
 const workerModule = (path) => import(new URL(path, import.meta.url).href);
-const { dropSeries, redactSeries, seriesCheck, seriesMigration, stageSeries } = await workerModule(
-  '../worker/cloud/series-index.js',
-);
+const {
+  backfillSeries,
+  dropSeries,
+  redactSeries,
+  seriesBackfillPending,
+  seriesCheck,
+  seriesMigration,
+  stageSeries,
+} = await workerModule('../worker/cloud/series-index.js');
 
 const db = new DatabaseSync(':memory:');
 const sql = {
@@ -24,7 +30,11 @@ const sql = {
     return { toArray: () => rows, one: () => rows[0] };
   },
 };
-db.exec(`CREATE TABLE records(record_id TEXT PRIMARY KEY, artifact_id TEXT NOT NULL)`);
+db.exec(`CREATE TABLE records(record_id TEXT PRIMARY KEY, artifact_id TEXT NOT NULL,
+  app TEXT, metric_ids TEXT, source_id TEXT, schema TEXT, schema_version INTEGER,
+  detail_level TEXT, owner_date TEXT, start_time TEXT, end_time TEXT, capture_status TEXT,
+  locator TEXT, byte_length INTEGER)`);
+db.exec('CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)');
 sql.exec(seriesMigration);
 
 /** @param {string} text */
@@ -53,11 +63,30 @@ const samples = (artifact, pointer, indices, { date = '2026-03-10' } = {}) =>
   });
 /** Stage like store.stageRecords: `records` rows and the series index together. @param {string} artifact @param {any[]} batch */
 function stage(artifact, batch) {
-  for (const record of batch)
-    db.prepare('INSERT OR IGNORE INTO records VALUES(?,?)').run(record.record_id, artifact);
+  for (const record of batch) insertRecord(artifact, record);
   stageSeries(sql, artifact, 'sample_app', batch);
 }
-const runs = () => db.prepare('SELECT * FROM series ORDER BY series_id').all();
+/** A `records` row as store.stageRecords writes it. @param {string} artifact @param {any} record */
+function insertRecord(artifact, record) {
+  db.prepare('INSERT OR IGNORE INTO records VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+    record.record_id,
+    artifact,
+    'sample_app',
+    JSON.stringify(record.metric_ids),
+    record.source_id,
+    record.schema,
+    record.schema_version,
+    record.detail_level,
+    record.owner_date,
+    record.start_time,
+    record.end_time,
+    record.capture_status,
+    JSON.stringify(record.locator),
+    record.byte_length,
+  );
+}
+const runs = () =>
+  /** @type {any[]} */ (db.prepare('SELECT * FROM series ORDER BY series_id').all());
 
 // 50 samples in two batches make one run; a scalar record is a run of one.
 const file = 'a'.repeat(64);
@@ -132,7 +161,7 @@ assert.equal(runs().filter((r) => r.artifact_id === file).length, 0);
 assert.deepEqual((await seriesCheck(sql, hash)).problems, []);
 
 // A wrong id or a missing lookup row is reported.
-db.prepare('INSERT INTO records VALUES(?,?)').run('f'.repeat(64), redacted);
+insertRecord(redacted, { ...scalar, record_id: 'f'.repeat(64) });
 assert.deepEqual((await seriesCheck(sql, hash)).problems, [`${'f'.repeat(12)}: no lookup row`]);
 db.prepare('DELETE FROM records WHERE record_id=?').run('f'.repeat(64));
 
@@ -143,4 +172,41 @@ db.prepare('DELETE FROM records WHERE artifact_id=?').run(other);
 dropSeries(sql, other);
 assert.equal(db.prepare('SELECT COUNT(*) n FROM record_lookup').get()?.n, 0);
 assert.equal(runs().length, 0);
+// Backfill: files with `records` rows only (indexed before the series index). A file minted from
+// itself gets runs; one whose ids came from a file that's gone (redacted before) gets runs of one;
+// a dual-written file is left alone. Small budget: several steps.
+const old = 'd'.repeat(64);
+const shuffled = samples(old, '/metrics/heart_rate', [5, 0, 3, 1, 4, 2]);
+for (const record of shuffled) insertRecord(old, record);
+const gone = 'e'.repeat(64);
+const orphaned = '0'.repeat(64);
+for (const record of samples(gone, '/x', [0, 1, 2])) insertRecord(orphaned, record);
+const fresh = '1'.repeat(64);
+stage(fresh, samples(fresh, '/y', [0, 1]));
+db.exec("INSERT INTO meta VALUES('series_backfill', '')");
+assert.equal(seriesBackfillPending(sql), true);
+/** @returns {Promise<number>} */
+const backfill = async () => {
+  const step = await backfillSeries(sql, hash, 2);
+  return step.done ? 1 : 1 + (await backfill());
+};
+assert.ok((await backfill()) >= 2, 'more than one step');
+assert.equal(seriesBackfillPending(sql), false);
+assert.deepEqual(
+  runs().map((r) => [
+    r.artifact_id.slice(0, 1),
+    r.minting_artifact_id?.slice(0, 1) ?? null,
+    r.idx_base,
+    r.count,
+  ]),
+  [
+    ['1', '1', 0, 2],
+    ['0', null, null, 1],
+    ['0', null, null, 1],
+    ['0', null, null, 1],
+    ['d', 'd', 0, 6],
+  ],
+);
+assert.deepEqual((await seriesCheck(sql, hash)).problems, []);
+assert.deepEqual(await backfillSeries(sql, hash), { files: 0, records: 0, done: true });
 console.log('series index write checks passed');
