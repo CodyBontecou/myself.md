@@ -2,6 +2,7 @@
 // (docs/cloud/staging.md).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { oauthRateLimits } from '../server/identity.js';
 import { readFileSync } from 'node:fs';
 import {
   signInRateLimit,
@@ -80,6 +81,10 @@ assert.equal(
 );
 assert.equal(signInRateLimit(env({ ...staging, ...password, SIGN_IN_RATE_LIMIT: 'x' })), 60);
 assert.equal(production.SIGN_IN_RATE_LIMIT, undefined, 'production config has no sign-in limit');
+assert.deepEqual(oauthRateLimits(60), {}, 'production keeps the OAuth defaults');
+assert.deepEqual(oauthRateLimits(undefined), {});
+assert.deepEqual(oauthRateLimits(600).rateLimit?.token, { window: 60, max: 200 });
+assert.deepEqual(oauthRateLimits(600).rateLimit?.register, { window: 60, max: 50 });
 // staging.js applies these on every deploy, so every statement must be safe to repeat.
 for (const file of ['worker/directory.sql', 'worker/sharing-directory.sql'])
   for (const statement of readFileSync(file, 'utf8')
