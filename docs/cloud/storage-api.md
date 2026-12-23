@@ -135,6 +135,15 @@ Response (200), also readable later at `GET /api/cloud/jobs/:id` (person or agen
 `undated_kept` for date ranges (records without a date aren't removed by a date range). The web
 dialog shows both (web-app.md). MCP: no delete tool (handoff to `manage_url`).
 
+## A child's assistant
+
+Below the age of digital consent, an outside assistant acting for a child gets nothing here, as
+in the Read API (read-api.md): `GET /api/cloud/apps`, `POST /api/cloud/export` and
+`GET /api/cloud/jobs/:id` answer `403 {"error":"child_assistant"}`, and the MCP tools
+`get_cloud_apps`, `export_cloud_data` and `get_cloud_job` answer with an error. The recorded age
+decides (`minor_ages`), so a child who left or was removed from their family still counts. The
+child on the web still sees and exports their own data.
+
 ## `POST /api/cloud/export` — Built
 
 Person **and agent** (the owner's own data). Starts an export, or returns the one already running,

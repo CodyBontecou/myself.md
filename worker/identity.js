@@ -1,3 +1,5 @@
+import { syntheticLoginAllowed } from './cloud/test-purchases.js';
+import { randomBytes } from 'node:crypto';
 import { chatgptMcpPath } from '../server/chatgpt-tools.js';
 import { accountLogins, connectedAccountsPage } from '../server/account-links.js';
 import { revokeAppleToken } from '../server/apple-revocation.js';
@@ -36,6 +38,7 @@ async function identity(env) {
     ...(env.APPLE_IAP_BUNDLE_ID ? { appleBundleId: env.APPLE_IAP_BUNDLE_ID } : {}),
     googleNativeClientIds: googleNativeClientIds(env),
     reviewerEnabled: env.REVIEWER_LOGIN_ENABLED === '1',
+    syntheticEnabled: syntheticLoginAllowed(env),
   });
   // Keep the adapter and its initialization promises inside the current request.
   // A canceled request must not leave later requests awaiting its unfinished D1 I/O.
@@ -316,6 +319,14 @@ export async function identityRequest(request, env) {
       auth,
       await reviewerActive(env),
       callback ? [callback.origin === 'null' ? callback.protocol : callback.origin] : [],
+      syntheticLoginAllowed(env)
+        ? {
+            password: /** @type {string} */ (
+              /** @type {{SYNTHETIC_PASSWORD?:string}} */ (env).SYNTHETIC_PASSWORD
+            ),
+            ensure: (number) => ensureSyntheticTester(env, auth, number),
+          }
+        : null,
     );
   }
   if (path === '/connected-accounts') {
@@ -425,7 +436,11 @@ export async function identityRequest(request, env) {
     ['/broker/google/endpoint', '/callback/google'],
   ]);
   const targetPath = aliases.get(path) ?? path;
-  if (targetPath === '/sign-in/email' && !(await reviewerActive(env)))
+  if (
+    targetPath === '/sign-in/email' &&
+    !syntheticLoginAllowed(env) &&
+    !(await reviewerActive(env))
+  )
     return Response.json({ error: 'Reviewer access is unavailable.' }, { status: 404 });
   if (
     ![
@@ -778,4 +793,33 @@ export async function reviewerActive(env, issuedAt) {
   return (
     row?.enabled === 1 && (issuedAt === undefined || issuedAt >= Number(row.token_valid_after))
   );
+}
+
+/** Create synthetic tester `number` on first sign-in (after an account deletion, a new user with a
+ * new id), and return its email. Inserted directly, as the staging reviewer is: Better Auth's own
+ * sign-up stays refused for these emails. Synthetic staging Worker only.
+ * @param {Env} env @param {Awaited<ReturnType<typeof identity>>} auth @param {number} number */
+async function ensureSyntheticTester(env, auth, number) {
+  const email = `tester-${number}@staging.invalid`;
+  const existing = await env.IDENTITY.prepare('SELECT id FROM "user" WHERE email=?')
+    .bind(email)
+    .first();
+  if (existing) return email;
+  const context = await auth.$context;
+  const id = `synthetic-tester-${number}-${randomBytes(12).toString('base64url')}`;
+  const hash = await context.password.hash(
+    /** @type {string} */ (/** @type {{SYNTHETIC_PASSWORD?:string}} */ (env).SYNTHETIC_PASSWORD),
+  );
+  const now = Date.now();
+  // A concurrent first sign-in may win the email; its user is then the one signed in.
+  await env.IDENTITY.batch([
+    env.IDENTITY.prepare(
+      'INSERT OR IGNORE INTO "user" (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)',
+    ).bind(id, `Synthetic tester ${number}`, email, now, now),
+    env.IDENTITY.prepare(
+      `INSERT OR IGNORE INTO account (id,accountId,providerId,userId,password,createdAt,updatedAt)
+       SELECT ?,?,'credential',id,?,?,? FROM "user" WHERE id=?`,
+    ).bind(`${id}-credential`, id, hash, now, now, id),
+  ]);
+  return email;
 }

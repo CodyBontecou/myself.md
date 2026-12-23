@@ -291,7 +291,7 @@ export class Account extends DurableObject {
         proxyAuth,
         dashboardAsset: () => false,
         registerCloudAppTools: (mcp, subject, client) => {
-          registerCloudAppTools(this.env, mcp, subject);
+          registerCloudAppTools(this.env, mcp, subject, client);
           registerCloudSharingTools(this.env, mcp, subject, client);
           registerCloudInsightTools(this.env, mcp, subject, client);
         },

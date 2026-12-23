@@ -35,6 +35,7 @@ import { cloudExportDownload, cloudStorageRequest } from './cloud/storage.js';
 import { cloudInsightsRequest } from './cloud/insights-routes.js';
 import { cloudSharingRequest } from './cloud/sharing-routes.js';
 import { stripeWebhook } from './cloud/guardian-card-check.js';
+import { syntheticLoginAllowed } from './cloud/test-purchases.js';
 export { Account as MyselfAccount } from './account.js';
 export { Purchase as MyselfPurchase } from './claims.js';
 export { CloudStore } from './cloud/store.js';
@@ -383,6 +384,8 @@ export default {
         (typeof payload.iat !== 'number' || !(await reviewerActive(env, payload.iat)))
       )
         return json({ error: 'Reviewer access is revoked.' }, 401);
+      if (payload.sub.startsWith('synthetic-tester-') && !syntheticLoginAllowed(env))
+        return json({ error: 'Synthetic testers are disabled.' }, 401);
       const subject = `${env.ACCOUNT_NAMESPACE}|${payload.sub}`;
       if (url.pathname.startsWith('/api/cloud/')) {
         const storage = await cloudStorageRequest(request, env, {

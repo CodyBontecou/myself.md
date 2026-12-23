@@ -942,6 +942,19 @@ try {
     await bearer('/api/cloud/apps', await dashboardToken('person-child', 'myselfmd-dashboard'))
   ).value;
   assert.equal(childApps.pending_connections[0].last_failure.reason, 'guardian_consent_required');
+  // Below the age of digital consent the child's outside assistant gets nothing (read-api.md),
+  // including the overview, export and jobs; the child on the web still does.
+  const childAgent = await dashboardToken('person-child', 'fixture-assistant');
+  for (const [path, method] of [
+    ['/api/cloud/apps', 'GET'],
+    ['/api/cloud/export', 'POST'],
+    ['/api/cloud/jobs/job_AAAAAAAAAAAAAAAA', 'GET'],
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- three independent refusals, in order
+    const refusedAnswer = await bearer(String(path), childAgent, String(method));
+    assert.equal(refusedAnswer.status, 403, `${method} ${path}`);
+    assert.equal(refusedAnswer.value.error, 'child_assistant');
+  }
   // A pending (unverified) consent doesn't count; a verified collection consent does.
   await d1(
     `INSERT INTO guardian_consents(consent_id,child,guardian,purpose,notice_version,status,requested) VALUES('c-pending','${childAccount}','${guardianAccount}','collection','v1','pending',0);`,

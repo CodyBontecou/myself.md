@@ -11,11 +11,12 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { hashPassword } from 'better-auth/crypto';
 import { reviewerEmail, reviewerUserId } from '../server/reviewer.js';
 import { cloudAppClientsSql } from '../server/cloud-app-clients.js';
-import { stagingEndToEnd } from './staging-e2e.js';
+import { stagingEndToEnd, stagingTesters } from './staging-e2e.js';
 
 const configPath = resolve('wrangler.staging.jsonc');
 const directory = resolve('.local/staging');
@@ -214,11 +215,40 @@ async function smoke() {
   console.log(`staging smoke passed: ${origin}`);
 }
 
+/** Synthetic testers' own password (docs/cloud/staging.md): added to the kept secrets if missing
+ * (nothing else in them changes), and handed to other sessions in a private file outside any
+ * worktree, ~/.config/myself-md-staging/synthetic.json (0600). */
+function syntheticTesters() {
+  const path = join(directory, 'secrets.json');
+  const kept = secrets();
+  if (typeof kept.SYNTHETIC_PASSWORD !== 'string') {
+    kept.SYNTHETIC_PASSWORD = randomBytes(24).toString('base64url');
+    writeFileSync(path, JSON.stringify(kept, null, 2), { mode: 0o600 });
+  }
+  const shared = join(homedir(), '.config', 'myself-md-staging');
+  mkdirSync(shared, { recursive: true, mode: 0o700 });
+  writeFileSync(
+    join(shared, 'synthetic.json'),
+    JSON.stringify(
+      {
+        loginURL: `${staging.vars.OAUTH_ISSUER}/reviewer-login`,
+        usernames: 'tester-1 … tester-12 (tester-10, 11 and 12 are in the EU)',
+        usernamePattern: '^tester-(1[0-2]|[1-9])$',
+        password: kept.SYNTHETIC_PASSWORD,
+      },
+      null,
+      2,
+    ),
+    { mode: 0o600 },
+  );
+}
+
 const command = process.argv[2];
 checkIsolation();
 if (command === 'deploy') {
   execFileSync('npm', ['run', 'dashboard:build'], { stdio: 'inherit' });
   const secretsFile = join(directory, 'secrets.json');
+  syntheticTesters();
   const stripeKey = secrets().STRIPE_SECRET_KEY;
   // Staging may only ever hold Stripe test-mode keys (added by hand for the guardian card check).
   assert.ok(
@@ -233,6 +263,13 @@ if (command === 'deploy') {
   console.log('staging config is isolated from production');
 } else if (command === 'smoke') {
   await smoke();
+} else if (command === 'testers') {
+  const kept = secrets();
+  await stagingTesters({
+    origin,
+    issuer: staging.vars.OAUTH_ISSUER,
+    password: String(kept.SYNTHETIC_PASSWORD),
+  });
 } else if (command === 'e2e') {
   await smoke();
   const reviewer = JSON.parse(readFileSync(join(directory, 'reviewer.json'), 'utf8'));

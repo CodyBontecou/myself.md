@@ -2,6 +2,7 @@
 // holds their data. The directory (D1) stores only this routing; data stays in CloudStore.
 import { sharingAccountDeleted } from './sharing-account.js';
 import { includedQuotaBytes } from '../../core/cloud-apps.js';
+import { syntheticLoginAllowed, syntheticTester } from './test-purchases.js';
 import { regionForCountry } from '../../core/cloud-regions.js';
 
 /** @typedef {import('../../core/cloud-regions.js').Region} Region */
@@ -27,7 +28,11 @@ export async function accountOf(env, subject, country) {
     .first();
   if (existing)
     return { accountId: String(existing.account_id), region: asRegion(existing.region) };
-  const region = regionForCountry(country);
+  // Synthetic staging testers have a fixed region (10–12 in the EU), whichever route creates them.
+  const tester = syntheticLoginAllowed(env)
+    ? syntheticTester(subject.slice(subject.indexOf('|') + 1))
+    : null;
+  const region = tester?.region ?? regionForCountry(country);
   await db
     .prepare(
       'INSERT INTO cloud_accounts(account_id,subject,region,created) VALUES(?,?,?,?) ON CONFLICT(subject) DO NOTHING',
