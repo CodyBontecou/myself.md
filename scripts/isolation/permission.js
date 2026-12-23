@@ -5,11 +5,11 @@
 
 const path = '/api/cloud/agent/permission';
 
-/** Agree to what the page shows now. A build from before the permission has no such page, and asks
- * nobody. @param {Person} person */
+/** Agree to what the page shows now. A build from before the permission refuses the path, and
+ * asks nobody: if a newer one did, the questions that follow would fail. @param {Person} person */
 export async function agree(person) {
   const shown = await person.call(path);
-  if (shown.status === 404) return;
-  const { provider, version } = await person.ok(path);
+  if (shown.value?.version === undefined) return;
+  const { provider, version } = shown.value;
   await person.ok(path, { body: { allow: true, provider, version } });
 }
