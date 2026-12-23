@@ -12,6 +12,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { d1Of } from './fake-d1.js';
 import {
   parseDataShare,
   parseRecord,
@@ -45,23 +46,6 @@ function sqlOf(db) {
       }
       const rows = db.prepare(query).all(...bindings);
       return { toArray: () => /** @type {any[]} */ (rows) };
-    },
-  };
-}
-/** @param {DatabaseSync} db */
-function d1Of(db) {
-  return {
-    /** @param {string} query */
-    prepare(query) {
-      const statement = db.prepare(query);
-      return {
-        /** @param {any[]} values */
-        bind: (...values) => ({
-          first: async () => /** @type {any} */ (statement.get(...values)) ?? null,
-          all: async () => ({ results: /** @type {any[]} */ (statement.all(...values)) }),
-          run: async () => statement.run(...values),
-        }),
-      };
     },
   };
 }

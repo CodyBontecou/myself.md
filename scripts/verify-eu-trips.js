@@ -5,6 +5,7 @@
 // numbers are an upper bound. Synthetic accounts only.
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import process from 'node:process';
 import { noticeVersion } from '../core/parental-notice.js';
 import {
   connect,
@@ -42,6 +43,8 @@ let trips = 0;
 let movedTrips = 0;
 /** @param {string[]} queries */
 const count = (queries) => {
+  if (process.env.EU_TRIPS_LOG)
+    console.log('   ', queries.map((q) => q.replace(/\s+/g, ' ').slice(0, 110)).join(' | '));
   trips += 1;
   if (queries.some((q) => moved.test(q))) movedTrips += 1;
 };
@@ -203,14 +206,14 @@ const routes = [
       }),
     8,
   ],
-  ['GET /api/cloud/shares', () => call('parent_a', 'GET', '/api/cloud/shares'), 5],
+  ['GET /api/cloud/shares', () => call('parent_a', 'GET', '/api/cloud/shares'), 2],
   [
     'PUT /api/cloud/shares',
     () => call('parent_a', 'PUT', '/api/cloud/shares', { intent: intent({ type: 'family' }) }),
-    6,
+    4,
   ],
-  ['GET /api/cloud/contacts', () => call('parent_b', 'GET', '/api/cloud/contacts'), 4],
-  ['GET /api/cloud/shared-with-me', () => call('parent_b', 'GET', '/api/cloud/shared-with-me'), 4],
+  ['GET /api/cloud/contacts', () => call('parent_b', 'GET', '/api/cloud/contacts'), 1],
+  ['GET /api/cloud/shared-with-me', () => call('parent_b', 'GET', '/api/cloud/shared-with-me'), 2],
   [
     'DELETE /api/cloud/family/members/:id',
     () => call('parent_a', 'DELETE', `/api/cloud/family/members/${kit}`),
@@ -223,6 +226,7 @@ const lines = [];
 /** @type {string[]} */
 const over = [];
 for (const [route, action, limit] of routes) {
+  if (process.env.EU_TRIPS_LOG) console.log(route);
   // oxlint-disable-next-line no-await-in-loop -- one route at a time, so counts don't mix
   const measured = await measure(action);
   lines.push(

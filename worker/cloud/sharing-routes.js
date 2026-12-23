@@ -155,20 +155,16 @@ async function handleOf(key, viewer, account) {
  * @param {Env} env @param {string} me
  */
 async function relatedAccounts(env, me) {
-  const db = env.DIRECTORY;
-  const rows = await db
-    .prepare(
-      `SELECT account_id AS id FROM family_members
-         WHERE family_id=(SELECT family_id FROM family_members WHERE account_id=?1)
-       UNION SELECT audience_id FROM share_edges WHERE owner=?1 AND audience_type='person'
-       UNION SELECT owner FROM share_edges WHERE audience_type='person' AND audience_id=?1
-       UNION SELECT owner FROM share_edges WHERE audience_type='family'
-         AND audience_id=(SELECT family_id FROM family_members WHERE account_id=?1)`,
-    )
-    .bind(me)
-    .all();
+  const rows = await env.DIRECTORY.prepare(relatedQuery).bind(me).all();
   return new Set(rows.results.map((row) => String(row.id)).filter((id) => id !== me));
 }
+/** The accounts related to ?1 (relatedAccounts), as one query. */
+const relatedQuery = `SELECT account_id AS id FROM family_members
+     WHERE family_id=(SELECT family_id FROM family_members WHERE account_id=?1)
+   UNION SELECT audience_id FROM share_edges WHERE owner=?1 AND audience_type='person'
+   UNION SELECT owner FROM share_edges WHERE audience_type='person' AND audience_id=?1
+   UNION SELECT owner FROM share_edges WHERE audience_type='family'
+     AND audience_id=(SELECT family_id FROM family_members WHERE account_id=?1)`;
 
 /**
  * Accounts with a share that reaches `me`, and whether `me` hid them. From the directory's hints:
@@ -176,22 +172,27 @@ async function relatedAccounts(env, me) {
  * @param {Env} env @param {string} me
  */
 export async function sharedOwners(env, me) {
-  const edges = await env.DIRECTORY.prepare(
-    `SELECT DISTINCT e.owner, a.region FROM share_edges e JOIN cloud_accounts a ON a.account_id=e.owner
-     WHERE (e.audience_type='person' AND e.audience_id=?1)
-        OR (e.audience_type='family' AND e.audience_id=(SELECT family_id FROM family_members WHERE account_id=?1))`,
-  )
-    .bind(me)
-    .all();
-  const hidden = new Set(
-    (
-      await env.DIRECTORY.prepare('SELECT owner FROM shared_hidden WHERE viewer=?').bind(me).all()
-    ).results.map((row) => String(row.owner)),
-  );
-  return edges.results
+  // One round trip: the owners with their names and regions, and the ones `me` hid.
+  const db = env.DIRECTORY;
+  /** @type {Array<{results: Array<Record<string, unknown>>}>} */
+  const [edges, hiddenRows] = await db.batch([
+    db
+      .prepare(
+        `SELECT DISTINCT e.owner, a.region, p.name FROM share_edges e
+         JOIN cloud_accounts a ON a.account_id=e.owner
+         LEFT JOIN cloud_profiles p ON p.account_id=e.owner
+         WHERE (e.audience_type='person' AND e.audience_id=?1)
+            OR (e.audience_type='family' AND e.audience_id=(SELECT family_id FROM family_members WHERE account_id=?1))`,
+      )
+      .bind(me),
+    db.prepare('SELECT owner FROM shared_hidden WHERE viewer=?').bind(me),
+  ]);
+  const hidden = new Set((hiddenRows?.results ?? []).map((row) => String(row.owner)));
+  return (edges?.results ?? [])
     .map((row) => ({
       owner: String(row.owner),
       region: /** @type {'us'|'eu'} */ (String(row.region)),
+      name: row.name === null || row.name === undefined ? null : String(row.name),
       hidden: hidden.has(String(row.owner)),
     }))
     .filter(({ owner }) => owner !== me);
@@ -394,24 +395,41 @@ export async function cloudSharingRequest(request, env, caller) {
           ?.consentAgeReached !== false
       )
         return json({ error: 'not_allowed', message: 'They manage their own sharing now.' }, 403);
-      const related = [...(await relatedAccounts(env, target.accountId))];
-      const family = await env.DIRECTORY.prepare(
-        'SELECT account_id FROM family_members WHERE family_id=(SELECT family_id FROM family_members WHERE account_id=?)',
-      )
-        .bind(target.accountId)
-        .all();
-      const inFamily = new Set(family.results.map((row) => String(row.account_id)));
-      const edges = await env.DIRECTORY.prepare(
-        `SELECT audience_id AS other, 'out' AS way FROM share_edges WHERE owner=?1 AND audience_type='person'
-         UNION SELECT owner, 'in' FROM share_edges WHERE audience_type='person' AND audience_id=?1
-         UNION SELECT owner, 'in' FROM share_edges WHERE audience_type='family'
-           AND audience_id=(SELECT family_id FROM family_members WHERE account_id=?1)`,
-      )
-        .bind(target.accountId)
-        .all();
+      // One round trip: related accounts with their names, the family, and share directions.
+      const db = env.DIRECTORY;
+      /** @type {Array<{results: Array<Record<string, unknown>>}>} */
+      const [relatedRows, family, edges] = await db.batch([
+        db
+          .prepare(
+            `SELECT r.id, p.name FROM (${relatedQuery}) r
+             LEFT JOIN cloud_profiles p ON p.account_id=r.id`,
+          )
+          .bind(target.accountId),
+        db
+          .prepare(
+            'SELECT account_id FROM family_members WHERE family_id=(SELECT family_id FROM family_members WHERE account_id=?)',
+          )
+          .bind(target.accountId),
+        db
+          .prepare(
+            `SELECT audience_id AS other, 'out' AS way FROM share_edges WHERE owner=?1 AND audience_type='person'
+             UNION SELECT owner, 'in' FROM share_edges WHERE audience_type='person' AND audience_id=?1
+             UNION SELECT owner, 'in' FROM share_edges WHERE audience_type='family'
+               AND audience_id=(SELECT family_id FROM family_members WHERE account_id=?1)`,
+          )
+          .bind(target.accountId),
+      ]);
+      const everyone = await people(env, me.accountId);
+      const related = (relatedRows?.results ?? [])
+        .filter((row) => row.id !== target.accountId)
+        .map((row) => {
+          everyone.known(String(row.id), row.name === null ? null : String(row.name));
+          return String(row.id);
+        });
+      const inFamily = new Set((family?.results ?? []).map((row) => String(row.account_id)));
       /** @param {string} way */
       const direction = (way) =>
-        new Set(edges.results.filter((r) => r.way === way).map((r) => String(r.other)));
+        new Set((edges?.results ?? []).filter((r) => r.way === way).map((r) => String(r.other)));
       const youShare = direction('out');
       const sharesWithYou = direction('in');
       /** @param {string} account */
@@ -419,7 +437,7 @@ export async function cloudSharingRequest(request, env, caller) {
         if (youShare.has(account)) return sharesWithYou.has(account) ? 'both' : 'you_share';
         return sharesWithYou.has(account) ? 'shares_with_you' : 'none';
       };
-      const named = await (await people(env, me.accountId)).describe(related);
+      const named = await everyone.describe(related);
       return json({
         people: sorted(
           related.map((account) =>
@@ -615,7 +633,9 @@ export async function cloudSharingRequest(request, env, caller) {
         })),
       );
       const covered = views.filter((v) => v.view.covered);
-      const named = await (await people(env, me.accountId)).describe(covered.map((v) => v.owner));
+      const everyone = await people(env, me.accountId);
+      for (const { owner, name } of owners) everyone.known(owner, name);
+      const named = await everyone.describe(covered.map((v) => v.owner));
       return json({
         owners: covered.map((v) => ({
           person: named.get(v.owner),
@@ -768,13 +788,31 @@ async function sharesOut(env, me, state) {
     ),
     ...state.effective.map((/** @type {any} */ e) => e.viewer),
   ];
+  // Names and the family's size in one round trip.
+  const db = env.DIRECTORY;
+  const unique = [...new Set(accounts)];
+  /** @type {Array<{results: Array<Record<string, unknown>>}>} */
+  const [familyRows, nameRows] = await db.batch([
+    db
+      .prepare(
+        `SELECT family_id, (SELECT COUNT(*) FROM family_members f WHERE f.family_id=m.family_id) AS size
+         FROM family_members m WHERE account_id=?`,
+      )
+      .bind(me.accountId),
+    ...(unique.length
+      ? [
+          db
+            .prepare(
+              `SELECT account_id, name FROM cloud_profiles WHERE account_id IN (${unique.map(() => '?').join(',')})`,
+            )
+            .bind(...unique),
+        ]
+      : []),
+  ]);
+  for (const account of unique) names.known(account, null);
+  for (const row of nameRows?.results ?? []) names.known(String(row.account_id), String(row.name));
   const named = await names.describe(accounts);
-  const family = await env.DIRECTORY.prepare(
-    `SELECT family_id, (SELECT COUNT(*) FROM family_members f WHERE f.family_id=m.family_id) AS size
-     FROM family_members m WHERE account_id=?`,
-  )
-    .bind(me.accountId)
-    .first();
+  const family = familyRows?.results?.[0] ?? null;
   return {
     shares: state.shares.map((/** @type {any} */ s) => ({
       share_id: s.shareId,
