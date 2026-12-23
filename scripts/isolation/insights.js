@@ -112,6 +112,20 @@ export function insightCases({ test, world, people, connections }, { kid }) {
       assert.deepEqual(await list(other), [], `${other.name} doesn't see ben's findings`);
   });
 
+  test("insights: an export holds only findings about the person's own data", async () => {
+    await aboutAna(true, 'while shared');
+    const insights = await list(ben);
+    const shared = about(insights, ana);
+    const own = insights.filter((insight) => insight.people.length === 0);
+    const { status, text } = await ben.download((await ben.export()).parts[0].url);
+    assert.equal(status, 200);
+    // A file can't be hidden again when the share ends.
+    for (const { id } of own) assert.ok(text.includes(id), 'his own finding is there');
+    for (const { id } of shared) assert.ok(!text.includes(id), 'a finding about ana is not');
+    assert.ok(!text.includes(ana.subject), 'nor her name');
+    assert.ok(!text.includes('{{person'), 'nor a finding with a gap where a name goes');
+  });
+
   test("insights: the run's reads are in the relative's access log, without sensitive data", async () => {
     const { entries } = await ana.ok('/api/cloud/access-log?limit=200');
     const reads = entries.filter((/** @type {any} */ entry) => entry.client.kind === 'scheduled');
