@@ -3,15 +3,16 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 23 December 2026: every case passes on staging (102 of 102, build 42a1cd5), and no finding
+**Status, 23 December 2026: every case passes on staging (105 of 105, build 5994e8d), and no finding
 is open. The family beta is not cleared yet:**
 
-| Needed before the beta                           | Status                                                                           |
-| ------------------------------------------------ | -------------------------------------------------------------------------------- |
-| Guardian consent cases                           | **Pass**, with the store-held upload gate (#116) in place                        |
-| Insights and "Ask your data" with a real model   | **Not run:** staging can't call Claude yet. They pass with a stand-in            |
-| Family and sharing details only in the EU        | **Not met:** needed before EU families join (see "Not covered yet")              |
-| No EU account's data reaches an AI model of ours | **Not met:** the block is being built; its cases are written and fail without it |
+| Needed before the beta                             | Status                                                                                |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Guardian consent cases                             | **Pass**, with the store-held upload gate (#116) in place                             |
+| Insights and "Ask your data" with a real model     | **Not run:** staging can't call Claude yet. They pass with a stand-in                 |
+| Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production needs the owner steps in `identity-eu-plan.md` |
+| Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")                   |
+| No EU account's data reaches an AI model of ours   | **Not met:** the block is being built; its cases are written and fail without it      |
 
 **The family beta starts without children who need a guardian's consent** (owner decision, 23 December
 2026). Nothing has to be switched off for that: the consent cases pay with Stripe test cards, and the
@@ -94,6 +95,9 @@ As found, before the fixes:
 - **Records, code-reviewed, not measured:** a Durable Object's location can't be seen from outside.
   `storeIn` (`worker/cloud/accounts.js`) is the only place that opens an account's store, and it
   uses `jurisdiction('eu')` for every EU account except in local fixtures.
+- **Sign-in details, measured on staging:** the suite reads the databases. No table outside the EU
+  holds an email address or the test computer's IP address, and the global sign-in database knows
+  people only by id. The same search finds both in the EU database, so it does work.
 - **Not in the EU yet:** the shared directory database (accounts, families, sharing names), which isn't
   split by region. See "Not covered yet".
 
