@@ -3,16 +3,17 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 23 December 2026: every case passes on staging (93 of 93, build d4bac2b), and no finding
+**Status, 23 December 2026: every case passes on staging (98 of 98, build 8d7e003), and no finding
 is open. The gate is not complete:** the EU requirement isn't met yet (see "Not covered yet").
 
 ## Running it
 
 - `npm run verify:isolation -- --base https://myself-md-staging.costream.workers.dev` runs against
   staging. **This is the gate.** It signs in through the real OAuth flow as the synthetic testers
-  (`staging.md`), so only one run can be active at a time. It takes about nine minutes, most of it
-  waiting out the sign-in server's per-address limits (3 sign-ins per 10 s, 20 tokens and 30
-  authorizations a minute).
+  (`staging.md`), so only one run can be active at a time. It takes about seven minutes, most of it
+  waiting out the OAuth server's limits (20 tokens and 30 authorizations a minute).
+- Add `--claude` on a build with the real model. It costs about 20 questions and up to 10 weekly
+  runs. A run fails if the model that answers isn't the one it was started for.
 - `npm run verify:isolation` starts a local Worker with the production entry point and takes about
   20 seconds. It signs its own tokens, so it is for writing cases and checking fixes.
 - On staging, the consent cases pay with Stripe test cards. They read the test-mode key from ingest's
@@ -87,9 +88,10 @@ As found, before the fixes:
   23 December 2026). They are still in a database without EU jurisdiction. The approved plan
   (`eu-directory-plan.md`) moves everyone's to one EU database. The test is on branch
   `cloud-isolation-eu`, fails as it should today, and joins the suite with the move.
-- A real model. "Ask your data" and the weekly insights have run only with the stand-in. The suite
-  covers what they read, who sees the result and when it disappears, not what a real model writes or
-  how it reacts to instructions hidden in a question.
+- A real model. "Ask your data" and the weekly insights have run only with the stand-in. The cases
+  for Claude are written: whose numbers an answer has, instructions hidden in a question or a sharing
+  name, and diagnoses. They run with `--claude` once staging can call it, and must pass before any
+  beta use.
 - Late phone use when the evening may be read and the next morning may not: a share has no end date
   for records today, so it can't be made from outside.
 - Reaching the age of digital consent: it depends on the date, so only in-process suites cover it.
