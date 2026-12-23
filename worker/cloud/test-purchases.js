@@ -37,3 +37,11 @@ export function syntheticTester(userId) {
   if (number < 1 || number > syntheticTesterCount) return null;
   return { number, region: /** @type {'us'|'eu'} */ (number >= 10 ? 'eu' : 'us') };
 }
+
+/** History days the included plan accepts (core includedHistoryDays). Synthetic staging and local
+ * fixtures may widen it with CLOUD_TEST_HISTORY_DAYS so their reserved old test dates keep working;
+ * never on myself.md. @param {{PUBLIC_URL:string,PUBLIC_URL_ALIASES:string,ALLOW_HTTP_DEV?:string,CLOUD_TEST_PURCHASES?:string,CLOUD_TEST_HISTORY_DAYS?:string}} env @param {number} included */
+export function historyDays(env, included) {
+  const test = Number(env.CLOUD_TEST_HISTORY_DAYS);
+  return testPurchasesAllowed(env) && Number.isInteger(test) && test > 0 ? test : included;
+}

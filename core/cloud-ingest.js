@@ -4,7 +4,7 @@
 // platforms. Receipts are healthmd.agent_ingest_response v1. Pure: no I/O, no hashing.
 
 /** @typedef {'health_md'|'whereday'|'screentime_md'} CloudApp */
-/** @typedef {'truncated'|'transient'|'checksum_invalid'|'manifest_incomplete'} RejectionCode */
+/** @typedef {'truncated'|'transient'|'checksum_invalid'|'manifest_incomplete'|'history_limit'} RejectionCode */
 /** @typedef {{type:'complete'}|{type:'partial',finalized:true,covered_owner_dates:string[]}} Completeness */
 /** @typedef {{schema:string,schema_version:1,artifact_kind:string,platform:string,artifact_schema:string,artifact_schema_version:number,owner_date:string,physical_format:'json'|'ndjson',media_type:string,byte_count:number,sha256:string,record_count?:number,completeness:Completeness}} IngestManifest */
 /** @typedef {{revision_id:string,completeness:Completeness,sequence:number}} StoredRevision */

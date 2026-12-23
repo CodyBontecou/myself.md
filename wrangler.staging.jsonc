@@ -87,6 +87,9 @@
     "IDENTITY_ENABLED": "1",
     // Apps send {"store":"test",...} purchases here; refused on myself.md whatever this says.
     "CLOUD_TEST_PURCHASES": "1",
+    // Reserved synthetic test dates (1998, 2000, 2001) predate the one-year history limit;
+    // refused on myself.md whatever this says.
+    "CLOUD_TEST_HISTORY_DAYS": "36500",
     // Synthetic testers tester-1 … tester-12 (own password, SYNTHETIC_PASSWORD); refused on myself.md.
     "SYNTHETIC_LOGIN_ENABLED": "1",
     "GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT": "",

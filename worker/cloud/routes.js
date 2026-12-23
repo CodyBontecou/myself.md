@@ -3,7 +3,12 @@
 // upload-only credential, and upload one artifact per request with it.
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
 import { z } from 'zod';
-import { appOfClient, purchaseEligibility } from '../../core/cloud-apps.js';
+import {
+  appOfClient,
+  historyEarliestDate,
+  includedHistoryDays,
+  purchaseEligibility,
+} from '../../core/cloud-apps.js';
 import {
   acceptedReceipt,
   artifactRejection,
@@ -24,6 +29,7 @@ import {
 } from './purchases.js';
 import { guardianConsentState, sharingSummary } from './sharing.js';
 import { refusalThrown } from './sharing-store.js';
+import { historyDays } from './test-purchases.js';
 import { identityJwks } from '../identity.js';
 import { readBytes } from '../request.js';
 
@@ -128,7 +134,7 @@ function newCredential() {
 async function credentialRoute(env, hash, now) {
   const row = await env.DIRECTORY.withSession('first-primary')
     .prepare(
-      `SELECT c.account_id, c.app, a.region,
+      `SELECT c.account_id, c.app, a.region, a.created,
          EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1)) plan_active,
          EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.app=c.app AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1)) app_active,
          EXISTS(SELECT 1 FROM minor_ages y WHERE y.account_id=c.account_id) child_age_known
@@ -141,6 +147,7 @@ async function credentialRoute(env, hash, now) {
     accountId: String(row.account_id),
     app: /** @type {CloudApp} */ (String(row.app)),
     region: /** @type {Region} */ (String(row.region)),
+    created: Number(row.created),
     planActive: Boolean(row.plan_active),
     appPlanActive: Boolean(row.app_active),
     childAgeKnown: Boolean(row.child_age_known),
@@ -397,6 +404,14 @@ async function ingest(request, env, timer) {
     );
   // The owner deleted these exact bytes: accept them so the app stops resending, store nothing.
   // With nothing left for that day, the receipt echoes the upload (docs/cloud/app-api.md §8).
+  // History before the plan's limit (owner decision, 23 December 2026): new bytes for such a
+  // day are refused; bytes already stored or deleted keep their answer.
+  if (
+    !admitted.stored &&
+    !admitted.deleted &&
+    manifest.owner_date < historyEarliestDate(route.created, historyDays(env, includedHistoryDays))
+  )
+    return json(rejectedReceipt('history_limit'), 200, timer);
   if (admitted.deleted)
     return json(
       acceptedReceipt(
@@ -657,10 +672,22 @@ async function statusBody(env, store, hash, now, route) {
       quota_bytes: quota,
       available_bytes: Math.max(0, quota - connection.used_bytes),
     },
-    backfill: { earliest_date: null },
+    backfill: { earliest_date: await historyFrom(env, route.accountId) },
     sharing,
     open_url: `${env.PUBLIC_URL}/cloud/apps`,
   };
+}
+
+/** The oldest day the account's plan accepts (`backfill.earliest_date`). Plus, which lifts the
+ * limit, isn't sold yet. @param {Env} env @param {string} accountId */
+async function historyFrom(env, accountId) {
+  const row = await env.DIRECTORY.withSession('first-primary')
+    .prepare('SELECT created FROM cloud_accounts WHERE account_id=?')
+    .bind(accountId)
+    .first();
+  return row
+    ? historyEarliestDate(Number(row.created), historyDays(env, includedHistoryDays))
+    : null;
 }
 
 /** Display name and masked email for the app's account card. @param {Env} env @param {string} accountId */
