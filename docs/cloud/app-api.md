@@ -319,7 +319,7 @@ When myself.md is first added as a destination, the app offers "Also send histor
 ### Retries
 
 Unchanged from v1: retry transport failures, `429` and `transient` receipts with backoff. Never
-retry `truncated`, `checksum_invalid` or `manifest_incomplete` automatically. Never retry `401` or
+retry `truncated`, `checksum_invalid`, `manifest_incomplete` or `history_limit` automatically. Never retry `401` or
 `403` automatically.
 
 ## 4. Status: `GET /v1/connection`
