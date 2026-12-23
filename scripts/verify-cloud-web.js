@@ -291,7 +291,7 @@ async function verifyFamily(page, width) {
   await text.getByRole('heading', { name: 'Why we’re asking' }).waitFor();
   await text.getByRole('heading', { name: 'Seeing and deleting Ava’s data' }).waitFor();
   await text.getByText('we don’t store anything Ava’s apps send', { exact: false }).waitFor();
-  await text.getByText('Draft, pending legal review · version 2026-12-22-draft').waitFor();
+  await text.getByText('Draft, pending legal review · version 2026-12-23-draft').waitFor();
   assert.equal(await text.getByText('{child}', { exact: false }).count(), 0);
   await page.screenshot({ path: `.local/cloud-web/family-notice-${width}.png` });
   await consent.getByRole('checkbox').check();
@@ -300,7 +300,7 @@ async function verifyFamily(page, width) {
   await page.getByText('Verified. The 0.50 charge was refunded.').waitFor();
   assert.equal(new URL(page.url()).search, '', 'the return query is dropped');
   await page
-    .getByText('Parental consent verified Dec 21 · card check · notice version 2026-12-22-draft')
+    .getByText('Parental consent verified Dec 21 · card check · notice version 2026-12-23-draft')
     .waitFor();
   assert.equal(await page.getByRole('button', { name: /^Give consent/ }).count(), 0);
   await page.screenshot({ path: `.local/cloud-web/family-verified-${width}.png`, fullPage: true });
@@ -575,7 +575,9 @@ async function verifyWidth(browser, width) {
   await page.getByRole('heading', { level: 1, name: 'Me' }).waitFor();
   await page.getByRole('heading', { name: 'Your last 30 days' }).waitFor();
   assert.ok(await page.getByText('Preview with synthetic data').isVisible());
-  assert.ok(await page.getByText('[INCLUDED STORAGE]').isVisible());
+  // No storage limit announced: the amount used alone, no bar.
+  assert.ok(await page.getByText('1.2 GB used').first().isVisible());
+  assert.equal(await page.getByText('[INCLUDED STORAGE]').count(), 0);
   // Numbers use Geist Mono, served from /dashboard like Geist.
   assert.equal(
     await page.evaluate(

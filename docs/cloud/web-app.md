@@ -25,7 +25,7 @@ The web app is part of the existing dashboard single-page app (`dashboard/cloud/
 | `/cloud/apps`        | Apps and storage      | Built |
 
 The side menu groups pages as Your data, People and Account. Below 768 px it collapses behind a
-Menu button. Placeholders such as `[INCLUDED STORAGE]` stay as written until pricing is set.
+Menu button. Placeholders such as `[FAMILY PRICE]` stay as written until pricing is set.
 "See myself.md Plus" appears only on the web.
 
 ## Data source
@@ -93,8 +93,8 @@ Rules the pages keep, whatever the source:
   share counts in both directions; the latest two insights.
 - **Apps and storage:** the `GET /api/cloud/apps` overview as documented, used as is. The page shows
   `profile_name · schedule` per connection, each `last_failure.reason` with its fix, disconnected
-  connections with "What it sent stays here", and the storage bar per app. `quota_bytes: null`
-  renders `[INCLUDED STORAGE]`; agent use renders `[AGENT ALLOWANCE]` until the agents work exists.
+  connections with "What it sent stays here", and the storage bar per app. With `quota_bytes: null`
+  (no limit announced) it shows the amount used ("1.2 GB used") with no bar; agent use renders `[AGENT ALLOWANCE]` until the agents work exists.
   Delete offers all data, one app, or either limited to a date range (metric deletion stays on MCP
   and the API; the page has no metric picker). Export and delete poll the job until it finishes.
   A finished export lists its parts (size and files) with a Download link each; the links are
@@ -190,9 +190,9 @@ Rules the pages keep, whatever the source:
   with a least-squares trend. "What your agent sees here" compares the days above the median of
   one measure with the rest, computed in the page from your own numbers, and says it's a
   pattern, not a diagnosis. Days missing from either app are left out, never zero. Fewer than 6
-  days with both and it says so instead. "Ask about this" opens Agents and insights. Not built:
-  the canvas's "Show the 90 records" (no record list route for the page yet) and "Phone use after
-  11 pm" (no such daily metric; screen time total stands in, and on the live source Whereday and
+  days with both and it says so instead. "Ask about this" opens Agents and insights. The canvas's
+  "Show the 90 records" is dropped for now (owner, 2026-12-23). Not built: "Phone use after
+  11 pm" (no such daily metric yet; screen time total stands in, and on the live source Whereday and
   screentime.md have no daily metric yet, so only Health.md pairs show data).
 - **Who looked at my data:** `GET /api/cloud/access-log` (`viewer`, `assistants_only`,
   `before`, `limit=50`), newest first and grouped by day. Each read names the person or "their
