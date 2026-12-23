@@ -10,6 +10,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { askCases } from './isolation/ask.js';
+import { assistantCases, childAssistantCases } from './isolation/assistants.js';
 import { addChildren, createCast } from './isolation/cast.js';
 import { credentialCases } from './isolation/credentials.js';
 import { exportCases } from './isolation/exports.js';
@@ -53,7 +54,10 @@ async function runArea(area) {
     });
     if (area === 'adults') {
       credentialCases(cast);
-      if (target.oauth) oauthCases(cast, target.oauth);
+      if (target.oauth) {
+        oauthCases(cast, target.oauth);
+        assistantCases(cast, target.oauth);
+      }
       shareCases(cast);
       exportCases(cast);
     } else {
@@ -62,6 +66,7 @@ async function runArea(area) {
       familyCases(cast, children);
       insightPeople(cast, children);
       askCases(cast, children);
+      childAssistantCases(cast, children);
       insightCases(cast, children);
     }
     console.log(`${area}: set up in ${Math.round(performance.now() - setup)} ms`);

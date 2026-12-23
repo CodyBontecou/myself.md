@@ -54,20 +54,27 @@ export async function stagingTarget(base) {
   const issuer = `${origin}/auth/realms/myselfmd`;
   assert.equal(new URL(secrets.loginURL).origin, origin, 'the password belongs to this origin');
 
-  const registered = await patient(`${issuer}/oauth2/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      client_name: 'Isolation suite assistant',
-      redirect_uris: ['http://127.0.0.1:8976/callback'],
-      token_endpoint_auth_method: 'none',
-      grant_types: ['authorization_code', 'refresh_token'],
-      response_types: ['code'],
-      scope: 'myselfmd offline_access',
-    }),
-  });
-  const registration = /** @type {any} */ (await registered.json());
-  assert.ok(registration.client_id, `register ${registered.status}`);
+  /** Register an MCP client, as any assistant can. @param {string} name @returns {Promise<OAuthClient>} */
+  async function register(name) {
+    const redirect = 'http://127.0.0.1:8976/callback';
+    const scope = 'myselfmd offline_access';
+    const registered = await patient(`${issuer}/oauth2/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: name,
+        redirect_uris: [redirect],
+        token_endpoint_auth_method: 'none',
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+        scope,
+      }),
+    });
+    const registration = /** @type {any} */ (await registered.json());
+    assert.ok(registration.client_id, `register ${registered.status}`);
+    // The resource as MCP clients send it (RFC 8707); without it the token isn't for /mcp.
+    return { client: registration.client_id, redirect, scope, resource: `${origin}/mcp` };
+  }
   /** @type {Record<ClientKind, OAuthClient>} */
   const clients = {
     health_md: app('healthmd-phone', 'healthmd://myself-md/oauth'),
@@ -78,13 +85,7 @@ export async function stagingTarget(base) {
       redirect: `${origin}/dashboard/callback`,
       scope: 'openid profile email myselfmd offline_access',
     },
-    assistant: {
-      client: registration.client_id,
-      redirect: 'http://127.0.0.1:8976/callback',
-      scope: 'myselfmd offline_access',
-      // As MCP clients do (RFC 8707); without it the token isn't for /mcp.
-      resource: `${origin}/mcp`,
-    },
+    assistant: await register('Isolation suite assistant'),
   };
 
   /** @type {Map<string, Account>} */
@@ -228,6 +229,7 @@ export async function stagingTarget(base) {
     pay: payTestCard,
     oauth: {
       clients,
+      register,
       redeem,
       code: (person, client) => {
         const account = accounts.get(person);

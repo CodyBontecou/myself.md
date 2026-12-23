@@ -26,6 +26,7 @@ import { fakeStripe } from './fake-stripe.js';
  * @typedef {{
  *   clients: Record<ClientKind, OAuthClient>,
  *   code(person: string, client: OAuthClient): Promise<{code:string|null, verifier:string, why:string}>,
+ *   register(name: string): Promise<OAuthClient>,
  *   redeem(form: Record<string, string>): Promise<{status:number, value:any}>,
  * }} OAuth
  */
