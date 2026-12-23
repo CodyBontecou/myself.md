@@ -5,7 +5,7 @@ import { CloudLink, PageHeader, apps, formatValue, shortDay } from './ui.js';
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./source.js').DayValue} DayValue */
 /** @typedef {(typeof metrics)[number]} Metric */
-/** @typedef {{date:string,x:number,y:number}} Pair */
+/** @typedef {{date:string,x:number,y:number,provisional:boolean}} Pair */
 
 const fieldClass =
   'min-h-10 rounded-lg border border-[#454545] bg-[#111111] px-3 text-[#ededed] [color-scheme:dark]';
@@ -36,12 +36,20 @@ const axisValue = (value, metric) =>
  * @param {DayValue[]} ys @param {DayValue[]} xs @returns {Pair[]}
  */
 function pairsOf(ys, xs) {
-  const byDate = new Map(xs.map((day) => [day.date, day.value]));
+  const byDate = new Map(xs.map((day) => [day.date, day]));
   return ys.flatMap((day) => {
-    const x = byDate.get(day.date);
+    const other = byDate.get(day.date);
+    const x = other?.value;
     return day.value === null || x === null || x === undefined
       ? []
-      : [{ date: day.date, x, y: day.value }];
+      : [
+          {
+            date: day.date,
+            x,
+            y: day.value,
+            provisional: Boolean(day.provisional || other?.provisional),
+          },
+        ];
   });
 }
 
@@ -161,9 +169,21 @@ function Scatter({ pairs, compare, against, label }) {
         <line x1={left} y1={bottom} x2={right} y2={bottom} />
       </g>
       <g fill="#ededed" fillOpacity="0.75">
-        {pairs.map((p) => (
-          <circle key={p.date} cx={sx(p.x)} cy={sy(p.y)} r="4" />
-        ))}
+        {pairs.map((p) =>
+          p.provisional ? (
+            <circle
+              key={p.date}
+              cx={sx(p.x)}
+              cy={sy(p.y)}
+              r="4"
+              fill="none"
+              stroke="#ededed"
+              strokeWidth="1.5"
+            />
+          ) : (
+            <circle key={p.date} cx={sx(p.x)} cy={sy(p.y)} r="4" />
+          ),
+        )}
       </g>
       {trend && (
         <line
@@ -198,7 +218,7 @@ function Scatter({ pairs, compare, against, label }) {
 export function AcrossPage({ source, today }) {
   const [compareId, setCompareId] = useState(/** @type {string} */ (metrics[0].metric));
   const [againstId, setAgainstId] = useState(
-    /** @type {string} */ (metrics.at(-1)?.metric ?? metrics[0].metric),
+    /** @type {string} */ ('screentime.late_phone_minutes'),
   );
   const [days, setDays] = useState(/** @type {number} */ (90));
   const key = `${compareId}|${againstId}|${days}`;
@@ -347,7 +367,13 @@ export function AcrossPage({ source, today }) {
                   against={against}
                   label={`${pairs.length} ${per}s: ${compare.label.toLowerCase()} against ${against.label.toLowerCase()}, with the trend.`}
                 />
-              ) : (
+              ) : null}
+              {enough && pairs.some((p) => p.provisional) ? (
+                <span className="text-xs text-[#9a9a9a]">
+                  Hollow dots may still change: the next morning’s data hasn’t arrived yet.
+                </span>
+              ) : null}
+              {enough ? null : (
                 <p className="m-0 text-[#bcbcbc]">
                   Only {pairs.length} {pairs.length === 1 ? per : `${per}s`} have data from both
                   apps in this range. Pick a longer range or other measures.

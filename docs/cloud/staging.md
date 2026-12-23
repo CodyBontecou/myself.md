@@ -15,8 +15,9 @@ measuring cost per active user. **Synthetic data only.** The owner approved it o
 ## Isolation from production
 
 - Its own Worker (`myself-md-staging`, workers.dev only: no route, no cron, no email binding),
-  its own Durable Objects, D1 databases (`myself-md-staging-identity`, `-directory`, `-analytics`)
-  and R2 buckets (`myself-md-staging-cloud`, `-cloud-eu` in the EU jurisdiction, `-exports`).
+  its own Durable Objects, D1 databases (`myself-md-staging-identity`, `-directory`, `-analytics`,
+  and `-sharing-eu` in the EU jurisdiction, bound as `SHARING_DIRECTORY`; deploy checks its
+  jurisdiction) and R2 buckets (`myself-md-staging-cloud`, `-cloud-eu` in the EU jurisdiction, `-exports`).
 - Its own secrets, generated as new random values on first deploy into `.local/staging/`
   (ignored, mode 0600). No production secret is reused; Apple, Google and GitHub sign-in are not
   set up there (the Apple key is a throwaway so the identity server starts).
@@ -50,7 +51,7 @@ that doesn't start with `sk_test_`.
 - `npm run staging:e2e`: smoke, then the app and web flow over HTTPS as the test account: reviewer
   sign-in for the Health.md app client and the web dashboard, connect with a test purchase, upload,
   dedupe and `known`, Apps and storage, delete, web disconnect (`disconnected`), with per-step
-  timings. It uses and deletes only the reserved day 2000-01-01; don't use that date for app tests.
+  timings. It also uploads a screentime.md evening and next morning and reads `screentime.late_phone_minutes` from `/api/cloud/series`. It uses and deletes only the reserved days 1999-12-31 and 2000-01-01; don't use those dates for app tests.
 - The test account is shared by every app session. Delete only your own synthetic dates or
   connections; deleting an app or everything affects the others.
 - To wipe staging, delete its Worker, databases and buckets by name; production is unaffected.
@@ -71,7 +72,7 @@ from there and never print or commit it.
   It's refused when myself.md is the public URL, an alias or the issuer (`syntheticLoginAllowed`,
   checked in `verify:cloud-staging`). Production config has no such flag. Better Auth sign-up and
   social linking stay refused for these users, and their tokens are refused once the gate is off.
-- **Rate limit:** Better Auth's per-IP sign-in limit applies. Pace sign-ins and retry on `429`.
+- **Rate limit:** Better Auth's per-IP sign-in limit is 600 a minute on staging (`SIGN_IN_RATE_LIMIT`), because every test session on the dev host shares one IP; myself.md keeps 60 a minute and ignores the variable. Retry on `429` after the minute passes.
 - `node scripts/staging.js testers` checks the path with tester-12:
   - a wrong password is refused, and the account lands in the EU;
   - **EU placement:** an uploaded day and its export zip are read straight from the staging

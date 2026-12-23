@@ -170,7 +170,19 @@ function setUpQueues() {
     if (!listed.includes(queue)) wrangler(['queues', 'create', queue]);
 }
 
+/** The family and sharing D1 must be in the EU jurisdiction (docs/cloud/eu-directory-plan.md). */
+function checkSharingInEu() {
+  const sharing = staging.d1_databases.find(
+    (/** @type {any} */ d) => d.binding === 'SHARING_DIRECTORY',
+  );
+  assert.ok(sharing, 'SHARING_DIRECTORY is bound');
+  const info = JSON.parse(wrangler(['d1', 'info', sharing.database_name, '--json']));
+  assert.equal(info.uuid, sharing.database_id, 'SHARING_DIRECTORY id matches');
+  assert.equal(info.jurisdiction, 'eu', 'SHARING_DIRECTORY is in the EU jurisdiction');
+}
+
 async function setUpDatabases() {
+  checkSharingInEu();
   const identity = 'myself-md-staging-identity';
   if (!hasTable(identity, 'user')) d1(identity, readFileSync('worker/identity.sql', 'utf8'));
   d1(identity, readFileSync('worker/migrations/reviewer-access.sql', 'utf8'));

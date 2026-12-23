@@ -65,6 +65,13 @@
       "database_name": "myself-md-staging-directory",
       "database_id": "7508e101-a4bb-4ffe-b1d4-72c421af856f",
     },
+    {
+      // Family and sharing details of every account (docs/cloud/eu-directory-plan.md), created
+      // with jurisdiction eu; `staging.js deploy` refuses to deploy if it isn't in the EU.
+      "binding": "SHARING_DIRECTORY",
+      "database_name": "myself-md-staging-sharing-eu",
+      "database_id": "bc6bc779-f4d7-48d6-adea-c467295c37f0",
+    },
   ],
   "durable_objects": {
     "bindings": [
@@ -105,6 +112,9 @@
     "CLOUD_TEST_HISTORY_DAYS": "36500",
     // Synthetic testers tester-1 … tester-12 (own password, SYNTHETIC_PASSWORD); refused on myself.md.
     "SYNTHETIC_LOGIN_ENABLED": "1",
+    // Sign-in requests per IP per minute (production: 60). Test sessions on the dev host share one
+    // IP; ignored on myself.md whatever this says (worker/cloud/test-purchases.js signInRateLimit).
+    "SIGN_IN_RATE_LIMIT": "600",
     // Insights are worded without a model provider; refused on myself.md (worker/cloud/model.js).
     "MODEL_STAND_IN": "1",
     "GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT": "",

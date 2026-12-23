@@ -26,6 +26,17 @@ export function syntheticLoginAllowed(env) {
   );
 }
 
+/** Sign-in requests per IP per minute. Production keeps Better Auth's 60; the synthetic staging
+ * Worker may raise it (SIGN_IN_RATE_LIMIT), because every test session on the dev host shares one
+ * IP. Ignored wherever synthetic sign-in is refused, so it can't loosen myself.md.
+ * @param {Parameters<typeof syntheticLoginAllowed>[0] & {SIGN_IN_RATE_LIMIT?:string}} env */
+export function signInRateLimit(env) {
+  const raised = Number(env.SIGN_IN_RATE_LIMIT);
+  return syntheticLoginAllowed(env) && Number.isInteger(raised) && raised > 60
+    ? Math.min(raised, 1000)
+    : 60;
+}
+
 /** Testers 1–12; 10–12 hold their data in the EU. */
 const syntheticTesterCount = 12;
 
