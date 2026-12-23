@@ -274,7 +274,14 @@ for (const who of ['parent_b', 'teen_c', 'child_d'])
     ),
   );
   const ownerStore = storeOf('parent_a');
-  const raw = JSON.stringify(ownerStore.sql.exec('SELECT * FROM sharing_access_log').toArray());
+  // Every column but the time, row id and random share ids, which can contain "1234" by chance.
+  const raw = JSON.stringify(
+    ownerStore.sql
+      .exec(
+        'SELECT viewer, principal, client_kind, client_name, operation, categories, first_date, last_date, records, artifacts FROM sharing_access_log',
+      )
+      .toArray(),
+  );
   assert.ok(
     !raw.includes('1234') && !raw.includes('total_hours'),
     'no values or metric ids in the log',
