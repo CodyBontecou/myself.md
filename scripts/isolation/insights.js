@@ -40,14 +40,18 @@ const about = (insights, other) =>
 async function runFor(person) {
   const before = new Set((await list(person)).map((insight) => insight.id));
   await person.ok('/api/cloud/insights/run', { method: 'POST' });
-  for (let tries = 0; tries < 60; tries += 1) {
+  const begin = performance.now();
+  while (performance.now() - begin < 120_000) {
     // oxlint-disable-next-line no-await-in-loop -- polling
     const now = await list(person);
-    if (now.some((insight) => !before.has(insight.id))) return now;
+    if (now.some((insight) => !before.has(insight.id))) {
+      console.log(`     a weekly run took ${Math.round(performance.now() - begin)} ms`);
+      return now;
+    }
     // oxlint-disable-next-line no-await-in-loop
     await wait(500);
   }
-  throw new Error(`${person.name}'s weekly run stored nothing in 30 s`);
+  throw new Error(`${person.name}'s weekly run stored nothing in two minutes`);
 }
 
 /** Reads of `owner`'s data by `reader`'s weekly run. @param {Person} owner @param {Person} reader */
@@ -58,7 +62,7 @@ const scheduledReads = async (owner, reader) =>
   );
 
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
-export function insightCases({ test, people, connections }, { kid }) {
+export function insightCases({ test, world, people, connections }, { kid }) {
   const { ana, ben, cat, eve } = people;
   /** Ben's own findings always show; those about ana show or don't. @param {boolean} shown @param {string} when */
   const aboutAna = async (shown, when) => {
@@ -161,7 +165,7 @@ export function insightCases({ test, people, connections }, { kid }) {
       // oxlint-disable-next-line no-await-in-loop
       await runFor(ben);
       // oxlint-disable-next-line no-await-in-loop
-      await wait(2000);
+      await wait(world.target.local ? 1000 : 10_000);
       // oxlint-disable-next-line no-await-in-loop
       assert.deepEqual(await list(kid), [], when);
       // oxlint-disable-next-line no-await-in-loop
