@@ -79,9 +79,9 @@ comes with these limits on EU round trips per request:
      - A marker with no copy refuses. The copy is written before the EU commit that makes someone
        a child.
      - A withdrawal or loss of consent is written to the copy first. Then the D1 change.
-   - **The copy** holds whether the person is a child, their birth month and country, and the
-     state of each consent (collection, disclosure). Sharing writes it through a server-only store
-     action; the store applies the age by date.
+   - **The copy** holds the instant consent stops being required and whether a consent to
+     storing counts: no birth month or country (as built, below). Sharing writes it through a
+     server-only store method.
    - **Every gate uses it:** `/v1/ingest`, `/v1/connections`, `PUT /v1/connection/purchase`,
      and `credentialRoute`'s `EXISTS(minor_ages)`.
    - It is **left out of the export**.
@@ -96,8 +96,24 @@ comes with these limits on EU round trips per request:
 4. **Account deletion:** one batch for the EU directory, plus ingest's global batch. Still
    retry-safe.
 
-A test in `verify:sharing` counts EU round trips per route (as above) and fails past these
-limits.
+`scripts/verify-eu-trips.js` (in `verify:sharing`) counts round trips per route, and those that
+touch a moved table, and fails past each route's limit. Its limits start at today's numbers and go
+down as batching lands. Measured on 23 December 2026, after the consent gate (trips on moved
+tables, of all trips):
+
+| Route                                            | Moved / all  |
+| ------------------------------------------------ | ------------ |
+| `POST /api/cloud/read`                           | 1 / 2        |
+| `/v1/ingest` (a gated child, refused)            | 1 / 1        |
+| `GET /api/cloud/family`                          | 13 / 14      |
+| `POST /api/cloud/family/consents`                | 20 / 21      |
+| `POST /api/cloud/family/consents/withdraw`       | 20 / 25      |
+| `GET /api/cloud/shares`, `PUT /api/cloud/shares` | 5 / 6, 6 / 7 |
+| `GET /api/cloud/contacts`, `…/shared-with-me`    | 4 / 5        |
+| `DELETE /api/cloud/family/members/:id`           | 19 / 25      |
+
+The read API is already within its limit. The upload's one trip is `credentialRoute`'s
+transitional `EXISTS(minor_ages)`, which goes after the backfill.
 
 ## Steps
 
