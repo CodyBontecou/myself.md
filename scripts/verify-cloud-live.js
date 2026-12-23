@@ -87,31 +87,36 @@ async function askOnce(page) {
   // sends nothing) and off again after, so the shared reviewer is left as it was.
   const consent = page.getByRole('group', { name: /^Turn on insights/ });
   const wasOff = (await consent.count()) > 0;
-  if (wasOff) {
-    await consent.getByRole('button', { name: 'Turn on', exact: true }).click();
-    await page.getByText('Insights and Ask your data are on.').waitFor();
-  }
-  await page.getByRole('textbox', { name: 'Message' }).fill('How did I sleep last week?');
-  await page.getByRole('button', { name: 'Send' }).click();
-  const log = page.getByRole('log', { name: 'Conversation' });
-  await page
-    .getByRole('status')
-    .filter({ hasText: 'Reading your data' })
-    .waitFor({ state: 'detached', timeout: 60000 });
-  const refused = await log.getByRole('alert').count();
-  // Your question is a div; any paragraph in the log is the answer.
-  const paragraphs = await log.locator('p').count();
-  await page.screenshot({ path: '.local/cloud-live/cloud-agents-ask-1440.png', fullPage: true });
-  assert.ok(refused > 0 || paragraphs > 0, 'an answer or a refusal shows');
-  console.log(
-    refused > 0
-      ? `Ask refused: ${await log.getByRole('alert').first().innerText()}`
-      : 'Ask answered.',
-  );
-  if (wasOff) {
-    await page.getByRole('button', { name: 'Turn off' }).click();
-    await page.getByText('Insights and Ask your data are off. Nothing is sent.').waitFor();
-    console.log('Turned on for the question, then off again.');
+  // Turned off again even when a step below fails, so the next run starts from the same state.
+  try {
+    if (wasOff) {
+      await consent.getByRole('button', { name: 'Turn on', exact: true }).click();
+      await page.getByText('Insights and Ask your data are on.').waitFor();
+    }
+    await page.getByRole('textbox', { name: 'Message' }).fill('How did I sleep last week?');
+    await page.getByRole('button', { name: 'Send' }).click();
+    const log = page.getByRole('log', { name: 'Conversation' });
+    await page
+      .getByRole('status')
+      .filter({ hasText: 'Reading your data' })
+      .waitFor({ state: 'detached', timeout: 60000 });
+    const refused = await log.getByRole('alert').count();
+    // Your question is a div; any paragraph in the log is the answer.
+    const paragraphs = await log.locator('p').count();
+    await page.screenshot({ path: '.local/cloud-live/cloud-agents-ask-1440.png', fullPage: true });
+    assert.ok(refused > 0 || paragraphs > 0, 'an answer or a refusal shows');
+    console.log(
+      refused > 0
+        ? `Ask refused: ${await log.getByRole('alert').first().innerText()}`
+        : 'Ask answered.',
+    );
+  } finally {
+    const off = page.getByRole('button', { name: 'Turn off' });
+    if (wasOff && (await off.count()) > 0) {
+      await off.click();
+      await page.getByText('Insights and Ask your data are off. Nothing is sent.').waitFor();
+      console.log('Turned on for the question, then off again.');
+    }
   }
 }
 
