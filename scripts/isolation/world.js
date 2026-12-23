@@ -467,7 +467,7 @@ export function sleepDay(person, date, seconds) {
     date,
     source: person.subject,
     sleep: { totalDuration: seconds },
-    symptoms: { headache: seconds < 25_000 ? 5 : 0 },
+    symptoms: { headache: new Date(`${date}T00:00:00Z`).getUTCDay() === 0 ? 5 : 0 },
   });
 }
 /** A day with nothing sensitive or unclassified, so a bulk share may include the whole artifact.

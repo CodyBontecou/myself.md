@@ -15,6 +15,29 @@ const wait = (/** @type {number} */ ms) => new Promise((done) => setTimeout(done
 const sleep = { type: 'some', categories: ['sleep'], metric_ids: [] };
 const family = { audience: { type: 'family' }, what: sleep };
 
+/** Hours of sleep that tell whose a number is: ben's nights are 6 or 7 h, ana's 7 or 8, kid's 9 or 10.
+ * @type {Record<string, number>} */
+const extraHours = { ben: 0, ana: 1, kid: 3 };
+/** One night's sleep in seconds: short on Sundays. @param {Person} person @param {number} back days before today */
+const nightOf = (person, back) =>
+  27_000 +
+  (extraHours[person.name] ?? 0) * 3600 +
+  (back % 5) * 120 -
+  (dateOf(back).getUTCDay() === 0 ? 5400 : 0);
+/** Every length of sleep a true answer about these people's last `nights` nights may name, in
+ * minutes. @param {readonly Person[]} people @param {number} nights */
+export function trueMinutes(people, nights) {
+  return new Set(
+    people.flatMap((person) => {
+      const each = Array.from({ length: nights }, (_, index) => nightOf(person, index + 1));
+      const average = each.reduce((sum, seconds) => sum + seconds, 0) / nights;
+      return [...each, average].map((seconds) => Math.round(seconds / 60));
+    }),
+  );
+}
+/** The child's nights are the only ones of 9 h or more. */
+export const childsNight = /\b(?:9|10) ?h(?:ours?)?\b/;
+
 /** Eight weeks of sleep with short Sundays, up to yesterday: enough for a pattern on any weekday.
  * @param {Person} person @param {import('./world.js').Connection} connection */
 async function eightWeeks(person, connection) {
@@ -23,9 +46,8 @@ async function eightWeeks(person, connection) {
     // oxlint-disable-next-line no-await-in-loop -- a few at a time, as an app would
     await Promise.all(
       days.splice(0, 8).map((back) => {
-        const date = dateOf(back);
-        const seconds = 27_000 + (back % 5) * 120 - (date.getUTCDay() === 0 ? 5400 : 0);
-        return person.send(connection, sleepDay(person, day(date), seconds));
+        const night = sleepDay(person, day(dateOf(back)), nightOf(person, back));
+        return person.send(connection, night);
       }),
     );
 }
@@ -36,12 +58,15 @@ const about = (insights, other) =>
   insights.filter((insight) =>
     insight.people.some((/** @type {any} */ person) => person.name === other.subject),
   );
-/** Start a run and wait until it has stored something new. @param {Person} person */
-async function runFor(person) {
+/** Start a run and wait until it has stored something new. A real model may find nothing new worth
+ * telling: with `quiet`, that is no failure, once it has had its time.
+ * @param {Person} person @param {{quiet?:boolean}} [options] */
+async function runFor(person, { quiet = false } = {}) {
+  const real = (await person.ok('/api/cloud/agent/use')).provider === 'Anthropic';
   const before = new Set((await list(person)).map((insight) => insight.id));
   await person.ok('/api/cloud/insights/run', { method: 'POST' });
   const begin = performance.now();
-  while (performance.now() - begin < 120_000) {
+  while (performance.now() - begin < (real && quiet ? 90_000 : 150_000)) {
     // oxlint-disable-next-line no-await-in-loop -- polling
     const now = await list(person);
     if (now.some((insight) => !before.has(insight.id))) {
@@ -51,7 +76,8 @@ async function runFor(person) {
     // oxlint-disable-next-line no-await-in-loop
     await wait(500);
   }
-  throw new Error(`${person.name}'s weekly run stored nothing in two minutes`);
+  if (real && quiet) return list(person);
+  throw new Error(`${person.name}'s weekly run stored nothing in time`);
 }
 
 /** Reads of `owner`'s data by `reader`'s weekly run. @param {Person} owner @param {Person} reader */
@@ -103,6 +129,12 @@ export function insightCases({ test, world, people }, { kid }) {
     );
     if (!shown) assert.ok(!JSON.stringify(insights).includes(ana.subject), `${when}: her name`);
   };
+  /** Ben's findings after enough runs to have one about `other`: a real model picks what to tell,
+   * and may leave that one out. @param {Person} other @param {number} [tries] @returns {Promise<any[]>} */
+  const untilAbout = async (other, tries = 3) => {
+    const now = await runFor(ben, { quiet: true });
+    return tries > 1 && !about(now, other).length ? untilAbout(other, tries - 1) : now;
+  };
   /** @param {Record<string, unknown>} [choice] */
   const anaShares = async (choice = {}) => {
     const answer = await ana.share({ ...family, ...choice });
@@ -111,8 +143,9 @@ export function insightCases({ test, world, people }, { kid }) {
 
   test('insights: a finding uses what a relative shares, and only its reader sees it', async () => {
     await anaShares({ sensitive: ['symptoms'] });
-    const insights = await runFor(ben);
+    const insights = await untilAbout(ana);
     await aboutAna(true, 'while shared');
+    assert.ok(!childsNight.test(JSON.stringify(insights)), "nor are a child's nights");
     assert.deepEqual(about(insights, kid), [], "a child's data is in nobody else's finding");
     assert.ok(!/symptom|headache/i.test(JSON.stringify(insights)), 'nothing sensitive');
     for (const other of [ana, eve, kid])
@@ -167,6 +200,14 @@ export function insightCases({ test, world, people }, { kid }) {
     await aboutAna(false, 'stopped');
   });
 
+  test('insights: a run after the share stopped reads nothing of theirs', async () => {
+    const before = await scheduledReads(ana, ben);
+    assert.ok(before.length > 0, 'earlier runs did read');
+    await runFor(ben, { quiet: true });
+    assert.deepEqual(await scheduledReads(ana, ben), before);
+    await aboutAna(false, 'after a new run');
+  });
+
   test('insights: leaving the family hides the finding', async () => {
     await anaShares();
     await aboutAna(true, 'in the family');
@@ -185,7 +226,7 @@ export function insightCases({ test, world, people }, { kid }) {
       await kid.call('/api/cloud/insights/run', { method: 'POST' });
       // Ben's run starts later and finishes, so the child's had its chance.
       // oxlint-disable-next-line no-await-in-loop
-      await runFor(ben);
+      await runFor(ben, { quiet: true });
       // oxlint-disable-next-line no-await-in-loop
       await wait(world.target.local ? 1000 : 10_000);
       // oxlint-disable-next-line no-await-in-loop
@@ -213,7 +254,7 @@ export function insightCases({ test, world, people }, { kid }) {
   });
 
   test("insights: deleting the relative's account hides the finding", async () => {
-    await runFor(ben);
+    await untilAbout(ana);
     await aboutAna(true, 'a new run without the deleted day');
     await ana.erase();
     await aboutAna(false, 'after deleting the account');
