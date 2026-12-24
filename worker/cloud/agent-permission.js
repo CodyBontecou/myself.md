@@ -113,7 +113,8 @@ export function registerCloudAgentPermissionTools(env, mcp, subject, client) {
         annotations: {
           title,
           readOnlyHint: !change,
-          destructiveHint: false,
+          // An assistant can’t undo it: only the person can turn it on again.
+          destructiveHint: change !== null,
           idempotentHint: true,
           openWorldHint: false,
         },
