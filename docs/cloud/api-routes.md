@@ -40,7 +40,7 @@ Cloud replaces.
 | GET    | /api/cloud/assistants                                | person, agent            | cloud/agents.md       |
 | DELETE | /api/cloud/assistants/:client_id                     | person                   | cloud/agents.md       |
 | GET    | /api/cloud/agent/use                                 | person, agent            | cloud/agents.md       |
-| GET    | /api/cloud/agent/permission                          | person                   | cloud/agents.md       |
+| GET    | /api/cloud/agent/permission                          | person, agent            | cloud/agents.md       |
 | POST   | /api/cloud/agent/permission                          | person, agent (off only) | cloud/agents.md       |
 | POST   | /api/cloud/agent/ask                                 | person                   | cloud/agents.md       |
 | GET    | /api/cloud/insights                                  | person, agent            | cloud/agents.md       |
@@ -64,7 +64,7 @@ Cloud replaces.
 | GET    | /api/cloud/access-log                                | person, agent            | cloud/sharing-api.md  |
 | GET    | /api/cloud/family                                    | person, agent            | cloud/sharing-api.md  |
 | POST   | /api/cloud/family                                    | person                   | cloud/sharing-api.md  |
-| GET    | /api/cloud/family/consent-notice                     | person                   | cloud/sharing-api.md  |
+| GET    | /api/cloud/family/consent-notice                     | person, agent            | cloud/sharing-api.md  |
 | POST   | /api/cloud/family/invites                            | person                   | cloud/sharing-api.md  |
 | DELETE | /api/cloud/family/invites/:id                        | person                   | cloud/sharing-api.md  |
 | POST   | /api/cloud/family/leave                              | person                   | cloud/sharing-api.md  |
