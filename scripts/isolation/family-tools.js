@@ -96,6 +96,54 @@ export function familyToolCases({ test, world, people }, { kid, tot }) {
       assert.equal((await child.ok(familyPath)).family.members.length, 4, 'the child still can');
     });
 
+  test("children: a child's assistant is refused by every sharing and family route", async () => {
+    await ana.stopAll();
+    const share = await ana.share({ audience: { type: 'family' }, what: sleep });
+    assert.equal(share.status, 200, share.text);
+    world.allow(kid, ana, ['sleep']);
+    const handle = String(await kid.handleOf(ana));
+    const invite = await ben.ok('/api/cloud/shares/invites', {
+      body: {
+        intent: {
+          audience: { type: 'invite' },
+          what: sleep,
+          sensitive: [],
+          from: null,
+          until: null,
+          detail: 'summary',
+          bulk_download: false,
+        },
+      },
+    });
+    const token = String(invite.invite.link).split('#')[1];
+    const view = () => kid.ok('/api/cloud/shared-with-me');
+    const before = await view();
+    assert.equal(before.owners.length, 1, 'ana shares with the child');
+    for (const [method, path, body] of /** @type {Array<[string, string, unknown]>} */ ([
+      ['GET', '/profile', undefined],
+      ['PUT', '/profile', { name: 'Someone else' }],
+      ['GET', '/family', undefined],
+      ['POST', '/family/leave', { confirm: 'leave' }],
+      ['GET', '/shared-with-me', undefined],
+      ['PUT', `/shared-with-me/${handle}/hidden`, { hidden: true }],
+      ['GET', '/shares', undefined],
+      ['POST', '/shares/stop-all', { confirm: 'stop' }],
+      ['GET', '/access-log', undefined],
+      ['GET', `/invites/${token}`, undefined],
+      ['POST', `/invites/${token}/accept`, {}],
+    ])) {
+      // oxlint-disable-next-line no-await-in-loop
+      const answer = await kid.call(`/api/cloud${path}`, { as: 'assistant', method, body });
+      assert.equal(answer.status, 403, `${method} ${path}: ${answer.text.slice(0, 200)}`);
+      assert.equal(answer.value.error, 'not_allowed', path);
+    }
+    await fails(kid, 'myselfmd_set_shared_hidden', { person: handle, hidden: true });
+    assert.deepEqual(await view(), before, "the child's own view");
+    assert.equal((await kid.ok('/api/cloud/profile')).name, kid.subject);
+    await Promise.all([ana.stopAll(), ben.stopAll()]);
+    world.allow(kid, ana, []);
+  });
+
   test('family tools: an assistant changes nothing about a family', async () => {
     const before = await ana.ok(familyPath);
     const benHandle = await ana.handleOf(ben);

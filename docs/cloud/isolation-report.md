@@ -3,13 +3,13 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 24 December 2026: the family beta is not cleared, because finding 9 is open.** The last full
-staging run passed (118 of 118, build a9cd8da). The cases added since then found it on a local Worker
-with the same code as staging (65054f0).
+**Status, 24 December 2026: the family beta is not cleared until the fix for finding 9 (#156) passes on
+staging.** With the fix, every case passes on a local Worker (115 of 115). The last full staging run
+(118 of 118, build a9cd8da) was before the cases that found it.
 
 | Needed before the beta                             | Status                                                                                |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| No open finding                                    | **Not met:** finding 9                                                                |
+| No open finding                                    | **Not met:** finding 9 is fixed, not yet run on staging                               |
 | Guardian consent cases                             | **Pass**, with the store-held upload gate (#116) in place                             |
 | Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production needs the owner steps in `identity-eu-plan.md` |
 | Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")                   |
@@ -67,7 +67,7 @@ It exits 0 only if every case passes and every account it made could be deleted.
 | 6   | Medium   | sharing           | Every sharing refusal answers `503 Retry later` on a real Worker   | fixed (#75)      |
 | 7   | Low      | sharing           | Relatives deleting their accounts at the same moment can get a 503 | fixed (#75, #76) |
 | 8   | Low      | ingest or sharing | A guardian who has just paid can get a 503                         | fixed (#90)      |
-| 9   | Medium   | sharing           | A child's assistant can read the child's whole family              | **open**         |
+| 9   | Medium   | sharing           | A child's assistant can read the child's whole family              | fixed (#156)     |
 
 As found, before the fixes:
 
@@ -97,8 +97,9 @@ As found, before the fixes:
    The suite no longer retries, and the first run after the fix passed.
 9. `myselfmd_get_family` and `GET /api/cloud/family` don't check who is asking. The assistant of a
    child under the age of digital consent gets every member's name and person id, their roles, who
-   guards whom, and the child's own consent state. By contract it reads nothing. Not covered by a
-   case until now.
+   guards whom, and the child's own consent state. By contract it reads nothing. No case covered
+   it before. The same assistant could also read the child's sharing name and hide people from their view.
+   Now every sharing and family route refuses it.
 
 ## Where EU data sits
 
