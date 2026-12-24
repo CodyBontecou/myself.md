@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { addDays, fillDays, metrics } from './source.js';
+import { addDays, fillDays, metrics, notYet } from './source.js';
 import { CloudLink, PageHeader, apps, formatValue, shortDay } from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
@@ -273,8 +273,13 @@ export function AcrossPage({ source, today }) {
             onChange={(event) => setCompareId(event.target.value)}
           >
             {metrics.map((item) => (
-              <option key={item.metric} value={item.metric} disabled={item.metric === againstId}>
+              <option
+                key={item.metric}
+                value={item.metric}
+                disabled={item.metric === againstId || notYet(source, item)}
+              >
                 {nameOf(item)}
+                {notYet(source, item) ? ' · not available yet' : ''}
               </option>
             ))}
           </select>
@@ -287,8 +292,13 @@ export function AcrossPage({ source, today }) {
             onChange={(event) => setAgainstId(event.target.value)}
           >
             {metrics.map((item) => (
-              <option key={item.metric} value={item.metric} disabled={item.metric === compareId}>
+              <option
+                key={item.metric}
+                value={item.metric}
+                disabled={item.metric === compareId || notYet(source, item)}
+              >
                 {nameOf(item)}
+                {notYet(source, item) ? ' · not available yet' : ''}
               </option>
             ))}
           </select>

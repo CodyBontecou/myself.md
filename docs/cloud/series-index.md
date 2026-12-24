@@ -17,7 +17,10 @@ everything but their position and times. This proposal stores those arrays once.
   partial-series expansion, `getRecord` through `locate`, `read-api.md`, the narrow-window page
   timing, and the acceptance gate. Conditions 3 and 4.
 - Ingest lands first. Reads keep using `records` until sharing's PR switches them, and both stay
-  written until then (dual-write). The switch PR then stops writing `records` and drops it.
+  written until then (dual-write). Sharing's read switch moves every read to the series index;
+  ingest's follow-up then stops writing `records` and drops it, so each number belongs to one
+  change. The read half is described in [read-api.md](read-api.md) (owner index), with its
+  before and after numbers.
 
 ## Tables (store migration)
 

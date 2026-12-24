@@ -208,7 +208,11 @@ Rules the pages keep, whatever the source:
   has no `?owner=`, so there is no view for a ward.
 - **Daily metric ids:** Health.md sleep and steps use registry ids
   (`healthmd.healthkit_records#metric:sleep_total`, `…#metric:steps`). Whereday's time away and
-  screentime.md's daily total are placeholders until those apps name daily numeric metrics.
+  screentime.md's daily total are placeholders: the server computes neither yet (ingest,
+  2026-12-24; time away needs a home place, a total would be derived like late phone use). On
+  live data the pages say so (`notYet` in `source.js`): Me shows "Not yet" for Whereday and uses
+  phone use after 11 pm for screen time; Across apps and Compare list them as "not available
+  yet" and disabled; Shared with me doesn't chart them. The synthetic preview still shows them.
 
 ### Agents and insights backend
 
