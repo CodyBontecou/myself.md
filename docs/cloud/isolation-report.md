@@ -4,7 +4,7 @@ Owner: the isolation workstream. The family beta (real data) starts only when ev
 against staging.
 
 **Status, 24 December 2026: the family beta is not cleared until the fix for finding 9 (#156) passes on
-staging.** With the fix, every case passes on a local Worker (115 of 115). The last full staging run
+staging.** With the fix, every case passes on a local Worker (116 of 116). The last full staging run
 (118 of 118, build a9cd8da) was before the cases that found it.
 
 | Needed before the beta                             | Status                                                                                |

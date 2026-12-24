@@ -72,6 +72,27 @@ export function familyToolCases({ test, world, people }, { kid, tot }) {
       assert.equal(await consentOf(ben, child), null, child.name);
   });
 
+  test('family tools: storage used is shown for yourself and your wards, never another adult', async () => {
+    for (const { viewer, shown } of [
+      { viewer: ana, shown: [ana, kid, tot] },
+      { viewer: ben, shown: [ben] },
+      { viewer: kid, shown: [kid] },
+      { viewer: cat, shown: [cat] },
+      { viewer: dan, shown: [dan] },
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop
+      const { members } = (await viewer.ok(familyPath)).family;
+      for (const { name, storage_bytes: bytes } of members) {
+        const may = shown.some((person) => person.subject === name);
+        const why = `${viewer.name} sees ${name}: ${bytes}`;
+        if (may) assert.equal(typeof bytes, 'number', why);
+        else assert.equal(bytes, null, why);
+      }
+      const own = members.find((/** @type {any} */ member) => member.you).storage_bytes;
+      if (viewer === ana || viewer === kid) assert.ok(own > 0, `${viewer.name} has data`);
+    }
+  });
+
   test("family tools: nobody can ask for another person's family", async () => {
     const handle = await ana.handleOf(ben);
     for (const input of [{ owner: handle }, { person: handle }, { family: 'x' }])
