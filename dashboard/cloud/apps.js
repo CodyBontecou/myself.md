@@ -182,7 +182,8 @@ export function DeleteRuns({ runs, onFollow }) {
 /** Names a delete for its progress line; `whose` ("Ava’s") for a guardian's delete.
  * @param {import('./source.js').DeleteSelection|{type:string}} selection @param {string} [whose] */
 export function deleteLabel(selection, whose) {
-  if ('app' in selection) return `${whose ? `${whose} ` : ''}${apps[selection.app].name} data`;
+  if ('app' in selection)
+    return `${whose ? `${whose} ` : ''}${apps[selection.app].name} data${'start_date' in selection && selection.start_date ? ' in a date range' : ''}`;
   if (selection.type === 'all') return whose ? `All of ${whose} data` : 'All your data';
   return `${whose ? `${whose} data` : 'Data'}${selection.type === 'dates' ? ' in a date range' : ''}`;
 }
