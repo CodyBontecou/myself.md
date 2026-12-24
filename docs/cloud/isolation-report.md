@@ -4,8 +4,10 @@ Owner: the isolation workstream. The family beta (real data) starts only when ev
 against staging.
 
 **Status, 24 December 2026: from the isolation side, the family beta can start for families outside
-the EU.** No finding is open, and every case passes on staging (140 cases, build 32ebab2, with "Ask
-your data" off). Production has to run that code, or later code that passes here too. EU families
+the EU.** No finding is open, and every case passes on staging (156 cases, build 4d755a3, with "Ask
+your data" off). One of them, about a share that expires, first failed because the share ended while the
+case was still opening findings. Measured on that build, nothing was hidden early or readable late, and
+the corrected case passed. Production has to run that code, or later code that passes here too. EU families
 wait until family and sharing details are stored only in the EU.
 
 | Needed before the beta                             | Status                                                                                |
@@ -19,6 +21,16 @@ wait until family and sharing details are stored only in the EU.
 **"Ask your data" moves to a future release and no longer gates the beta** (owner decision, 24 December
 2026). The work now goes to the API, the dashboard and MCP, and each new MCP tool or dashboard route
 gets its own cases here.
+
+**Two owner rules of 24 December 2026 are in that build and pass on staging:**
+
+- A person's own assistant may stop or narrow their own shares and withdraw their share invites,
+  never for a ward and never to share more (#204, over MCP #209). The cases try 17 ways to share
+  more, bring back stopped and expired shares, act for a child or on someone else's share, and race
+  the person's own change. Family invites stay with the person on the web.
+- What a relative shares reaches our model only if that relative agreed and hasn't turned it off
+  (#206). Whether insights already written about them should then disappear is an open question for the
+  owner; today they stay while the share lasts, and no case covers it.
 
 **Weekly insights stay off for everyone until they pass with the real model** (same decision). They
 have passed only with a stand-in, because staging can't call Claude yet.
@@ -44,7 +56,8 @@ Claude can't be kept in the EU. An EU route may come later. Until then, someone 
   data" on; `--ask-off` runs it like staging. The suite asks the server which cases apply.
 - On staging, the consent cases pay with Stripe test cards. They read the test-mode key from ingest's
   staging secrets while running, with the owner's permission; it is never printed or stored.
-- Add `--only <text>` for the cases whose name contains the text (some build on earlier ones).
+- Add `--only <text>`, as often as needed, for the cases whose name contains the text (some build on
+  earlier ones).
 
 It exits 0 only if every case passes and every account it made could be deleted. Timings go to
 `.perf/isolation.json`.
