@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { sleepDay } from './world.js';
 import { japaneseTeen, joinFamily } from './cast.js';
+import { fails } from './family-tools.js';
 
 /** @typedef {import('./world.js').Person} Person */
 
@@ -111,9 +112,34 @@ export function insightPeople({ test, people, connections }, { kid }) {
   });
 }
 
+/** @param {string} id */
+const at = (id) => `/api/cloud/insights/${id}`;
+/** To this person, on the web and for their assistants, these ids answer like an invented one.
+ * @param {Person} person @param {Iterable<string>} ids @param {string} when */
+async function unknownTo(person, ids, when) {
+  const invented = 'ins_00000000-0000-4000-8000-000000000000';
+  const none = await person.call(at(invented));
+  assert.equal(none.status, 404, none.text);
+  const tool = await fails(person, 'myselfmd_get_insight', { id: invented });
+  for (const id of ids) {
+    // oxlint-disable-next-line no-await-in-loop
+    const answers = await Promise.all([
+      person.call(at(id)),
+      person.call(at(id), { as: 'assistant' }),
+    ]);
+    for (const answer of answers)
+      assert.deepEqual([answer.status, answer.value], [404, none.value], `${when}: ${person.name}`);
+    for (const on of /** @type {const} */ (['assistant', 'chatgpt']))
+      // oxlint-disable-next-line no-await-in-loop
+      assert.equal(await fails(person, 'myselfmd_get_insight', { id }, on), tool, when);
+  }
+}
+
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
 export function insightCases({ test, world, people }, { kid }) {
   const { ana, ben, eve } = people;
+  /** Every finding about ana that ben has seen. @type {Set<string>} */
+  const seen = new Set();
   /** Ben's own findings always show; those about ana show or don't. @param {boolean} shown @param {string} when */
   const aboutAna = async (shown, when) => {
     const insights = await list(ben);
@@ -128,7 +154,22 @@ export function insightCases({ test, world, people }, { kid }) {
       insights.map((insight) => insight.id),
       `${when}: ben's assistant sees the same list`,
     );
-    if (!shown) assert.ok(!JSON.stringify(insights).includes(ana.subject), `${when}: her name`);
+    for (const insight of insights) {
+      // oxlint-disable-next-line no-await-in-loop
+      const { sources, note, ...one } = await ben.ok(at(insight.id));
+      assert.deepEqual(one, insight, `${when}: one finding says what the list says`);
+      assert.ok(sources.length > 0 && note);
+      const names = new Set(sources.map((/** @type {any} */ from) => from.person?.name ?? null));
+      const cited = new Set(insight.people.map((/** @type {any} */ person) => person.name));
+      for (const name of names) assert.ok(name === null || cited.has(name), `${when}: ${name}`);
+      for (const { metric_ids: metrics } of sources)
+        for (const metric of metrics) assert.match(metric, /sleep/, `${when}: only what is shared`);
+    }
+    if (shown) for (const { id } of about(insights, ana)) seen.add(id);
+    else {
+      assert.ok(!JSON.stringify(insights).includes(ana.subject), `${when}: her name`);
+      await unknownTo(ben, seen, when);
+    }
   };
   /** Ben's findings after enough runs to have one about `other`: a real model picks what to tell,
    * and may leave that one out. @param {Person} other @param {number} [tries] @returns {Promise<any[]>} */
@@ -149,9 +190,13 @@ export function insightCases({ test, world, people }, { kid }) {
     assert.ok(!childsNight.test(JSON.stringify(insights)), "nor are a child's nights");
     assert.deepEqual(about(insights, kid), [], "a child's data is in nobody else's finding");
     assert.ok(!/symptom|headache/i.test(JSON.stringify(insights)), 'nothing sensitive');
-    for (const other of [ana, eve, kid])
+    const ids = insights.map((insight) => insight.id);
+    for (const other of [ana, eve, kid]) {
       // oxlint-disable-next-line no-await-in-loop
       assert.deepEqual(await list(other), [], `${other.name} doesn't see ben's findings`);
+      // oxlint-disable-next-line no-await-in-loop
+      await unknownTo(other, ids, "ben's finding");
+    }
   });
 
   test("insights: an export holds only findings about the person's own data", async () => {

@@ -84,6 +84,10 @@ export async function stagingTarget(base) {
       scope: 'openid profile email myselfmd offline_access',
     },
     assistant: await register('Isolation suite assistant'),
+    chatgpt: {
+      ...(await register('Isolation suite on the ChatGPT connection')),
+      resource: `${origin}/mcp/chatgpt`,
+    },
   };
 
   /** @type {Map<string, Account>} */

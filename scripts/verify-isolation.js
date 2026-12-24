@@ -22,6 +22,7 @@ import { familyToolCases } from './isolation/family-tools.js';
 import { insightCases, insightPeople } from './isolation/insights.js';
 import { lateUseCases } from './isolation/late-use.js';
 import { localTarget } from './isolation/local.js';
+import { childMcpToolCases, mcpToolCases } from './isolation/mcp-tools.js';
 import { oauthCases } from './isolation/oauth.js';
 import { permissionCases } from './isolation/permission.js';
 import { refusalCases } from './isolation/refusals.js';
@@ -75,11 +76,13 @@ async function runArea(area) {
       }
       shareCases(cast);
       if (!target.local) signInEuCases(cast);
+      mcpToolCases(cast);
       exportCases(cast);
     } else {
       const children = await addChildren(cast);
       refusalCases(cast, children);
       familyToolCases(cast, children);
+      childMcpToolCases(cast, children);
       familyCases(cast, children);
       insightPeople(cast, children);
       permissionCases(cast, children);
