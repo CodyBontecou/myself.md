@@ -767,6 +767,53 @@ const newApp = (id, metric, detail) => ({
   end_time: null,
 });
 
+// A share limited in time cuts runs: each sample is judged on its own times, so only the samples
+// inside the window are returned (series-index.md, condition 4). Two synthetic heart rate samples
+// an hour apart; the window starts between them.
+{
+  const hr = records.find((r) => r.record_id === 'r_hr_16_lossless');
+  const timed = [
+    ...records,
+    {
+      ...hr,
+      record_id: 'r_hr_16_early',
+      start_time: '2026-03-16T07:00:00Z',
+      end_time: '2026-03-16T07:05:00Z',
+    },
+    {
+      ...hr,
+      record_id: 'r_hr_16_late',
+      start_time: '2026-03-16T09:00:00Z',
+      end_time: '2026-03-16T09:05:00Z',
+    },
+  ];
+  const host = store('parent_a', timed, d1);
+  putShare(host, {
+    ...sleepShare,
+    share_id: 's_timed',
+    grant: {
+      ...sleepShare.grant,
+      metrics: { type: 'explicit', metric_ids: hr.metric_ids },
+      detail_levels: ['lossless'],
+      times: {
+        type: 'exact',
+        start_inclusive: '2026-03-16T07:30:00Z',
+        end_exclusive: '2026-03-17T00:00:00Z',
+      },
+    },
+  });
+  const got = sorted(
+    (await readAll(host, asB, 'parent_a', everything('lossless'), 1000)).map((i) => i.record_id),
+  );
+  assert.deepEqual(got, ['r_hr_16_late', 'r_hr_16_lossless']);
+  const timedCatalog = await readAll(host, asB, 'parent_a', { type: 'catalog' }, 1000);
+  assert.deepEqual(
+    timedCatalog.map((i) => [i.metric_id, i.record_count]),
+    [[hr.metric_ids[0], 2]],
+    'the catalog counts the window’s samples only',
+  );
+}
+
 // A delete or revoke that commits while values load from R2 is honored: nothing removed or
 // no longer covered is returned, even though it passed the first check.
 {
