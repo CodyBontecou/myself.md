@@ -257,6 +257,9 @@ has a `guardian`.
   guardian, while the child is under the age of digital consent) deletes the child's data. The
   body and the answers (200 completed, 202 with the job, 429 `delete_queue_full`) are those of
   `POST /api/cloud/delete` ([storage-api.md](storage-api.md)).
+- `GET /api/cloud/family/children/:handle/jobs/:id` (the guardian, under the same rule) follows
+  such a delete: the child's delete job, as `GET /api/cloud/jobs/:id` gives it. An unknown id,
+  an export job, or a child past the age is `404 not_found`.
   Errors: 403 (not their guardian, or past the age), 404 (unknown handle), 400 (bad body).
 
 **Coming of age.** A child's birth month and country are kept (`minor_ages`) only while they're
