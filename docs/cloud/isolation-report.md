@@ -4,7 +4,7 @@ Owner: the isolation workstream. The family beta (real data) starts only when ev
 against staging.
 
 **Status, 24 December 2026: from the isolation side, the family beta can start for families outside
-the EU.** No finding is open, and every case passes on staging (140 cases, build 32ebab2, with "Ask
+the EU.** No finding is open, and every case passes on staging (156 cases, build 7f17f96, with "Ask
 your data" off). Production has to run that code, or later code that passes here too. EU families
 wait until family and sharing details are stored only in the EU.
 
@@ -19,6 +19,16 @@ wait until family and sharing details are stored only in the EU.
 **"Ask your data" moves to a future release and no longer gates the beta** (owner decision, 24 December
 2026). The work now goes to the API, the dashboard and MCP, and each new MCP tool or dashboard route
 gets its own cases here.
+
+**Two owner rules of 24 December 2026 are in that build and pass on staging:**
+
+- A person's own assistant may stop or narrow their own shares and withdraw their share invites,
+  never for a ward and never to share more (#204, over MCP #209). The cases try 17 ways to share
+  more, bring back stopped and expired shares, act for a child or on someone else's share, and race
+  the person's own change. Family invites stay with the person on the web.
+- What a relative shares reaches our model only if that relative agreed and hasn't turned it off
+  (#206). Whether insights already written about them should then disappear is an open question for the
+  owner; today they stay while the share lasts, and no case covers it.
 
 **Weekly insights stay off for everyone until they pass with the real model** (same decision). They
 have passed only with a stand-in, because staging can't call Claude yet.
