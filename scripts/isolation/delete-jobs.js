@@ -44,11 +44,18 @@ const finished = async (person, job) => {
 };
 const of = (/** @type {string} */ day) => day.replaceAll('-', '');
 
-/** @param {import('./cast.js').Cast} cast */
-export function deleteJobCases({ test, world, people }) {
+/** @param {import('./cast.js').Cast} cast @param {0|1} half which half of the cases: they don't
+ * depend on each other */
+export function deleteJobCases({ test: add, world, people }, half) {
   const { hold } = world.target;
   if (!hold) return;
   const { ben, eve } = people;
+  let count = 0;
+  /** @type {typeof add} */
+  const test = (name, run) => {
+    if (count % 2 === half) add(name, run);
+    count += 1;
+  };
 
   /** Someone new with three days of Health.md data. @param {string} name */
   const someone = async (name) => {
