@@ -230,9 +230,13 @@ Rules the pages keep, whatever the source:
   `health.steps` (sharing-api.md, series): the route picks the Health.md id, dates each night by
   the evening it begins, and returns `unit`; `inPageUnit` in `source.js` converts `s`/`h` to the
   minutes the pages show. `screentime.late_phone_minutes` is derived the same way. Whereday's time
-  away needs a home place and screentime.md has no daily total yet (ingest), so live pages say so
+  away needs a home place (owner, 2026-12-25: the most-visited overnight place, which the person
+  can change; ingest builds it) and screentime.md has no daily total yet (ingest), so live pages say so
   (`notYet`): Me shows "Not yet" for Whereday, Across apps and Compare list them as "not
   available yet", and Shared with me doesn't chart them. The synthetic preview still shows them.
+- **No record lists in v1** (owner, 2026-12-25): the dashboard shows charts and summaries only. It
+  doesn't call `POST /api/cloud/read` to list individual records; those stay available through
+  "Export all my data" and MCP (`myselfmd_read_shared_data`).
 
 ### Agents and insights backend
 
