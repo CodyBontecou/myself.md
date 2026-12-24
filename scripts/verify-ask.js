@@ -128,6 +128,15 @@ for (const question of ['', ' ', 'x'.repeat(501), 7])
 assert.equal(sent.length, 0, 'none of these reached a model');
 turnOnAgent('parent_a');
 assert.equal((await log('parent_b')).length, 0, 'or read anything of Riley’s');
+// Riley shares, but hasn't agreed to the company: not offered, read or sent.
+{
+  const { body } = await ask('parent_a', 'Did Riley get more sleep than me?');
+  assert.match(body.paragraphs[0], /^I can’t use data from Riley here/);
+  assert.match(body.items.join(), /^Your average sleep/);
+  assert.ok(sent.length > 0 && !/Riley|6 h/.test(JSON.stringify(sent)));
+  assert.equal((await log('parent_b')).length, 0);
+  turnOnAgent('parent_b');
+}
 
 // ---------------------------------------------------------------- an answer
 
@@ -330,6 +339,20 @@ assert.match((await ask('parent_a', 'How is my sleep?')).body.items[0], /over th
   assert.equal(got.length, 1);
   assert.ok(got[0].topics && !got[0].facts);
   turnOnAgent('parent_a');
+}
+
+// The same when Riley turns theirs off in between.
+{
+  /** @type {any[]} */
+  const got = [];
+  model.ask = async (/** @type {any} */ request) => {
+    got.push(JSON.parse(request.input));
+    store.endAgentPermission('parent_b', Date.now());
+    return standIn(request);
+  };
+  assert.equal((await ask('parent_a', 'How is Riley’s sleep?')).status, 503);
+  assert.ok(got.length === 1 && !got[0].facts);
+  turnOnAgent('parent_b');
 }
 
 // Riley stops sharing while the model writes: nothing of it is shown.

@@ -101,7 +101,11 @@ export function permissionCases({ test, world, people, asks }, { kid }) {
     assert.equal(answer.value?.error, refusal, answer.text.slice(0, 200));
     if (!asks) return;
     await ben.ok('/api/cloud/agent/ask', { body: { question } });
-    assert.ok((await agentReads(ana, ben)).length > 0, "ben's own answer reads what ana shares");
+    assert.deepEqual(await agentReads(ana, ben), [], 'ana shares, but has not agreed herself');
+    await agree(ana);
+    await ben.ok('/api/cloud/agent/ask', { body: { question } });
+    assert.ok((await agentReads(ana, ben)).length > 0, 'once she agrees, his answer reads it');
+    await ana.ok(path, { body: { allow: false } });
   });
 
   test('permission: taken back, it stops the next answer and run at once', async () => {
@@ -120,8 +124,8 @@ export function permissionCases({ test, world, people, asks }, { kid }) {
     assert.deepEqual([status, agreed], ['needs_permission', null]);
   });
 
-  test('permission: the two who ask in the next cases agree', async () => {
-    await Promise.all([agree(ben), agree(eve)]);
+  test('permission: the two who ask in the next cases agree, and ana, who shares', async () => {
+    await Promise.all([agree(ben), agree(eve), agree(ana)]);
     await ana.stopAll();
   });
 }

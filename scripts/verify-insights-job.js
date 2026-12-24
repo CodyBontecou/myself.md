@@ -19,6 +19,8 @@ import {
 const { runWeeklyInsights } = await workerModule('../worker/cloud/insights-job.js');
 const { cloudInsightsRequest } = await workerModule('../worker/cloud/insights-routes.js');
 const { modelFor, standInModel } = await workerModule('../worker/cloud/model.js');
+const { permissionVersion } = await import('../core/agent-permission.js');
+const version = permissionVersion(false);
 const now = Date.now();
 const today = new Date(now).toISOString().slice(0, 10);
 const dates = Array.from({ length: 56 }, (_, index) => shiftDate(today, index - 56));
@@ -200,6 +202,28 @@ assert.equal((await run('stranger_g')).report.outcome, 'no_plan');
 }
 turnOnAgent('parent_a');
 turnOnAgent('friend_e');
+// Riley shares, but hasn't agreed: nothing of theirs is read or written about, the rest still is.
+/** Nothing about Riley in a run of parent_a's. @param {string} when */
+async function withoutRiley(when) {
+  const [reads, before] = [(await log('parent_b')).length, await list('parent_a')];
+  const { report } = await run('parent_a');
+  assert.deepEqual([report.outcome, report.people], ['done', 0], when);
+  assert.ok(report.stored > 0, when);
+  assert.equal((await log('parent_b')).length, reads, `${when}: nothing is read`);
+  const known = new Set(before.map(({ id }) => id));
+  const added = (await list('parent_a')).filter(({ id }) => !known.has(id));
+  assert.ok(added.length > 0 && added.every(({ people: by }) => by.length === 0), when);
+}
+await withoutRiley('never agreed');
+storeOf('parent_b').giveAgentPermission('parent_b', '', '2020-01-01', Date.now());
+await withoutRiley('agreed to older words');
+storeOf('parent_b').giveAgentPermission('parent_b', 'Another company', version, Date.now());
+await withoutRiley('agreed to another company');
+turnOnAgent('parent_b');
+storeOf('parent_b').endAgentPermission('parent_b', Date.now());
+await withoutRiley('turned off');
+storeOf('parent_a').sql.exec('DELETE FROM insights');
+turnOnAgent('parent_b');
 
 // ---------------------------------------------------------------- a run
 
@@ -314,6 +338,46 @@ for (const reply of [
 
 // ---------------------------------------------------------------- whose data is left out
 
+await share('parent_b', 'parent_b', ['sleep']);
+{
+  const riley = storeOf('parent_b');
+  const off = () => riley.endAgentPermission('parent_b', Date.now());
+  // Turned off while the model writes: the finding about them isn't stored, the person's own is.
+  const during = await answering((patterns) => {
+    off();
+    const own = patterns.find((pattern) => pattern.kind !== 'together');
+    const both = patterns.find((pattern) => pattern.kind === 'together');
+    return { findings: [both, own].map(({ id, plain }) => ({ pattern: id, text: plain })) };
+  });
+  assert.deepEqual([during.people, during.refused, during.stored], [1, 0, 1]);
+  // Findings already written stay while the share lasts, but aren't sent again.
+  assert.ok((await list('parent_a')).some(({ text }) => text.includes('Riley')));
+  await answering(() => ({ findings: [] }));
+  assert.ok(!sent.input.includes('{{person'), 'not even as already told');
+  // Turned off after their data was read, before the request: nothing is sent.
+  turnOnAgent('parent_b');
+  const raw = env.CLOUD_STORES.getByName('parent_b');
+  const { readAs } = raw;
+  raw.readAs = async (/** @type {any[]} */ ...given) => {
+    const result = await readAs.apply(raw, given);
+    off();
+    return result;
+  };
+  let asked = 0;
+  const between = await answering(() => {
+    asked += 1;
+    return { findings: [] };
+  });
+  raw.readAs = readAs;
+  assert.deepEqual([between.outcome, between.people, between.stored], ['model_failed', 1, 0]);
+  assert.equal(asked, 0);
+  turnOnAgent('parent_b');
+}
+await storeOf('parent_b').manageShares(
+  { account: 'parent_b', principal: 'person' },
+  { owner: 'parent_b', type: 'stop_all' },
+);
+
 // Data stored in the EU stays out: an EU account gets no run, and a US account's run doesn't read an
 // EU relative or repeat what an earlier finding said about them.
 {
@@ -368,7 +432,9 @@ directoryDb.exec('DELETE FROM shared_hidden');
   );
   age.run(1);
   await share('child_d', 'child_d', ['sleep']);
-  assert.equal(await peopleRead(), 2, 'past that age it is used like anyone’s');
+  assert.equal(await peopleRead(), 1, 'past that age, only once they agree themselves');
+  turnOnAgent('child_d');
+  assert.equal(await peopleRead(), 2, 'past that age then it is used like anyone’s');
   age.run(0);
   const before = (await log('child_d')).length;
   assert.equal(await peopleRead(), 1);
