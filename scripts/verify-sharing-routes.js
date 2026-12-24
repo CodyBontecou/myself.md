@@ -624,12 +624,14 @@ assert.deepEqual(leaks, [], 'no account id in any response');
   directoryDb
     .prepare('INSERT OR REPLACE INTO minor_ages(account_id,birth_month,country) VALUES(?,?,?)')
     .run('child_d', `${new Date().getUTCFullYear() - 9}-01`, 'US');
+  /** @type {string[]} */
+  const exportLeaks = [];
   /** @param {string} account */
   const exported = async (account) => {
     const value = await sharingExport(env, { subject: `subject-${account}`, country: 'US' });
     const text = JSON.stringify(value);
     for (const id of accountIds)
-      if (text.includes(`"${id}"`)) leaks.push(`export as ${account}: ${id}`);
+      if (text.includes(`"${id}"`)) exportLeaks.push(`export as ${account}: ${id}`);
     return value;
   };
   const guardian = await exported('parent_a');
@@ -653,7 +655,7 @@ assert.deepEqual(leaks, [], 'no account id in any response');
   );
   assert.deepEqual((await exported('parent_b')).family.ages, [], 'not their ward');
   assert.ok(Array.isArray(guardian.sharing.access_log));
-  assert.deepEqual(leaks, [], 'no account id in any export');
+  assert.deepEqual(exportLeaks, [], 'no account id in any export');
 }
 
 console.log(
