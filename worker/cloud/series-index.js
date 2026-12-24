@@ -345,8 +345,16 @@ export function redactSeries(sql, artifactId, redactedId, survivors, times, know
           )
           .one().series_id,
       );
-      for (const sample of piece)
-        sql.exec('UPDATE record_lookup SET series_id=? WHERE record_id=?', created, sample.id);
+      // 99 ids and the new series id per statement (at most 100 bound values). Not json_each: on
+      // a Durable Object that ran out of memory (SQLITE_NOMEM) in a month's delete.
+      for (let at = 0; at < piece.length; at += 99) {
+        const batch = piece.slice(at, at + 99).map((sample) => sample.id);
+        sql.exec(
+          `UPDATE record_lookup SET series_id=? WHERE record_id IN (${batch.map(() => '?').join(',')})`,
+          created,
+          ...batch,
+        );
+      }
     }
   }
 }
