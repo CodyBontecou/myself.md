@@ -534,14 +534,14 @@ async function stageIndex(store, manifest, app, bytes) {
 
 const fixtureOperations = new Set([
   'revision',
-  'scanRecords',
-  'getRecord',
   'recordsOfArtifact',
+  'indexedRecords',
+  'locateRecord',
+  'existingIds',
+  'readValue',
   'scanArtifacts',
   'getArtifact',
-  'existing',
   'coverage',
-  'readValue',
   'readArtifactChunk',
   'readAs',
   'seriesCheck',

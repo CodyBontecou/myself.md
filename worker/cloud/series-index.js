@@ -275,18 +275,17 @@ export function redactSeries(sql, artifactId, redactedId, survivors, times) {
 }
 
 /**
- * Fixture check of conditions 1, 2 and 5: every `records` row has exactly one lookup row, in a
- * run of the same file, and its id recomputes from the run; no lookup row is left over.
+ * Fixture check of conditions 1, 2 and 5, from the index alone: every lookup row sits in a run of
+ * its file at an index inside the run, its id recomputes from the run (or is the run's stored id),
+ * each run has exactly `count` lookup rows, and each stored file's runs add up to its record count.
  * @param {SqlLike} sql @param {(text: string) => Promise<string>} sha256Hex
- * @returns {Promise<{records:number, runs:number, problems:string[]}>}
  */
 export async function seriesCheck(sql, sha256Hex) {
   const rows = sql
     .exec(
-      `SELECT r.record_id, r.artifact_id, s.series_id, s.artifact_id series_artifact,
-         s.minting_artifact_id, s.pointer, s.idx_base, s.metric_ids, l.idx
-       FROM records r LEFT JOIN record_lookup l ON l.record_id = r.record_id
-       LEFT JOIN series s ON s.series_id = l.series_id`,
+      `SELECT l.record_id, l.idx, s.series_id, s.minting_artifact_id, s.record_id run_record,
+         s.pointer, s.idx_base, s.count, s.metric_ids
+       FROM record_lookup l LEFT JOIN series s ON s.series_id = l.series_id`,
     )
     .toArray();
   /** @type {string[]} */
@@ -296,7 +295,7 @@ export async function seriesCheck(sql, sha256Hex) {
       if (row.series_id === null) return Promise.resolve(null);
       // A run of one with no minting file: its id is the stored one (backfillSeries).
       if (row.minting_artifact_id === null)
-        return Promise.resolve(row.idx_base === null ? String(row.record_id) : null);
+        return Promise.resolve(row.idx_base === null ? String(row.run_record) : null);
       const locator =
         row.idx_base === null
           ? JSON.parse(String(row.pointer))
@@ -312,26 +311,30 @@ export async function seriesCheck(sql, sha256Hex) {
   );
   rows.forEach((row, index) => {
     const id = String(row.record_id).slice(0, 12);
-    if (row.series_id === null) problems.push(`${id}: no lookup row`);
-    else if (row.series_artifact !== row.artifact_id) problems.push(`${id}: run in another file`);
+    const first = row.idx_base === null ? 0 : Number(row.idx_base);
+    if (row.series_id === null) problems.push(`${id}: no run`);
+    else if (Number(row.idx) < first || Number(row.idx) >= first + Number(row.count))
+      problems.push(`${id}: outside its run`);
     else if (recomputed[index] !== row.record_id) problems.push(`${id}: id does not recompute`);
   });
-  const extra = Number(
+  const miscounted = Number(
     sql
       .exec(
-        'SELECT COUNT(*) n FROM record_lookup l WHERE NOT EXISTS (SELECT 1 FROM records r WHERE r.record_id = l.record_id)',
+        `SELECT COUNT(*) n FROM series s
+         WHERE s.count <> (SELECT COUNT(*) FROM record_lookup l WHERE l.series_id = s.series_id)`,
       )
       .one().n,
   );
-  if (extra) problems.push(`${extra} lookup rows without a record`);
-  const orphans = Number(
+  if (miscounted) problems.push(`${miscounted} runs whose samples don't match their count`);
+  const files = Number(
     sql
       .exec(
-        'SELECT COUNT(*) n FROM series s WHERE NOT EXISTS (SELECT 1 FROM record_lookup l WHERE l.series_id = s.series_id)',
+        `SELECT COUNT(*) n FROM blobs b
+         WHERE b.record_count <> (SELECT coalesce(SUM(count), 0) FROM series s WHERE s.artifact_id = b.sha256)`,
       )
       .one().n,
   );
-  if (orphans) problems.push(`${orphans} runs without samples`);
+  if (files) problems.push(`${files} files whose runs don't add up to their records`);
   const runs = Number(sql.exec('SELECT COUNT(*) n FROM series').one().n);
   return { records: rows.length, runs, problems: problems.slice(0, 20) };
 }
@@ -371,6 +374,8 @@ export async function backfillSeries(sql, sha256Hex, budget = 2000) {
     after = artifactId;
     if (sql.exec('SELECT 1 FROM series WHERE artifact_id=? LIMIT 1', artifactId).toArray().length)
       continue;
+    // Deletes no longer touch `records`: a file that's gone keeps its rows until the table goes.
+    if (!sql.exec('SELECT 1 FROM blobs WHERE sha256=?', artifactId).toArray().length) continue;
     const rows = sql
       .exec('SELECT * FROM records WHERE artifact_id=?', artifactId)
       .toArray()
@@ -428,8 +433,21 @@ export async function backfillSeries(sql, sha256Hex, budget = 2000) {
     .exec('SELECT 1 FROM records WHERE artifact_id > ? LIMIT 1', after)
     .toArray().length;
   if (more) sql.exec("UPDATE meta SET value=? WHERE key='series_backfill'", after);
-  else sql.exec("DELETE FROM meta WHERE key='series_backfill'");
+  else {
+    sql.exec("DELETE FROM meta WHERE key='series_backfill'");
+    dropRecordsTable(sql);
+  }
   return { files, records, done: !more };
+}
+
+/** The `records` table, once nothing needs it: no backfill is pending (series-index.md). Reads
+ * and writes use the series index only; the table stayed for the backfill. Safe to repeat.
+ * @param {SqlLike} sql */
+export function dropRecordsTable(sql) {
+  if (seriesBackfillPending(sql)) return;
+  sql.exec(
+    'DROP INDEX IF EXISTS records_artifact; DROP INDEX IF EXISTS records_date; DROP TABLE IF EXISTS records;',
+  );
 }
 
 /** Where a record sorts: array elements by pointer then index, other records after by locator.
