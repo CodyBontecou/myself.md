@@ -1,6 +1,6 @@
 ## myself.md Cloud on the ChatGPT connection — 24 December 2026 (cloud branch)
 
-`/mcp/chatgpt` now has the cloud reads and `myselfmd_set_shared_hidden`, through the same routes as `/mcp`. Export links, turning insights off and (until a fix) the family stay off it; [docs/cloud/mcp.md](cloud/mcp.md) lists every tool and connection. The public workflow guide explains the cloud reads on both. Verified in local workerd by `npm run verify:cloud-app-api`: equal bodies, removed tools can't be called, and neither connection accepts the other's token.
+`/mcp/chatgpt` now has the cloud reads and `myselfmd_set_shared_hidden`, through the same routes as `/mcp`. Export links and turning insights off stay off it; [docs/cloud/mcp.md](cloud/mcp.md) lists every tool and connection. The public workflow guide explains the cloud reads on both. Verified in local workerd by `npm run verify:cloud-app-api`: equal bodies, removed tools can't be called, and neither connection accepts the other's token.
 
 ## myself.md Cloud insights: one insight — 24 December 2026 (cloud branch)
 

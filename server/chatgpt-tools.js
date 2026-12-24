@@ -50,6 +50,7 @@ export const chatgptToolNames = [
   'myselfmd_daily_series',
   'myselfmd_list_contacts',
   'myselfmd_get_sharing',
+  'myselfmd_get_family',
   'myselfmd_access_log',
   'myselfmd_list_insights',
   'myselfmd_get_insight',

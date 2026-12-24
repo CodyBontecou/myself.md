@@ -15,8 +15,7 @@ read through `readAs` in the owner's store and appears in their "Who looked at m
 and its tokens don't open the API. It has every read below except `get_cloud_job`, plus
 `myselfmd_set_shared_hidden`. Left out: `export_cloud_data` and `get_cloud_job`, whose links download
 everything the person stored, and `myselfmd_turn_off_agent`, because that connection changes no
-permissions. `myselfmd_get_family` waits for a fix (a child's assistant sees the whole family). The
-list is `chatgptToolNames` in `server/chatgpt-tools.js`.
+permissions. The list is `chatgptToolNames` in `server/chatgpt-tools.js`.
 
 ## Read
 

@@ -913,7 +913,6 @@ try {
     'get_cloud_job',
     'myselfmd_turn_off_agent',
     'myselfmd_agent_use',
-    'myselfmd_get_family',
   ])
     // oxlint-disable-next-line no-await-in-loop -- as above
     await assert.rejects(chatgpt.callTool({ name, arguments: {} }), /not found/, name);
