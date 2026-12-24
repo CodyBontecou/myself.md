@@ -179,6 +179,15 @@ with `202` and the job. The store's alarm writes it in steps (about 15 s or 48 M
   The Worker collects these when the export starts (`account-export.js`); the store keeps them
   with the running export and writes them in its last step. They are a snapshot of that moment.
 
+  **Only in the person's own export.** `account/` is added only when the person starts the
+  export on the web (the dashboard client). That job is marked `person_only`, and an assistant
+  never sees it: `GET /api/cloud/jobs/:id` and MCP `get_cloud_job` answer 404 / not found, and it
+  is never returned as "the running export". An assistant's export (HTTPS or MCP
+  `export_cloud_data`) has the uploads, insights and manifest only. While one kind of export runs,
+  starting the other answers `409 {"error":"export_running"}` (MCP: an error); try again when it
+  has finished. Assistants get account details only through their own scoped tools (isolation
+  finding 10).
+
 - `manifest.json` (`schema: "myselfmd.cloud_export"`): connections (device, automation, schedule,
   dates; no credentials), every revision with its file, completeness and whether it is readable,
   the insight files with their counts (`insights: [{file, count}]`), the account files

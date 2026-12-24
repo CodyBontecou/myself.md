@@ -4,6 +4,20 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { assets, dashboardPolicy } from '../server/dashboard-assets.js';
+import { inPageUnit } from '../dashboard/cloud/source.js';
+
+// Live sleep arrives in the route's unit; the pages show minutes. Steps pass through.
+/** @param {string} metric @param {string|null} unit @param {number} value */
+const converted = (metric, unit, value) =>
+  inPageUnit({
+    metric_id: metric,
+    unit,
+    series: [{ owner: null, days: [{ date: '2026-12-01', value }] }],
+  }).series[0]?.days[0]?.value;
+assert.equal(converted('health.sleep_minutes', 's', 25200), 420);
+assert.equal(converted('health.sleep_minutes', 'h', 7), 420);
+assert.equal(converted('health.sleep_minutes', 'min', 420), 420);
+assert.equal(converted('health.steps', 'count', 9000), 9000);
 
 const origin = 'https://cloud.fixture';
 /** @type {[string, string][]} */

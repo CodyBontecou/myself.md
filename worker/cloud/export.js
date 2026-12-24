@@ -54,19 +54,29 @@ export function runningExport(sql) {
   return row ? String(row.id) : null;
 }
 
-/** Start an export, or return the one already running. `account` holds the files the Worker
- * collected for account/ (account-export.js); they wait in export_state until the last step.
+/** Start an export, or return the one already running. A person's export (`personal`) carries
+ * account/ (`account`, collected by the Worker, account-export.js; it waits in export_state until
+ * the last step) and is never shown to an assistant: its job is marked `person_only`. While an
+ * export for the other kind of caller runs, nothing is started or returned (null): an assistant
+ * never gets the person's export as "the running one", and the person never gets one without
+ * account/.
  * @param {SqlStorage} sql @param {string} jobId @param {string} accountId @param {number} now
- * @param {Record<string, unknown>} [account] */
-export function startExport(sql, jobId, accountId, now, account = {}) {
+ * @param {Record<string, unknown>} [account] @param {boolean} [personal]
+ * @returns {string|null} */
+export function startExport(sql, jobId, accountId, now, account = {}, personal = false) {
   const running = runningExport(sql);
-  if (running) return running;
+  if (running) {
+    const detail = JSON.parse(
+      String(sql.exec('SELECT detail FROM jobs WHERE id=?', running).one().detail ?? '{}'),
+    );
+    return Boolean(detail.person_only) === personal ? running : null;
+  }
   sql.exec(
     "INSERT INTO jobs(id,kind,status,created,updated,detail) VALUES(?, 'export', 'running', ?, ?, ?)",
     jobId,
     now,
     now,
-    JSON.stringify({ files: 0, bytes: 0, parts: [] }),
+    JSON.stringify({ files: 0, bytes: 0, parts: [], ...(personal ? { person_only: true } : {}) }),
   );
   sql.exec(
     'INSERT INTO export_state(job_id, account_id, account_files) VALUES(?, ?, ?)',
@@ -220,7 +230,7 @@ export async function exportStep(host, now) {
   if (!state) return false;
   const accountId = String(state.account_id);
   const job = sql.exec('SELECT detail FROM jobs WHERE id=?', jobId).toArray()[0];
-  /** @type {{files:number, bytes:number, parts:{part:number, bytes:number, files:number}[]}} */
+  /** @type {{files:number, bytes:number, parts:{part:number, bytes:number, files:number}[], person_only?:boolean}} */
   const detail = JSON.parse(String(job?.detail ?? '{}'));
   const bucket = host.bucket();
   let part = Number(state.part);
@@ -361,10 +371,10 @@ export async function exportStep(host, now) {
       }
       const listed = weeks.map(({ file, insights }) => ({ file, count: insights.length }));
       /** @type {Record<string, unknown>} */
-      const account = {
-        ...JSON.parse(String(state.account_files ?? '{}')),
-        ...storeAccountFiles(sql),
-      };
+      // account/ only in a person's export (startExport).
+      const account = detail.person_only
+        ? { ...JSON.parse(String(state.account_files ?? '{}')), ...storeAccountFiles(sql) }
+        : {};
       const accountNames = Object.keys(account)
         .filter((name) => account[name] !== null && account[name] !== undefined)
         .map((name) => `account/${name}`);
