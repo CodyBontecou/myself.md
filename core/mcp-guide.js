@@ -22,6 +22,8 @@ Read this page as HTML, [Markdown](/docs/mcp-workflows.md), or GET /v1/docs/mcp-
 | Save and revisit a daily app-usage goal | save_screen_time_experiment, list_screen_time_experiments, review_screen_time_experiment, cancel_screen_time_experiment | Persisted goal and an observed outcome with coverage and limits |
 | See one day as Place, Attention and Body, or cross-strand patterns | review_strands_day, review_strands_patterns | Observed strands with coverage, unknowns and non-causal caveats |
 | Try a phone-down-by cutoff for several nights | save_strands_experiment, list_strands_experiments, review_strands_experiment, cancel_strands_experiment | Saved rule shared with the phone and night-by-night kept/slipped/unknown progress |
+| Read myself.md Cloud data, yours or shared with you | myselfmd_read_shared_data, myselfmd_daily_series | Every page read; missing days reported as unknown |
+| Read weekly insights and what they were made from | myselfmd_list_insights, myselfmd_get_insight | The insight and its sources |
 | Read fresh native records or scalar summaries | query_phone_data, then get_phone_request | status complete and an inspected result.page |
 | Write files using a saved profile, including All Time history | export_phone_data | Completed phone delivery receipt; inspect partial and source failures |
 
@@ -165,6 +167,26 @@ Cloud availability depends on the last synchronized profile/source grants, not a
 Discover export_phone_data and a phone advertising dataExport.version 1. Supply the saved profileId, caller-chosen UUID requestId, selected domains, action request and range. For All Time Health use domains ["health"] and range {"start":null,"end":null}. Null start discovers earliest readable selected history; null end freezes the current time at acceptance. Screen Time requires an explicit start because its adapter cannot discover earliest retention. To export specific phone-local days that need not be consecutive, pass days (YYYY-MM-DD list) instead of range on a phone advertising dataExport.days 1; only those days are exported as one request, and today runs through acceptance time.
 
 The phone automatically exports the selected domains and requested interval using the saved profile destination, formats and conflict policy; existing files may be replaced. No per-request phone approval is required. Native Health history permission and source retention still apply. Keep the app open. Reuse the same IDs and frozen parameters for safe retries/status, with action status and optional waitMs. Report success only after a completed receipt; inspect partial, recordCount, failedSources and history for actual delivery. Cancellation stops remaining work but retains files already written. Export execution does not change profile selections or OS permissions.
+
+## myself.md Cloud and data shared with you
+
+myself.md Cloud holds what Health.md, Whereday and screentime.md upload, and what family and friends share. No phone needs to be online. Call get_cloud_apps to see which apps send data and myselfmd_shared_with_me to see who shares, what and until when, with a person id for each. Then call myselfmd_read_shared_data: first the catalog for exact metric ids, then records with those ids and dates. Leave person out for the owner's own data. Follow next_cursor with the same query.
+
+\`\`\`js
+await call('myselfmd_read_shared_data', { person, query: { operation: { type: 'catalog' } } });
+await call('myselfmd_read_shared_data', {
+  person,
+  query: {
+    operation: {
+      type: 'records',
+      metrics: { type: 'explicit', metric_ids: [metricId] },
+      dates: { type: 'exact', start_date: '2026-12-01', end_date: '2026-12-07' },
+    },
+  },
+});
+\`\`\`
+
+myselfmd_daily_series compares one number per day for up to six people. A missing day is unknown, never zero, and anything not shared reads as absent. Reading someone else's data appears in their "Who looked at my data"; myselfmd_access_log shows the owner's own. Changing sharing or family, deleting data and turning insights on are done by the person at [myself.md/cloud](/cloud). An assistant of a child below the age of digital consent reads nothing.
 
 ## Resolve blockers and report the result
 

@@ -20,6 +20,7 @@ import {
 import { join, resolve as absolutePath } from 'node:path';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { chatgptMcpPath, chatgptToolNames } from '../server/chatgpt-tools.js';
 
 mkdirSync('.local', { recursive: true });
 const directory = mkdtempSync(absolutePath('.local/cloud-api-test-'));
@@ -860,6 +861,71 @@ try {
     const read = await mcp.callTool({ name: /** @type {string} */ (name), arguments: {} });
     assert.deepEqual(read.structuredContent, page.value);
   }
+  // ChatGPT's own connection (docs/cloud/mcp.md): the same cloud reads, and nothing it leaves out.
+  const chatgptToken = await dashboardToken('person-insights', 'fixture-chatgpt', chatgptMcpPath);
+  const chatgpt = new Client({ name: 'cloud-chatgpt-fixture', version: '1' });
+  await chatgpt.connect(
+    new StreamableHTTPClientTransport(new URL(`${origin}${chatgptMcpPath}`), {
+      requestInit: { headers: { Authorization: chatgptToken } },
+    }),
+  );
+  const offered = (await chatgpt.listTools()).tools.map(({ name }) => name);
+  assert.deepEqual(new Set(offered), new Set(chatgptToolNames));
+  for (const [name, path] of [
+    ['get_cloud_apps', '/api/cloud/apps'],
+    ['myselfmd_shared_with_me', '/api/cloud/shared-with-me'],
+    ['myselfmd_list_contacts', '/api/cloud/contacts'],
+    ['myselfmd_access_log', '/api/cloud/access-log'],
+    ['myselfmd_list_insights', '/api/cloud/insights'],
+    ['myselfmd_agent_permission', '/api/cloud/agent/permission'],
+    ['myselfmd_list_assistants', '/api/cloud/assistants'],
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one Worker, in turn
+    const read = await chatgpt.callTool({ name: String(name), arguments: {} });
+    assert.deepEqual(
+      read.structuredContent,
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      (await bearer(String(path), sleeperWeb)).value,
+      name,
+    );
+  }
+  const source = /** @type {any} */ (
+    await chatgpt.callTool({ name: 'myselfmd_get_insight', arguments: { id: written[0].id } })
+  ).structuredContent.sources[0];
+  assert.equal(source.records, 56);
+  const night = /** @type {any} */ (
+    await chatgpt.callTool({
+      name: 'myselfmd_read_shared_data',
+      arguments: {
+        query: {
+          operation: {
+            type: 'records',
+            metrics: { type: 'explicit', metric_ids: source.metric_ids },
+            dates: { type: 'exact', start_date: source.last_date, end_date: source.last_date },
+          },
+        },
+      },
+    })
+  ).structuredContent.items;
+  assert.ok(night.length > 0, 'an insight’s sources lead to the records behind it');
+  for (const name of [
+    'export_cloud_data',
+    'get_cloud_job',
+    'myselfmd_turn_off_agent',
+    'myselfmd_agent_use',
+    'myselfmd_get_family',
+  ])
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await assert.rejects(chatgpt.callTool({ name, arguments: {} }), /not found/, name);
+  await chatgpt.close();
+  // Neither connection takes the other's token, and ChatGPT's doesn't open the API.
+  for (const [path, authorization] of [
+    ['/mcp', chatgptToken],
+    [chatgptMcpPath, sleeperWeb],
+    ['/api/cloud/insights', chatgptToken],
+  ])
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    assert.equal((await bearer(String(path), String(authorization))).status, 401, path);
   await mcp.close();
 
   // ------------------------------------------------------------ export (storage-api.md)
@@ -1534,13 +1600,13 @@ function sortedCopy(list) {
   return [...list].sort();
 }
 
-/** A dashboard or assistant OAuth token (audience /mcp, scope myselfmd).
- * @param {string} subject @param {string} client */
-async function dashboardToken(subject, client) {
+/** A dashboard or assistant OAuth token (audience /mcp unless given, scope myselfmd).
+ * @param {string} subject @param {string} client @param {string} [resource] */
+async function dashboardToken(subject, client, resource = '/mcp') {
   const jwt = await new SignJWT({ scope: 'myselfmd', azp: client })
     .setProtectedHeader({ alg: 'RS256', kid: 'fixture' })
     .setIssuer(issuer)
-    .setAudience(`${origin}/mcp`)
+    .setAudience(`${origin}${resource}`)
     .setSubject(subject)
     .setExpirationTime('10m')
     .sign(privateKey);

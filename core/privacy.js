@@ -58,7 +58,7 @@ export const privacyPolicy = {
     },
     {
       title: 'ChatGPT plugin connection',
-      body: 'The dedicated /mcp/chatgpt connection exposes approved data discovery and reads through a separate OAuth resource. It does not expose diagnostic reports, raw phone error messages, support-message delivery, deletion or purchase/upgrade flows. Phone catalogs on this connection omit diagnostic reports and HTTP export destinations. The broader app and other MCP endpoint retain their separately consented capabilities. Health and recorded-location results still require your existing profiles and data grants. Do not submit protected health information, government identifiers or authentication secrets through this connection.',
+      body: 'The dedicated /mcp/chatgpt connection exposes approved data discovery and reads through a separate OAuth resource, including what other people share with you in myself.md Cloud and your weekly insights. It does not expose diagnostic reports, raw phone error messages, support-message delivery, deletion or purchase/upgrade flows. Phone catalogs on this connection omit diagnostic reports and HTTP export destinations. The broader app and other MCP endpoint retain their separately consented capabilities. Health and recorded-location results still require your existing profiles and data grants. Do not submit protected health information, government identifiers or authentication secrets through this connection.',
     },
     {
       title: 'Debug logs',

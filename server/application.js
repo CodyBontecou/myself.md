@@ -637,7 +637,8 @@ export function createApplication(
     if (!chatgpt) registerWatchTools?.(mcp, subject, client);
     registerDataTools(mcp, subject, client, { chatgpt });
     registerCloudTools(mcp, subject, client);
-    if (!chatgpt) registerCloudAppTools?.(mcp, subject, client);
+    // On the ChatGPT connection only the ones in chatgptToolNames stay.
+    registerCloudAppTools?.(mcp, subject, client);
     if (!chatgpt) exportSchedules?.registerTools(mcp, subject);
     return mcp;
   }
