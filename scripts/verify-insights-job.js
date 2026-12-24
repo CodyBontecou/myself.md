@@ -471,6 +471,37 @@ const mine = ({ inputs }) => inputs.every((/** @type {any} */ { owner }) => owne
   for (const { file } of files)
     assert.equal(new Date(`${file.slice(9, 19)}T00:00:00Z`).getUTCDay(), 1, 'named by its Monday');
 }
+// A delete that is still running (accepted with no time to run) when the week's run overlaps it.
+{
+  const whole = { type: 'dates', start: dates[0], end: dates.at(-1) };
+  /** @param {string} account */
+  const hold = async (account) => {
+    await storeOf(account).deleteData(whole, account, Date.now(), 0);
+    assert.equal(storeOf(account).deleteJobs().length, 1, 'still open');
+  };
+  // Accepted while the model is answering, from records read before it: the finding isn't stored.
+  const during = await answering(async (patterns) => {
+    await hold('parent_b');
+    const { id, plain } = patterns.find((pattern) => pattern.kind === 'together');
+    return { findings: [{ pattern: id, text: plain }] };
+  });
+  assert.deepEqual([during.people, during.refused, during.stored], [1, 0, 0]);
+  // Accepted before the run: nothing hidden is read, sent as already told, or written about.
+  assert.equal(await peopleRead(), 0, 'a relative’s delete');
+  const cited = async () =>
+    new Set(
+      (await list('parent_a')).flatMap(({ people: by }) => (by.length ? ['other'] : ['own'])),
+    );
+  assert.ok((await cited()).has('own'), 'their own findings stay');
+  await hold('parent_a');
+  const after = (await run('parent_a')).report;
+  assert.deepEqual([after.outcome, after.records, after.stored], ['no_patterns', 0, 0]);
+  // What is left cites neither of them: the finding about friend_e, who deleted nothing.
+  assert.deepEqual(
+    (await list('parent_a')).map(({ text }) => text),
+    ['Someone slept 6 h 6 min.'],
+  );
+}
 // Asking for a run by hand exists only behind the synthetic gate, which myself.md never opens.
 const gate = { SYNTHETIC_LOGIN_ENABLED: '1', SYNTHETIC_PASSWORD: 'x'.repeat(24) };
 for (const closed of [env, { ...env, ...gate, PUBLIC_URL: 'https://myself.md' }])
