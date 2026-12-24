@@ -262,7 +262,7 @@ export function AgentsPage({ source, viewer }) {
       ) : insights.insights.length === 0 ? (
         <p className="m-0 text-[#bcbcbc]">
           No insights yet. They arrive every Monday, from your own data and what people share with
-          you.
+          you, if they’ve turned on insights too.
         </p>
       ) : (
         <>
@@ -280,7 +280,8 @@ export function AgentsPage({ source, viewer }) {
           {insights.note ? <p className="m-0 text-xs text-[#9a9a9a]">{insights.note}</p> : null}
           {provider === 'Anthropic' ? (
             <p className="m-0 text-xs text-[#9a9a9a]">
-              Written with Claude by Anthropic, from your data and what others share with you.
+              Written with Claude by Anthropic, from your data and what others share with you, if
+              they’ve turned on insights too.
             </p>
           ) : null}
         </>
