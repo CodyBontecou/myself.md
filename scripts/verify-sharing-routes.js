@@ -682,6 +682,50 @@ assert.deepEqual(leaks, [], 'no account id in any response');
   assert.equal(answers.filter((a) => a.status === 200).length, 1, JSON.stringify(answers));
 }
 
+// ---------------------------------------------------------------- daily names
+
+// `health.sleep_minutes` and `health.steps` (core/daily-names.js): one definition for the pages,
+// MCP and agents. Sleep comes from either id, in minutes, dated by the evening it begins.
+{
+  const named = (/** @type {string} */ who, /** @type {string} */ metric, owner = '') =>
+    call(
+      who,
+      'GET',
+      `/api/cloud/series?metric=${metric}&start=2026-03-14&end=2026-03-17${owner ? `&owner=${owner}` : ''}`,
+    );
+  const ownSleep = (await named('parent_a', 'health.sleep_minutes')).body;
+  assert.equal(ownSleep.unit, 'min');
+  assert.deepEqual(ownSleep.series[0].days, [
+    { date: '2026-03-15', value: 420 },
+    { date: '2026-03-16', value: 420 },
+  ]);
+  const ownSteps = (await named('parent_a', 'health.steps')).body;
+  assert.equal(ownSteps.unit, 'count');
+  assert.deepEqual(
+    ownSteps.series[0].days.map((/** @type {any} */ d) => d.value),
+    [1234, 1234],
+  );
+  // The same checks as the source records: steps aren't shared with the stranger.
+  const strangerSteps = await named('stranger_g', 'health.steps', strangerSees[0].person.id);
+  assert.deepEqual(strangerSteps.body.series[0].days, []);
+  // A schema 6 export files the night of 17→18 March under the 18th, in seconds; with
+  // `total_hours` the same day too, `totalDuration` wins.
+  const teen = await connect('teen_c', 'health_md');
+  const night = new TextEncoder().encode(
+    JSON.stringify({
+      schema: 'healthmd.health_data',
+      schema_version: 6,
+      date: '2026-03-18',
+      sleep: { totalDuration: 27_000, total_hours: 9 },
+    }),
+  );
+  await upload(teen, manifestOf(night, '2026-03-18', { artifact_schema_version: 6 }), night);
+  assert.deepEqual((await named('teen_c', 'health.sleep_minutes')).body.series[0].days, [
+    { date: '2026-03-17', value: 450 },
+  ]);
+  assert.equal((await named('teen_c', 'health.nothing')).status, 200);
+}
+
 // ---------------------------------------------------------------- export
 
 // "Download all my data" (sharing-export.js): the pages' own bodies, and ages only for the

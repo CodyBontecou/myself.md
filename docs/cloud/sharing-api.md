@@ -150,7 +150,16 @@ viewer may.
   from the metric id alone (`core/daily-units.js`), because records hold bare numbers; it never says
   whether anything is stored. The same thing can have two ids with different units: sleep is
   `healthmd.health_data#/sleep/totalDuration` in seconds and `…#/sleep/total_hours` in hours.
-  `healthmd.healthkit_records#metric:*` ids are raw samples, not daily numbers, and answer 400.
+- **Daily names** (`core/daily-names.js`), one definition for the pages, MCP and agents:
+  - `health.sleep_minutes` (`unit: "min"`): from `healthmd.health_data#/sleep/totalDuration`
+    (seconds ÷ 60), else `…#/sleep/total_hours` (× 60). A day with both takes `totalDuration`.
+    Nights are dated by the evening they begin: schema versions 6 and 11 file a night under its
+    morning, so those move back a day.
+  - `health.steps` (`unit: "count"`): `healthmd.health_data#/activity/steps`.
+  - Each source is read through `readAs` as itself, from `start` to the day after `end`, so every
+    share rule applies to the stored records first. They're converted and re-dated only after
+    that, then trimmed to `start`…`end`.
+  - Use these for charts: `healthmd.healthkit_records#metric:*` ids are raw samples and answer 400.
 - **`screentime.late_phone_minutes`** (derived, `core/late-phone-use.js`): phone minutes from
   23:00 to 04:00 per evening, summed over phones, computed in the owner's store
   (`late-use-store.js`). Its days are `{"date","value","provisional"}`. `provisional: true` means the
