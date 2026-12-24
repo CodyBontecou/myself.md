@@ -3,37 +3,47 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 24 December 2026: from the isolation side, the family beta can start for families outside
-the EU.** No finding is open, and every case passes on staging (156 cases, build 4d755a3, with "Ask
-your data" off). One of them, about a share that expires, first failed because the share ended while the
-case was still opening findings. Measured on that build, nothing was hidden early or readable late, and
-the corrected case passed. Production has to run that code, or later code that passes here too. EU families
-wait until family and sharing details are stored only in the EU.
+**Status, 24 December 2026: the family beta may start for families outside the EU once the build the
+production runbook ships passes this whole suite on staging.** That run is the only gate left (owner
+decisions, 24 December 2026). No finding is open. The last build tested, 4d755a3, passed all 156 cases
+(one, about a share that expires, after its timing was corrected; nothing was hidden early or
+readable late). It is from before the switch that turns weekly insights off, so the build that ships
+needs its own run. EU families wait until family and sharing details are stored only in the EU.
 
 | Needed before the beta                             | Status                                                                                |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| The whole suite passes on the build that ships     | **To do:** when the runbook's build is fixed and on staging                           |
 | No open finding                                    | **Pass:** all thirteen are fixed                                                      |
 | Guardian consent cases                             | **Pass**, with the store-held upload gate (#116) in place                             |
 | Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production needs the owner steps in `identity-eu-plan.md` |
 | Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")                   |
-| No EU account's data reaches an AI model of ours   | **Pass** on staging (#139), with the one-time permission (#143)                       |
 
-**"Ask your data" moves to a future release and no longer gates the beta** (owner decision, 24 December
-2026). The work now goes to the API, the dashboard and MCP, and each new MCP tool or dashboard route
-gets its own cases here.
+**No Claude inside the app or web until a later release** (owner decision, 24 December 2026): weekly
+insights as well as "Ask your data". A run with the real model is no longer needed for the beta. Outside
+assistants over MCP stay. One switch, `IN_APP_AGENT_ENABLED`, turns both on, and it is off (#216). With
+it off, five cases (`scripts/isolation/no-model.js`) check that:
 
-**Two owner rules of 24 December 2026 are in that build and pass on staging:**
+- nobody can turn the agent on, on the web or through an assistant;
+- no route in `api-routes.md` and no tool that only reads returns an answer or an insight, and the tools
+  for them are gone;
+- nobody's data is read for one, though ben has eight weeks of data and a relative's share;
+- no request leaves for a model. Only the local run can show this. It has a Claude key in place, so
+  only the switch stops it, and blocks and records every outgoing request. Before the switch, the same
+  recorder caught a request to `api.anthropic.com`.
+
+An insight stored before the switch can't be opened either (in-process, `verify-insights.js`). It does
+stay in the person's own "export everything", which holds all we keep about them. Production has none.
+
+**Two owner rules of 24 December 2026 are in 4d755a3 and pass on staging:**
 
 - A person's own assistant may stop or narrow their own shares and withdraw their share invites,
   never for a ward and never to share more (#204, over MCP #209). The cases try 17 ways to share
   more, bring back stopped and expired shares, act for a child or on someone else's share, and race
   the person's own change. Family invites stay with the person on the web.
 - What a relative shares reaches our model only if that relative agreed and hasn't turned it off
-  (#206). Whether insights already written about them should then disappear is an open question for the
-  owner; today they stay while the share lasts, and no case covers it.
-
-**Weekly insights stay off for everyone until they pass with the real model** (same decision). They
-have passed only with a stand-in, because staging can't call Claude yet.
+  (#206). This matters again when the in-app agent returns. Whether insights already written about them
+  should then disappear is an open question for the owner; today they stay while the share lasts, and
+  no case covers it.
 
 **The family beta starts without children who need a guardian's consent** (owner decision, 23 December
 2026). Nothing has to be switched off for that: the consent cases pay with Stripe test cards, and the
@@ -52,8 +62,9 @@ Claude can't be kept in the EU. An EU route may come later. Until then, someone 
 - Add `--claude` on a build with the real model. It costs about 25 questions and up to 11 weekly
   runs. A run fails if the model that answers isn't the one it was started for.
 - `npm run verify:isolation` starts a local Worker with the production entry point and takes about
-  a minute. It signs its own tokens, so it is for writing cases and checking fixes. It has "Ask your
-  data" on; `--ask-off` runs it like staging. The suite asks the server which cases apply.
+  a minute. It signs its own tokens, so it is for writing cases and checking fixes. It has the
+  in-app agent on; `--ask-off` turns it off, like staging and production. CI runs both. The suite asks
+  the server which cases apply.
 - On staging, the consent cases pay with Stripe test cards. They read the test-mode key from ingest's
   staging secrets while running, with the owner's permission; it is never printed or stored.
 - Add `--only <text>`, as often as needed, for the cases whose name contains the text (some build on
@@ -61,6 +72,21 @@ Claude can't be kept in the EU. An EU route may come later. Until then, someone 
 
 It exits 0 only if every case passes and every account it made could be deleted. Timings go to
 `.perf/isolation.json`.
+
+**After the production deploy:** `npm run verify:production`, the runbook's last step. It takes seconds
+and only reads: it never signs in, sends no credential and touches no account. Besides GET requests it
+sends two empty POSTs that must be refused for want of a sign-in. The only trace is the sign-in server's
+own count of requests per address.
+
+- Over HTTPS: health, sign-in and MCP discovery on this origin only, every read route closed to someone
+  not signed in and in the Cloud error shape, the pages up, each app able to start a sign-in, and no
+  answer naming a `workers.dev` address.
+- From Cloudflare, with `wrangler` (it needs the operator's login): every test switch is off, and
+  variables, databases, buckets and stores are those in `wrangler.jsonc`. This is the only way to see that
+  the store sweep and test purchases are off: from outside, the first answers 404 either way and the
+  second needs a sign-in.
+- It can't show that real App Store and Play receipts, Apple, Google and GitHub sign-in, email or the
+  daily cron work. Staging has none of these, so the suite doesn't cover them either.
 
 - Two groups run at the same time, each with its own synthetic people: credentials, OAuth clients, shares and exports
   (five people), families and children (seven).
@@ -183,10 +209,9 @@ delete fails, and the case shows the answer.
   23 December 2026). They are still in a database without EU jurisdiction. The approved plan
   (`eu-directory-plan.md`) moves everyone's to one EU database. The test is on branch
   `cloud-isolation-eu`, fails as it should today, and joins the suite with the move.
-- A real model. "Ask your data" and the weekly insights have run only with the stand-in. The cases
-  for Claude are written: whose numbers an answer has, instructions hidden in a question or a sharing
-  name, and diagnoses. They run with `--claude` once staging can call it. The insights ones must
-  pass before insights are turned on for anyone, and the others before "Ask your data" is released.
+- A real model. "Ask your data" and the weekly insights have run only with the stand-in, and both are
+  off. The cases for Claude are written: whose numbers an answer has, instructions hidden in a question
+  or a sharing name, and diagnoses. They must pass with `--claude` before either is released.
 - The text sent to a model. The cases check what is read (the owner's access log), cited and shown,
   with a US relative as the control for the EU block. In-process tests capture the text itself:
   `verify-ask.js`, `verify-insights-job.js` and `verify-model.js`. They also cover an answer stopped

@@ -79,7 +79,8 @@ export async function createCast(world, test) {
     test,
     people,
     connections,
-    /** Whether this build offers "Ask your data"; it is off until a later release. */
+    /** Whether this build has the in-app agent, "Ask your data" and weekly insights; it is off until
+     * a later release. */
     asks: Boolean(asks),
     /** `viewer` receives exactly `expected` (`tag@day`) of `owner`, whichever way they read.
      * @param {Person} viewer @param {Person} owner @param {readonly string[]} expected */

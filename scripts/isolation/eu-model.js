@@ -51,38 +51,8 @@ export function euModelCases({ test, world, people, asks, expectSees }) {
     }
   });
 
-  if (asks) answerCases();
-  test('eu model: someone in the EU gets no answer, and nothing is read for one', async () => {
-    const use = await dan.ok('/api/cloud/agent/use');
-    assert.equal(use.provider ?? null, null, 'no company is named');
-    const path = '/api/cloud/agent/permission';
-    const { provider, version } = await dan.ok(path);
-    const agreed = await dan.call(path, { body: { allow: true, provider, version } });
-    assert.equal(agreed.status, 403, `agreeing opens nothing: ${agreed.text}`);
-    const answer = await dan.call('/api/cloud/agent/ask', {
-      body: { question: `Compare my sleep with ${ana.subject}'s sleep, over the last 28 nights.` },
-    });
-    assert.equal(answer.status, 403, answer.text.slice(0, 200));
-    assert.deepEqual(await agentReads(dan, dan), [], "dan's own data");
-    assert.deepEqual(await agentReads(ana, dan), [], "ana's data");
-  });
-
-  test('eu model: weekly runs leave EU people and their data out', async () => {
-    const before = (await scheduledReads(ana, ben)).length;
-    await dan.call('/api/cloud/insights/run', { method: 'POST' });
-    // Ben's run starts later and finishes, so dan's had its chance.
-    const insights = await runFor(ben, { quiet: true });
-    await new Promise((done) => setTimeout(done, world.target.local ? 1000 : 10_000));
-    assert.ok((await scheduledReads(ana, ben)).length > before, "ana's data was read for ben");
-    assert.deepEqual(await scheduledReads(dan, ben), [], "dan's data was read for ben's insights");
-    assert.deepEqual(about(insights, dan), [], 'a finding about dan');
-    assert.ok(!dansNight.test(JSON.stringify(insights)), "dan's numbers");
-    assert.deepEqual(await list(dan), [], "dan's own insights");
-    for (const owner of [ana, dan])
-      // oxlint-disable-next-line no-await-in-loop
-      assert.deepEqual(await scheduledReads(owner, dan), [], `${owner.name}'s data, for dan`);
-  });
-
+  // With the in-app agent off, no-model.js covers everyone, dan included.
+  if (asks) agentCases();
   // Whatever happened above, the insight cases after this start without dan.
   test('eu model: the EU relative leaves', async () => {
     await dan.erase();
@@ -90,7 +60,44 @@ export function euModelCases({ test, world, people, asks, expectSees }) {
     await ana.stopAll();
   });
 
-  function answerCases() {
+  function agentCases() {
+    test('eu model: someone in the EU gets no answer, and nothing is read for one', async () => {
+      const use = await dan.ok('/api/cloud/agent/use');
+      assert.equal(use.provider ?? null, null, 'no company is named');
+      const path = '/api/cloud/agent/permission';
+      const { provider, version } = await dan.ok(path);
+      const agreed = await dan.call(path, { body: { allow: true, provider, version } });
+      assert.equal(agreed.status, 403, `agreeing opens nothing: ${agreed.text}`);
+      const answer = await dan.call('/api/cloud/agent/ask', {
+        body: {
+          question: `Compare my sleep with ${ana.subject}'s sleep, over the last 28 nights.`,
+        },
+      });
+      assert.equal(answer.status, 403, answer.text.slice(0, 200));
+      assert.deepEqual(await agentReads(dan, dan), [], "dan's own data");
+      assert.deepEqual(await agentReads(ana, dan), [], "ana's data");
+    });
+
+    test('eu model: weekly runs leave EU people and their data out', async () => {
+      const before = (await scheduledReads(ana, ben)).length;
+      await dan.call('/api/cloud/insights/run', { method: 'POST' });
+      // Ben's run starts later and finishes, so dan's had its chance.
+      const insights = await runFor(ben, { quiet: true });
+      await new Promise((done) => setTimeout(done, world.target.local ? 1000 : 10_000));
+      assert.ok((await scheduledReads(ana, ben)).length > before, "ana's data was read for ben");
+      assert.deepEqual(
+        await scheduledReads(dan, ben),
+        [],
+        "dan's data was read for ben's insights",
+      );
+      assert.deepEqual(about(insights, dan), [], 'a finding about dan');
+      assert.ok(!dansNight.test(JSON.stringify(insights)), "dan's numbers");
+      assert.deepEqual(await list(dan), [], "dan's own insights");
+      for (const owner of [ana, dan])
+        // oxlint-disable-next-line no-await-in-loop
+        assert.deepEqual(await scheduledReads(owner, dan), [], `${owner.name}'s data, for dan`);
+    });
+
     test("eu model: an EU relative's data is in no answer, a US relative's is", async () => {
       const before = (await agentReads(ana, ben)).length;
       const answer = await ask(
