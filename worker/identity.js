@@ -554,13 +554,11 @@ export async function identityRequest(request, env) {
   const response = await auth.handler(
     new Request(url, { method: request.method, headers, ...(body ? { body } : {}) }),
   );
-  if (
-    targetPath === '/oauth2/token' &&
-    body &&
-    new URLSearchParams(new TextDecoder().decode(body)).get('client_id') === 'myselfmd-phone'
-  )
-    recordPhoneTokenExchange(response.status);
-  if (targetPath === '/oauth2/token') return onlyWithConsent(env, response);
+  if (targetPath === '/oauth2/token') {
+    const client = new URLSearchParams(new TextDecoder().decode(body)).get('client_id');
+    if (client === 'myselfmd-phone') recordPhoneTokenExchange(response.status);
+    return onlyWithConsent(env, response, client);
+  }
   if (
     ['/oauth2/end-session', '/oauth2/end-session/confirm'].includes(targetPath) &&
     response.headers.get('content-type')?.includes('text/html')

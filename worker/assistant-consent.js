@@ -25,10 +25,13 @@ function issuedTo(token) {
  * code or renewal was running. The auth library writes the new token in a write of its own, so it
  * can land after the disconnect deleted the old ones. A disconnect deletes the permission and the
  * tokens in one transaction: either this sees the permission gone, or that transaction is still to
- * come and deletes the new token too.
+ * come and deletes the new token too. Sign-in codes still unused need no delete here (they are in
+ * the people database, in the EU): redeeming one passes this same check.
  * @param {Env} env @param {Response} response
+ * @param {string|null} claimed the client id in the request, which anyone can write: it only decides
+ *   when the token can't be found, so that our own sign-ins never depend on how tokens are stored
  */
-export async function onlyWithConsent(env, response) {
+export async function onlyWithConsent(env, response, claimed) {
   if (response.status !== 200) return response;
   const issued = /** @type {{access_token?:unknown,refresh_token?:unknown}} */ (
     await response.clone().json()
@@ -49,6 +52,7 @@ export async function onlyWithConsent(env, response) {
     .bind(stored)
     .first();
   if (token && (token.allowed || !isAssistantClient(String(token.clientId)))) return response;
+  if (!token && claimed && !isAssistantClient(claimed)) return response;
   if (token)
     await env.IDENTITY.batch(
       ['oauthAccessToken', 'oauthRefreshToken'].map((table) =>

@@ -1655,6 +1655,7 @@ try {
       refresh_token: String(token),
       resource: restrictedResource,
     });
+  // Also fails if the library stores its tokens differently: the check couldn't find this one.
   const renewed = await renewRestricted(restrictedTokens.refresh_token);
   assert.equal(renewed.status, 200, await renewed.clone().text());
   const renewedOnce = tokenSchema.parse(await renewed.json()).refresh_token;
