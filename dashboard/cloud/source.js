@@ -73,6 +73,7 @@
  *   insights:(input:{limit:number})=>Promise<InsightList>,
  *   askAgent:(input:{question:string})=>Promise<import('./synthetic-agents.js').AgentAnswer>,
  *   assistants:()=>Promise<import('./synthetic-agents.js').Assistant[]|null>,
+ *   disconnectAssistant:(clientId:string)=>Promise<import('./synthetic-agents.js').Assistant[]>,
  *   agentUse:()=>Promise<import('./synthetic-agents.js').AgentUse>,
  *   agentPermission:()=>Promise<import('./synthetic-agents.js').AgentPermission>,
  *   setAgentPermission:(choice:import('./synthetic-agents.js').PermissionChoice)=>Promise<import('./synthetic-agents.js').AgentPermission>,

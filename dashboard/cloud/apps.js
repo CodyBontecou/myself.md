@@ -338,14 +338,17 @@ export function AppsPage({ source }) {
               includes myself.md.
             </p>
             <StorageMeter overview={overview} />
-            <div className="flex justify-between gap-3">
-              <span className="text-[#aaaaaa]">Agent use this month</span>
-              <span className="font-mono text-xs">
-                {agentUse
-                  ? `${agentUse.questions_used} ${agentUse.questions_used === 1 ? 'question' : 'questions'}`
-                  : '[AGENT ALLOWANCE]'}
-              </span>
-            </div>
+            {/* Questions only exist while Ask your data is offered (owner, 2026-12-24). */}
+            {agentUse?.ask_enabled === true && (
+              <div className="flex justify-between gap-3">
+                <span className="text-[#aaaaaa]">Agent use this month</span>
+                <span className="font-mono text-xs">
+                  {agentUse
+                    ? `${agentUse.questions_used} ${agentUse.questions_used === 1 ? 'question' : 'questions'}`
+                    : '[AGENT ALLOWANCE]'}
+                </span>
+              </div>
+            )}
             {overview.account && (
               <span className="text-xs text-[#9a9a9a]">
                 Stored in {overview.account.region === 'eu' ? 'the EU' : 'the US'}.

@@ -8,7 +8,7 @@ import { CloudLink, navigate, setFlash, shortDay } from './ui.js';
  * core/privacy.js "Insights and Ask your data"). Never for a child below the age of digital consent,
  * whose data is never sent. */
 const sentToAnthropic =
-  'Their myself.md insights and answers can also send what you share to Anthropic, which makes the Claude AI models.';
+  'Their myself.md weekly insights can also send what you share to Anthropic, which makes the Claude AI models.';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./source.js').Shares} Shares */

@@ -226,6 +226,21 @@ export function AcrossPage({ source, today }) {
     /** @type {{key:string,compare:DayValue[],against:DayValue[]}|null} */ (null),
   );
   const [error, setError] = useState('');
+  // "Ask about this" leads to the chat, which is postponed (owner, 2026-12-24).
+  const [askEnabled, setAskEnabled] = useState(false);
+  useEffect(() => {
+    let active = true;
+    source
+      .agentUse()
+      .then((use) => {
+        if (active) setAskEnabled(use.ask_enabled === true);
+        return undefined;
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [source]);
   const end = today;
   const start = addDays(today, 1 - days);
   useEffect(() => {
@@ -409,14 +424,16 @@ export function AcrossPage({ source, today }) {
               </p>
             </div>
             <div className="flex flex-col justify-end gap-2.5">
-              <div className="flex flex-wrap gap-2">
-                <CloudLink
-                  href="/cloud/agents"
-                  className="flex min-h-10 items-center rounded-lg bg-[#ededed] px-3.5 font-medium text-[#111111] no-underline hover:bg-white"
-                >
-                  Ask about this
-                </CloudLink>
-              </div>
+              {askEnabled && (
+                <div className="flex flex-wrap gap-2">
+                  <CloudLink
+                    href="/cloud/agents"
+                    className="flex min-h-10 items-center rounded-lg bg-[#ededed] px-3.5 font-medium text-[#111111] no-underline hover:bg-white"
+                  >
+                    Ask about this
+                  </CloudLink>
+                </div>
+              )}
               <span className="text-xs text-[#9a9a9a]">
                 {pairs.length} {per}s with both · Sources: {apps[compare.app].name}{' '}
                 {compare.label.toLowerCase()} · {apps[against.app].name}{' '}
