@@ -951,8 +951,16 @@ export class CloudStore extends DurableObject {
       } finally {
         // Copies no commit took (a failed round, a missed file) go to the alarm.
         this.deleteRunning = false;
-        this.releasePendingWrites(now);
-        await this.scheduleWork();
+        // Never changes the delete's answer: the next delete or alarm releases leftovers anyway.
+        try {
+          this.releasePendingWrites(now);
+          await this.scheduleWork();
+        } catch (error) {
+          console.error(
+            'cloud delete cleanup failed',
+            JSON.stringify({ error: deleteFailure(error) }),
+          );
+        }
       }
     });
     this.deleting = run.then(
@@ -1128,7 +1136,7 @@ export class CloudStore extends DurableObject {
     lap('commit_ms');
     this.reader().forget([...plan.whole, ...redacted.keys()]);
     await this.catalogChanged(accountId);
-    await this.scheduleWork();
+    // The alarm for the old copies is set by deleteData once the delete ends (never failing it).
     lap('after_ms');
     return detail;
   }

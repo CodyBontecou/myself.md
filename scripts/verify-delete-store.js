@@ -321,4 +321,24 @@ const stepsMetric = 'healthmd.health_data#/activity/steps';
   assert.equal(pending(), 0);
   assert.equal(r2.objects.has(key), false, 'the alarm removed the left-behind copy');
 }
+{
+  // Cleanup failing after a delete (setAlarm) doesn't change the delete's answer.
+  const fifth = days(80, 2);
+  await uploadDays(fifth);
+  store.ctx.storage.deleteAlarm(); // so scheduleWork sets one
+  let alarmTried = false;
+  const setAlarm = store.ctx.storage.setAlarm;
+  store.ctx.storage.setAlarm = () => {
+    alarmTried = true;
+    throw new Error('synthetic alarm failure');
+  };
+  const done = await store.deleteData(
+    { type: 'metrics', metricIds: [sleepMetric] },
+    account,
+    Date.now(),
+  );
+  store.ctx.storage.setAlarm = setAlarm;
+  assert.ok(alarmTried, 'the cleanup tried to set the alarm');
+  assert.equal(done.status, 'completed');
+}
 console.log('delete store: budget, retries, failure cleanup and pending copies pass');
