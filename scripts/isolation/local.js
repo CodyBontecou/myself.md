@@ -33,7 +33,9 @@ import { fakeStripe } from './fake-stripe.js';
 /**
  * Where the suite runs. `token` signs a person in for one client and returns an access token,
  * `enroll` assigns them an account, `forget` drops a deleted account's sign-in,
- * and `pay` tries to pay a guardian's card check with a test card.
+ * and `pay` tries to pay a guardian's card check with a test card. `hold` (local only) stops the
+ * deletes of the store with this device name after that many more steps; 'fail' makes the delete
+ * that is next fail at every step, and no other; 'after' stops a step once its work is saved; null lets them go on.
  * @typedef {{
  *   origin: string,
  *   local: boolean,
@@ -43,6 +45,7 @@ import { fakeStripe } from './fake-stripe.js';
  *   forget(person: string): void,
  *   oauth: OAuth | null,
  *   pay(checkout: string, card: 'good' | 'declined'): Promise<void>,
+ *   hold: ((device: string, steps: number | 'fail' | 'after' | null) => Promise<void>) | null,
  *   close(): Promise<void>,
  * }} Target
  */
@@ -112,13 +115,36 @@ async function start(/** @type {boolean} */ asks) {
   const config = jsonc('wrangler.jsonc');
   // Production has no insights queue yet; staging's runs here in local workerd.
   config.queues = jsonc('wrangler.staging.jsonc').queues;
-  // The production entry point, with calls to Stripe sent to the fake one.
+  // The production entry point, with calls to Stripe sent to the fake one, and deletes that a case
+  // can stop between steps (`hold`). Only this generated file can do that, never the product.
   const entry = join(directory, 'entry.js');
   const production = JSON.stringify(resolve('worker/index.js'));
   writeFileSync(
     entry,
-    `import worker from ${production};
+    `import worker, { CloudStore as Store } from ${production};
 export * from ${production};
+const held = new Map();
+export class CloudStore extends Store {
+  async deleteJobStep(...input) {
+    const devices = this.sql.exec('SELECT device_name FROM connections').toArray();
+    const name = devices.map((row) => String(row.device_name)).find((device) => held.has(device));
+    if (name === undefined) return super.deleteJobStep(...input);
+    const left = held.get(name);
+    if (left === 'after') {
+      const done = await super.deleteJobStep(...input);
+      while (held.get(name) === 'after') await new Promise((next) => setTimeout(next, 50));
+      return done;
+    }
+    if (left === 'fail') held.set(name, 'fail ' + input[0]);
+    if (held.get(name) === 'fail ' + input[0]) throw new Error('A step that always fails.');
+    if (typeof held.get(name) === 'string') return super.deleteJobStep(...input);
+    if (left > 0) {
+      held.set(name, left - 1);
+      return super.deleteJobStep(...input);
+    }
+    await new Promise((done) => setTimeout(done, 100));
+  }
+}
 const real = globalThis.fetch;
 globalThis.fetch = (input, init) =>
   real(
@@ -127,7 +153,16 @@ globalThis.fetch = (input, init) =>
       : input,
     init,
   );
-export default worker;
+export default {
+  ...worker,
+  async fetch(request, ...rest) {
+    if (new URL(request.url).pathname !== '/isolation/hold') return worker.fetch(request, ...rest);
+    const { device, steps } = await request.json();
+    if (steps === null) held.delete(device);
+    else held.set(device, steps);
+    return new Response(null, { status: 204 });
+  },
+};
 `,
   );
   config.main = entry;
@@ -214,6 +249,13 @@ export default worker;
     forget: () => {},
     oauth: null,
     pay: stripe.pay,
+    hold: async (device, steps) => {
+      const answer = await fetch(`${origin}/isolation/hold`, {
+        method: 'POST',
+        body: JSON.stringify({ device, steps }),
+      });
+      assert.equal(answer.status, 204);
+    },
     headers: (country) => ({ 'x-myselfmd-test-country': country }),
     token: (person, client) => {
       const reads = client === 'web' || client === 'assistant' || client === 'chatgpt';
