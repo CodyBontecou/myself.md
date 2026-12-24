@@ -1,8 +1,11 @@
 // MCP for sharing (docs/cloud/sharing-api.md, step 3). Every tool calls the same routes the web
 // pages use (sharing-routes.js) as an agent caller, so validation, per-viewer handles, the
-// access log and the "agents can't change sharing" rule are one code path. Changes to sharing,
-// invites and family are owner-only: the read tools return `manage_url` for the person.
+// access log and the rule that an assistant only shares less are one code path. The store decides
+// what is less (sharing-store.js). Sharing more, invites and family are the person's own: those
+// answers carry `manage_url`.
 import { z } from 'zod';
+import { sensitiveClasses } from '../../core/data-share.js';
+import { shareCategories } from '../../core/metric-registry.js';
 import { cloudSharingRequest } from './sharing-routes.js';
 
 const handle = z
@@ -140,6 +143,53 @@ const agentQuery = z
       .describe('Page size and the cursor; omit for the first page.'),
   })
   .strict();
+const listed = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
+/** A share's whole new choice. Every field is required: one left out must not read as a default. */
+const narrowed = z
+  .object({
+    audience: z
+      .discriminatedUnion('type', [
+        z
+          .object({
+            type: z.literal('person').describe('A share with one person.'),
+            person: handle,
+          })
+          .strict(),
+        z.object({ type: z.literal('family').describe('The share with the family.') }).strict(),
+      ])
+      .describe('Whose share to narrow. They must have one already.'),
+    what: z
+      .discriminatedUnion('type', [
+        z.object({ type: z.literal('all').describe('Every category.') }).strict(),
+        z
+          .object({
+            type: z.literal('some').describe('Only these categories and metrics.'),
+            categories: z
+              .array(z.enum(shareCategories.filter((c) => !c.sensitive).map((c) => c.id)))
+              .describe('Category ids. Sensitive ones go in `sensitive`.'),
+            metric_ids: z.array(idText).describe('Single metrics, by id.'),
+          })
+          .strict(),
+      ])
+      .describe('What stays shared.'),
+    sensitive: z
+      .array(z.enum([...sensitiveClasses]))
+      .describe('Sensitive classes that stay shared; [] for none.'),
+    from: z.union([day, z.null()]).describe('First day shared, YYYY-MM-DD; null for all history.'),
+    until: z.union([instant, z.null()]).describe('When the share ends; null for no end.'),
+    detail: z.enum(['summary', 'full']).describe('"summary", or "full" for every sample.'),
+    bulk_download: z.boolean().describe('Whether they may download whole files.'),
+  })
+  .strict();
+/** Sharing less: the assistant can't undo it, because sharing again is the person's.
+ * @param {string} title */
+const lessSharing = (title) => ({
+  title,
+  readOnlyHint: false,
+  destructiveHint: true,
+  idempotentHint: true,
+  openWorldHint: false,
+});
 const readOnly = {
   readOnlyHint: true,
   destructiveHint: false,
@@ -283,7 +333,7 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
     'myselfmd_get_sharing',
     {
       title: 'See what you share in myself.md Cloud',
-      description: `Read your sharing name (how others see you) and your shares (who, which categories, sensitive categories, dates, detail, bulk download), open invite links and the share categories. A guardian's assistant can read a child's sharing too: pass owner, the child's id from myselfmd_get_family. Creating, changing or stopping a share, and invites, need you on the web: ${manage}. Not available to the assistant of a child under the age of digital consent.`,
+      description: `Read your sharing name (how others see you) and your shares (who, which categories, sensitive categories, dates, detail, bulk download), open invite links and the share categories. A guardian's assistant can read a child's sharing too: pass owner, the child's id from myselfmd_get_family. Sharing more, new shares and new invites need you on the web: ${manage}. Not available to the assistant of a child under the age of digital consent.`,
       inputSchema: z
         .object({
           owner: z
@@ -310,6 +360,66 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
       result.content[0] = { type: 'text', text: JSON.stringify(result.structuredContent) };
       return result;
     },
+  );
+
+  /** @param {{isError?:boolean, content:{type:'text', text:string}[], structuredContent:Record<string, unknown>}} result */
+  const withPage = (result) => {
+    if (!result.isError) Object.assign(result.structuredContent, { manage_url: manage });
+    result.content[0] = { type: 'text', text: JSON.stringify(result.structuredContent) };
+    return result;
+  };
+  const undo = `You can't undo this: only the person can share again, at ${manage}. Ask them first.`;
+
+  mcp.registerTool(
+    'myselfmd_stop_share',
+    {
+      title: 'Stop one of your shares',
+      description: `End one of the person's own shares: whoever it was with can no longer read what only that share gave them. Another share, such as one with the family, still counts. ${undo} Returns what is still shared; an unknown id changes nothing. Never a child's shares.`,
+      inputSchema: z
+        .object({ share_id: listed.describe('share_id from myselfmd_get_sharing.') })
+        .strict(),
+      annotations: lessSharing('Stop one of your shares'),
+    },
+    async ({ share_id: id }) => withPage(await route('DELETE', `/api/cloud/shares/${id}`)),
+  );
+
+  mcp.registerTool(
+    'myselfmd_narrow_share',
+    {
+      title: 'Share less with someone',
+      description: `Reduce one of the person's own shares. Read it with myselfmd_get_sharing, copy its whole intent, take away what should no longer be shared, and send every field. Anything wider than today in any field, or a share that doesn't exist, is refused with handoff_required and changes nothing. Choosing nothing ends the share. ${undo} Never a child's shares.`,
+      inputSchema: narrowed,
+      annotations: lessSharing('Share less with someone'),
+    },
+    async (intent) => withPage(await route('PUT', '/api/cloud/shares', { intent })),
+  );
+
+  mcp.registerTool(
+    'myselfmd_withdraw_invite',
+    {
+      title: 'Withdraw a sharing invite',
+      description: `Make one of the person's own open sharing invite links stop working. A share someone already accepted stays: end it with myselfmd_stop_share. ${undo} Returns what is still shared; an unknown id changes nothing. Family invites are managed on the website.`,
+      inputSchema: z
+        .object({ invite_id: listed.describe('invite_id from myselfmd_get_sharing.') })
+        .strict(),
+      annotations: lessSharing('Withdraw a sharing invite'),
+    },
+    async ({ invite_id: id }) => withPage(await route('DELETE', `/api/cloud/shares/invites/${id}`)),
+  );
+
+  mcp.registerTool(
+    'myselfmd_stop_all_sharing',
+    {
+      title: 'Stop all your sharing',
+      description: `End every one of the person's own shares, the family's included, and withdraw every open sharing invite. ${undo} It doesn't change what others share with them, their family, or a child's shares.`,
+      inputSchema: z
+        .object({
+          confirm: z.literal('stop').describe('"stop", once the person has said yes.'),
+        })
+        .strict(),
+      annotations: lessSharing('Stop all your sharing'),
+    },
+    async ({ confirm }) => withPage(await route('POST', '/api/cloud/shares/stop-all', { confirm })),
   );
 
   mcp.registerTool(

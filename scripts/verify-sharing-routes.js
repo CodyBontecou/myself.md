@@ -592,6 +592,87 @@ await readRecords('parent_b', jordanForRiley, agent);
     (await call('child_d', 'GET', '/api/cloud/family/consent-notice', undefined, agent)).status,
     200,
   );
+  // Sharing less, over MCP: the same list as the page, never more, never the ward's.
+  {
+    const current = async () => (await call('parent_a', 'GET', '/api/cloud/shares')).body;
+    const wards = async () =>
+      (await call('parent_a', 'GET', `/api/cloud/shares?owner=${ward.id}`)).body;
+    const [atFirst, wardAtFirst] = [await current(), await wards()];
+    const share = atFirst.shares.find((/** @type {any} */ s) => s.audience.type === 'person');
+    assert.ok(share && atFirst.shares.length > 0);
+    const choice = {
+      ...share.intent,
+      audience: { type: 'person', person: share.audience.person.id },
+    };
+    const wider = await jordanTools('myselfmd_narrow_share', {
+      ...choice,
+      sensitive: [
+        'reproductive_health',
+        'mental_health',
+        'symptoms',
+        'clinical',
+        'medications',
+        'location',
+      ],
+    });
+    assert.deepEqual(
+      [wider.isError, wider.structuredContent.error, wider.structuredContent.manage_url],
+      [true, 'handoff_required', 'https://cloud.test/cloud/sharing'],
+    );
+    assert.deepEqual(await current(), atFirst);
+    const partial = { ...choice, detail: undefined };
+    await assert.rejects(jordanTools('myselfmd_narrow_share', partial), 'every field is required');
+    await assert.rejects(jordanTools('myselfmd_stop_share', { share_id: 'x', owner: ward.id }));
+    await assert.rejects(jordanTools('myselfmd_stop_all_sharing', {}));
+    const until = new Date(Date.now() + 86_400_000).toISOString();
+    const less = await jordanTools('myselfmd_narrow_share', { ...choice, until });
+    assert.equal(less.isError, undefined, less.content[0].text);
+    assert.deepEqual(less.structuredContent.shares, (await current()).shares);
+    assert.equal(
+      less.structuredContent.shares.find((/** @type {any} */ s) => s.share_id === share.share_id)
+        .intent.until,
+      until,
+    );
+    // A ward's share and invite ids reach nothing.
+    for (const { share_id: id } of wardAtFirst.shares)
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one or two
+      await jordanTools('myselfmd_stop_share', { share_id: id });
+    const made = await call('parent_a', 'POST', '/api/cloud/shares/invites', {
+      intent: share.intent,
+    });
+    const invite = made.body.invite.invite_id;
+    const open = (/** @type {any} */ body) =>
+      body.invites.some((/** @type {any} */ i) => i.invite_id === invite && i.status === 'open');
+    assert.ok(open(await current()));
+    const withdrawn = await jordanTools('myselfmd_withdraw_invite', { invite_id: invite });
+    assert.ok(!open(withdrawn.structuredContent) && !open(await current()));
+    const stopped = await jordanTools('myselfmd_stop_share', { share_id: share.share_id });
+    assert.ok(
+      stopped.structuredContent.shares.every(
+        (/** @type {any} */ s) => s.share_id !== share.share_id,
+      ),
+    );
+    const all = await jordanTools('myselfmd_stop_all_sharing', { confirm: 'stop' });
+    assert.deepEqual(all.structuredContent.shares, []);
+    assert.deepEqual((await current()).shares, []);
+    assert.deepEqual(await wards(), wardAtFirst, 'the ward’s sharing is untouched');
+    const child = await toolsFor('child_d', agent)('myselfmd_stop_all_sharing', {
+      confirm: 'stop',
+    });
+    assert.equal(child.isError, true, 'nor for a child’s own assistant');
+    // As it was, for the checks below.
+    for (const { audience, intent: was } of atFirst.shares)
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one after another, as on the page
+      await call('parent_a', 'PUT', '/api/cloud/shares', {
+        intent: {
+          ...was,
+          audience:
+            audience.type === 'person'
+              ? { type: 'person', person: audience.person.id }
+              : { type: 'family' },
+        },
+      });
+  }
   // Bad input is refused before any route runs.
   await assert.rejects(
     rileyAgent('myselfmd_daily_series', {

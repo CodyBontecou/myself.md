@@ -186,7 +186,7 @@ await call('myselfmd_read_shared_data', {
 });
 \`\`\`
 
-myselfmd_daily_series compares one number per day for up to six people. A missing day is unknown, never zero, and anything not shared reads as absent. Reading someone else's data appears in their "Who looked at my data"; myselfmd_access_log shows the owner's own. Changing sharing or family, deleting data and turning insights on are done by the person at [myself.md/cloud](/cloud). An assistant of a child below the age of digital consent reads nothing.
+myselfmd_daily_series compares one number per day for up to six people. A missing day is unknown, never zero, and anything not shared reads as absent. Reading someone else's data appears in their "Who looked at my data"; myselfmd_access_log shows the owner's own. myselfmd_stop_share, myselfmd_narrow_share, myselfmd_withdraw_invite and myselfmd_stop_all_sharing share less of the owner's own data; ask the owner first, because you can't undo it. Sharing more, changing family, deleting data and turning insights on are done by the person at [myself.md/cloud](/cloud). An assistant of a child below the age of digital consent reads nothing.
 
 ## Resolve blockers and report the result
 
