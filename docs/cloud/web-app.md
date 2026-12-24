@@ -116,7 +116,10 @@ Rules the pages keep, whatever the source:
   `running` "Deleting… It's already hidden everywhere. You can close this page.", `retrying` "Not
   deleted yet. It stays hidden and we keep trying." with "Try again now" (the same body again,
   which gives the same job), then the usual "Deleted…" notice. `failed` (only when account deletion
-  cancels the job) says so. After a reload the page follows the jobs `GET /api/cloud/apps` lists in
+  cancels the job) says so; a job a later "delete everything" replaced ends `completed` with
+  `reason: replaced_by_all` and says "covered by deleting everything". "All" and an app delete with
+  `disconnect` are never refused. An export taken while a delete runs leaves those files out; the
+  export line adds "N files still being deleted are left out" from the job's `withheld`. After a reload the page follows the jobs `GET /api/cloud/apps` lists in
   `delete_jobs` (no dates or names: "All your data", "Data in a date range"). A refused fourth
   delete (`429 delete_queue_full`) shows the route's message in the dialog. Family's guardian
   delete shows the same lines ("All of Ava's data: Deleting…"); the preview runs "All apps" this

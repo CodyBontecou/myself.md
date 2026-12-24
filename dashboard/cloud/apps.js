@@ -116,6 +116,17 @@ export function useDeleteRuns(source, onEnded) {
   return { runs, follow };
 }
 
+/**
+ * The notice when a followed delete ends. `replaced_by_all`: a later "delete everything" covered it.
+ * @param {DeleteRun} run @param {string} deleted the first line of a finished delete
+ */
+export function deleteEndedText(run, deleted) {
+  if (run.job.status !== 'completed')
+    return `${run.label}: this delete stopped because the account is being deleted.`;
+  if (run.job.reason === 'replaced_by_all') return `${run.label}: covered by deleting everything.`;
+  return [deleted, ...deleteDetails(run.job)].join(' ');
+}
+
 /** @param {{runs:DeleteRun[],onFollow:(run:DeleteRun)=>void}} props */
 export function DeleteRuns({ runs, onFollow }) {
   const [busy, setBusy] = useState('');
@@ -360,12 +371,10 @@ export function AppsPage({ source }) {
   const [notice, setNotice] = useState('');
   const deletes = useDeleteRuns(source, (run) => {
     setNotice(
-      run.job.status === 'completed'
-        ? [
-            'Deleted. It no longer shows anywhere; stored copies are erased within 24 hours.',
-            ...deleteDetails(run.job),
-          ].join(' ')
-        : `${run.label}: this delete stopped because your account is being deleted.`,
+      deleteEndedText(
+        run,
+        'Deleted. It no longer shows anywhere; stored copies are erased within 24 hours.',
+      ),
     );
     void source.apps().then(setOverview);
   });
@@ -546,6 +555,9 @@ export function AppsPage({ source }) {
                     ? '.'
                     : `: ${exportJob.files.toLocaleString('en')} files, ${formatBytes(exportJob.bytes ?? 0)}.`}
                   {exportJob.expires_at ? ` Kept until ${shortDay(exportJob.expires_at)}.` : ''}
+                  {exportJob.withheld
+                    ? ` ${exportJob.withheld === 1 ? '1 file' : `${exportJob.withheld.toLocaleString('en')} files`} still being deleted ${exportJob.withheld === 1 ? 'is' : 'are'} left out.`
+                    : ''}
                 </p>
                 <ul aria-label="Export files" className="m-0 flex list-none flex-col gap-1.5 p-0">
                   {(exportJob.parts ?? []).map((part) => (

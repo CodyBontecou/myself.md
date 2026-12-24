@@ -20,7 +20,7 @@
 /** One zip of a completed export; `url` is a signed link valid 15 minutes (empty in the preview).
  * @typedef {{part:number,bytes:number,files:number,url:string}} ExportPart */
 /** GET /api/cloud/jobs/:id. An export adds its parts once completed, and becomes `expired` after 7 days.
- * @typedef {{job_id:string,kind?:string,status:'accepted'|'queued'|'running'|'retrying'|'completed'|'failed'|'expired',reason?:string,accepted_at?:string,notes?:DeleteNote[],disconnected_connections?:number,files?:number,bytes?:number,expires_at?:string,links_expire_at?:string,parts?:ExportPart[]}} CloudJob */
+ * @typedef {{job_id:string,kind?:string,status:'accepted'|'queued'|'running'|'retrying'|'completed'|'failed'|'expired',reason?:string,accepted_at?:string,notes?:DeleteNote[],disconnected_connections?:number,files?:number,withheld?:number,bytes?:number,expires_at?:string,links_expire_at?:string,parts?:ExportPart[]}} CloudJob */
 /** POST /api/cloud/account/delete (202): the account deletion's status.
  * @typedef {{state:'active'|'running'|'failed'|'completed'|'unavailable',error:string|null,statusUrl?:string,notice?:string}} AccountDeletion */
 /** A delete still going, as GET /api/cloud/apps lists it (no dates or metric names). @typedef {{job_id:string,status:CloudJob['status'],selection_type:string,accepted_at:string}} DeleteJobSummary */
