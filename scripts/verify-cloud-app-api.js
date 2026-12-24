@@ -4,7 +4,7 @@
 // OAuth tokens and test purchases (ALLOW_HTTP_DEV=1). Writes timing numbers to .perf/.
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -72,6 +72,8 @@ Object.assign(config.vars, {
   MODEL_STAND_IN: '1',
   ASK_DATA_ENABLED: '1',
 });
+const importSecret = randomBytes(32).toString('hex');
+const legacyKey = Buffer.from('a'.repeat(64), 'hex');
 // Production has no insights queue yet; the staging one runs here, in local workerd.
 config.queues = JSON.parse(
   readFileSync('wrangler.staging.jsonc', 'utf8')
@@ -81,7 +83,7 @@ config.queues = JSON.parse(
 writeFileSync(configPath, JSON.stringify(config));
 writeFileSync(
   join(directory, '.dev.vars'),
-  `IDENTITY_SECRET=fixture-secret-not-production\nCLOUD_ENCRYPTION_KEY=${'a'.repeat(64)}\nCLOUD_MASTER_KEY=${randomBytes(32).toString('hex')}\nIMPORT_SECRET=${randomBytes(32).toString('hex')}\n`,
+  `IDENTITY_SECRET=fixture-secret-not-production\nCLOUD_ENCRYPTION_KEY=${'a'.repeat(64)}\nCLOUD_MASTER_KEY=${randomBytes(32).toString('hex')}\nIMPORT_SECRET=${importSecret}\n`,
   { mode: 0o600 },
 );
 
@@ -1000,6 +1002,78 @@ try {
     ).status,
     404,
   );
+  // A fictional pre-Cloud account for the same person: a paired phone and one hosted export.
+  const legacySubject = `${namespace}|person-a`;
+  const legacyBytes = Buffer.from('{"fictional":"hosted export before Cloud"}\n');
+  /** @param {Buffer} plain @param {string} aad */
+  const seal = (plain, aad) => {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', legacyKey, iv);
+    cipher.setAAD(Buffer.from(aad));
+    const content = Buffer.concat([cipher.update(plain), cipher.final()]);
+    return { blob: Buffer.concat([iv, cipher.getAuthTag(), content]).toString('base64') };
+  };
+  const seeded = await fetch(`${origin}/v1/test/legacy-account`, {
+    method: 'POST',
+    headers: { Authorization: `Migration ${importSecret}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: 'legacy-export-fixture',
+      subject: legacySubject,
+      tables: [
+        {
+          name: 'devices',
+          columns: ['id', 'subject', 'name', 'created'],
+          rows: [['legacy-phone', legacySubject, 'Fictional old phone', 1_700_000_000_000]],
+        },
+        {
+          name: 'exports',
+          columns: [
+            'id',
+            'subject',
+            'device',
+            'profile',
+            'day',
+            'format',
+            'created',
+            'content',
+            'metadata',
+            'size',
+            'schema',
+            'object_key',
+            'content_hash',
+            'upload_hash',
+          ],
+          rows: [
+            [
+              'legacy-export-1',
+              legacySubject,
+              'legacy-phone',
+              'legacy-profile',
+              '2025-06-01',
+              'jsonl',
+              1_700_000_000_000,
+              seal(legacyBytes, `${legacySubject}|legacy-export-1`),
+              seal(
+                Buffer.from(
+                  JSON.stringify({
+                    profile: { name: 'Fictional profile', export: { writeMode: 'replace' } },
+                    manifest: { recordCount: 1 },
+                  }),
+                ),
+                `${legacySubject}|legacy-export-1|metadata`,
+              ),
+              legacyBytes.length,
+              'myself.md.export.v1',
+              null,
+              createHash('sha256').update(legacyBytes).digest('hex'),
+              null,
+            ],
+          ],
+        },
+      ],
+    }),
+  });
+  assert.equal(seeded.status, 200, await seeded.clone().text());
   const nextExport = await bearer('/api/cloud/export', web, 'POST');
   assert.equal(nextExport.status, 202, JSON.stringify(nextExport.value));
   assert.notEqual(nextExport.value.job_id, exportStart.value.job_id);
@@ -1029,7 +1103,7 @@ try {
     execFileSync('python3', [
       '-I',
       '-c',
-      'import sys,zipfile,json\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint(json.dumps({"manifest":json.loads(z.read("manifest.json")),"account":{i.filename:json.loads(z.read(i)) for i in z.infolist() if i.filename.startswith("account/")}}))',
+      'import sys,zipfile,json\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint(json.dumps({"manifest":json.loads(z.read("manifest.json")),"account":{i.filename:json.loads(z.read(i)) for i in z.infolist() if i.filename.startswith("account/")},"legacy":{i.filename:z.read(i).decode() for i in z.infolist() if i.filename.startswith("legacy/")}}))',
       personalZip,
     ]).toString(),
   );
@@ -1042,8 +1116,20 @@ try {
     'account/family.json',
     'account/assistants.json',
     'account/jobs.json',
+    'account/devices.json',
+    'account/history.json',
+    'account/experiments.json',
+    'account/purchases-before-cloud.json',
+    'account/legacy-exports.json',
+    'account/authorized-apps-before-cloud.json',
   ])
     assert.ok(name in accountFiles, `${name} is in the person's export`);
+  // Before Cloud: the hosted export byte for byte under legacy/, and the phone in devices.json.
+  assert.deepEqual(personalListing.legacy, {
+    'legacy/exports/legacy-phone/legacy-profile/2025-06-01.jsonl': legacyBytes.toString(),
+  });
+  assert.equal(accountFiles['account/devices.json'].phones[0].name, 'Fictional old phone');
+  assert.equal(accountFiles['account/legacy-exports.json'][0].day, '2025-06-01');
   assert.equal(accountFiles['account/account.json'].region, 'us');
   assert.ok(
     accountFiles['account/jobs.json'].jobs.some(

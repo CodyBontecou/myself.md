@@ -26,7 +26,10 @@ const stepInputBytes = 48 * 1024 * 1024;
  *   bucket: () => R2Bucket,
  *   dataKey: (accountId:string) => Promise<import('node:crypto').webcrypto.CryptoKey>,
  *   meta: (key:string) => string|null,
+ *   legacyFile: (subject:string, id:string) => Promise<Uint8Array|null>,
  * }} ExportHost
+ * A person's export may carry `legacy` in its account files: their pre-Cloud hosted exports
+ * (MyselfAccount personalExport), copied into legacy/ after the stored artifacts.
  */
 
 /** @param {Uint8Array} bytes */
@@ -367,6 +370,37 @@ export async function exportStep(host, now, jobId) {
       // oxlint-disable-next-line no-await-in-loop -- keep the remainder small
       if (pendingBytes >= r2PartBytes) await flush(false);
     }
+    /** @type {{subject:string, exports:{id:string, path:string, created_at:string|null}[]}|undefined} */
+    const legacy = JSON.parse(String(state.account_files ?? '{}')).legacy;
+    let legacyDone = Number(state.legacy_done ?? 0);
+    if (!more && detail.person_only && legacy)
+      while (legacyDone < legacy.exports.length) {
+        if (Date.now() >= deadline || inputBytes >= stepInputBytes) {
+          more = true;
+          break;
+        }
+        const file = /** @type {{id:string, path:string, created_at:string|null}} */ (
+          legacy.exports[legacyDone]
+        );
+        const entriesInPart = Number(
+          sql
+            .exec('SELECT COUNT(*) n FROM export_entries WHERE job_id=? AND part=?', jobId, part)
+            .one().n,
+        );
+        // oxlint-disable-next-line no-await-in-loop -- a new zip part when this one is full
+        if (partOffset > zipPartLimit || entriesInPart >= zipPartEntryLimit) await finishPart();
+        // oxlint-disable-next-line no-await-in-loop -- one file at a time bounds memory
+        const plain = await host.legacyFile(legacy.subject, file.id);
+        legacyDone += 1;
+        if (!plain) continue; // deleted since the export started
+        inputBytes += plain.length;
+        // oxlint-disable-next-line no-await-in-loop -- entries are written in order
+        await addEntry(file.path, plain, new Date(file.created_at ?? now));
+        detail.files++;
+        detail.bytes += plain.length;
+        // oxlint-disable-next-line no-await-in-loop -- keep the remainder small
+        if (pendingBytes >= r2PartBytes) await flush(false);
+      }
     if (!more) {
       const weeks = insightFiles(sql, accountId);
       for (const { file, insights } of weeks) {
@@ -381,6 +415,7 @@ export async function exportStep(host, now, jobId) {
       const account = detail.person_only
         ? { ...JSON.parse(String(state.account_files ?? '{}')), ...storeAccountFiles(sql) }
         : {};
+      delete account.legacy;
       const accountNames = Object.keys(account)
         .filter((name) => account[name] !== null && account[name] !== undefined)
         .map((name) => `account/${name}`);
@@ -407,13 +442,14 @@ export async function exportStep(host, now, jobId) {
     }
     if (pendingBytes >= r2PartBytes) await flush(false);
     sql.exec(
-      `UPDATE export_state SET after=?, part=?, part_offset=?, upload_id=?, uploaded_parts=?, pending=? WHERE job_id=?`,
+      `UPDATE export_state SET after=?, part=?, part_offset=?, upload_id=?, uploaded_parts=?, pending=?, legacy_done=? WHERE job_id=?`,
       after,
       part,
       partOffset,
       uploadId,
       JSON.stringify(uploaded),
       pendingBytes ? concat(pending) : null,
+      legacyDone,
       jobId,
     );
     setJob(sql, jobId, 'running', detail, now);

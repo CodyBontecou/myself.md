@@ -31,6 +31,7 @@ import {
 import { encryptArtifact, newWrappedDataKey, sha256Hex, unwrapDataKey } from './crypto.js';
 import { redactArtifact } from '../../core/artifact-redaction.js';
 import { expireExports, exportStep, runningExports, startExport } from './export.js';
+import { digest } from '../tickets.js';
 import { lateUsePending, lateUseSchema, queueLateUse, refreshLateUse } from './late-use-store.js';
 import {
   backfillSeries,
@@ -161,6 +162,8 @@ const migrations = [
   `UPDATE jobs SET detail = json_set(detail, '$.expires_at', '1970-01-01T00:00:00.000Z')
      WHERE kind='export' AND status='completed' AND created >= 1798092240000
        AND json_extract(detail, '$.person_only') IS NULL;`,
+  // The person's pre-Cloud hosted exports copied into legacy/ so far (export.js).
+  `ALTER TABLE export_state ADD COLUMN legacy_done INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 /** How many records a file has in the series index. @param {SqlStorage} sql @param {string} artifactId */
@@ -1313,6 +1316,13 @@ export class CloudStore extends DurableObject {
       bucket: () => this.bucket(),
       dataKey: (/** @type {string} */ accountId) => this.dataKey(accountId),
       meta: (/** @type {string} */ key) => this.meta(key),
+      legacyFile: (/** @type {string} */ subject, /** @type {string} */ id) =>
+        /** @type {Promise<Uint8Array|null>} */ (
+          /** @type {any} */ (this.env.ACCOUNTS.getByName(digest(subject))).personalExportFile(
+            subject,
+            id,
+          )
+        ),
     };
     // The person's export and an assistant's may run side by side: a step of each.
     for (const jobId of runningExports(this.sql))

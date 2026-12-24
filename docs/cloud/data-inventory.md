@@ -102,34 +102,34 @@ so their visibility rules stay in one place with the pages'.
 
 ## The person's account (MyselfAccount Durable Object; the phone app before Cloud)
 
-| Table                      | Where                         | Holds                                                              | In the download                                    |
-| -------------------------- | ----------------------------- | ------------------------------------------------------------------ | -------------------------------------------------- |
-| `exports`                  | MyselfAccount                 | files the phone uploaded to hosted storage before Cloud, encrypted | `legacy/exports/<device>/<profile>/<day>.<format>` |
-| `devices`                  | MyselfAccount                 | paired phones: name, created                                       | `account/devices.json`                             |
-| `pairings`                 | MyselfAccount                 | pairing code hashes                                                | no: secret                                         |
-| `upload_keys`              | MyselfAccount                 | upload key hashes                                                  | no: secret                                         |
-| `watches`                  | MyselfAccount                 | paired watches; token hash                                         | `account/devices.json` without the hash            |
-| `profile_sync`             | MyselfAccount                 | export profiles synced from the phone                              | `account/devices.json`                             |
-| `export_schedules`         | MyselfAccount                 | export schedules per device                                        | `account/devices.json`                             |
-| `export_schedule_requests` | MyselfAccount                 | schedule changes waiting for the phone                             | `account/devices.json`                             |
-| `activity`                 | MyselfAccount                 | the account's history (what ran, when), encrypted                  | `account/history.json`                             |
-| `agents`                   | MyselfAccount                 | assistants that connected over MCP, blocked or not, last seen      | `account/authorized-apps.json`                     |
-| `cloud_access`             | MyselfAccount                 | data grants to assistants: device, profile, selection              | `account/authorized-apps.json`                     |
-| `cloud_writes`             | MyselfAccount                 | receipts of assistant requests to the phone, for safe retries      | `account/history.json`                             |
-| `screen_time_experiments`  | MyselfAccount                 | screen time experiments the person set up                          | `account/experiments.json`                         |
-| `screen_time_reflections`  | MyselfAccount                 | screen time reflections the person wrote                           | `account/experiments.json`                         |
-| `strands_experiments`      | MyselfAccount                 | Strands experiments the person set up                              | `account/experiments.json`                         |
-| `billing_purchases`        | MyselfAccount, MyselfPurchase | verified purchases (store, id); store receipt                      | `account/purchases.json` without the receipt       |
-| `billing_grants`           | MyselfAccount, MyselfPurchase | what a purchase unlocked                                           | `account/purchases.json`                           |
-| `billing_claims`           | MyselfAccount, MyselfPurchase | purchase claim tickets                                             | no: secret                                         |
-| `billing_uses`             | MyselfAccount                 | uses of a purchase                                                 | `account/purchases.json`                           |
-| `cloud_subscriptions`      | MyselfAccount                 | hosted storage subscriptions: plan, period, status, expiry         | `account/purchases.json`                           |
-| `cloud_lapses`             | MyselfAccount                 | storage lapse: started, deletion date                              | `account/purchases.json`                           |
-| `cloud_notices`            | MyselfAccount                 | notices sent (lapse, deletion): kind, channel, when                | `account/purchases.json`                           |
-| `cloud_revocations`        | MyselfAccount                 | refunds that ended storage                                         | `account/purchases.json`                           |
-| `cloud_owners`             | MyselfPurchase                | which account owns a purchase (key hash)                           | no: secret                                         |
-| `phone_queue`              | queue consumer                | phone requests in flight                                           | no: in progress                                    |
-| `import_batches`           | importer                      | imported batch ids                                                 | no: not the person's                               |
+| Table                      | Where                         | Holds                                                              | In the download                                           |
+| -------------------------- | ----------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------- |
+| `exports`                  | MyselfAccount                 | files the phone uploaded to hosted storage before Cloud, encrypted | `legacy/exports/<device>/<profile>/<day>.<format>`        |
+| `devices`                  | MyselfAccount                 | paired phones: name, created                                       | `account/devices.json`                                    |
+| `pairings`                 | MyselfAccount                 | pairing code hashes                                                | no: secret                                                |
+| `upload_keys`              | MyselfAccount                 | upload key hashes                                                  | no: secret                                                |
+| `watches`                  | MyselfAccount                 | paired watches; token hash                                         | `account/devices.json` without the hash                   |
+| `profile_sync`             | MyselfAccount                 | export profiles synced from the phone                              | `account/devices.json`                                    |
+| `export_schedules`         | MyselfAccount                 | export schedules per device                                        | `account/devices.json`                                    |
+| `export_schedule_requests` | MyselfAccount                 | schedule changes waiting for the phone                             | `account/devices.json`                                    |
+| `activity`                 | MyselfAccount                 | the account's history (what ran, when), encrypted                  | `account/history.json`                                    |
+| `agents`                   | MyselfAccount                 | assistants that connected over MCP, blocked or not, last seen      | `account/authorized-apps-before-cloud.json`               |
+| `cloud_access`             | MyselfAccount                 | data grants to assistants: device, profile, selection              | `account/authorized-apps-before-cloud.json`               |
+| `cloud_writes`             | MyselfAccount                 | receipts of assistant requests to the phone, for safe retries      | `account/history.json`                                    |
+| `screen_time_experiments`  | MyselfAccount                 | screen time experiments the person set up                          | `account/experiments.json`                                |
+| `screen_time_reflections`  | MyselfAccount                 | screen time reflections the person wrote                           | `account/experiments.json`                                |
+| `strands_experiments`      | MyselfAccount                 | Strands experiments the person set up                              | `account/experiments.json`                                |
+| `billing_purchases`        | MyselfAccount, MyselfPurchase | verified purchases (store, id); store receipt                      | `account/purchases-before-cloud.json` without the receipt |
+| `billing_grants`           | MyselfAccount, MyselfPurchase | what a purchase unlocked                                           | `account/purchases-before-cloud.json`                     |
+| `billing_claims`           | MyselfAccount, MyselfPurchase | purchase claim tickets                                             | no: secret                                                |
+| `billing_uses`             | MyselfAccount                 | uses of a purchase                                                 | `account/purchases-before-cloud.json`                     |
+| `cloud_subscriptions`      | MyselfAccount                 | hosted storage subscriptions: plan, period, status, expiry         | `account/purchases-before-cloud.json`                     |
+| `cloud_lapses`             | MyselfAccount                 | storage lapse: started, deletion date                              | `account/purchases-before-cloud.json`                     |
+| `cloud_notices`            | MyselfAccount                 | notices sent (lapse, deletion): kind, channel, when                | `account/purchases-before-cloud.json`                     |
+| `cloud_revocations`        | MyselfAccount                 | refunds that ended storage                                         | `account/purchases-before-cloud.json`                     |
+| `cloud_owners`             | MyselfPurchase                | which account owns a purchase (key hash)                           | no: secret                                                |
+| `phone_queue`              | queue consumer                | phone requests in flight                                           | no: in progress                                           |
+| `import_batches`           | importer                      | imported batch ids                                                 | no: not the person's                                      |
 
 ## Analytics (ANALYTICS; only with the person's consent)
 

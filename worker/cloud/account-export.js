@@ -6,6 +6,7 @@ import { createAnalytics } from '../analytics.js';
 import { peopleDatabase } from '../identity-people.js';
 import { sharingExport } from './sharing-export.js';
 import { authorizedApps, signInFile } from './sign-in-export.js';
+import { digest } from '../tickets.js';
 
 /** @param {unknown} value */
 const iso = (value) =>
@@ -21,7 +22,7 @@ const iso = (value) =>
  */
 export async function accountFiles(env, caller, account) {
   const userId = caller.subject.slice(caller.subject.indexOf('|') + 1);
-  const [directory, signIn, apps, purchases, analytics, sharing] = await Promise.all([
+  const [directory, signIn, apps, purchases, analytics, sharing, before] = await Promise.all([
     env.DIRECTORY.prepare(
       'SELECT account_id, region, created FROM cloud_accounts WHERE account_id=?',
     )
@@ -37,6 +38,12 @@ export async function accountFiles(env, caller, account) {
       .all(),
     env.ANALYTICS ? createAnalytics(env).exportData(caller.subject) : null,
     sharingExport(env, caller),
+    // The person's account before Cloud (the phone app's hosted storage and settings).
+    /** @type {Promise<ReturnType<import('../account.js').Account['personalExport']>>} */ (
+      /** @type {any} */ (env.ACCOUNTS.getByName(digest(caller.subject))).personalExport(
+        caller.subject,
+      )
+    ),
   ]);
   return {
     'account.json': {
@@ -61,5 +68,12 @@ export async function accountFiles(env, caller, account) {
     ...(analytics ? { 'analytics.json': analytics } : {}),
     'sharing.json': sharing.sharing,
     'family.json': sharing.family,
+    ...(before ? before.files : {}),
+    ...(before?.exports.length
+      ? {
+          'legacy-exports.json': before.exports,
+          legacy: { subject: caller.subject, exports: before.exports },
+        }
+      : {}),
   };
 }

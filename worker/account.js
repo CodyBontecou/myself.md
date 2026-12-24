@@ -40,6 +40,12 @@ import { DurableMap } from './queues.js';
 import { importRows, exportRows, batchSchema } from './import.js';
 import { registerTicket, findTicket, digest } from './tickets.js';
 import { peopleDatabase } from './identity-people.js';
+/** A stored time in ms as ISO text, or null. @param {unknown} value */
+const iso = (value) =>
+  value === null || value === undefined || value === ''
+    ? null
+    : new Date(Number(value)).toISOString();
+
 /** @augments {DurableObject<Env>} */
 export class Account extends DurableObject {
   /** @param {DurableObjectState} ctx @param {Env} env */
@@ -589,6 +595,159 @@ export class Account extends DurableObject {
       bytes += plain.length;
     }, Promise.resolve());
     return { exports: files.length, bytes };
+  }
+  /**
+   * "Download all my data" (docs/cloud/data-inventory.md, the person's account before Cloud):
+   * account files of this subject, and the list of hosted exports the zip copies under legacy/.
+   * No secrets: no pairing or upload key hashes, watch token hashes, store receipts, claim
+   * tickets or purchase-owner keys.
+   * @param {string} subject
+   */
+  personalExport(subject) {
+    if (this.ctx.storage.kv.get('deletion')) return null;
+    /** @param {string} query */
+    const rows = (query) => this.db.prepare(query).all(subject);
+    const phones = this.pairing.devices(subject);
+    const watches = rows('SELECT id, value FROM watches WHERE subject=?').map((row) => {
+      /** @type {import('../core/watch.js').WatchDevice} */
+      const watch = JSON.parse(
+        this.cloud
+          .open(/** @type {Uint8Array} */ (row.value), `${subject}|${row.id}|watch`)
+          .toString(),
+      );
+      return {
+        id: watch.id,
+        name: watch.name,
+        parent_device_id: watch.parentDeviceId,
+        expires_at: iso(watch.expiresAt),
+        last_seen_at: iso(watch.lastSeenAt),
+        revoked: watch.revoked,
+        profile: watch.profile,
+      };
+    });
+    /** @type {unknown[]} */
+    const events = [];
+    for (let offset = 0; ; offset += 50) {
+      const page = this.history.list(subject, null, offset);
+      events.push(...page.events);
+      if (!page.hasMore) break;
+    }
+    const exports = this.cloud.list(subject).map((file) => ({
+      id: file.id,
+      device_id: file.deviceId,
+      profile_id: file.profileId,
+      profile_name: file.profileName,
+      day: file.day,
+      format: file.format,
+      schema: file.schema,
+      bytes: file.bytes,
+      created_at: iso(file.created),
+      path: `legacy/exports/${file.deviceId}/${file.profileId}/${file.day}.${file.format}`,
+    }));
+    return {
+      files: {
+        'devices.json': {
+          phones: phones.map((phone) => ({
+            id: phone.id,
+            name: phone.name,
+            created_at: iso(phone.created),
+            export_profiles: this.cloud.profileSync.get(subject, String(phone.id)),
+          })),
+          watches,
+          export_schedules: this.exportSchedules.list(subject),
+          export_schedule_requests: this.exportSchedules.requests(subject),
+        },
+        'history.json': {
+          events,
+          kept_days: 90,
+          phone_requests: rows(
+            'SELECT device, profile, request, id, result FROM cloud_writes WHERE subject=?',
+          ).map((row) => ({
+            device_id: row.device,
+            profile_id: row.profile,
+            request_id: row.request,
+            export_id: row.id,
+            result: row.result === null ? null : JSON.parse(String(row.result)),
+          })),
+        },
+        'authorized-apps-before-cloud.json': {
+          assistants: this.cloud.agents(subject).map((agent) => ({
+            client: agent.client,
+            blocked: agent.blocked,
+            last_seen_at: iso(agent.lastSeen),
+          })),
+          data_grants: rows(
+            'SELECT device, profile, shared, selection, agent_permissions FROM cloud_access WHERE subject=?',
+          ).map((row) => ({
+            device_id: row.device,
+            profile_id: row.profile,
+            shared: Boolean(row.shared),
+            selection: JSON.parse(String(row.selection ?? 'null')),
+            agent_permissions:
+              row.agent_permissions === null ? null : JSON.parse(String(row.agent_permissions)),
+          })),
+        },
+        'experiments.json': {
+          screen_time_experiments: this.cloud.experiments.list(subject),
+          screen_time_reflections: this.cloud.reflections.list(subject),
+          strands_experiments: this.cloud.strandsExperiments.list(subject),
+        },
+        'purchases-before-cloud.json': {
+          purchases: rows('SELECT store, id, verified FROM billing_purchases WHERE subject=?').map(
+            (row) => ({ store: row.store, id: row.id, verified_at: iso(row.verified) }),
+          ),
+          grants: rows('SELECT source, reference, created FROM billing_grants WHERE subject=?').map(
+            (row) => ({
+              source: row.source,
+              reference: row.reference,
+              created_at: iso(row.created),
+            }),
+          ),
+          uses: rows('SELECT id, state, scope FROM billing_uses WHERE subject=?'),
+          storage_subscriptions: rows(
+            `SELECT store, id, product, plan, period, status, expires, auto_renew, verified
+             FROM cloud_subscriptions WHERE subject=?`,
+          ).map((row) => ({
+            store: row.store,
+            id: row.id,
+            product: row.product,
+            plan: row.plan,
+            period: row.period,
+            status: row.status,
+            expires_at: iso(row.expires),
+            auto_renew: Boolean(row.auto_renew),
+            verified_at: iso(row.verified),
+          })),
+          storage_lapses: rows('SELECT started, delete_at FROM cloud_lapses WHERE subject=?').map(
+            (row) => ({ started_at: iso(row.started), delete_at: iso(row.delete_at) }),
+          ),
+          notices: rows(
+            'SELECT kind, channel, push, email, failed, created FROM cloud_notices WHERE subject=?',
+          ).map((row) => ({
+            kind: row.kind,
+            channel: row.channel,
+            push: Boolean(row.push),
+            email: Boolean(row.email),
+            failed: Boolean(row.failed),
+            created_at: iso(row.created),
+          })),
+          refunds: rows('SELECT created, bytes, plan FROM cloud_revocations WHERE subject=?').map(
+            (row) => ({ created_at: iso(row.created), bytes: row.bytes, plan: row.plan }),
+          ),
+        },
+      },
+      exports,
+    };
+  }
+  /** One hosted export file's bytes, decrypted and checked, for the zip's legacy/ folder.
+   * @param {string} subject @param {string} id */
+  async personalExportFile(subject, id) {
+    if (this.ctx.storage.kv.get('deletion')) return null;
+    const row = this.cloud.row(subject, id);
+    const plain = await this.cloud.bytes(row);
+    if (row.content_hash && this.cloud.digest(plain) !== row.content_hash)
+      throw new Error('Encrypted export integrity check failed.');
+    return new Uint8Array(plain);
   }
   /** @param {string} table @param {number} offset */
   exportBatch(table, offset) {
