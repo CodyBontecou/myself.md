@@ -9,7 +9,7 @@
 /** @typedef {{id:string,name:string,plan:string,since:string,family:{id:string,name:string,size:number}|null}} Viewer */
 /** `provisional`: the value may still change (screentime.md's next morning hasn't arrived).
  * @typedef {{date:string,value:number|null,provisional?:boolean}} DayValue */
-/** A filled series for charts: every date in range, null where the owner has no record. @typedef {{owner:string|null,metric:string,label:string,app:AppId,unit:'minutes'|'count',per:'night'|'day',days:DayValue[]}} Series */
+/** A filled series for charts: every date in range, null where the owner has no record. @typedef {{owner:string|null,metric:string,label:string,app:AppId,unit:'minutes'|'count',per:'night'|'day',days:DayValue[],unavailable?:boolean}} Series */
 /** GET /api/cloud/series. Days with no record are absent. @typedef {{metric_id:string,unit:null,series:{owner:string|null,days:{date:string,value:number,provisional?:boolean}[]}[]}} SeriesResponse */
 /** @typedef {'signed_out'|'disconnected'|'wrong_app'|'storage_full'|'plan_inactive'|'app_plan_inactive'} FailureReason */
 /** @typedef {{connection_id:string,app:AppId,device_name:string,platform:string,profile_name:string,schedule:string,connected_at:string,disconnected_at:string|null,last_upload_at:string|null,last_failure:{reason:FailureReason,at:string}|null,days:number,first_date:string|null,last_date:string|null}} Connection */
@@ -137,6 +137,12 @@ export const metrics = /** @type {const} */ ([
     category: 'screen_time',
   },
 ]);
+/** Placeholders the server doesn't compute yet (ingest, 2026-12-24): Whereday's time away needs a
+ * home place, and screentime.md has no daily total. The live series route answers 400 for them,
+ * so live pages say "not available yet"; the synthetic preview still shows them. */
+const pendingMetrics = new Set(['time_away_from_home', 'screen_time_total']);
+/** @param {{synthetic:boolean}} source @param {{metric:string}} item */
+export const notYet = (source, item) => !source.synthetic && pendingMetrics.has(item.metric);
 /** One metric per app on the Me page. */
 export const strandMetrics = metrics.filter(
   (item) =>

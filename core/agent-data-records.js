@@ -826,6 +826,32 @@ export function recordIdentity(artifactId, locator, metricIds) {
   return `healthmd.agent-data.record.v1\n${artifactId}${locatorJson}${JSON.stringify(metricIds)}`;
 }
 
+/**
+ * `recordValue` for many records of one artifact: the text is parsed once, on first use.
+ * @param {string} text @returns {(locator: RecordLocator) => unknown}
+ */
+export function recordValues(text) {
+  /** @type {{json?: unknown, lines?: {text:string, bytes:number}[], failed?: boolean}} */
+  const parsed = {};
+  return (locator) => {
+    try {
+      if (parsed.failed) return undefined;
+      if (locator.type === 'json_pointer') {
+        if (!('json' in parsed)) parsed.json = JSON.parse(text);
+        return jsonPointer(parsed.json, locator.pointer);
+      }
+      parsed.lines ??= ndjsonLines(text);
+      const line = parsed.lines[locator.line - 1];
+      if (!line) return undefined;
+      const wrapper = /** @type {unknown} */ (JSON.parse(line.text));
+      return isObject(wrapper) ? wrapper.record : undefined;
+    } catch {
+      if (locator.type === 'json_pointer') parsed.failed = true;
+      return undefined;
+    }
+  };
+}
+
 /** A record's value from the artifact text, or undefined when the locator doesn't resolve.
  * @param {string} text @param {RecordLocator} locator @returns {unknown} */
 export function recordValue(text, locator) {

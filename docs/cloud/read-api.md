@@ -267,10 +267,32 @@ Rules, all checked by `scripts/verify-read-api.js`:
 - Reads by anyone but the owner go to the owner's access log: categories, first and last owner
   date, counts, share ids, client name. Never values.
 
-The owner index needs, beyond the list above: `getRecord(recordId)` and `getArtifact(artifactId)`
-(null when absent or not authoritative). Scans are ordered by id; `after` is exclusive and
-`next` is null at the end. `readAs` re-applies the request filter, so `scanRecords` may treat
-the filter as a hint.
+The owner index is the per-series index ([series-index.md](series-index.md)):
+
+- **Scan order.** Records scan in `(owner_date, series_id, idx)` order, with undated runs last. A
+  cursor holds the last sample returned. Any split or drop of a run bumps the store revision, so
+  older cursors expire. The order is stable, which is all the contract asks.
+- **Hints.** `scanSeries(hint, after, limit)` narrows by detail level and owner dates. The dates
+  are the request's, intersected with the dates every covering share is limited to, so a narrow
+  share over a long history reads only its own dates. `readAs` re-applies every rule.
+- **Runs.** A run whose shared fields (metrics, source, detail, date, sensitivity) fail is
+  skipped whole. Samples are expanded from the run's file (`expandRun`, one parse per file) only
+  when a page returns them, or when a time selection, the request's or a share's, cuts the run.
+  `maxScan` counts runs read plus samples expanded.
+- **Catalog and artifact counts** come per run: its count, date and time bounds. Only a share
+  with a time selection makes the catalog count samples one by one.
+- **Single records.** `record_read` and citations use `locateRecord(id)`, found through
+  `record_lookup`. Rechecks use `recordExists(id)`, and citations first ask `existingIds(ids)`
+  in one query per 100 ids.
+
+Measured with `scripts/measure-series-read.js`: 180 synthetic days of 1,000 samples, a share of
+the last 7 days, local SQLite.
+
+| Read                             | Before (`records`)                                           | After (series)             |
+| -------------------------------- | ------------------------------------------------------------ | -------------------------- |
+| Records, all dates (7,000 items) | 1,210 ms, 198,815 rows                                       | 235 ms, 7,215 rows         |
+| Records, the window's dates      | 752 ms, 21,240 rows                                          | 211 ms, 7,187 rows         |
+| Catalog                          | 144 ms, 50,375 rows, count 1,991 (wrong: stopped at maxScan) | 0 ms, 17 rows, count 7,000 |
 
 ## Timing (measure-first)
 

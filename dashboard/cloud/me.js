@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { addDays, fillDays, strandMetrics } from './source.js';
+import { addDays, fillDays, metrics, notYet, strandMetrics } from './source.js';
 import {
   AppPill,
   Avatar,
@@ -68,7 +68,17 @@ export function MePage({ source, viewer }) {
     const start = selected.days ? addDays(source.today, 1 - selected.days) : viewer.since;
     Promise.all([
       Promise.all(
-        strandMetrics.map(async (item) => {
+        strandMetrics.map(async (strand) => {
+          // Live screen time has no daily total yet: late phone use stands in for it.
+          const item =
+            notYet(source, strand) && strand.app === 'screentime_md'
+              ? (metrics.find((m) => m.metric === 'screentime.late_phone_minutes') ?? strand)
+              : strand;
+          if (notYet(source, item))
+            return Object.assign(
+              { owner: null, days: fillDays([], start, source.today), unavailable: true },
+              item,
+            );
           const response = await source.series({
             metric: item.metric,
             owners: [null],
@@ -168,10 +178,18 @@ export function MePage({ source, viewer }) {
                     </div>
                     <span className="text-xs text-[#9a9a9a]">{apps[series.app].name}</span>
                     <span className="font-mono text-xl font-medium">
-                      {mean === null ? 'No data' : formatMinutes(mean)}
+                      {series.unavailable
+                        ? 'Not yet'
+                        : mean === null
+                          ? 'No data'
+                          : formatMinutes(mean)}
                     </span>
                     <span className="text-xs text-[#9a9a9a]">
-                      {mean === null ? 'nothing uploaded in this range' : `average a ${series.per}`}
+                      {series.unavailable
+                        ? 'this daily number isn’t available yet'
+                        : mean === null
+                          ? 'nothing uploaded in this range'
+                          : `average a ${series.per}`}
                     </span>
                   </div>
                   <Bars
