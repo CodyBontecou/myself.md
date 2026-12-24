@@ -109,7 +109,6 @@ async function disconnectRequest(request, env, caller, encoded) {
       },
       403,
     );
-  const assistants = await assistantsOf(env, caller.subject);
   let client = '';
   try {
     client = decodeURIComponent(encoded);
@@ -117,10 +116,17 @@ async function disconnectRequest(request, env, caller, encoded) {
     // Not an id: answered as one that isn't connected.
   }
   // Only what the list shows: never myself.md's own sign-in or an app that uploads.
-  if (!assistants.some((assistant) => assistant.client_id === client))
-    return json({ error: 'not_found' }, 404);
+  const listed = (/** @type {Awaited<ReturnType<typeof assistantsOf>>} */ list) =>
+    list.some((assistant) => assistant.client_id === client);
+  if (!listed(await assistantsOf(env, caller.subject))) return json({ error: 'not_found' }, 404);
   await disconnect(env, caller.subject, client);
-  return json({ assistants: assistants.filter((assistant) => assistant.client_id !== client) });
+  let left = await assistantsOf(env, caller.subject);
+  // It connected or renewed at that very moment: once more, then say what is really left.
+  if (listed(left)) {
+    await disconnect(env, caller.subject, client);
+    left = await assistantsOf(env, caller.subject);
+  }
+  return json({ assistants: left });
 }
 
 /**
