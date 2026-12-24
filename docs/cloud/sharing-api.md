@@ -142,10 +142,15 @@ viewer may.
 - `POST /api/cloud/read` `{"owner": "<handle>|null", "query": <agent_data_query>}` →
   `agent_query_response`. `owner: null` means the viewer's own data.
 - `GET /api/cloud/series?owner=<handle>&metric=<metric_id>&start=<date>&end=<date>` →
-  `{"metric_id","unit":null,"series":[{"owner":<handle>|null,"days":[{"date","value"}]}]}`, one
+  `{"metric_id","unit","series":[{"owner":<handle>|null,"days":[{"date","value"}]}]}`, one
   entry per `owner` parameter (repeat it, up to 6; none means your own data). One number per owner date, from the metric's
   `common` daily records. Days with no record are **absent, never 0**. If several sources report
   the same day, the value is from the first source by id. 400 if the metric isn't a daily numeric metric.
+  `unit` is `"s"`, `"min"`, `"h"`, `"count"`, `"kcal"`, `"bpm"`, `"ms"` or null when unknown. It comes
+  from the metric id alone (`core/daily-units.js`), because records hold bare numbers; it never says
+  whether anything is stored. The same thing can have two ids with different units: sleep is
+  `healthmd.health_data#/sleep/totalDuration` in seconds and `…#/sleep/total_hours` in hours.
+  `healthmd.healthkit_records#metric:*` ids are raw samples, not daily numbers, and answer 400.
 - **`screentime.late_phone_minutes`** (derived, `core/late-phone-use.js`): phone minutes from
   23:00 to 04:00 per evening, summed over phones, computed in the owner's store
   (`late-use-store.js`). Its days are `{"date","value","provisional"}`. `provisional: true` means the

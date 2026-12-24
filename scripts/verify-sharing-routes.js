@@ -297,12 +297,20 @@ assert.ok(ownCount >= rileyReads.body.items.length);
     { date: '2026-03-16', value: 7 },
   ]);
   assert.deepEqual(body.series[1].days, []);
+  assert.equal(body.unit, 'h');
   const hidden = await call(
     'stranger_g',
     'GET',
     `/api/cloud/series?metric=${encodeURIComponent(steps)}&start=2026-03-14&end=2026-03-17&owner=${strangerSees[0].person.id}`,
   );
   assert.deepEqual(hidden.body.series[0].days, [], 'steps were not shared with the stranger');
+  assert.equal(hidden.body.unit, 'count', 'from the metric id: the same with nothing to read');
+  const unknown = await call(
+    'parent_a',
+    'GET',
+    '/api/cloud/series?metric=constructor&start=2026-03-14&end=2026-03-17',
+  );
+  assert.equal(unknown.body.unit, null);
   const mine = await call(
     'parent_a',
     'GET',
