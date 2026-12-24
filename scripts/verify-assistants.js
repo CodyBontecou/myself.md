@@ -286,4 +286,16 @@ identity.exec(`CREATE TABLE slipped(n INTEGER);
 assert.deepEqual(await drop('parent_b', 'client-two'), { status: 200, body: { assistants: [] } });
 assert.equal(identity.prepare('SELECT COUNT(*) n FROM slipped').get()?.n, 1, 'it did slip through');
 assert.deepEqual(left('oauthRefreshToken', 'parent_b'), []);
+
+const { onlyWithConsent } = await workerModule('../worker/assistant-consent.js');
+// The token endpoint's check when the token can't be found: ours pass, an assistant doesn't.
+const issued = () => Response.json({ access_token: 'opaque', refresh_token: 'not stored' });
+for (const [client, status] of /** @type {[string|null, number][]} */ ([
+  ['myselfmd-phone', 200],
+  ['healthmd-phone', 200],
+  ['client-one', 400],
+  [null, 400],
+]))
+  // oxlint-disable-next-line no-await-in-loop -- in turn
+  assert.equal((await onlyWithConsent(env, issued(), client)).status, status, String(client));
 console.log('assistants verified: own list, last use, names, children, monthly use, disconnecting');

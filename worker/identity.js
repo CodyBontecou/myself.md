@@ -8,6 +8,7 @@ import { PairingError } from '../server/errors.js';
 import { decodeJwt } from 'jose';
 import { appleClientSecret, exchangeAppleCode, issuedToBundle } from '../server/apple-native.js';
 import { createIdentity } from '../server/identity.js';
+import { onlyWithConsent } from './assistant-consent.js';
 import { peopleDatabase } from './identity-people.js';
 import { recordPhoneTokenExchange } from '../server/auth-diagnostics.js';
 import { readBytes } from './request.js';
@@ -553,12 +554,11 @@ export async function identityRequest(request, env) {
   const response = await auth.handler(
     new Request(url, { method: request.method, headers, ...(body ? { body } : {}) }),
   );
-  if (
-    targetPath === '/oauth2/token' &&
-    body &&
-    new URLSearchParams(new TextDecoder().decode(body)).get('client_id') === 'myselfmd-phone'
-  )
-    recordPhoneTokenExchange(response.status);
+  if (targetPath === '/oauth2/token') {
+    const client = new URLSearchParams(new TextDecoder().decode(body)).get('client_id');
+    if (client === 'myselfmd-phone') recordPhoneTokenExchange(response.status);
+    return onlyWithConsent(env, response, client);
+  }
   if (
     ['/oauth2/end-session', '/oauth2/end-session/confirm'].includes(targetPath) &&
     response.headers.get('content-type')?.includes('text/html')
