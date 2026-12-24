@@ -93,10 +93,12 @@ export async function stagingTarget(base) {
 
   /** Ask for an authorization code over the person's browser session, signing in first if there is
    * none and accepting the consent page. @param {Account} account @param {OAuthClient} client
-   * @returns {Promise<{code:string|null, verifier:string, why:string}>} no code when refused */
+   * @returns {Promise<{code:string|null, verifier:string, why:string, consented:boolean}>} no code
+   * when refused; `consented`: the person was asked to allow the client */
   async function codeFor(account, client) {
     const verifier = randomBytes(32).toString('base64url');
     const state = randomBytes(16).toString('base64url');
+    let consented = false;
     let next = new URL(`${issuer}/protocol/openid-connect/auth`);
     next.search = new URLSearchParams({
       client_id: client.client,
@@ -123,17 +125,19 @@ export async function stagingTarget(base) {
         response.status !== 429 && response.status < 500,
         `${client.client} hop ${hop}: ${response.status}`,
       );
-      if (!location) return { code: null, verifier, why: `hop ${hop}: ${response.status}` };
+      if (!location)
+        return { code: null, verifier, why: `hop ${hop}: ${response.status}`, consented };
       next = new URL(location, origin);
       init = {};
       if (next.href.startsWith(client.redirect)) {
         const code = next.searchParams.get('code');
         if (code) assert.equal(next.searchParams.get('state'), state);
-        return { code, verifier, why: String(next.searchParams.get('error')) };
+        return { code, verifier, why: String(next.searchParams.get('error')), consented };
       }
       const query = next.search.slice(1);
       const form = { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded' };
       if (next.pathname.endsWith('/consent')) {
+        consented = true;
         next = new URL(`${issuer}/consent`);
         init = {
           method: 'POST',
@@ -153,7 +157,7 @@ export async function stagingTarget(base) {
         };
       }
     }
-    return { code: null, verifier, why: 'too many redirects' };
+    return { code: null, verifier, why: 'too many redirects', consented };
   }
   /** One request to the token endpoint. @param {Record<string,string>} form @returns {Promise<{status:number, value:any}>} */
   async function redeem(form) {

@@ -25,7 +25,7 @@ import { fakeStripe } from './fake-stripe.js';
  * The real sign-in server, step by step.
  * @typedef {{
  *   clients: Record<ClientKind, OAuthClient>,
- *   code(person: string, client: OAuthClient): Promise<{code:string|null, verifier:string, why:string}>,
+ *   code(person: string, client: OAuthClient): Promise<{code:string|null, verifier:string, why:string, consented:boolean}>,
  *   register(name: string): Promise<OAuthClient>,
  *   redeem(form: Record<string, string>): Promise<{status:number, value:any}>,
  * }} OAuth
