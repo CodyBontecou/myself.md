@@ -336,4 +336,6 @@ fails on a failed `/api/cloud` call, a console error, an error on the page or an
 the reviewer's `password`, never printed). Screenshots go to ignored `.local/cloud-live/`.
 With `CLOUD_LIVE_EXPORT=1` it also exports from Apps and storage (the Worker keeps the zip 7 days),
 waits for it and checks the first part's link returns a zip, printing counts only. It never
-deletes the account (the reviewer is shared).
+deletes the account (the reviewer is shared). It opens the delete dialog, checks the disconnect box
+shows for each stored app with a connected device (and starts checked) and for no other, then
+cancels; any `POST /api/cloud/delete` is aborted, so it deletes and disconnects nothing.
