@@ -130,7 +130,17 @@ export function registerCloudInsightTools(env, mcp, subject, client) {
       title: listTitle,
       description:
         'List the weekly insights myself.md wrote for you, newest first: patterns across your Health.md, Whereday and screentime.md data and what people share with you, with what each is based on. An insight disappears when a record it cites is deleted or no longer shared with you. Read one with myselfmd_get_insight to see which records it was made from. Patterns, not medical advice: don’t present them as a diagnosis.',
-      inputSchema: z.object({ limit: z.number().int().min(1).max(50).optional() }).strict(),
+      inputSchema: z
+        .object({
+          limit: z
+            .number()
+            .int()
+            .min(1)
+            .max(50)
+            .optional()
+            .describe('How many insights to return, newest first. 20 if left out.'),
+        })
+        .strict(),
       annotations: readOnly(listTitle),
     },
     ({ limit }) => get(`?limit=${limit ?? 20}`),
@@ -142,7 +152,14 @@ export function registerCloudInsightTools(env, mcp, subject, client) {
       title: oneTitle,
       description:
         'Read one weekly insight by its id from myselfmd_list_insights, with its sources: per person (null is you) and app, the metric ids, first and last day and number of records it cites. To check it against the data, read those metrics and days with myselfmd_read_shared_data. Not found when it no longer exists or uses something that is no longer shared with you. Patterns, not medical advice: don’t present them as a diagnosis.',
-      inputSchema: z.object({ id: z.string().regex(/^ins_[A-Za-z0-9-]{1,60}$/) }).strict(),
+      inputSchema: z
+        .object({
+          id: z
+            .string()
+            .regex(/^ins_[A-Za-z0-9-]{1,60}$/)
+            .describe('The insight’s id, from myselfmd_list_insights.'),
+        })
+        .strict(),
       annotations: readOnly(oneTitle),
     },
     ({ id }) => get(`/${id}`),
