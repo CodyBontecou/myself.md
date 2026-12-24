@@ -79,6 +79,99 @@ export function assistantCases({ test, people }, oauth) {
   });
 }
 
+/** @param {string} id */
+const at = (id) => `${path}/${encodeURIComponent(id)}`;
+/** @param {{status:number, value:any}} answer @param {string} why */
+const noToken = (answer, why) =>
+  assert.ok(answer.status >= 400 && !answer.value?.access_token, `${why}: ${answer.status}`);
+
+/** Disconnecting an assistant: the person's own choice, for themselves, and it holds.
+ * @param {import('./cast.js').Cast} cast @param {import('./local.js').OAuth} oauth */
+export function disconnectCases({ test, world, people }, { clients, code, redeem, register }) {
+  const { ana, ben, eve } = people;
+  /** @param {import('./local.js').OAuthClient} client @param {{code:string|null, verifier:string}} asked */
+  const redeemCode = (client, asked) =>
+    redeem({
+      grant_type: 'authorization_code',
+      client_id: client.client,
+      code: String(asked.code),
+      redirect_uri: client.redirect,
+      code_verifier: asked.verifier,
+      resource: String(client.resource),
+    });
+  /** @param {import('./local.js').OAuthClient} client @param {string} token */
+  const renew = (client, token) =>
+    redeem({
+      grant_type: 'refresh_token',
+      client_id: client.client,
+      refresh_token: token,
+      resource: String(client.resource),
+    });
+  /** Sign in to the client. @param {Person} person @param {import('./local.js').OAuthClient} client @returns {Promise<string>} its refresh token */
+  const connect = async (person, client) => {
+    const asked = await code(person.subject, client);
+    assert.ok(asked.code, asked.why);
+    assert.ok(asked.consented, `${person.name} is asked before a new assistant gets in`);
+    const { status, value } = await redeemCode(client, asked);
+    assert.ok(value?.refresh_token, `token ${status}`);
+    return value.refresh_token;
+  };
+  test('disconnect: only the person can, and only from their own list', async () => {
+    const only = await register(`Only ${ben.subject}`);
+    await connect(ben, only);
+    const before = await assistantsOf(ben);
+    const outside = await ben.call(at(only.client), { as: 'assistant', method: 'DELETE' });
+    assert.equal(outside.status, 403, outside.text);
+    assert.equal(outside.value.error, 'handoff_required');
+    const unknown = await eve.call(at('x'.repeat(32)), { method: 'DELETE' });
+    assert.equal(unknown.status, 404, unknown.text);
+    for (const id of [
+      only.client,
+      `${only.client}?subject=${ben.subject}`,
+      clients.web.client,
+      clients.health_md.client,
+      '%',
+      '',
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop
+      const answer = await eve.call(at(id), { method: 'DELETE' });
+      assert.ok([404, 405].includes(answer.status), `"${id}": ${answer.status}`);
+      if (id) assert.deepEqual(answer.value, unknown.value, `"${id}" answers like an unknown one`);
+    }
+    await eve.call(`${at(only.client)}?owner=${ben.subject}`, { method: 'DELETE' });
+    assert.deepEqual(await assistantsOf(ben), before, "ben's list is as it was");
+    // Eve is still signed in on the web.
+    await eve.ok(path);
+  });
+
+  test('disconnect: every way back in is closed, for that person alone', async () => {
+    const shared = await register(`Shared ${world.run}`);
+    const [bens, eves] = await Promise.all([connect(ben, shared), connect(eve, shared)]);
+    const unused = await code(eve.subject, shared);
+    assert.ok(unused.code, unused.why);
+    assert.ok(!unused.consented, 'an assistant already allowed is not asked about again');
+    // Both kinds work until then: the same requests must fail for the right reason after.
+    const renewed = await renew(shared, eves);
+    assert.ok(renewed.value?.refresh_token, `renewing works: ${renewed.status}`);
+
+    const left = await eve.ok(at(shared.client), { method: 'DELETE' });
+    for (const list of [left.assistants, await assistantsOf(eve)])
+      assert.ok(!list.some((/** @type {Assistant} */ item) => item.client_id === shared.client));
+    noToken(await renew(shared, renewed.value.refresh_token), 'the old refresh token');
+    noToken(await redeemCode(shared, unused), 'a sign-in code from before');
+    const again = await eve.call(at(shared.client), { method: 'DELETE' });
+    assert.equal(again.status, 404, 'nothing came back');
+
+    const other = await renew(shared, bens);
+    assert.ok(other.value?.access_token, `ben keeps it: ${other.status}`);
+    assert.ok((await assistantsOf(ben)).some((item) => item.client_id === shared.client));
+    // Eve can let it back in, once asked.
+    await connect(eve, shared);
+    assert.ok((await assistantsOf(eve)).some((item) => item.client_id === shared.client));
+    assert.ok(!(await assistantsOf(ana)).some((item) => item.client_id === shared.client));
+  });
+}
+
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
 export function childAssistantCases({ test, world, people, asks }, { kid }) {
   const { ana, ben, eve } = people;
