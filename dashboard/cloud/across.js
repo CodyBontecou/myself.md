@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { addDays, fillDays, metrics, notYet } from './source.js';
+import { addDays, fillDays, metrics, notYet, usableMetrics } from './source.js';
 import { CloudLink, PageHeader, apps, formatValue, shortDay } from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
@@ -216,9 +216,17 @@ function Scatter({ pairs, compare, against, label }) {
 
 /** @param {{source:CloudSource,today:string}} props */
 export function AcrossPage({ source, today }) {
-  const [compareId, setCompareId] = useState(/** @type {string} */ (metrics[0].metric));
+  const usable = usableMetrics(source);
+  const late = 'screentime.late_phone_minutes';
+  const [compareId, setCompareId] = useState(
+    /** @type {string} */ (usable[0]?.metric ?? metrics[0].metric),
+  );
   const [againstId, setAgainstId] = useState(
-    /** @type {string} */ ('screentime.late_phone_minutes'),
+    /** @type {string} */ (
+      usable[0]?.metric !== late && usable.some((item) => item.metric === late)
+        ? late
+        : (usable[1]?.metric ?? late)
+    ),
   );
   const [days, setDays] = useState(/** @type {number} */ (90));
   const key = `${compareId}|${againstId}|${days}`;
@@ -244,6 +252,7 @@ export function AcrossPage({ source, today }) {
   const end = today;
   const start = addDays(today, 1 - days);
   useEffect(() => {
+    if (usable.length < 2) return undefined;
     let active = true;
     const read = async (/** @type {string} */ metric) =>
       fillDays(
@@ -265,7 +274,7 @@ export function AcrossPage({ source, today }) {
     return () => {
       active = false;
     };
-  }, [source, compareId, againstId, start, end, key]);
+  }, [source, compareId, againstId, start, end, key, usable.length]);
   const compare = metricOf(compareId);
   const against = metricOf(againstId);
   const current = loaded?.key === key ? loaded : null;
@@ -273,6 +282,20 @@ export function AcrossPage({ source, today }) {
   const enough = pairs.length >= minimumPairs;
   const summary = enough ? summaryOf(pairs, compare, against) : null;
   const per = compare.per === 'night' ? 'night' : 'day';
+  if (usable.length < 2)
+    return (
+      <>
+        <PageHeader
+          title="Across apps"
+          description="Line up your health, places and screen time on one timeline. Pick two things to compare; each night or day becomes one point."
+        />
+        <p className="m-0 rounded-xl border border-border bg-card p-5 text-[#bcbcbc]">
+          Not available yet. Comparing needs two daily numbers, and so far only{' '}
+          {usable.map((item) => item.label.toLowerCase()).join(', ') || 'none'} can be shown. Sleep,
+          steps, time away from home and total screen time are coming.
+        </p>
+      </>
+    );
   return (
     <>
       <PageHeader
