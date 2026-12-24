@@ -11,12 +11,22 @@ const handle = z
   .describe(
     'A person id from myselfmd_shared_with_me or myselfmd_get_family (ids differ per viewer).',
   );
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const day = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .describe('A calendar day, YYYY-MM-DD, included.');
 /** Everything, or a stated part. Left out means everything the person may read.
  * @template {z.ZodObject} Part @param {Part} part */
 const allOr = (part) =>
   z
-    .discriminatedUnion('type', [z.object({ type: z.literal('all_available') }).strict(), part])
+    .discriminatedUnion('type', [
+      z
+        .object({
+          type: z.literal('all_available').describe('Everything the person may read.'),
+        })
+        .strict(),
+      part,
+    ])
     .default({ type: 'all_available' });
 const idText = z.string().min(1).max(512);
 const instant = z.string().max(40).describe('RFC 3339 with an offset, e.g. 2026-12-01T00:00:00Z.');
@@ -25,55 +35,97 @@ const instant = z.string().max(40).describe('RFC 3339 with an offset, e.g. 2026-
 // misspelled filter would otherwise read more than was meant.
 const agentQuery = z
   .object({
-    schema: z.literal('healthmd.agent_data_query').default('healthmd.agent_data_query'),
-    schema_version: z.literal(1).default(1),
-    operation: z.discriminatedUnion('type', [
-      z
-        .object({ type: z.literal('catalog') })
-        .strict()
-        .describe('Which metrics there are, with their ids, counts and dates. Start here.'),
-      z
-        .object({
-          type: z.literal('records'),
-          metrics: allOr(
-            z.object({ type: z.literal('explicit'), metric_ids: z.array(idText).min(1) }).strict(),
-          ).describe('Metric ids exactly as the catalog gives them.'),
-          sources: allOr(
-            z.object({ type: z.literal('explicit'), source_ids: z.array(idText).min(1) }).strict(),
-          ),
-          dates: allOr(
-            z.object({ type: z.literal('exact'), start_date: day, end_date: day }).strict(),
-          ).describe('The owner’s own calendar days, both included.'),
-          times: allOr(
-            z
-              .object({
-                type: z.literal('exact'),
-                start_inclusive: instant,
-                end_exclusive: instant,
-              })
-              .strict(),
-          ),
-          detail_level: z.enum(['common', 'lossless']).default('common'),
-        })
-        .strict()
-        .describe('The records themselves, with their values.'),
-      z
-        .object({ type: z.literal('record_read'), record_id: idText })
-        .strict()
-        .describe('One large record, in base64url chunks.'),
-      z
-        .object({ type: z.literal('artifacts') })
-        .strict()
-        .describe('The uploaded files, where bulk download is allowed.'),
-      z
-        .object({ type: z.literal('artifact_read'), artifact_id: idText })
-        .strict()
-        .describe('One uploaded file, in base64url chunks.'),
-    ]),
+    schema: z
+      .literal('healthmd.agent_data_query')
+      .default('healthmd.agent_data_query')
+      .describe('Always "healthmd.agent_data_query"; may be omitted.'),
+    schema_version: z.literal(1).default(1).describe('Always 1; may be omitted.'),
+    operation: z
+      .discriminatedUnion('type', [
+        z
+          .object({ type: z.literal('catalog').describe('Operation: the catalog.') })
+          .strict()
+          .describe('Which metrics there are, with their ids, counts and dates. Start here.'),
+        z
+          .object({
+            type: z.literal('records').describe('Operation: records.'),
+            metrics: allOr(
+              z
+                .object({
+                  type: z.literal('explicit').describe('Only the metrics listed.'),
+                  metric_ids: z.array(idText).min(1).describe('Metric ids from the catalog.'),
+                })
+                .strict(),
+            ).describe('Metric ids exactly as the catalog gives them.'),
+            sources: allOr(
+              z
+                .object({
+                  type: z.literal('explicit').describe('Only the sources listed.'),
+                  source_ids: z.array(idText).min(1).describe('Source ids from earlier records.'),
+                })
+                .strict(),
+            ).describe('Which devices or apps the records come from; omit for all.'),
+            dates: allOr(
+              z
+                .object({
+                  type: z.literal('exact').describe('Only these days.'),
+                  start_date: day,
+                  end_date: day,
+                })
+                .strict(),
+            ).describe('The owner’s own calendar days, both included.'),
+            times: allOr(
+              z
+                .object({
+                  type: z.literal('exact').describe('Only this span of time.'),
+                  start_inclusive: instant,
+                  end_exclusive: instant,
+                })
+                .strict(),
+            ).describe('A span of time, start included, end not; omit for all.'),
+            detail_level: z
+              .enum(['common', 'lossless'])
+              .default('common')
+              .describe('common: values as most apps read them; lossless: everything stored.'),
+          })
+          .strict()
+          .describe('The records themselves, with their values.'),
+        z
+          .object({
+            type: z.literal('record_read').describe('Operation: read one record.'),
+            record_id: idText.describe('The record_id from a records answer.'),
+          })
+          .strict()
+          .describe('One large record, in base64url chunks.'),
+        z
+          .object({ type: z.literal('artifacts').describe('Operation: list the files.') })
+          .strict()
+          .describe('The uploaded files, where bulk download is allowed.'),
+        z
+          .object({
+            type: z.literal('artifact_read').describe('Operation: read one file.'),
+            artifact_id: idText.describe('The artifact_id from an artifacts answer.'),
+          })
+          .strict()
+          .describe('One uploaded file, in base64url chunks.'),
+      ])
+      .describe('What to read: catalog, records, record_read, artifacts or artifact_read.'),
     page: z
       .object({
-        max_items: z.number().int().min(1).max(1000).default(100),
-        max_bytes: z.number().int().min(1).max(1_048_576).default(100_000),
+        max_items: z
+          .number()
+          .int()
+          .min(1)
+          .max(1000)
+          .default(100)
+          .describe('The most items in one answer.'),
+        max_bytes: z
+          .number()
+          .int()
+          .min(1)
+          .max(1_048_576)
+          .default(100_000)
+          .describe('The most bytes in one answer.'),
         cursor: z
           .string()
           .max(4096)
@@ -84,7 +136,8 @@ const agentQuery = z
           ),
       })
       .strict()
-      .prefault({}),
+      .prefault({})
+      .describe('Page size and the cursor; omit for the first page.'),
   })
   .strict();
 const readOnly = {
@@ -150,11 +203,20 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
       title: 'Hide or show someone in Shared with me',
       description:
         'Hide or show a person in your own "Shared with me" view. It changes only what you see; their sharing and your access stay as they are.',
-      inputSchema: z.object({ person: handle, hidden: z.boolean() }).strict(),
+      inputSchema: z
+        .object({
+          person: handle,
+          hidden: z
+            .boolean()
+            .describe('true hides the person from your list; false shows them again.'),
+        })
+        .strict(),
       annotations: {
         title: 'Hide or show someone in Shared with me',
         readOnlyHint: false,
-        destructiveHint: false,
+        // It overwrites a stored preference (scripts/mcp-review-metadata.js: a write is never
+        // non-destructive). Nothing is deleted, and calling it again with the other value undoes it.
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
@@ -176,7 +238,10 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
           ),
         })
         .strict(),
-      annotations: Object.assign({ title: 'Read myself.md Cloud data' }, readOnly),
+      annotations: Object.assign(
+        { title: 'Read myself.md Cloud data (yours or shared with you)' },
+        readOnly,
+      ),
     },
     ({ person, query: q }) => route('POST', '/api/cloud/read', { owner: person ?? null, query: q }),
   );
@@ -189,7 +254,13 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
         'Daily values of one metric (its id from operation catalog of myselfmd_read_shared_data) for you and up to five people who share it with you, from start to end (inclusive, YYYY-MM-DD). Days without data are absent, never zero. unit says what the numbers are (s, min, h, count, kcal, bpm, ms); null means unknown, so say so instead of guessing. Same data as the Compare page. screentime.late_phone_minutes (phone minutes from 23:00 to 04:00, per evening) is derived: a day marked provisional may still change while the next morning’s screen time arrives.',
       inputSchema: z
         .object({
-          metric: z.string().min(1).max(200),
+          metric: z
+            .string()
+            .min(1)
+            .max(200)
+            .describe(
+              'A metric id from operation catalog, or a daily name: health.sleep_minutes, health.steps, screentime.late_phone_minutes.',
+            ),
           start: day,
           end: day,
           people: z
@@ -287,8 +358,19 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
             .boolean()
             .optional()
             .describe('Only reads by assistants, not by people themselves.'),
-          limit: z.number().int().min(1).max(200).optional(),
-          before: z.number().int().positive().optional(),
+          limit: z
+            .number()
+            .int()
+            .min(1)
+            .max(200)
+            .optional()
+            .describe('The most entries to return, 1 to 200.'),
+          before: z
+            .number()
+            .int()
+            .positive()
+            .optional()
+            .describe('next_before from the last answer, for the next page.'),
         })
         .strict(),
       annotations: Object.assign({ title: 'See who looked at your myself.md data' }, readOnly),
