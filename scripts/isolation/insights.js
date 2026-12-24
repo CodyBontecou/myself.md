@@ -280,9 +280,15 @@ export function insightCases({ test, world, people }, { kid }) {
     const from = day(dateOf(3));
     await anaShares({ from });
     await aboutAna(false, 'narrowed to three days');
-    const until = Date.now() + 6000;
-    await anaShares({ until: new Date(until).toISOString() });
+    // Opening every finding takes longer the more there are, so the share lasts three times that.
+    await anaShares();
+    const begin = Date.now();
     await aboutAna(true, 'shared again');
+    const took = Date.now() - begin;
+    console.log(`     reading every finding took ${took} ms`);
+    const until = Date.now() + Math.max(6000, 3 * took);
+    await anaShares({ until: new Date(until).toISOString() });
+    await aboutAna(true, 'shared until soon');
     await wait(until - Date.now() + 1000);
     await aboutAna(false, 'expired');
     await anaShares();

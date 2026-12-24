@@ -4,7 +4,7 @@
 //
 //   npm run verify:isolation                    a local Worker (needs `npm run dashboard:build`)
 //   npm run verify:isolation -- --base <url>    the staging Worker, as its synthetic testers
-//   npm run verify:isolation -- --only <text>   the cases whose name contains the text
+//   npm run verify:isolation -- --only <text>   the cases whose name contains the text; may be repeated
 //   npm run verify:isolation -- --ask-off       a local Worker without "Ask your data", like staging
 //   --claude   with --base, on a build that has the real model: costs about 25 questions and 11 runs
 //
@@ -48,11 +48,12 @@ const localOnly = /** @type {const} */ (['deletes 1', 'deletes 2']);
 const { values: options } = parseArgs({
   options: {
     base: { type: 'string', default: '' },
-    only: { type: 'string', default: '' },
+    only: { type: 'string', multiple: true, default: [] },
     claude: { type: 'boolean', default: false },
     'ask-off': { type: 'boolean', default: false },
   },
 });
+const { only } = options;
 const started = performance.now();
 const target = options.base
   ? await stagingTarget(options.base)
@@ -80,7 +81,7 @@ async function runArea(area) {
   const setup = performance.now();
   try {
     const cast = await createCast(world, (name, run) => {
-      if (name.includes(options.only)) cases.push({ name, run });
+      if (!only.length || only.some((text) => name.includes(text))) cases.push({ name, run });
     });
     if (area === 'adults') {
       credentialCases(cast);
