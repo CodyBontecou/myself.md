@@ -1,0 +1,719 @@
+// The family beta release (docs/cloud/beta-runbook.md): every step the runbook names, for
+// production or for a throwaway rehearsal Worker. Each step is idempotent, timed, and appends a
+// receipt to .local/beta-release/<target>/receipts.json. Values of secrets and people's details are
+// never printed.
+//
+//   node scripts/beta-release.js <step> --target rehearsal|production [--yes] [--commit <sha>]
+//
+// Production: a step that writes runs only with --yes; without it, it prints what it would do.
+// Steps, in runbook order: rehearsal-setup (rehearsal only), preflight, live-diff, resources,
+// schema, secrets, copy, deploy, copy, smoke, scrub; rollback and teardown (rehearsal only) on
+// their own.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { cloudAppClients, cloudAppClientsSql } from '../server/cloud-app-clients.js';
+import { copyPeople, scrubGlobal, wranglerD1 } from './identity-split-data.js';
+
+const { values: options, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    target: { type: 'string' },
+    yes: { type: 'boolean', default: false },
+    commit: { type: 'string' },
+    name: { type: 'string', default: 'myself-md-rehearsal' },
+    'live-bundle': {
+      type: 'string',
+      default: '../myself.md/.local/native-auth-release/package/index.js',
+    },
+    'live-assets': { type: 'string', default: '../myself.md/.local/native-auth-release/assets' },
+    'live-config': {
+      type: 'string',
+      default: '../myself.md/.local/native-auth-release/wrangler.json',
+    },
+  },
+});
+const step = positionals[0];
+const target = options.target;
+assert.ok(target === 'production' || target === 'rehearsal', '--target production|rehearsal');
+const production = target === 'production';
+/** The live version the runbook was written against (the last scoped release, 2026-11-11). */
+const expectedLiveVersion = '8d528aa1-a1c2-4886-870c-3d434303af72';
+/** Apps that join the beta now (owner, 2026-12-24): Health.md first; Whereday a week later. */
+const betaApps = new Set(['healthmd-phone']);
+
+const directory = resolve('.local/beta-release', production ? target : String(options.name));
+mkdirSync(directory, { recursive: true, mode: 0o700 });
+const configPath = join(directory, 'wrangler.json');
+const statePath = join(directory, 'state.json');
+/** @type {Record<string, any>} */
+const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : {};
+const save = () => writeFileSync(statePath, JSON.stringify(state, null, 2), { mode: 0o600 });
+
+/** A SQL literal. @param {unknown} value */
+function lit(value) {
+  if (value === null || value === undefined) return 'NULL';
+  if (typeof value === 'number') return String(value);
+  return `'${String(value).replaceAll("'", "''")}'`;
+}
+
+/** @param {string} path */
+function jsonc(path) {
+  return JSON.parse(
+    readFileSync(path, 'utf8')
+      .replace(/^\s*\/\/.*$/gm, '')
+      .replace(/,\s*([}\]])/g, '$1'),
+  );
+}
+const base = jsonc('wrangler.jsonc');
+const rehearsalName = String(options.name);
+assert.match(rehearsalName, /^myself-md-rehearsal(-[a-z0-9]+)?$/, '--name myself-md-rehearsal[-x]');
+const origin = production ? base.vars.PUBLIC_URL : `https://${rehearsalName}.costream.workers.dev`;
+assert.ok(production || !origin.includes('myself.md/'), 'the rehearsal never uses myself.md');
+/** A production name, or its rehearsal twin. @param {string} name */
+const named = (name) => (production ? name : name.replace(/^myself-md/, rehearsalName));
+const names = {
+  identity: named('myself-md-identity'),
+  people: named('myself-md-identity-eu'),
+  directory: named('myself-md-directory'),
+  analytics: named('myself-md-analytics'),
+};
+
+/** @param {string[]} args @param {{config?:string|null, input?:string}} [opts] */
+function wrangler(args, opts = {}) {
+  const config = opts.config === undefined ? configPath : opts.config;
+  return execFileSync(
+    resolve('node_modules/.bin/wrangler'),
+    [...args, ...(config ? ['--config', config] : [])],
+    {
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+      maxBuffer: 256 * 1024 * 1024,
+      ...(opts.input ? { input: opts.input } : {}),
+    },
+  );
+}
+
+/** Write steps on production need --yes; without it they only say what they'd do.
+ * @param {string} what @param {() => unknown} run */
+function writes(what, run) {
+  if (production && !options.yes) {
+    console.log(`would: ${what}`);
+    return null;
+  }
+  console.log(`do: ${what}`);
+  return run();
+}
+
+/** @param {string} database @param {string} sql */
+function d1(database, sql) {
+  const file = join(directory, 'statement.sql');
+  writeFileSync(file, sql, { mode: 0o600 });
+  return wrangler(['d1', 'execute', database, '--remote', '--yes', '--file', file]);
+}
+/** @param {string} database @param {string} sql @returns {Record<string, any>[]} */
+function query(database, sql) {
+  return JSON.parse(
+    wrangler(['d1', 'execute', database, '--remote', '--json', '--command', sql]),
+  )[0].results;
+}
+/** @param {string} database @param {string} table */
+const hasTable = (database, table) =>
+  query(database, `SELECT name FROM sqlite_master WHERE type='table' AND name='${table}'`).length >
+  0;
+/** @param {string} database @param {string} table */
+const count = (database, table) =>
+  hasTable(database, table)
+    ? Number(query(database, `SELECT COUNT(*) n FROM "${table}"`)[0]?.n ?? 0)
+    : 0;
+
+/** The D1 databases of the account, by name. @returns {Map<string, {uuid:string, jurisdiction?:string}>} */
+function databases() {
+  const list = JSON.parse(wrangler(['d1', 'list', '--json'], { config: null }));
+  return new Map(list.map((/** @type {any} */ d) => [d.name, d]));
+}
+/** @param {string} name @param {boolean} eu */
+function ensureDatabase(name, eu) {
+  const known = databases().get(name);
+  if (known) return known.uuid;
+  writes(`create D1 ${name}${eu ? ' (EU jurisdiction)' : ''}`, () =>
+    wrangler(['d1', 'create', name, ...(eu ? ['--jurisdiction', 'eu'] : [])], { config: null }),
+  );
+  return databases().get(name)?.uuid ?? 'not-created-yet';
+}
+/** @param {string} name @param {boolean} eu */
+function ensureBucket(name, eu) {
+  const listed = wrangler(['r2', 'bucket', 'list', ...(eu ? ['--jurisdiction', 'eu'] : [])], {
+    config: null,
+  });
+  if (listed.includes(`name:           ${name}\n`) || listed.split(/\s+/).includes(name)) return;
+  writes(`create R2 bucket ${name}${eu ? ' (EU jurisdiction)' : ''}`, () =>
+    wrangler(['r2', 'bucket', 'create', name, ...(eu ? ['--jurisdiction', 'eu'] : [])], {
+      config: null,
+    }),
+  );
+}
+
+/** The config this release deploys: wrangler.jsonc plus the EU people database, or its rehearsal
+ * twin (own Worker, databases and buckets; workers.dev only, no cron, no email). */
+function writeConfig() {
+  const config = structuredClone(base);
+  config.main = resolve('worker/index.js');
+  config.assets.directory = resolve('dashboard/dist');
+  config.alias = Object.fromEntries(
+    Object.entries(config.alias ?? {}).map(([key, path]) => [key, resolve(String(path))]),
+  );
+  for (const database of config.d1_databases)
+    if (database.migrations_dir) database.migrations_dir = resolve(database.migrations_dir);
+  if (!production) {
+    config.name = rehearsalName;
+    delete config.routes;
+    delete config.triggers;
+    delete config.send_email;
+    config.workers_dev = true;
+    for (const key of ['PUBLIC_URL', 'AUTH_ORIGIN']) config.vars[key] = origin;
+    for (const key of ['OAUTH_ISSUER', 'ACCOUNT_NAMESPACE'])
+      config.vars[key] = `${origin}/auth/realms/myselfmd`;
+    config.vars.IOS_APP_ID = '';
+    config.vars.ANALYTICS_OPERATOR_GITHUB_ID = '';
+    config.vars.GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT = '';
+    for (const database of config.d1_databases) {
+      database.database_name = named(database.database_name);
+      database.database_id = state.ids?.[database.database_name] ?? 'not-created-yet';
+    }
+    for (const bucket of config.r2_buckets) bucket.bucket_name = named(bucket.bucket_name);
+  }
+  config.d1_databases.push({
+    binding: 'IDENTITY_EU',
+    database_name: names.people,
+    database_id: state.ids?.[names.people] ?? 'not-created-yet',
+  });
+  writeFileSync(configPath, JSON.stringify(config, null, 2));
+  return config;
+}
+
+/** Secrets for the rehearsal: random, never production's; a throwaway Apple key so the sign-in
+ * server starts. */
+function rehearsalSecrets() {
+  const path = join(directory, 'secrets.json');
+  if (existsSync(path)) return path;
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  /** @type {Record<string, string>} */
+  const value = Object.fromEntries(
+    base.secrets.required.map((/** @type {string} */ key) => [key, 'rehearsal-disabled']),
+  );
+  Object.assign(value, {
+    CLOUD_MASTER_KEY: randomBytes(32).toString('hex'),
+    CLOUD_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
+    IDENTITY_SECRET: randomBytes(32).toString('base64url'),
+    IMPORT_SECRET: randomBytes(32).toString('base64url'),
+    APPLE_AUTH_PRIVATE_KEY: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
+    APPLE_IAP_PRIVATE_KEY: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
+    GOOGLE_SERVICE_ACCOUNT_JSON: '{}',
+    APPLE_IAP_ROOT_CERTIFICATES_BASE64: '',
+  });
+  writeFileSync(path, JSON.stringify(value, null, 2), { mode: 0o600 });
+  return path;
+}
+
+/** Fictional people for the rehearsal's "before" state, so copy, scrub and restore move rows. */
+function seedPeople() {
+  const now = Date.now();
+  const rows = [1, 2, 3].flatMap((n) => [
+    `INSERT OR IGNORE INTO "user"(id,name,email,"emailVerified","createdAt","updatedAt") VALUES('rehearsal-user-${n}','Fixture Person ${n}','fixture-${n}@example.invalid',1,${now},${now});`,
+    `INSERT OR IGNORE INTO account(id,"accountId","providerId","userId","createdAt","updatedAt") VALUES('rehearsal-account-${n}','fixture-${n}','github','rehearsal-user-${n}',${now},${now});`,
+    `INSERT OR IGNORE INTO session(id,"expiresAt",token,"createdAt","updatedAt","ipAddress","userAgent","userId") VALUES('rehearsal-session-${n}',${now + 86_400_000},'rehearsal-token-${n}',${now},${now},'192.0.2.${n}','Fixture browser','rehearsal-user-${n}');`,
+  ]);
+  d1(names.identity, rows.join('\n'));
+}
+
+/** Production's first-party clients (phone app, web dashboard), as they were before Cloud. */
+function firstPartyClientsSql() {
+  const now = new Date().toISOString();
+  const resource = `${origin}/mcp`;
+  return [
+    `INSERT OR IGNORE INTO "oauthResource" ("id","identifier","name","customClaims","dpopBoundAccessTokensRequired","disabled","createdAt","updatedAt","policyVersion") VALUES ('rehearsal-resource-mcp',${lit(resource)},${lit(resource)},'null',0,0,${lit(now)},${lit(now)},1);`,
+    ...[
+      ['myselfmd-phone', 'myself.md', 'myselfmd://oauth', 'native'],
+      ['myselfmd-dashboard', 'myself.md Dashboard', `${origin}/dashboard/callback`, 'web'],
+    ].flatMap(([id, name, redirect, type]) => [
+      `INSERT OR IGNORE INTO "oauthClient" ("id","clientId","name","disabled","skipConsent","enableEndSession","subjectType","scopes","clientCredentialsScopes","redirectUris","postLogoutRedirectUris","tokenEndpointAuthMethod","applicationType","grantTypes","responseTypes","requirePKCE","dpopBoundAccessTokens","createdAt","updatedAt") VALUES (${[
+        lit(`rehearsal-${id}`),
+        lit(String(id)),
+        lit(String(name)),
+        '0',
+        '1',
+        '1',
+        lit('public'),
+        lit('["openid","profile","email","myselfmd","offline_access"]'),
+        lit('[]'),
+        lit(JSON.stringify([redirect])),
+        lit(JSON.stringify([`${origin}/`])),
+        lit('none'),
+        lit(String(type)),
+        lit('["authorization_code","refresh_token"]'),
+        lit('["code"]'),
+        '1',
+        '0',
+        lit(now),
+        lit(now),
+      ].join(',')});`,
+      `INSERT OR IGNORE INTO "oauthClientResource" ("id","clientId","resourceId","createdAt") VALUES (${lit(`rehearsal-${id}-mcp`)},${lit(String(id))},${lit(resource)},${lit(now)});`,
+    ]),
+  ].join('\n');
+}
+
+/** The live version and the one before it. @param {string} [config] @returns {{live:string|null, versions:any}} */
+function liveVersion(config = configPath) {
+  const status = JSON.parse(wrangler(['deployments', 'status', '--json'], { config }));
+  const versions = status.versions ?? [];
+  const full = versions.find((/** @type {any} */ v) => Number(v.percentage) === 100);
+  return { live: full?.version_id ?? null, versions };
+}
+
+/** A bundle's own modules (esbuild's `// path` sections), dependencies left out. @param {string} bundle */
+function ownCode(bundle) {
+  let own = true;
+  return bundle
+    .split('\n')
+    .filter((line) => {
+      const section = line.match(/^\/\/ (\S+\.(?:js|mjs|cjs|ts|json))$/);
+      if (section) own = !String(section[1]).includes('node_modules');
+      return own;
+    })
+    .join('\n');
+}
+/** Quotes, dashes and escaped quotes compared alike. @param {string} text */
+const normal = (text) =>
+  text
+    .replace(/\\u2019|’/g, "'")
+    .replace(/\\u201[34]|[–—]/g, '-')
+    .replace(/\\?"/g, '"');
+
+/** @param {string} root @returns {string[]} */
+function files(root) {
+  return readdirSync(root).flatMap((name) => {
+    const path = join(root, name);
+    return statSync(path).isDirectory()
+      ? files(path).map((child) => join(name, child))
+      : [relative(root, path)];
+  });
+}
+
+/** Every request the smoke test sends, none signed in; nothing is written.
+ * @returns {Promise<Record<string, unknown>>} */
+async function smoke() {
+  const issuer = `${origin}/auth/realms/myselfmd`;
+  /** @type {Record<string, unknown>} */
+  const seen = {};
+  // A deploy takes a while to reach every location: wait for ten answers in a row from the new
+  // version (the old one has no /v1/connections), up to two minutes.
+  const waitStarted = Date.now();
+  for (let inRow = 0; inRow < 10;) {
+    assert.ok(Date.now() - waitStarted < 120_000, 'the new version serves within two minutes');
+    // oxlint-disable-next-line eslint/no-await-in-loop -- polling, one request at a time
+    const probe = await fetch(`${origin}/v1/connections`, { method: 'POST' });
+    inRow = probe.status === 401 ? inRow + 1 : 0;
+  }
+  seen.propagation_ms = Date.now() - waitStarted;
+  const health = await fetch(`${origin}/health`);
+  assert.equal(health.status, 200, `health ${health.status}`);
+  const discovery = /** @type {any} */ (
+    await (await fetch(`${issuer}/.well-known/openid-configuration`)).json()
+  );
+  assert.equal(discovery.issuer, issuer, 'issuer');
+  const connect = await fetch(`${origin}/v1/connections`, { method: 'POST' });
+  assert.equal(connect.status, 401, 'connect needs a sign-in');
+  const apps = await fetch(`${origin}/api/cloud/apps`);
+  assert.equal(apps.status, 401, 'Cloud routes need a sign-in');
+  const shaped = /** @type {any} */ (await apps.json());
+  assert.match(String(shaped.error), /^[a-z][a-z0-9_]*$/, 'error shape: code');
+  assert.equal(typeof shaped.message, 'string', 'error shape: message');
+  const sweep = await fetch(`${origin}/v1/ops/store-sweep`, { method: 'POST' });
+  assert.equal(sweep.status, 404, 'the store sweep is off');
+  for (const client of cloudAppClients.filter((c) => betaApps.has(c.clientId))) {
+    const url = new URL(discovery.authorization_endpoint);
+    url.search = String(
+      new URLSearchParams({
+        response_type: 'code',
+        client_id: client.clientId,
+        redirect_uri: client.redirectUri,
+        scope: 'myselfmd.connect',
+        resource: `${origin}/v1`,
+        code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+        code_challenge_method: 'S256',
+        state: 'smoke',
+      }),
+    );
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one app client in the beta
+    const start = await fetch(url, { redirect: 'manual', headers: { accept: 'text/html' } });
+    seen[client.clientId] = start.status;
+    assert.ok([302, 303].includes(start.status), `${client.clientId} can start a sign-in`);
+    assert.doesNotMatch(String(start.headers.get('location')), /error=/, `${client.clientId}`);
+  }
+  return seen;
+}
+
+/** Copy people back from the EU database into the global one after a scrub, so the version
+ * rolled back to (which reads the global one) finds them. UPDATE, never REPLACE: a replace would
+ * delete the user row first and its cascades would remove tokens and consents. */
+async function restorePeople() {
+  const { query: q, execute } = wranglerD1(configPath);
+  const users = await q(names.people)('SELECT id,name,email,image FROM "user"');
+  const sessions = await q(names.people)('SELECT id,"ipAddress","userAgent" FROM session');
+  const accounts = await q(names.people)('SELECT * FROM account');
+  const statements = [
+    ...users.map(
+      (u) =>
+        `UPDATE "user" SET name=${lit(u.name)}, email=${lit(u.email)}, image=${lit(u.image)} WHERE id=${lit(u.id)};`,
+    ),
+    ...sessions.map(
+      (s) =>
+        `UPDATE session SET "ipAddress"=${lit(s.ipAddress)}, "userAgent"=${lit(s.userAgent)} WHERE id=${lit(s.id)};`,
+    ),
+    ...accounts.map(
+      (a) =>
+        `INSERT OR IGNORE INTO account(${Object.keys(a)
+          .map((k) => `"${k}"`)
+          .join(',')}) VALUES(${Object.values(a).map(lit).join(',')});`,
+    ),
+  ];
+  const batches = [];
+  for (let i = 0; i < statements.length; i += 200) batches.push(statements.slice(i, i + 200));
+  // One file per batch, in order.
+  await batches.reduce(
+    (previous, batch) => previous.then(() => execute(names.identity)(batch.join('\n'))),
+    Promise.resolve(),
+  );
+  return { users: users.length, sessions: sessions.length, accounts: accounts.length };
+}
+
+/** @type {Record<string, () => unknown>} */
+const steps = {
+  'rehearsal-setup': () => {
+    assert.ok(!production, 'rehearsal only');
+    state.ids = {};
+    for (const name of [names.identity, names.directory, names.analytics])
+      state.ids[name] = ensureDatabase(name, false);
+    ensureBucket(named('myself-md-exports'), false);
+    save();
+    writeConfig();
+    // The "before": production's live bundle and config (the 2026-11-11 release), renamed.
+    const live = JSON.parse(readFileSync(resolve(options['live-config']), 'utf8'));
+    live.name = rehearsalName;
+    live.main = resolve(options['live-bundle']);
+    live.assets.directory = resolve(options['live-assets']);
+    delete live.routes;
+    delete live.triggers;
+    delete live.send_email;
+    live.workers_dev = true;
+    live.migrations = base.migrations.filter((/** @type {any} */ m) => m.tag !== 'v4-cloud-store');
+    for (const key of ['PUBLIC_URL', 'AUTH_ORIGIN']) live.vars[key] = origin;
+    for (const key of ['OAUTH_ISSUER', 'ACCOUNT_NAMESPACE'])
+      live.vars[key] = `${origin}/auth/realms/myselfmd`;
+    for (const database of live.d1_databases) {
+      database.database_name = named(database.database_name);
+      database.database_id = state.ids[database.database_name];
+    }
+    for (const bucket of live.r2_buckets) bucket.bucket_name = named(bucket.bucket_name);
+    const livePath = join(directory, 'live.json');
+    writeFileSync(livePath, JSON.stringify(live, null, 2));
+    wrangler(['deploy', '--secrets-file', rehearsalSecrets()], { config: livePath });
+    // Production's databases as they are: sign-in, analytics, and the pre-Cloud directory.
+    if (!hasTable(names.identity, 'user'))
+      d1(names.identity, readFileSync('worker/identity.sql', 'utf8'));
+    for (const file of ['reviewer-access.sql', 'account-login-ownership.sql'])
+      d1(names.identity, readFileSync(join('worker/migrations', file), 'utf8'));
+    d1(names.identity, firstPartyClientsSql());
+    d1(
+      names.directory,
+      execFileSync('git', ['show', 'origin/main:worker/directory.sql'], { encoding: 'utf8' }),
+    );
+    wrangler(['d1', 'migrations', 'apply', names.analytics, '--remote']);
+    seedPeople();
+    return { live: liveVersion(livePath).live, ids: Object.keys(state.ids) };
+  },
+
+  preflight: () => {
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const dirty = execFileSync(
+      'git',
+      ['status', '--porcelain', '--', 'worker', 'core', 'server', 'dashboard', 'wrangler.jsonc'],
+      {
+        encoding: 'utf8',
+      },
+    ).trim();
+    assert.equal(dirty, '', 'no local changes to the shipped code');
+    if (options.commit)
+      execFileSync('git', [
+        'diff',
+        '--quiet',
+        options.commit,
+        'HEAD',
+        '--',
+        'worker',
+        'core',
+        'server',
+        'dashboard',
+        'wrangler.jsonc',
+      ]);
+    const whoami = wrangler(['whoami'], { config: null });
+    assert.match(whoami, /logged in/i, 'wrangler is signed in');
+    writeConfig();
+    const { live, versions } = liveVersion();
+    state.before = { live, versions, at: new Date().toISOString(), head };
+    save();
+    if (production)
+      assert.equal(
+        live,
+        expectedLiveVersion,
+        'production runs the release this runbook was checked against; STOP and tell the coordinator',
+      );
+    // Read-only counts that decide two steps: stores to sweep, families to backfill.
+    const cloudAccounts = count(names.directory, 'cloud_accounts');
+    const familyMembers = count(names.directory, 'family_members');
+    state.before.counts = { cloudAccounts, familyMembers };
+    save();
+    assert.equal(familyMembers, 0, 'no family members yet: the consent-gate backfill is a no-op');
+    return { head, live, cloudAccounts, familyMembers };
+  },
+
+  // What production shows that the frozen build doesn't: every sentence of the live bundle's own
+  // code, every route-like path, and every asset. Sentences the owner accepted are listed in
+  // scripts/beta-live-accepted.json; anything else stops the release.
+  'live-diff': () => {
+    const out = join(directory, 'bundle');
+    execFileSync('npm', ['run', '-s', 'dashboard:build'], { stdio: 'ignore' });
+    wrangler(['deploy', '--dry-run', '--outdir', out], { config: 'wrangler.jsonc' });
+    const live = ownCode(readFileSync(resolve(options['live-bundle']), 'utf8'));
+    const frozen = normal(readFileSync(join(out, 'index.js'), 'utf8'));
+    const accepted = new Set(
+      JSON.parse(readFileSync('scripts/beta-live-accepted.json', 'utf8')).sentences,
+    );
+    const sentences = new Set(live.match(/[A-Z][a-z]+(?:[ ,][A-Za-z0-9'’,\-()]+){3,}[.!?]/g));
+    const paths = new Set(live.match(/(?<=["'`])\/[a-z0-9._\-/]{3,}(?=["'`])/gi));
+    const missing = [...sentences, ...paths].filter(
+      (text) => !frozen.includes(normal(text)) && !accepted.has(text),
+    );
+    const frozenAssets = new Set(files(resolve('dashboard/dist')));
+    const missingAssets = files(resolve(options['live-assets'])).filter(
+      (file) => !frozenAssets.has(file),
+    );
+    writeFileSync(
+      join(directory, 'live-diff.json'),
+      JSON.stringify({ missing, missingAssets }, null, 2),
+    );
+    assert.deepEqual(
+      { missing, missingAssets },
+      { missing: [], missingAssets: [] },
+      'the frozen build lacks something production has: STOP and tell the coordinator',
+    );
+    return { sentences: sentences.size, paths: paths.size, accepted: accepted.size };
+  },
+
+  resources: () => {
+    state.ids ??= {};
+    state.ids[names.people] = ensureDatabase(names.people, true);
+    if (!production)
+      for (const name of [names.identity, names.directory, names.analytics])
+        state.ids[name] ??= ensureDatabase(name, false);
+    const eu = databases().get(names.people);
+    if (eu) assert.equal(eu.jurisdiction ?? 'eu', 'eu', `${names.people} is in the EU`);
+    ensureBucket(named('myself-md-cloud'), false);
+    ensureBucket(named('myself-md-cloud-eu'), true);
+    save();
+    writeConfig();
+    return { people: state.ids[names.people] };
+  },
+
+  schema: () => {
+    writes(`${names.directory}: worker/directory.sql (IF NOT EXISTS)`, () =>
+      d1(names.directory, readFileSync('worker/directory.sql', 'utf8')),
+    );
+    writes(`${names.people}: worker/identity-people.sql (IF NOT EXISTS)`, () =>
+      d1(names.people, readFileSync('worker/identity-people.sql', 'utf8')),
+    );
+    // Health.md's app client only (owner, 2026-12-24); Whereday's joins with Whereday.
+    const sql = cloudAppClientsSql(origin)
+      .split('\n')
+      .filter(
+        (line) =>
+          !line.includes('oauthClient') || [...betaApps].some((id) => line.includes(`'${id}'`)),
+      )
+      .join('\n');
+    writes(`${names.identity}: the /v1 resource and the ${[...betaApps]} client`, () =>
+      d1(names.identity, sql),
+    );
+    return {
+      consentGates: hasTable(names.directory, 'consent_gates'),
+      betaAccounts: hasTable(names.directory, 'beta_accounts'),
+    };
+  },
+
+  secrets: () => {
+    const listed = new Set(
+      JSON.parse(wrangler(['secret', 'list', '--format', 'json'])).map(
+        (/** @type {any} */ s) => s.name,
+      ),
+    );
+    const missing = base.secrets.required.filter((/** @type {string} */ k) => !listed.has(k));
+    if (!production) return { missing };
+    const path = join(directory, 'new-secrets.json');
+    // Only CLOUD_MASTER_KEY is new for the beta. It wraps every person's data key: back it up
+    // (runbook), never regenerate it.
+    assert.deepEqual(
+      missing.filter((/** @type {string} */ k) => k !== 'CLOUD_MASTER_KEY'),
+      [],
+      'only CLOUD_MASTER_KEY may be missing',
+    );
+    if (missing.includes('CLOUD_MASTER_KEY') && !existsSync(path))
+      writeFileSync(path, JSON.stringify({ CLOUD_MASTER_KEY: randomBytes(32).toString('hex') }), {
+        mode: 0o600,
+      });
+    return { missing, newSecretsFile: missing.length ? relative('.', path) : null };
+  },
+
+  copy: () =>
+    writes(`copy people ${names.identity} → ${names.people}`, async () => {
+      const { query: q, execute } = wranglerD1(configPath);
+      return copyPeople(q(names.identity), execute(names.people));
+    }),
+
+  deploy: () => {
+    writeConfig();
+    execFileSync('npm', ['run', '-s', 'dashboard:build'], { stdio: 'ignore' });
+    const secretsFile = production ? join(directory, 'new-secrets.json') : rehearsalSecrets();
+    return writes(
+      `deploy ${base.name === 'myself-md' && production ? 'myself-md' : rehearsalName}`,
+      () => {
+        wrangler([
+          'deploy',
+          ...(existsSync(secretsFile) ? ['--secrets-file', secretsFile] : []),
+          '--message',
+          `family beta ${state.before?.head?.slice(0, 7) ?? ''}`,
+        ]);
+        state.deployed = liveVersion().live;
+        save();
+        return { version: state.deployed, rollbackTo: state.before?.live };
+      },
+    );
+  },
+
+  smoke: async () => {
+    const tables = ['user', 'session', 'account', 'verification', 'rateLimit'];
+    const before = Object.fromEntries(tables.map((t) => [t, count(names.people, t)]));
+    const seen = await smoke();
+    const after = Object.fromEntries(tables.map((t) => [t, count(names.people, t)]));
+    assert.deepEqual(
+      { ...after, rateLimit: 0 },
+      { ...before, rateLimit: 0 },
+      'the smoke test left no sign-in rows',
+    );
+    return { seen, before, after };
+  },
+
+  scrub: () =>
+    writes(`scrub ${names.identity} to id-only stand-ins`, async () => {
+      const { query: q, execute } = wranglerD1(configPath);
+      await scrubGlobal(q(names.identity), q(names.people), execute(names.identity));
+      return { users: count(names.identity, 'user'), accounts: count(names.identity, 'account') };
+    }),
+
+  // Back to the release that was live before. `wrangler rollback` refuses: the beta adds the
+  // CloudStore Durable Object (migration v4-cloud-store), and a version from before it can't be
+  // deployed again. So the saved live bundle goes up as a new version, with a stub CloudStore that
+  // answers 503 and keeps every store's data for a later attempt. People go back into the global
+  // sign-in database first (only needed after the scrub; harmless before).
+  rollback: () =>
+    writes(
+      'restore people, then redeploy the saved live bundle with a CloudStore stub',
+      async () => {
+        const restored = await restorePeople();
+        const folder = join(directory, 'rollback');
+        mkdirSync(folder, { recursive: true });
+        const bundle = join(folder, 'index.js');
+        writeFileSync(
+          bundle,
+          `${readFileSync(resolve(options['live-bundle']), 'utf8')}
+// Rollback stub (scripts/beta-release.js): the CloudStore class must still exist; its data stays.
+class BetaRollbackCloudStore {
+  async fetch() {
+    return new Response('myself.md Cloud is not available right now.', { status: 503 });
+  }
+}
+export { BetaRollbackCloudStore as CloudStore };
+`,
+        );
+        const live = production
+          ? JSON.parse(readFileSync(resolve(options['live-config']), 'utf8'))
+          : JSON.parse(readFileSync(join(directory, 'live.json'), 'utf8'));
+        live.main = bundle;
+        live.assets.directory = resolve(options['live-assets']);
+        live.migrations = base.migrations;
+        live.durable_objects.bindings = [
+          ...live.durable_objects.bindings.filter(
+            (/** @type {any} */ b) => b.name !== 'CLOUD_STORES',
+          ),
+          { name: 'CLOUD_STORES', class_name: 'CloudStore' },
+        ];
+        const rollbackConfig = join(folder, 'wrangler.json');
+        writeFileSync(rollbackConfig, JSON.stringify(live, null, 2));
+        wrangler(['deploy', '--message', 'family beta rollback'], { config: rollbackConfig });
+        return { restored, live: liveVersion().live };
+      },
+    ),
+
+  teardown: () => {
+    assert.ok(!production, 'rehearsal only');
+    const out = [];
+    out.push(
+      wrangler(['delete', '--name', rehearsalName, '--force'], { config: null }).slice(-200),
+    );
+    for (const name of [names.identity, names.people, names.directory, names.analytics])
+      if (databases().has(name))
+        out.push(wrangler(['d1', 'delete', name, '-y'], { config: null }).slice(-120));
+    for (const [name, eu] of /** @type {[string, boolean][]} */ ([
+      [named('myself-md-exports'), false],
+      [named('myself-md-cloud'), false],
+      [named('myself-md-cloud-eu'), true],
+    ]))
+      try {
+        out.push(
+          wrangler(['r2', 'bucket', 'delete', name, ...(eu ? ['--jurisdiction', 'eu'] : [])], {
+            config: null,
+          }).slice(-120),
+        );
+      } catch (error) {
+        out.push(`${name}: ${String(/** @type {Error} */ (error).message).slice(0, 200)}`);
+      }
+    return out;
+  },
+};
+
+assert.ok(step && Object.hasOwn(steps, step), `step: ${Object.keys(steps).join('|')}`);
+const started = Date.now();
+let result;
+let error = null;
+try {
+  result = await steps[step]?.();
+} catch (caught) {
+  error = /** @type {Error} */ (caught);
+}
+const receipt = {
+  step,
+  target,
+  at: new Date(started).toISOString(),
+  ms: Date.now() - started,
+  ok: error === null,
+  result: result ?? null,
+  error: error ? String(error.message).slice(0, 2000) : null,
+};
+const receiptsPath = join(directory, 'receipts.json');
+const receipts = existsSync(receiptsPath) ? JSON.parse(readFileSync(receiptsPath, 'utf8')) : [];
+receipts.push(receipt);
+writeFileSync(receiptsPath, JSON.stringify(receipts, null, 2), { mode: 0o600 });
+console.log(JSON.stringify(receipt, null, 2));
+if (error) process.exit(1);
