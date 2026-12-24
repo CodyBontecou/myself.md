@@ -155,11 +155,27 @@ const remove = async (selection) => {
     headers: { Authorization: `Bearer ${web}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ selection, confirm: 'delete' }),
   });
-  const answer = /** @type {any} */ (await response.json());
+  let answer = /** @type {any} */ (await response.json());
+  const answered = Date.now() - start;
+  // 202: the job runs on in the store's alarm; follow it until it ends (or 30 minutes pass).
+  let polls = 0;
+  while (response.status === 202 && answer.status !== 'completed' && polls < 360) {
+    polls += 1;
+    // oxlint-disable-next-line no-await-in-loop -- polling, as the web dialog does
+    await sleep(5000);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const job = await fetch(`${origin}/api/cloud/jobs/${answer.job_id}`, {
+      headers: { Authorization: `Bearer ${web}` },
+    });
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    answer = await job.json();
+  }
   return {
     status: response.status,
+    answer_ms: answered,
     client_ms: Date.now() - start,
     result: answer.status ?? answer.error,
+    reason: answer.reason,
     redacted: answer.redacted_artifacts,
     deleted: answer.deleted_artifacts,
   };
