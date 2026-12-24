@@ -110,7 +110,7 @@ Every sign-in endpoint the Worker passes to Better Auth (`worker/identity.js`) h
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `/sign-in/social`, `/callback/{apple,github,google}`                       | verify-identity, verify-account-linking, verify-native-oauth-return |
 | `/sign-in/email` (reviewer, synthetic testers)                             | verify-identity                                                     |
-| `/native/sign-in` (Apple and Google ID tokens)                             | verify-native-sign-in                                               |
+| `/native/sign-in` (Apple ID tokens from the phone)                         | verify-identity, verify-native-sign-in                              |
 | `/oauth2/authorize`, `/oauth2/token`, `/oauth2/register`, `/oauth2/revoke` | verify-identity, verify-identity-split                              |
 | `/oauth2/consent` (through `/consent`), `/oauth2/userinfo`                 | verify-identity, verify-native-oauth-return                         |
 | `/oauth2/end-session` (sign-out page)                                      | verify-identity                                                     |
