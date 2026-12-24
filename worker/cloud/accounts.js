@@ -145,9 +145,13 @@ export async function deleteCloudAccount(env, subject, now) {
   await sharingAccountDeleted(env, account.accountId, now, { regionOf, storeIn });
   const db = env.DIRECTORY.withSession('first-primary');
   await db.batch(
-    ['cloud_credentials', 'cloud_purchases', 'cloud_profiles', 'cloud_accounts'].map((table) =>
-      db.prepare(`DELETE FROM ${table} WHERE account_id=?`).bind(account.accountId),
-    ),
+    [
+      'cloud_credentials',
+      'cloud_purchases',
+      'cloud_profiles',
+      'beta_accounts',
+      'cloud_accounts',
+    ].map((table) => db.prepare(`DELETE FROM ${table} WHERE account_id=?`).bind(account.accountId)),
   );
   return true;
 }
