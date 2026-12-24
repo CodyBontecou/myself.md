@@ -10,7 +10,7 @@
 /** `provisional`: the value may still change (screentime.md's next morning hasn't arrived).
  * @typedef {{date:string,value:number|null,provisional?:boolean}} DayValue */
 /** A filled series for charts: every date in range, null where the owner has no record. @typedef {{owner:string|null,metric:string,label:string,app:AppId,unit:'minutes'|'count',per:'night'|'day',days:DayValue[],unavailable?:boolean}} Series */
-/** GET /api/cloud/series. Days with no record are absent. @typedef {{metric_id:string,unit:null,series:{owner:string|null,days:{date:string,value:number,provisional?:boolean}[]}[]}} SeriesResponse */
+/** GET /api/cloud/series. Days with no record are absent. @typedef {{metric_id:string,unit:string|null,series:{owner:string|null,days:{date:string,value:number,provisional?:boolean}[]}[]}} SeriesResponse */
 /** @typedef {'signed_out'|'disconnected'|'wrong_app'|'storage_full'|'plan_inactive'|'app_plan_inactive'} FailureReason */
 /** @typedef {{connection_id:string,app:AppId,device_name:string,platform:string,profile_name:string,schedule:string,connected_at:string,disconnected_at:string|null,last_upload_at:string|null,last_failure:{reason:FailureReason,at:string}|null,days:number,first_date:string|null,last_date:string|null}} Connection */
 /** @typedef {{app:AppId,used_bytes:number,artifacts:number,first_date:string|null,last_date:string|null,connections:Connection[]}} StoredApp */
@@ -93,10 +93,11 @@ import {
 
 /** Daily numeric metrics the pages chart. Health.md ids come from the metric registry; the Whereday
    and screentime.md ids are placeholders until those apps name their daily metrics. `unit` and
-   `per` are display hints: the series route returns `unit: null`. */
+   `per` are display hints; live values are converted from the route's `unit` (inPageUnit). */
 export const metrics = /** @type {const} */ ([
   {
-    metric: 'healthmd.healthkit_records#metric:sleep_total',
+    // Server-side daily names (sharing #174): the route picks the Health.md id and converts.
+    metric: 'health.sleep_minutes',
     label: 'Sleep',
     app: 'health_md',
     per: 'night',
@@ -104,7 +105,7 @@ export const metrics = /** @type {const} */ ([
     category: 'sleep',
   },
   {
-    metric: 'healthmd.healthkit_records#metric:steps',
+    metric: 'health.steps',
     label: 'Steps',
     app: 'health_md',
     per: 'day',
@@ -143,22 +144,35 @@ export const metrics = /** @type {const} */ ([
  * screentime.md has no daily total (ingest, 2026-12-24). Health.md sleep and steps are stored as
  * objects under these ids; the server is adding daily names that pick the id and convert
  * (sharing and agents, 2026-12-24). */
-const pendingMetrics = new Set([
-  'time_away_from_home',
-  'screen_time_total',
-  'healthmd.healthkit_records#metric:sleep_total',
-  'healthmd.healthkit_records#metric:steps',
-]);
+const pendingMetrics = new Set(['time_away_from_home', 'screen_time_total']);
 /** @param {{synthetic:boolean}} source @param {{metric:string}} item */
 export const notYet = (source, item) => !source.synthetic && pendingMetrics.has(item.metric);
+/** Minutes per unit the series route may name, for measures the pages show in minutes. */
+const minutesPer = /** @type {Record<string, number>} */ ({ s: 1 / 60, min: 1, h: 60 });
+/** The route's values in the page's unit for that metric. Unknown units pass through.
+ * @param {SeriesResponse} response @returns {SeriesResponse} */
+export function inPageUnit(response) {
+  const info = metrics.find((item) => item.metric === response.metric_id);
+  const factor = info?.unit === 'minutes' && response.unit ? minutesPer[response.unit] : undefined;
+  if (factor === undefined || factor === 1) return response;
+  return Object.assign(structuredClone(response), {
+    unit: 'min',
+    series: response.series.map((entry) =>
+      Object.assign(structuredClone(entry), {
+        days: entry.days.map((day) =>
+          Object.assign(structuredClone(day), { value: day.value * factor }),
+        ),
+      }),
+    ),
+  });
+}
+/** @param {string} metric */
+export const pendingMetric = (metric) => pendingMetrics.has(metric);
 /** The daily numbers this source can chart now. @param {{synthetic:boolean}} source */
 export const usableMetrics = (source) => metrics.filter((item) => !notYet(source, item));
 /** One metric per app on the Me page. */
 export const strandMetrics = metrics.filter(
-  (item) =>
-    !['healthmd.healthkit_records#metric:steps', 'screentime.late_phone_minutes'].includes(
-      item.metric,
-    ),
+  (item) => !['health.steps', 'screentime.late_phone_minutes'].includes(item.metric),
 );
 
 const day = 86400000;
@@ -202,8 +216,8 @@ function noise(key) {
 /** `invert` runs the measure against the shared wave: late phone nights are short-sleep nights.
  * @type {Record<string, {base:number,swing:number,gap:number,invert?:boolean}>} */
 const shapes = {
-  'healthmd.healthkit_records#metric:sleep_total': { base: 425, swing: 55, gap: 0.06 },
-  'healthmd.healthkit_records#metric:steps': { base: 9200, swing: 3200, gap: 0.03 },
+  'health.sleep_minutes': { base: 425, swing: 55, gap: 0.06 },
+  'health.steps': { base: 9200, swing: 3200, gap: 0.03 },
   time_away_from_home: { base: 200, swing: 120, gap: 0.04 },
   screen_time_total: { base: 228, swing: 70, gap: 0.03 },
   'screentime.late_phone_minutes': { base: 45, swing: 38, gap: 0.05, invert: true },

@@ -237,9 +237,15 @@ async function check(browser, width) {
   // Placeholders the server doesn't compute yet say so instead of looking empty.
   await visit(page, width, 'Me', '/cloud');
   await page.getByText('this daily number isn’t available yet').first().waitFor();
-  // Live data has one daily number so far (phone use after 11 pm): nothing to line up yet.
   await visit(page, width, 'Across apps', '/cloud/across');
-  await page.getByText('Not available yet. Comparing needs two daily numbers').waitFor();
+  assert.equal(
+    await page
+      .getByRole('combobox', { name: 'Against' })
+      .locator('option', { hasText: 'not available yet' })
+      .first()
+      .getAttribute('disabled'),
+    '',
+  );
   if (process.env.CLOUD_LIVE_EXPORT === '1' && width === 1440) await exportOnce(page);
   if (process.env.CLOUD_LIVE_ASK === '1' && width === 1440) {
     await visit(page, width, 'Agents and insights', '/cloud/agents');
