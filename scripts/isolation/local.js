@@ -181,7 +181,7 @@ export default {
     SYNTHETIC_LOGIN_ENABLED: '1',
     SYNTHETIC_PASSWORD: secret(),
     MODEL_STAND_IN: '1',
-    ...(asks ? { ASK_DATA_ENABLED: '1' } : {}),
+    ...(asks ? { IN_APP_AGENT_ENABLED: '1' } : {}),
     STRIPE_SECRET_KEY: 'sk_test_fake',
     STRIPE_WEBHOOK_SECRET: 'whsec_fake',
   });

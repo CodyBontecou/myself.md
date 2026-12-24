@@ -16,6 +16,8 @@ import {
 } from './cloud-world.js';
 
 const { storeInsights } = await workerModule('../worker/cloud/insights.js');
+// Deferred for now, so off unless this is set.
+/** @type {any} */ (env).IN_APP_AGENT_ENABLED = '1';
 const { cloudInsightsRequest } = await workerModule('../worker/cloud/insights-routes.js');
 const { insightFiles } = await workerModule('../worker/cloud/insights-export.js');
 const sleep = 'healthmd.health_data#/sleep/total_hours';

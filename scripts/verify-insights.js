@@ -21,6 +21,7 @@ const { cloudInsightsRequest, registerCloudInsightTools } = await workerModule(
 const sleep = 'healthmd.health_data#/sleep/total_hours';
 const steps = 'healthmd.health_data#/activity/steps';
 const agent = 'claude-ai';
+/** @type {any} */ (env).IN_APP_AGENT_ENABLED = '1';
 
 /** @param {string} account @param {string} [client] @param {string} [query] */
 async function list(account, client = 'myselfmd-dashboard', query = '') {
@@ -163,6 +164,25 @@ const overMcp = async (account, client, name = 'myselfmd_list_insights', input =
   return (await tool.run(tool.spec.inputSchema.parse(input))).structuredContent;
 };
 assert.deepEqual(await overMcp('parent_a', agent), (await list('parent_a')).body);
+
+// Deferred (owner decision, 24 December 2026): without the flag nothing stored shows, to anyone.
+{
+  const [{ id }] = (await list('parent_a')).body.insights;
+  /** @type {any} */ (env).IN_APP_AGENT_ENABLED = undefined;
+  for (const query of ['', `/${id}`, '/run', '?limit=0'])
+    for (const client of ['myselfmd-dashboard', agent]) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- a few quick checks
+      const off = await list('parent_a', client, query);
+      assert.deepEqual([off.status, off.body.error], [403, 'not_available']);
+    }
+  registerCloudInsightTools(
+    env,
+    { registerTool: () => assert.fail('no tool while it is off') },
+    'subject-parent_a',
+    agent,
+  );
+  /** @type {any} */ (env).IN_APP_AGENT_ENABLED = '1';
+}
 
 // One insight: the list's own item, and what its records are.
 /** @param {string} account @param {string} id @param {string} [client] */

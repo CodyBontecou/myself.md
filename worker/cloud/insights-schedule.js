@@ -3,6 +3,7 @@
 // A message holds an opaque account id and the week, nothing else.
 import { z } from 'zod';
 import { runWeeklyInsights } from './insights-job.js';
+import { agentEnabled } from './model.js';
 
 const message = z.object({ account: z.string(), week: z.string() }).strict();
 /** The queue, or null where none is set up. Production has none until the owner agrees to it.
@@ -18,7 +19,7 @@ const pageSize = 100;
 export async function queueWeeklyInsights(env, now) {
   const queue = queueOf(env);
   const today = new Date(now);
-  if (!queue || today.getUTCDay() !== 1) return 0;
+  if (!agentEnabled(env) || !queue || today.getUTCDay() !== 1) return 0;
   const week = today.toISOString().slice(0, 10);
   let queued = 0;
   let after = '';

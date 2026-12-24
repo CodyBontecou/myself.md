@@ -14,7 +14,7 @@ Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:clo
 
 ## myself.md Cloud on the ChatGPT connection — 24 December 2026 (cloud branch)
 
-`/mcp/chatgpt` now has the cloud reads and `myselfmd_set_shared_hidden`, through the same routes as `/mcp`. Export links and turning insights off stay off it; [docs/cloud/mcp.md](cloud/mcp.md) lists every tool and connection. The public workflow guide explains the cloud reads on both. Verified in local workerd by `npm run verify:cloud-app-api`: equal bodies, removed tools can't be called, and neither connection accepts the other's token.
+`/mcp/chatgpt` now has the cloud reads and `myselfmd_set_shared_hidden`, through the same routes as `/mcp`. Export links stay off it; [docs/cloud/mcp.md](cloud/mcp.md) lists every tool and connection. The public workflow guide explains the cloud reads on both. Verified in local workerd by `npm run verify:cloud-app-api`: equal bodies, removed tools can't be called, and neither connection accepts the other's token.
 
 ## myself.md Cloud insights: one insight — 24 December 2026 (cloud branch)
 
@@ -42,9 +42,9 @@ Verified with synthetic data by `npm run verify:sharing`, which compares each to
 
 Renewal stops at once; an access token already issued lasts at most 5 minutes. Verified on the real sign-in schema with synthetic data by `npm run verify:insights`.
 
-## myself.md Cloud: Ask your data deferred — 24 December 2026 (cloud branch)
+## myself.md Cloud: weekly insights and Ask your data deferred — 24 December 2026 (cloud branch)
 
-Ask your data is off by default (`ASK_DATA_ENABLED`), so `myselfmd_agent_use`, which counts its questions, isn't registered. `myselfmd_agent_permission` and `myselfmd_turn_off_agent` stay for weekly insights, and both the route and the tool return `ask_enabled`. People bring their own assistant over MCP instead. Verified with synthetic data by `npm run verify:insights`.
+Everything that uses a model is off by default (`IN_APP_AGENT_ENABLED`, [docs/cloud/agents.md](cloud/agents.md)), on the web and over MCP alike: the routes answer 403 `not_available`, and `myselfmd_list_insights`, `myselfmd_get_insight`, `myselfmd_agent_permission`, `myselfmd_turn_off_agent` and `myselfmd_agent_use` aren't registered on either connection. The sections below that mention them describe the later release. People bring their own assistant over MCP instead. Verified with synthetic data by `npm run verify:insights`.
 
 ## myself.md Cloud insights: list — 23 December 2026 (cloud branch)
 

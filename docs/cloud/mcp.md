@@ -14,26 +14,22 @@ read through `readAs` in the owner's store and appears in their "Who looked at m
 `/mcp/chatgpt` is a separate, narrower OAuth resource: neither connection takes the other's tokens,
 and its tokens don't open the API. It has every read below except `get_cloud_job`, plus
 `myselfmd_set_shared_hidden`. Left out: `export_cloud_data` and `get_cloud_job`, whose links download
-everything the person stored, and `myselfmd_turn_off_agent` and the four
-tools that share less, because that connection changes no permissions. The list is `chatgptToolNames` in `server/chatgpt-tools.js`.
+everything the person stored, and the four tools that share less, because that connection changes no permissions. The list is `chatgptToolNames` in `server/chatgpt-tools.js`.
 
 ## Read
 
-| Tool                                                               | Route                             | Notes                                                                                                               |
-| ------------------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `myselfmd_read_shared_data {person?, query}`                       | `POST /api/cloud/read`            | Own data, or a person's. Start with `{"operation":{"type":"catalog"}}`, then `records`. Unknown fields are refused. |
-| `myselfmd_daily_series {metric, start, end, people}`               | `GET /api/cloud/series`           | One number a day, up to 6 people.                                                                                   |
-| `myselfmd_shared_with_me {}`                                       | `GET /api/cloud/shared-with-me`   | Who shares with the person, what and until when.                                                                    |
-| `myselfmd_list_contacts {}`                                        | `GET /api/cloud/contacts`         | Whom they can share with. No `owner`: a ward's contacts are for the guardian on the web.                            |
-| `myselfmd_get_sharing {owner?}`                                    | `GET /api/cloud/shares`           | What the person shares. `owner`: a ward's, for the guardian's assistant.                                            |
-| `myselfmd_get_family {}`                                           | `GET /api/cloud/family`           | Members, roles, guardians, open invites, consent notice.                                                            |
-| `myselfmd_access_log {person?, assistants_only?, limit?, before?}` | `GET /api/cloud/access-log`       | The person's own log only. Counts and dates, never values.                                                          |
-| `myselfmd_list_insights {limit?}`                                  | `GET /api/cloud/insights`         | Every citation is checked again on every view.                                                                      |
-| `myselfmd_get_insight {id}`                                        | `GET /api/cloud/insights/:id`     | One insight and what it was made from: person, app, metrics, days, count. Every refusal is the same 404.            |
-| `myselfmd_agent_permission {}`                                     | `GET /api/cloud/agent/permission` | Whether weekly insights are on, and the words the person agrees to.                                                 |
-| `myselfmd_list_assistants {}`                                      | `GET /api/cloud/assistants`       | Assistants the person connected.                                                                                    |
-| `get_cloud_apps {}`                                                | `GET /api/cloud/apps`             | Apps, devices, storage, plan.                                                                                       |
-| `get_cloud_job {job_id}`                                           | `GET /api/cloud/jobs/:id`         | An export or delete, with download links.                                                                           |
+| Tool                                                               | Route                           | Notes                                                                                                               |
+| ------------------------------------------------------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `myselfmd_read_shared_data {person?, query}`                       | `POST /api/cloud/read`          | Own data, or a person's. Start with `{"operation":{"type":"catalog"}}`, then `records`. Unknown fields are refused. |
+| `myselfmd_daily_series {metric, start, end, people}`               | `GET /api/cloud/series`         | One number a day, up to 6 people.                                                                                   |
+| `myselfmd_shared_with_me {}`                                       | `GET /api/cloud/shared-with-me` | Who shares with the person, what and until when.                                                                    |
+| `myselfmd_list_contacts {}`                                        | `GET /api/cloud/contacts`       | Whom they can share with. No `owner`: a ward's contacts are for the guardian on the web.                            |
+| `myselfmd_get_sharing {owner?}`                                    | `GET /api/cloud/shares`         | What the person shares. `owner`: a ward's, for the guardian's assistant.                                            |
+| `myselfmd_get_family {}`                                           | `GET /api/cloud/family`         | Members, roles, guardians, open invites, consent notice.                                                            |
+| `myselfmd_access_log {person?, assistants_only?, limit?, before?}` | `GET /api/cloud/access-log`     | The person's own log only. Counts and dates, never values.                                                          |
+| `myselfmd_list_assistants {}`                                      | `GET /api/cloud/assistants`     | Assistants the person connected.                                                                                    |
+| `get_cloud_apps {}`                                                | `GET /api/cloud/apps`           | Apps, devices, storage, plan.                                                                                       |
+| `get_cloud_job {job_id}`                                           | `GET /api/cloud/jobs/:id`       | An export or delete, with download links.                                                                           |
 
 ## Change
 
@@ -44,12 +40,17 @@ narrower share with the one stored at that moment, so an old request can't widen
 | Tool                                                                                    | Route                                      | Notes                                                                               |
 | --------------------------------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------- |
 | `myselfmd_set_shared_hidden {person, hidden}`                                           | `PUT /api/cloud/shared-with-me/:id/hidden` | Changes only the person's own view.                                                 |
-| `myselfmd_turn_off_agent {}`                                                            | `POST /api/cloud/agent/permission`         | Off only. Turning it on is the person's, on the web.                                |
 | `export_cloud_data {}`                                                                  | `POST /api/cloud/export`                   | The person's own data.                                                              |
 | `myselfmd_stop_share {share_id}`                                                        | `DELETE /api/cloud/shares/:id`             | An unknown id answers the list unchanged.                                           |
 | `myselfmd_narrow_share {audience, what, sensitive, from, until, detail, bulk_download}` | `PUT /api/cloud/shares`                    | The whole new choice, every field required. Wider in any field: `handoff_required`. |
 | `myselfmd_withdraw_invite {invite_id}`                                                  | `DELETE /api/cloud/shares/invites/:id`     | Sharing invites only.                                                               |
 | `myselfmd_stop_all_sharing {confirm}`                                                   | `POST /api/cloud/shares/stop-all`          | `confirm: "stop"`. Withdraws open invites too.                                      |
+
+## Deferred with weekly insights
+
+`myselfmd_list_insights`, `myselfmd_get_insight`, `myselfmd_agent_permission`,
+`myselfmd_turn_off_agent` and `myselfmd_agent_use` exist in code but aren't registered on either
+connection until a later release ([agents.md](agents.md)).
 
 ## Left to the website
 
@@ -60,6 +61,6 @@ These answer an assistant with 403 `handoff_required` and a `manage_url` to give
 | Create or widen a share; invite links; the sharing name; a ward's sharing                       | `/cloud/sharing` |
 | Start or leave a family, invites, remove a member, guardian consent, card check, a child's data | `/cloud/family`  |
 | Disconnect a device, delete data, delete the account                                            | `/cloud/apps`    |
-| Turn weekly insights on, disconnect an assistant                                                | `/cloud/agents`  |
+| Disconnect an assistant                                                                         | `/cloud/agents`  |
 
 Accepting an invite is on the invite's own page.

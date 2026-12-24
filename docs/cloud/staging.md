@@ -44,9 +44,9 @@ Stripe (guardian card check): `.local/staging/secrets.json` may hold `STRIPE_SEC
 that doesn't start with `sk_test_`.
 
 Claude (insights and Ask your data): the same file may hold `ANTHROPIC_API_KEY`, a key for staging
-only. Staging uses it only when `MODEL_STAND_IN` is removed from `wrangler.staging.jsonc`: from
-that deploy on, it sends its synthetic data to Anthropic and each run costs money. Until then it
-uses fixed words.
+only. It is unused: both features are deferred and off (`IN_APP_AGENT_ENABLED`,
+[agents.md](agents.md)). With that set and `MODEL_STAND_IN` removed from `wrangler.staging.jsonc`,
+staging would send its synthetic data to Anthropic and each run would cost money.
 
 ## Operating
 

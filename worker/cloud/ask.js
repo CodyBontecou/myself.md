@@ -17,7 +17,7 @@ import { shiftDate } from '../../core/daily-names.js';
 import { existingAccount, planOf, storeIn } from './accounts.js';
 import { peopleSharing, readRange } from './agent-reads.js';
 import { agentsAllowed, insightVisibleTo } from './insights.js';
-import { askEnabled, modelFor, permitted, regionsTaken } from './model.js';
+import { agentEnabled, modelFor, permitted, regionsTaken } from './model.js';
 import { relatedNames, viewerOf } from './sharing-routes.js';
 
 /** Placeholder until the owner sets the included use; it also bounds what one account can cost. */
@@ -84,7 +84,7 @@ const fixed = (...paragraphs) => ({ paragraphs, items: [], citations: [], caveat
 export async function cloudAskRequest(request, env, caller) {
   if (new URL(request.url).pathname !== '/api/cloud/agent/ask') return null;
   if (request.method !== 'POST') return refuse(405, 'invalid_request', 'Use POST.');
-  if (!askEnabled(env)) return refuse(403, 'not_available', 'Ask your data isn’t available yet.');
+  if (!agentEnabled(env)) return refuse(403, 'not_available', 'Ask your data isn’t available yet.');
   const me = await existingAccount(env, caller.subject);
   // An outside assistant is itself the agent and has the read tools: this one is for the person.
   if (viewerOf(caller, me?.accountId ?? '').principal !== 'person')

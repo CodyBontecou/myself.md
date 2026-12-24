@@ -18,9 +18,12 @@ import {
 
 const { runWeeklyInsights } = await workerModule('../worker/cloud/insights-job.js');
 const { cloudInsightsRequest } = await workerModule('../worker/cloud/insights-routes.js');
+const { queueWeeklyInsights, runQueuedInsights } = await workerModule(
+  '../worker/cloud/insights-schedule.js',
+);
 const { modelFor, standInModel } = await workerModule('../worker/cloud/model.js');
 const { permissionVersion } = await import('../core/agent-permission.js');
-const version = permissionVersion(false);
+const version = permissionVersion(true);
 const now = Date.now();
 const today = new Date(now).toISOString().slice(0, 10);
 const dates = Array.from({ length: 56 }, (_, index) => shiftDate(today, index - 56));
@@ -180,6 +183,34 @@ async function run(account, week = `test-${(runs += 1)}`) {
 
 // ---------------------------------------------------------------- who gets a run
 
+// Deferred (owner decision, 24 December 2026): without the flag nothing is queued, read or claimed,
+// even with a model at hand, and a message queued before ends there.
+{
+  /** @type {string[]} */
+  const done = [];
+  const ready = { ...env, MODEL_STAND_IN: '1' };
+  const queue = { sendBatch: () => assert.fail('queued while it is off') };
+  const offMonday = Date.parse('2026-12-21T03:17:00Z');
+  assert.equal(await queueWeeklyInsights({ ...ready, INSIGHTS_QUEUE: queue }, offMonday), 0);
+  const original = console.log;
+  /** @type {string[]} */
+  const lines = [];
+  console.log = (line) => lines.push(String(line));
+  await runQueuedInsights(ready, {
+    messages: [
+      {
+        body: { account: 'parent_a', week: '2026-12-21' },
+        ack: () => done.push('ack'),
+        retry: () => done.push('retry'),
+      },
+    ],
+  });
+  console.log = original;
+  assert.deepEqual(done, ['ack']);
+  const { outcome, records, model } = JSON.parse(lines[0] ?? '').insight_run;
+  assert.deepEqual([outcome, records, model], ['off', 0, null]);
+}
+/** @type {any} */ (env).IN_APP_AGENT_ENABLED = '1';
 assert.equal((await run('parent_a')).report.outcome, 'no_model', 'no provider is connected');
 env.MODEL_STAND_IN = '1';
 assert.equal(await modelFor({ ...env, PUBLIC_URL: 'https://myself.md' }, { region: 'us' }), null);
@@ -443,9 +474,6 @@ directoryDb.exec('DELETE FROM shared_hidden');
 
 // ---------------------------------------------------------------- once a week, through the queue
 
-const { queueWeeklyInsights, runQueuedInsights } = await workerModule(
-  '../worker/cloud/insights-schedule.js',
-);
 const monday = Date.parse('2026-12-21T03:17:00Z');
 /** @type {any[]} */
 const queued = [];

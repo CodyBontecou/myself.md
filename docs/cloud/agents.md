@@ -3,17 +3,40 @@
 Owner: the agents workstream (branch `cloud-agents`). Started 23 December 2026. Sources: the design
 doc's Agents section and [read-api.md](read-api.md) ("Insight visibility").
 
+**Deferred to a later release, and off: everything that uses a model, weekly insights and Ask your
+data** (owner decision, 24 December 2026). In v1 people bring their own assistant over MCP
+([mcp.md](mcp.md)). The code, tests and queue design stay. One Worker variable,
+`IN_APP_AGENT_ENABLED=1`, turns both on; no deployed Worker sets it, staging included. While it is off:
+
+- `modelFor` returns null whatever key or stand-in is set, so nothing goes to a model;
+- the Monday cron queues nothing, and a message queued before ends as `off`: nothing read or stored;
+- `GET /api/cloud/insights`, `/insights/:id`, `POST /insights/run` and `POST /api/cloud/agent/ask`
+  answer 403 `not_available` to everyone, before anything is read, so earlier findings don't show.
+  "Export everything" still holds the person's own stored findings (myself.md has none);
+- `GET /api/cloud/agent/permission` and `/agent/use` give `ask_enabled: false`,
+  `insights_enabled: false` and `status: "not_available"`. Agreeing is refused; taking an earlier
+  permission back still works;
+- `myselfmd_list_insights`, `myselfmd_get_insight`, `myselfmd_agent_permission`,
+  `myselfmd_turn_off_agent` and `myselfmd_agent_use` aren't registered on either connection.
+
+Before turning it on: put the "Weekly insights" section and the insights words of the ChatGPT section
+back in `core/privacy.js`, and the insights lines in `core/mcp-guide.js` and
+`server/chatgpt-tools.js` (all as in commit `db41f4e`; the questions wording is in `65054f0`); test
+quality and cost with the real model; set the monthly number; create the production queue; and add
+the EU route (Amazon Bedrock in an EU region). The sections below describe it switched on, the rule
+about relatives' own permission included.
+
 An agent acts for one person and sees what that person may see: their own data from the three
 apps, plus what others share with them. It reads only through `CloudStore.readAs`, never a store's
 tables, and it can't share, delete or change anything.
 
 | Part                                                         | State         |
 | ------------------------------------------------------------ | ------------- |
-| Stored insights, `GET /api/cloud/insights`, MCP list tool    | Built         |
-| Weekly run for one person, against a stand-in for the model  | Built         |
-| Its schedule; production has no queue yet (owner step)       | Built         |
-| Claude (`worker/cloud/claude.js`), staging only              | Built         |
-| Quality and cost with Claude                                 | Needs credit  |
+| Stored insights, `GET /api/cloud/insights`, MCP list tool    | Deferred, off |
+| Weekly run for one person, against a stand-in for the model  | Deferred, off |
+| Its schedule; production has no queue yet (owner step)       | Deferred, off |
+| Claude (`worker/cloud/claude.js`), staging only              | Deferred, off |
+| Quality and cost with Claude                                 | Deferred      |
 | Ask your data (`POST /api/cloud/agent/ask`), stand-in model  | Deferred, off |
 | Connected assistants (`GET /api/cloud/assistants`), MCP read | Built         |
 | Questions used this month (`GET /api/cloud/agent/use`), MCP  | Deferred, off |
@@ -76,18 +99,8 @@ account per message, at most 10 at once.
 
 ## Ask your data
 
-**Deferred to a later release, and off** (owner decision, 24 December 2026). People bring their own
-assistant over MCP instead. The code and its tests stay. `ASK_DATA_ENABLED=1` turns it on; no
-deployed Worker sets it, staging included. While it is off:
-
-- asking answers 403 `not_available` for everyone, before anything is read;
-- `ask_enabled` is false in `GET /api/cloud/agent/permission` and `GET /api/cloud/agent/use`, so the
-  page hides the question box, and `myselfmd_agent_use` isn't registered;
-- the permission text speaks about weekly insights only and has its own version, so nobody who
-  agreed to insights has agreed to questions: offering them asks everyone again.
-
-Before turning it on, put questions back into the "Weekly insights" section of `core/privacy.js`
-(the wording is in commit `65054f0`), and set the monthly number.
+**Deferred, and off** with weekly insights (see the top). `core/agent-permission.js` can also word the
+permission for insights alone, under its own version, should they come back without questions.
 
 `POST /api/cloud/agent/ask {question}` (`worker/cloud/ask.js`, numbers in `core/ask-data.js`), up to
 500 characters. Returns `{paragraphs, items, citations: [{app, label}], caveat}`. Read-only, and each
@@ -137,7 +150,7 @@ last_used}]}` from the sign-in database: the OAuth clients the person allowed or
   sign-in and the apps that upload included, answers 404. A child may disconnect their own, since it
   only takes access away.
 - `GET /api/cloud/agent/use` (`myselfmd_agent_use`) returns `{month, questions_used,
-questions_included, status, ask_enabled, provider}`. Months are UTC. `status` is `"ready"`, `"needs_permission"`, `"not_in_region"`
+questions_included, status, ask_enabled, insights_enabled, provider}`. Months are UTC. `status` is `"ready"`, `"needs_permission"`, `"not_in_region"`
   (data stored in the EU) or `"not_available"` (a child, no account, or no model). `provider` is `"Anthropic"` when Claude words the
   answers and insights, null with the stand-in or no model. Below the age of digital consent both
   counts are 0 and `provider` is null.
@@ -181,7 +194,7 @@ through the same step.
 - **The words** are in `core/agent-permission.js`, sent with every read. Change the version when
   their meaning changes, and keep `core/privacy.js` in step.
 - `GET /api/cloud/agent/permission` (`myselfmd_agent_permission`) returns `{allowed, status,
-ask_enabled, provider, version, text: {title, body[], agree, decline}, agreed_at, turned_off_at}`.
+ask_enabled, insights_enabled, provider, version, text: {title, body[], agree, decline}, agreed_at, turned_off_at}`.
 - `POST /api/cloud/agent/permission` with `{allow: true, provider, version}`, copied from the read, turns it on. 409
   `changed` when they are no longer current. Only the person on the website can: an assistant gets
   403 `handoff_required`; a child 403 `not_available`; an EU account 403 `not_in_region`.

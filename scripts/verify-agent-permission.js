@@ -2,7 +2,10 @@
 // (worker/cloud/agent-permission.js): who may give it, what they agreed to, and that it ends.
 // Synthetic accounts only.
 import assert from 'node:assert/strict';
+import { permissionText, permissionVersion } from '../core/agent-permission.js';
 import { env, storeOf, workerModule } from './cloud-world.js';
+
+/** @type {any} */ (env).IN_APP_AGENT_ENABLED = '1';
 
 const { cloudAgentPermissionRequest, registerCloudAgentPermissionTools } = await workerModule(
   '../worker/cloud/agent-permission.js',
@@ -91,13 +94,24 @@ assert.equal(storeOf('parent_a').agentPermission('parent_a').ended, endedAt);
 const again = (await call('parent_a', agree)).body;
 assert.deepEqual([again.allowed, again.turned_off_at], [true, null]);
 
-// Agreeing to insights alone doesn't cover questions: offering them later asks again.
-assert.deepEqual([again.ask_enabled, again.text.title], [false, 'Turn on weekly insights?']);
-assert.doesNotMatch(JSON.stringify(again.text), /question|Ask your data/i);
+// Agreeing to insights alone wouldn't cover questions: other words, and another version.
+assert.deepEqual([again.ask_enabled, again.insights_enabled], [true, true]);
+assert.match(again.text.title, /Ask your data/);
 assert.match(again.text.body.join(' '), /This also covers what you share/);
-/** @type {any} */ (env).ASK_DATA_ENABLED = '1';
-const wider = (await call('parent_a')).body;
-assert.deepEqual([wider.ask_enabled, wider.status], [true, 'needs_permission']);
-assert.match(wider.text.title, /Ask your data/);
-assert.equal((await call('parent_a', agree)).status, 409, 'not with the words shown before');
+assert.doesNotMatch(JSON.stringify(permissionText(null, false)), /question|Ask your data/i);
+assert.notEqual(permissionVersion(false), permissionVersion(true));
+
+// Deferred (owner decision, 24 December 2026): without the flag nobody can turn it on, no tool
+// speaks of it, and someone who agreed before can still take it back.
+/** @type {any} */ (env).IN_APP_AGENT_ENABLED = undefined;
+const deferred = (await call('parent_a')).body;
+assert.deepEqual(
+  [deferred.allowed, deferred.status, deferred.ask_enabled, deferred.insights_enabled],
+  [false, 'not_available', false, false],
+);
+assert.deepEqual((await call('parent_a', agree)).body.error, 'not_available');
+for (const name of ['myselfmd_agent_permission', 'myselfmd_turn_off_agent'])
+  // oxlint-disable-next-line eslint/no-await-in-loop -- two quick checks
+  await assert.rejects(tool('parent_a', name));
+assert.ok((await call('parent_a', { allow: false })).body.turned_off_at);
 console.log('agent permission verified: who may give it, for whom, to what, and its end');
