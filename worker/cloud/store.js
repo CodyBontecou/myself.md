@@ -946,7 +946,7 @@ export class CloudStore extends DurableObject {
       // oxlint-disable-next-line no-await-in-loop -- steps of ~2,000 records, in order
       await backfillSeries(this.sql, (text) => sha256Hex(new TextEncoder().encode(text)));
     const plan = this.deletePlan(selection);
-    /** @type {Map<string,{sha256:string,bytes:Uint8Array,r2Key:string,survivors:string[],times:Map<string,{start_time:string|null,end_time:string|null}>}>} */
+    /** @type {Map<string,{sha256:string,bytes:Uint8Array,r2Key:string,survivors:string[],times:Map<string,{start_time:string|null,end_time:string|null}>,samples:Map<number,{id:string,idx:number}[]>}>} */
     const redacted = new Map();
     for (const artifact of plan.partial) {
       // Sequential on purpose: each redaction holds one decrypted artifact in memory.
@@ -1001,7 +1001,7 @@ export class CloudStore extends DurableObject {
           next.survivors.length,
         );
         removedRecords += indexedCount(this.sql, artifactId) - next.survivors.length;
-        redactSeries(this.sql, artifactId, next.sha256, next.survivors, next.times);
+        redactSeries(this.sql, artifactId, next.sha256, next.survivors, next.times, next.samples);
         this.sql.exec('DELETE FROM artifact_metrics WHERE artifact_id=?', artifactId);
         this.sql.exec(
           `INSERT OR IGNORE INTO artifact_metrics(artifact_id,metric_id,source_id,detail_level,app,first_date,last_date,records)
@@ -1129,8 +1129,13 @@ export class CloudStore extends DurableObject {
     const removedRuns = new Set(artifact.runs);
     /** @type {{id:string, locator:any, start_time:string|null, end_time:string|null, gone:boolean}[]} */
     const rows = [];
+    /** @type {Map<number, {id:string, idx:number}[]>} each run's samples, for redactSeries */
+    const samples = new Map();
     for (const run of ownerIndex.allRunsOfArtifact(this.sql, artifact.artifactId))
-      for (const record of await this.reader().expand(run))
+      for (const record of await this.reader().expand(run)) {
+        const ofRun = samples.get(run.series_id) ?? [];
+        ofRun.push({ id: record.record_id, idx: record.idx });
+        samples.set(run.series_id, ofRun);
         rows.push({
           id: record.record_id,
           locator: record.locator,
@@ -1138,6 +1143,7 @@ export class CloudStore extends DurableObject {
           end_time: record.end_time,
           gone: removedRuns.has(run.series_id),
         });
+      }
     const plain = await this.reader().bytes(artifact.artifactId);
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(plain);
     const kept = rows.filter((row) => !row.gone);
@@ -1168,7 +1174,7 @@ export class CloudStore extends DurableObject {
       httpMetadata: { contentType: 'application/octet-stream' },
     });
     const times = new Map(kept.map((row) => [row.id, row]));
-    return { sha256, bytes, r2Key, survivors, times };
+    return { sha256, bytes, r2Key, survivors, times, samples };
   }
 
   /** @param {string} accountId */

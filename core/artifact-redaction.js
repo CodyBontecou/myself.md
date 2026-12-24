@@ -2,7 +2,7 @@
 // record's value is replaced with null at its locator, so every other record keeps its locator
 // (and its record id): JSON pointers and NDJSON line numbers don't move. A kept record whose value
 // would change (its locator sits inside a deleted one) is reported, and is deleted as well.
-import { recordValue } from './agent-data-records.js';
+import { recordValues } from './agent-data-records.js';
 
 /** @typedef {import('./agent-data-records.js').RecordLocator} RecordLocator */
 
@@ -61,11 +61,12 @@ export function redactArtifact(text, removed, kept) {
     });
     redacted = parts.join('\n');
   }
+  // Each text parsed once (not once per kept record: that was quadratic in the file's records).
+  const before = recordValues(text);
+  const after = recordValues(redacted);
   const lost = kept
     .filter(
-      (record) =>
-        JSON.stringify(recordValue(text, record.locator)) !==
-        JSON.stringify(recordValue(redacted, record.locator)),
+      (record) => JSON.stringify(before(record.locator)) !== JSON.stringify(after(record.locator)),
     )
     .map((record) => record.id);
   return { text: redacted, lost };

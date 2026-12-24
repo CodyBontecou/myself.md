@@ -215,17 +215,33 @@ export function dropSeries(sql, artifactId) {
  * Each piece's bounds come from its own samples' times (`times`, by record id).
  * @param {SqlLike} sql @param {string} artifactId @param {string} redactedId @param {readonly string[]} survivors
  * @param {ReadonlyMap<string, {start_time:string|null, end_time:string|null}>} times
+ * @param {ReadonlyMap<number, ReadonlyArray<{id:string, idx:number}>>} [known] each run's samples
+ *   in index order, when the caller has them (the redaction expanded the file): lookup rows are
+ *   then changed by record id. `record_lookup` has no index on series_id (one write per sample
+ *   on upload), so finding them by run would scan the whole table once per run.
  */
-export function redactSeries(sql, artifactId, redactedId, survivors, times) {
+export function redactSeries(sql, artifactId, redactedId, survivors, times, known) {
   const keep = new Set(survivors);
   const runs = sql.exec('SELECT * FROM series WHERE artifact_id=?', artifactId).toArray();
   for (const row of runs) {
     const seriesId = Number(row.series_id);
-    const samples = sql
-      .exec('SELECT record_id, idx FROM record_lookup WHERE series_id=? ORDER BY idx', seriesId)
-      .toArray()
-      .map((sample) => ({ id: String(sample.record_id), idx: Number(sample.idx) }));
-    sql.exec('DELETE FROM record_lookup WHERE series_id=?', seriesId);
+    const given = known?.get(seriesId);
+    const samples = given
+      ? [...given]
+      : sql
+          .exec('SELECT record_id, idx FROM record_lookup WHERE series_id=? ORDER BY idx', seriesId)
+          .toArray()
+          .map((sample) => ({ id: String(sample.record_id), idx: Number(sample.idx) }));
+    if (given) {
+      const removed = samples.filter((sample) => !keep.has(sample.id)).map((sample) => sample.id);
+      for (let index = 0; index < removed.length; index += 100) {
+        const batch = removed.slice(index, index + 100);
+        sql.exec(
+          `DELETE FROM record_lookup WHERE record_id IN (${batch.map(() => '?').join(',')})`,
+          ...batch,
+        );
+      }
+    } else sql.exec('DELETE FROM record_lookup WHERE series_id=?', seriesId);
     sql.exec('DELETE FROM series WHERE series_id=?', seriesId);
     /** @type {Array<Array<{id:string, idx:number}>>} */
     const pieces = [];
@@ -269,7 +285,9 @@ export function redactSeries(sql, artifactId, redactedId, survivors, times) {
           .one().series_id,
       );
       for (const sample of piece)
-        sql.exec('INSERT INTO record_lookup VALUES(?,?,?)', sample.id, created, sample.idx);
+        if (given)
+          sql.exec('UPDATE record_lookup SET series_id=? WHERE record_id=?', created, sample.id);
+        else sql.exec('INSERT INTO record_lookup VALUES(?,?,?)', sample.id, created, sample.idx);
     }
   }
 }
