@@ -430,7 +430,66 @@ await readRecords('parent_b', jordanForRiley, agent);
     .entries;
   assert.equal(after.length, before + 1, 'the MCP read is in the owner’s log');
   assert.equal(after[0].client.name, agent);
+  // The short form an assistant writes from the tool's own description, page by page.
+  const brief = async (/** @type {unknown} */ query, /** @type {string|undefined} */ person) =>
+    (await rileyAgent('myselfmd_read_shared_data', { ...(person ? { person } : {}), query }))
+      .structuredContent;
+  const catalog = await brief({ operation: { type: 'catalog' } }, jordan.person.id);
+  const metricIds = [
+    ...new Set(catalog.items.map((/** @type {any} */ item) => String(item.metric_id))),
+  ];
+  assert.ok(metricIds.length > 0);
+  const operation = {
+    type: 'records',
+    metrics: { type: 'explicit', metric_ids: metricIds },
+    dates: { type: 'exact', start_date: '2000-01-01', end_date: '2100-01-01' },
+  };
+  /** @type {string[]} */
+  const paged = [];
+  /** @type {string|null} */
+  let cursor = null;
+  do {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each page needs the previous cursor
+    const page = await brief({ operation, page: { max_items: 1, cursor } }, jordan.person.id);
+    assert.equal(page.items.length, 1);
+    paged.push(page.items[0].record_id);
+    cursor = page.next_cursor;
+  } while (cursor);
+  const dated = rileyReads.body.items.filter((/** @type {any} */ i) => i.owner_date !== null);
+  assert.deepEqual(
+    paged,
+    dated.map((/** @type {any} */ i) => i.record_id),
+  );
+  const [first] = paged;
+  const chunk = await brief(
+    { operation: { type: 'record_read', record_id: first } },
+    jordan.person.id,
+  );
+  assert.equal(chunk.items[0].type, 'record_chunk');
+  // A misspelled filter is refused, not dropped: it would read more than was meant.
+  await assert.rejects(brief({ operation: { type: 'records', date: '2026-03-15' } }, undefined));
+  await assert.rejects(brief({ operation: { type: 'catalog' }, owner: 'parent_a' }, undefined));
+
+  // Contacts and the log's assistants-only filter, as the pages show them.
+  assert.deepEqual(
+    (await rileyAgent('myselfmd_list_contacts')).structuredContent,
+    (await call('parent_b', 'GET', '/api/cloud/contacts')).body,
+  );
+  assert.deepEqual(
+    (await toolsFor('child_d', agent)('myselfmd_list_contacts')).structuredContent,
+    { people: [] },
+    'nothing for the assistant of a child under the age',
+  );
+  assert.deepEqual(
+    (await toolsFor('parent_a', agent)('myselfmd_access_log', { assistants_only: true }))
+      .structuredContent,
+    (await call('parent_a', 'GET', '/api/cloud/access-log?assistants_only=1')).body,
+  );
+  const everyone = (await toolsFor('parent_a', agent)('myselfmd_access_log')).structuredContent;
+  assert.ok(everyone.entries.some((/** @type {any} */ e) => e.principal === 'person'));
   // A dashboard client id arriving over MCP is still an agent.
+  const logged = (await call('parent_a', 'GET', '/api/cloud/access-log?assistants_only=1')).body
+    .entries.length;
   const spoof = toolsFor('parent_b', 'myselfmd-dashboard');
   await spoof('myselfmd_read_shared_data', {
     person: jordan.person.id,
@@ -443,7 +502,7 @@ await readRecords('parent_b', jordanForRiley, agent);
   });
   assert.equal(
     (await call('parent_a', 'GET', '/api/cloud/access-log?assistants_only=1')).body.entries.length,
-    before + 2,
+    logged + 1,
     'logged as an assistant',
   );
   const series = await rileyAgent('myselfmd_daily_series', {
