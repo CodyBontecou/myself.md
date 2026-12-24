@@ -45,8 +45,10 @@ export function routeCases({ test, world, people, connections }) {
     const app = /** @type {const} */ (['an app sign-in', `Bearer ${signIn}`]);
     const agent = /** @type {const} */ (['an assistant', `Bearer ${assistant}`]);
     const person = /** @type {const} */ (['the person', `Bearer ${web}`]);
-    /** @param {string} caller */
-    const strangers = (caller) => {
+    /** @param {string} caller @param {string} path */
+    const strangers = (caller, path) => {
+      // Test accounts queue their own insight run here (docs/cloud/agents.md); never in production.
+      if (path === '/api/cloud/insights/run') return [nobody, upload, app];
       if (caller === 'app') return [nobody, agent, person];
       if (caller === 'person') return [nobody, upload, app, agent];
       if (['ops', 'stripe', 'link'].includes(caller)) return [nobody, upload, app, agent, person];
@@ -57,7 +59,7 @@ export function routeCases({ test, world, people, connections }) {
     /** @type {string[]} */
     const wrong = [];
     for (const { method, path, caller } of all) {
-      const keys = strangers(caller);
+      const keys = strangers(caller, path);
       // oxlint-disable-next-line no-await-in-loop -- one route at a time, all its keys at once
       const answers = await Promise.all(
         keys.map(([, authorization]) =>
