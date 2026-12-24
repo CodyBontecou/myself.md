@@ -358,6 +358,9 @@ async function verifyFamily(page, width) {
   await page.getByLabel('Birth month').fill('2017-04');
   await page.getByRole('button', { name: 'Create invite link' }).click();
   await page.getByText('/cloud/invite#', { exact: false }).waitFor();
+  // The same link as a QR code, for a phone in the room.
+  await page.getByRole('img', { name: 'QR code of the invite link' }).waitFor();
+  await page.screenshot({ path: `.local/cloud-web/family-invite-${width}.png`, fullPage: true });
   await page.getByText('Child invite · expires Dec 28').waitFor();
   await page.getByRole('button', { name: 'Withdraw child invite' }).click();
   await page.getByText('Child invite · expires Dec 28').waitFor({ state: 'detached' });
