@@ -12,7 +12,11 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { askCases } from './isolation/ask.js';
-import { assistantShareCases, wardShareCases } from './isolation/assistant-shares.js';
+import {
+  assistantShareCases,
+  shareToolCases,
+  wardShareCases,
+} from './isolation/assistant-shares.js';
 import { assistantCases, childAssistantCases, disconnectCases } from './isolation/assistants.js';
 import { addChildren, createCast } from './isolation/cast.js';
 import { credentialCases } from './isolation/credentials.js';
@@ -88,6 +92,7 @@ async function runArea(area) {
       }
       shareCases(cast);
       assistantShareCases(cast);
+      shareToolCases(cast);
       if (!target.local) signInEuCases(cast);
       mcpToolCases(cast);
       exportCases(cast);
