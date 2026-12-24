@@ -908,8 +908,6 @@ export class CloudStore extends DurableObject {
       if (round >= 3) throw new Error('The data changed during the delete; try again.');
     }
     return this.ctx.storage.transactionSync(() => {
-      deleteInsightsOfMissingRecords(this.sql, accountId, selection.type === 'all');
-      this.bumpRevision();
       const connected = this.sql
         .exec('SELECT 1 FROM connections WHERE disconnected_at IS NULL LIMIT 1')
         .toArray().length;
@@ -1023,6 +1021,10 @@ export class CloudStore extends DurableObject {
           owner_date,
         );
       }
+      // In the same transaction as the delete: insights written from deleted records go with
+      // them, and cursors from before stop working (isolation review of finding 11).
+      deleteInsightsOfMissingRecords(this.sql, accountId, selection.type === 'all');
+      this.bumpRevision();
       return {
         removed_records: removedRecords,
         deleted_artifacts: deletedArtifacts,
