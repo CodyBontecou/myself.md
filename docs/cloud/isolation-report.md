@@ -3,15 +3,14 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 24 December 2026: one finding is open (13), so the family beta has to wait.** A person with about
-a year of heavy data can't delete it in one go. Every other isolation condition is met for families
-outside the EU: every case passes on staging (140 cases, build 099620a, with "Ask your data" off). One
-of them, the routes case, first failed on a wrong expectation of its own and passed alone, corrected.
-EU families also wait until family and sharing details are stored only in the EU.
+**Status, 24 December 2026: from the isolation side, the family beta can start for families outside
+the EU.** No finding is open, and every case passes on staging (140 cases, build 32ebab2, with "Ask
+your data" off). Production has to run that code, or later code that passes here too. EU families
+wait until family and sharing details are stored only in the EU.
 
 | Needed before the beta                             | Status                                                                                |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| No open finding                                    | **Not met:** finding 13 is open, the other twelve are fixed                           |
+| No open finding                                    | **Pass:** all thirteen are fixed                                                      |
 | Guardian consent cases                             | **Pass**, with the store-held upload gate (#116) in place                             |
 | Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production needs the owner steps in `identity-eu-plan.md` |
 | Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")                   |
@@ -74,7 +73,7 @@ It exits 0 only if every case passes and every account it made could be deleted.
 | 10  | High     | ingest            | An assistant can export sign-in, purchase and children's details   | fixed (#172)     |
 | 11  | Medium   | ingest            | Of two deletes at once, one can leave its data and say it's done   | fixed (#180)     |
 | 12  | Medium   | ingest            | Nobody can delete an export they made before Cloud                 | fixed (#192)     |
-| 13  | High     | ingest            | A year of heavy data can't be deleted in one request               | **open**         |
+| 13  | High     | ingest            | A year of heavy data can't be deleted in one request               | fixed (#201)     |
 
 As found, before the fixes:
 
@@ -117,8 +116,8 @@ As found, before the fixes:
 
 11. A delete plans which files to change, then rewrites them one by one. If another delete finished
     meanwhile, those files had new ids, so the first skipped them and still answered "completed".
-    Deletes now run one at a time, and plan again if a file changed. The case runs five deletes at
-    once over 54 days: 10 of 10 local runs failed before the fix, and 10 of 10 passed with it.
+    Deletes now run one at a time, and plan again if a file changed. The case then ran five deletes
+    at once over 54 days: 10 of 10 local runs failed before the fix, and 10 of 10 passed with it.
 
 12. The handler for Cloud's download links took every address under `/api/cloud/exports/`, so the
     phone's `DELETE /api/cloud/exports/:id` always answered 404. Nobody else could see the files, and
@@ -127,8 +126,25 @@ As found, before the fixes:
 
 13. Found by ingest's timing on staging, with 365 days of 10,000 samples: deleting one metric answered
     503 after 20 s, and deleting the whole year answered 503 after 34 s. Deleting 31 days at a time
-    worked. Deleting a whole account takes another path, which works in steps, but it hasn't been
-    measured with this much data. Ingest is moving deletes into a job that works in steps.
+    worked. Now the data is hidden as soon as the delete is accepted, and a job removes it in steps.
+    Ingest's timing on staging after the fix, on synthetic accounts:
+
+    | Delete                         | Answered after | Finished after |
+    | ------------------------------ | -------------- | -------------- |
+    | Everything (365 days)          | 7.5 s          | 175 s          |
+    | One app, with disconnect (365) | 11.8 s         | 173 s          |
+    | One metric (334 days)          | 6.7 s          | 292 s          |
+    | A year by dates (334 days)     | 0.8 s          | 0.8 s          |
+    | The whole account (365 days)   | 0.9 s          | 1.9 s          |
+
+    After the first two, no file, byte or job was left. After the last, the last file in storage and
+    all 20 days sampled were gone. The store was never reset. An earlier metric delete was interrupted by
+    a deploy; it finished by itself, after 32 minutes.
+
+    Review of the fix found eight more problems in how jobs wait, repeat, fail and end, all fixed before
+    it was merged. Eight cases cover this (`scripts/isolation/delete-jobs.js`). They hold a job half
+    way, which only a local Worker allows, so they run locally and in CI, not on staging. On staging, the
+    other deletion cases follow each delete until it has finished.
 
 One failure has no known cause: on build 598d2fb, one of the five deletes in that case didn't answer
 "completed". Everything it chose was gone, and the case hasn't failed since. The Worker now logs why a
