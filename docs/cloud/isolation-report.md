@@ -3,14 +3,15 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 24 December 2026: finding 10 is open on `cloud`, so the next build must not reach the beta
-until it is fixed.** It came in with #169 and was caught before staging had it. The build on staging
-(5713ae6) meets every isolation condition for families outside the EU: 120 of 120, with "Ask your
-data" off. EU families have to wait until family and sharing details are stored only in the EU.
+**Status, 24 December 2026: finding 10 is open, so the beta must not start until its fix (#172) is on
+staging and every case passes there.** It came in with #169 and is on staging now (5ee958e), which
+holds synthetic data only. The build before it (5713ae6) met every isolation condition for families
+outside the EU: 120 of 120, with "Ask your data" off. EU families have to wait until family and
+sharing details are stored only in the EU.
 
 | Needed before the beta                             | Status                                                                                |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| No open finding                                    | **Not met on `cloud`:** finding 10. Pass on staging's build                           |
+| No open finding                                    | **Not met:** finding 10; the fix (#172) passes locally                                |
 | Guardian consent cases                             | **Pass**, with the store-held upload gate (#116) in place                             |
 | Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production needs the owner steps in `identity-eu-plan.md` |
 | Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")                   |
@@ -108,7 +109,8 @@ As found, before the fixes:
     month and country of the person's children. `POST /api/cloud/export` gives it to an assistant too,
     and an assistant can open an export the person started on the web. No other route gives an assistant
     these details, apart from the email with its own scope. The MCP tool leaves `account/` out. Birth
-    month and purchases were seen in a file on a local Worker; the sign-in parts are from the code.
+    month and purchases were seen in a file on a local Worker; the sign-in parts are from the code. The fix (#172)
+    gives `account/` only to an export the person starts on the web, which no assistant can read.
 
 ## Where EU data sits
 
