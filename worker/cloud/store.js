@@ -1484,7 +1484,9 @@ export class CloudStore extends DurableObject {
       }
       // In the same transaction as the delete: insights written from deleted records go with
       // them, and cursors from before stop working (isolation review of finding 11).
-      deleteInsightsOfMissingRecords(this.sql, accountId, selection.type === 'all');
+      // Findings citing records this step removed. For `all`, the person's earlier findings went
+      // at acceptance; one written since (from a relative's data alone) stays.
+      deleteInsightsOfMissingRecords(this.sql, accountId, false);
       this.bumpRevision();
       // The job's totals, with this step's work.
       const totals = JSON.parse(
