@@ -4,8 +4,10 @@ Owner: the isolation workstream. The family beta (real data) starts only when ev
 against staging.
 
 **Status, 24 December 2026: from the isolation side, the family beta can start for families outside
-the EU.** No finding is open, and every case passes on staging (156 cases, build 7f17f96, with "Ask
-your data" off). Production has to run that code, or later code that passes here too. EU families
+the EU.** No finding is open, and every case passes on staging (156 cases, build 4d755a3, with "Ask
+your data" off). One of them, about a share that expires, first failed because the share ended while the
+case was still opening findings. Measured on that build, nothing was hidden early or readable late, and
+the corrected case passed. Production has to run that code, or later code that passes here too. EU families
 wait until family and sharing details are stored only in the EU.
 
 | Needed before the beta                             | Status                                                                                |
@@ -54,7 +56,8 @@ Claude can't be kept in the EU. An EU route may come later. Until then, someone 
   data" on; `--ask-off` runs it like staging. The suite asks the server which cases apply.
 - On staging, the consent cases pay with Stripe test cards. They read the test-mode key from ingest's
   staging secrets while running, with the owner's permission; it is never printed or stored.
-- Add `--only <text>` for the cases whose name contains the text (some build on earlier ones).
+- Add `--only <text>`, as often as needed, for the cases whose name contains the text (some build on
+  earlier ones).
 
 It exits 0 only if every case passes and every account it made could be deleted. Timings go to
 `.perf/isolation.json`.
