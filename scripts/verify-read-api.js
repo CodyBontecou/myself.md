@@ -107,6 +107,26 @@ function store(_owner, records, d1) {
     (a, b) => (a.record_id < b.record_id ? -1 : 1),
   );
   const artifactIds = sorted([...new Set(indexed.map((r) => r.artifact_id))]);
+  const runs = indexed.map((r, index) => ({
+    series_id: index + 1,
+    artifact_id: r.artifact_id,
+    minting_artifact_id: null,
+    record_id: r.record_id,
+    app: r.app,
+    metric_ids: r.metric_ids,
+    source_id: r.source_id,
+    schema: r.artifact.schema,
+    schema_version: r.artifact.schema_version,
+    detail_level: r.detail_level,
+    capture_status: r.capture_status,
+    owner_date: r.owner_date,
+    pointer: JSON.stringify(r.locator),
+    idx_base: null,
+    count: 1,
+    first_start: r.start_time,
+    last_end: r.end_time,
+    byte_length: r.byte_length,
+  }));
   return {
     db,
     sql,
@@ -136,6 +156,47 @@ function store(_owner, records, d1) {
     },
     /** @param {string} id */
     getRecord: (id) => indexed.find((r) => r.record_id === id) ?? null,
+    // The per-series index, each record a run of one whose id is stored (series-index.md).
+    /** @param {any} hint @param {{date:string|null, series:number, idx:number}|null} after @param {number} limit */
+    scanSeries(hint, after, limit) {
+      const rest = sorted(
+        runs.filter(
+          (run) =>
+            (!hint.detailLevel || run.detail_level === hint.detailLevel) &&
+            (run.owner_date === null
+              ? hint.undated !== false
+              : (!hint.from || run.owner_date >= hint.from) &&
+                (!hint.to || run.owner_date <= hint.to)) &&
+            (after === null ||
+              !runBefore(runKey(run), runKey({ owner_date: after.date, series_id: after.series }))),
+        ),
+        (a, b) => (runBefore(runKey(a), runKey(b)) ? -1 : 1),
+      );
+      return { runs: rest.slice(0, limit), more: rest.length > limit };
+    },
+    /** @param {string} id */
+    runsOfArtifact: (id) => runs.filter((run) => run.artifact_id === id),
+    /** @param {any} run */
+    expandRun: async (run) => {
+      const record = indexed.find((r) => r.record_id === run.record_id);
+      return record ? [{ ...record, idx: 0 }] : [];
+    },
+    /** @param {string} id */
+    async locateRecord(id) {
+      return this.getRecord(id);
+    },
+    /** @param {string} id */
+    recordExists(id) {
+      return this.getRecord(id) !== null;
+    },
+    /** @param {readonly string[]} ids */
+    existingIds(ids) {
+      return new Set(ids.filter((id) => this.getRecord(id) !== null));
+    },
+    /** @param {{record_id:string}} record */
+    recordValue(record) {
+      return this.readValue(record.record_id);
+    },
     /** @param {string} id */
     recordsOfArtifact: (id) => indexed.filter((r) => r.artifact_id === id),
     /** @param {string|null} after @param {number} limit */
@@ -169,6 +230,12 @@ function store(_owner, records, d1) {
     readArtifactChunk: async (id, offset, max) => artifactBytes(id).slice(offset, offset + max),
   };
 }
+
+/** A run's place in the index order: dated runs by date, undated last, then by series id. @param {any} run */
+const runKey = (run) => [run.owner_date === null ? 1 : 0, run.owner_date ?? '', run.series_id];
+/** @param {any[]} a @param {any[]} b */
+const runBefore = (a, b) =>
+  a[0] !== b[0] ? a[0] < b[0] : a[1] !== b[1] ? a[1] < b[1] : a[2] < b[2];
 
 /** Store a contract share document as the owner's share row. @param {any} host @param {any} doc */
 function putShare(host, doc) {
@@ -279,9 +346,11 @@ for (const testCase of vectors.cases) {
         { type: 'records', ...testCase.request },
         pageSize,
       );
+      // The contract's order is any stable one (read-api.md): compare the ids as a sorted list,
+      // so a repeat or a gap still fails.
       assert.deepEqual(
-        items.map((i) => i.record_id),
-        testCase.expected,
+        sorted(items.map((i) => i.record_id)),
+        sorted(testCase.expected),
         `${testCase.name} (page ${pageSize})`,
       );
     } else {
@@ -698,6 +767,53 @@ const newApp = (id, metric, detail) => ({
   end_time: null,
 });
 
+// A share limited in time cuts runs: each sample is judged on its own times, so only the samples
+// inside the window are returned (series-index.md, condition 4). Two synthetic heart rate samples
+// an hour apart; the window starts between them.
+{
+  const hr = records.find((r) => r.record_id === 'r_hr_16_lossless');
+  const timed = [
+    ...records,
+    {
+      ...hr,
+      record_id: 'r_hr_16_early',
+      start_time: '2026-03-16T07:00:00Z',
+      end_time: '2026-03-16T07:05:00Z',
+    },
+    {
+      ...hr,
+      record_id: 'r_hr_16_late',
+      start_time: '2026-03-16T09:00:00Z',
+      end_time: '2026-03-16T09:05:00Z',
+    },
+  ];
+  const host = store('parent_a', timed, d1);
+  putShare(host, {
+    ...sleepShare,
+    share_id: 's_timed',
+    grant: {
+      ...sleepShare.grant,
+      metrics: { type: 'explicit', metric_ids: hr.metric_ids },
+      detail_levels: ['lossless'],
+      times: {
+        type: 'exact',
+        start_inclusive: '2026-03-16T07:30:00Z',
+        end_exclusive: '2026-03-17T00:00:00Z',
+      },
+    },
+  });
+  const got = sorted(
+    (await readAll(host, asB, 'parent_a', everything('lossless'), 1000)).map((i) => i.record_id),
+  );
+  assert.deepEqual(got, ['r_hr_16_late', 'r_hr_16_lossless']);
+  const timedCatalog = await readAll(host, asB, 'parent_a', { type: 'catalog' }, 1000);
+  assert.deepEqual(
+    timedCatalog.map((i) => [i.metric_id, i.record_count]),
+    [[hr.metric_ids[0], 2]],
+    'the catalog counts the window’s samples only',
+  );
+}
+
 // A delete or revoke that commits while values load from R2 is honored: nothing removed or
 // no longer covered is returned, even though it passed the first check.
 {
@@ -706,7 +822,8 @@ const newApp = (id, metric, detail) => ({
   const getRecord = host.getRecord;
   const readValue = host.readValue;
   let deleted = false;
-  host.getRecord = (id) => (deleted && id === 'r_sleep_15' ? null : getRecord(id));
+  host.getRecord = (/** @type {string} */ id) =>
+    deleted && id === 'r_sleep_15' ? null : getRecord(id);
   host.readValue = async (id) => {
     deleted = true;
     return readValue(id);
@@ -910,7 +1027,11 @@ for (let round = 0; round < 150; round += 1) {
         ),
         Date.parse(now) * 1000,
       );
-      assert.deepEqual(got, expected, `round ${round}: ${owner} → ${viewerAccount} (${detail})`);
+      assert.deepEqual(
+        sorted(got),
+        sorted(expected),
+        `round ${round}: ${owner} → ${viewerAccount} (${detail})`,
+      );
       scenarios += 1;
     }
   }

@@ -21,6 +21,17 @@ import { addDays } from '../../core/late-phone-use.js';
 import { lateUseDays } from './late-use-store.js';
 
 /** @typedef {import('./sharing-store.js').SharingHost} SharingHost */
+/** A `series` row. A run of one has `idx_base` null and its locator JSON in `pointer`; its
+ * `record_id` is set only when its id can't be recomputed (`minting_artifact_id` null).
+ * @typedef {{series_id:number, artifact_id:string, minting_artifact_id:string|null,
+ *   record_id:string|null, app:string, metric_ids:string[], source_id:string, schema:string,
+ *   schema_version:number|null, detail_level:'common'|'lossless', capture_status:string,
+ *   owner_date:string|null, pointer:string, idx_base:number|null, count:number,
+ *   first_start:string|null, last_end:string|null, byte_length:number}} SeriesRun */
+/** @typedef {{date:string|null, series:number, idx:number}} SeriesPosition */
+/** Hints the SQL can use: a detail level, an owner date range, and whether undated runs can match.
+ * @typedef {{detailLevel?:string, from?:string, to?:string, undated?:boolean}} SeriesHint */
+
 /** @typedef {import('../../core/data-share.js').ShareRecord} ShareRecord */
 /** @typedef {import('../../core/data-share.js').DataShare} DataShare */
 /** @typedef {import('../../core/data-share.js').RecordRequest} RecordRequest */
@@ -38,6 +49,13 @@ import { lateUseDays } from './late-use-store.js';
  *   scanRecords(filter:RecordRequest|null, after:string|null, limit:number):{records:IndexedRecord[], next:string|null},
  *   getRecord(recordId:string):IndexedRecord|null,
  *   recordsOfArtifact(artifactId:string):IndexedRecord[],
+ *   scanSeries(hint:SeriesHint, after:SeriesPosition|null, limit:number):{runs:SeriesRun[], more:boolean},
+ *   runsOfArtifact(artifactId:string):SeriesRun[],
+ *   expandRun(run:SeriesRun, from?:number, to?:number):Promise<Array<IndexedRecord & {idx:number}>>,
+ *   locateRecord(recordId:string):Promise<IndexedRecord|null>,
+ *   recordExists(recordId:string):boolean,
+ *   existingIds(recordIds:readonly string[]):Set<string>,
+ *   recordValue(record:IndexedRecord):Promise<unknown>,
  *   scanArtifacts(after:string|null, limit:number):{artifacts:IndexedArtifact[], next:string|null},
  *   getArtifact(artifactId:string):IndexedArtifact|null,
  *   readValue(recordId:string):Promise<unknown>,
@@ -52,6 +70,8 @@ import { lateUseDays } from './late-use-store.js';
 /** @typedef {Awaited<ReturnType<typeof crypto.subtle.importKey>>} HmacKey */
 
 const scanBatch = 256;
+/** Samples expanded at a time from one run. */
+const expandBatch = 256;
 const maxScan = 50_000;
 const inlineLimit = 65_536;
 const itemOverhead = 512;
@@ -89,6 +109,72 @@ function shareRecord(record) {
     // Resolved at read time from the registry, so registry changes apply to stored data.
     sensitivity: recordSensitivity(record.metric_ids),
   };
+}
+
+/** The first and last sample index of a run (a run of one is index 0). @param {SeriesRun} run */
+function runIndices(run) {
+  const first = run.idx_base ?? 0;
+  return { first, last: first + run.count - 1 };
+}
+/**
+ * A run as one share record. Every field the rules read is the same for each of its samples,
+ * except times: those are the run's bounds, used only where no time selection applies.
+ * @param {SeriesRun} run
+ */
+function runRecord(run) {
+  return shareRecord(
+    /** @type {IndexedRecord} */ ({
+      record_id: '',
+      artifact_id: run.artifact_id,
+      metric_ids: run.metric_ids,
+      source_id: run.source_id,
+      detail_level: run.detail_level,
+      owner_date: run.owner_date,
+      start_time: run.first_start,
+      end_time: run.last_end,
+    }),
+  );
+}
+/** A request with its time selection dropped, to judge a run before its samples. @param {RecordRequest} request */
+function untimed(request) {
+  return { ...request, times: /** @type {const} */ ({ kind: 'all_available' }) };
+}
+/**
+ * What the SQL can narrow by: the request's detail level and dates, intersected with the dates
+ * every covering share is limited to (a narrow share over a long history reads only its dates).
+ * Null `covering` is the owner, who sees everything.
+ * @param {RecordRequest|null} request @param {DataShare[]|null} covering
+ * @returns {SeriesHint}
+ */
+function seriesHint(request, covering) {
+  /** @type {SeriesHint} */
+  const hint = { undated: true };
+  if (request) {
+    hint.detailLevel = request.detailLevel;
+    if (request.dates.kind === 'exact') {
+      hint.from = request.dates.start;
+      hint.to = request.dates.end;
+      hint.undated = false;
+    }
+  }
+  if (covering && covering.length > 0) {
+    const dates = covering.map((share) => share.grant.dates);
+    if (dates.every((d) => d.kind === 'exact')) {
+      const exact = /** @type {Array<{kind:'exact', start:string, end:string}>} */ (dates);
+      const from = sorted(exact.map((d) => d.start))[0];
+      const to = sorted(exact.map((d) => d.end)).at(-1);
+      if (from !== undefined) hint.from = hint.from && hint.from > from ? hint.from : from;
+      if (to !== undefined) hint.to = hint.to && hint.to < to ? hint.to : to;
+      hint.undated = false;
+    }
+  }
+  return hint;
+}
+/** A cursor position, as written by the records scan. @param {string|null} position @returns {SeriesPosition|null} */
+function positionOf(position) {
+  if (position === null) return null;
+  const value = JSON.parse(position);
+  return { date: value.date ?? null, series: Number(value.series), idx: Number(value.idx) };
 }
 
 // ---------------------------------------------------------------- digests and cursors
@@ -279,6 +365,15 @@ export async function readAs(store, viewerInput, input) {
   const visible = (record) =>
     isOwner ||
     covering.some((share) => grantAllows(share.grant, record) && sensitivityAllows(share, record));
+  /** `visible` with the shares' time selections dropped: whether a run can hold a visible sample.
+   * @param {ShareRecord} record */
+  const untimedVisible = (record) =>
+    isOwner ||
+    covering.some(
+      (share) =>
+        grantAllows({ ...share.grant, times: { kind: 'all_available' } }, record) &&
+        sensitivityAllows(share, record),
+    );
   /**
    * Judges again after waiting on R2: a delete or a share change may have committed meanwhile.
    * Only what is still in the index and still covered now is returned.
@@ -290,7 +385,7 @@ export async function readAs(store, viewerInput, input) {
     return {
       /** @param {IndexedRecord} record */
       record: (record) =>
-        host.getRecord(record.record_id) !== null &&
+        host.recordExists(record.record_id) &&
         (isOwner ||
           fresh.some((share) => {
             const parsed = shareRecord(record);
@@ -301,7 +396,7 @@ export async function readAs(store, viewerInput, input) {
         host.getArtifact(artifactId) !== null &&
         (isOwner ||
           visibleArtifacts(
-            host.recordsOfArtifact(artifactId).map(shareRecord),
+            host.runsOfArtifact(artifactId).map(runRecord),
             owner,
             viewer.account,
             fresh,
@@ -323,32 +418,72 @@ export async function readAs(store, viewerInput, input) {
     switch (query.type) {
       case 'records': {
         const request = /** @type {RecordRequest} */ (query.request);
-        let after = position;
+        // Runs in (owner_date, series_id, idx) order. A run whose shared fields don't match is
+        // skipped whole; a time selection (the request's or a share's) can cut a run, so then
+        // each sample is judged. maxScan counts runs read plus samples expanded.
+        const cut =
+          request.times.kind !== 'all_available' ||
+          covering.some((share) => share.grant.times.kind !== 'all_available');
+        const hint = seriesHint(request, isOwner ? null : covering);
+        let after = positionOf(position);
         let bytes = 0;
         let scanned = 0;
         /** @type {IndexedRecord[]} */
         const chosen = [];
+        /** @type {SeriesPosition|null} */
+        let lastChosen = null;
         scan: for (;;) {
-          const batch = host.scanRecords(request, after, scanBatch);
-          for (const record of batch.records) {
-            after = record.record_id;
+          const batch = host.scanSeries(hint, after, scanBatch);
+          for (const run of batch.runs) {
+            const { first, last } = runIndices(run);
+            const from = after && after.series === run.series_id ? after.idx + 1 : first;
+            if (from > last) continue;
             scanned += 1;
-            const parsed = shareRecord(record);
-            if (!requestMatches(request, parsed) || !visible(parsed)) continue;
-            const size =
-              itemOverhead + (record.byte_length <= inlineLimit ? record.byte_length : 0);
+            const probe = runRecord(run);
             if (
-              chosen.length > 0 &&
-              (chosen.length >= query.page.maxItems || bytes + size > query.page.maxBytes)
+              !cut
+                ? !(requestMatches(request, probe) && visible(probe))
+                : !(requestMatches(untimed(request), probe) && untimedVisible(probe))
             ) {
-              nextPosition = /** @type {string} */ (chosen.at(-1)?.record_id);
-              break scan;
+              after = { date: run.owner_date, series: run.series_id, idx: last };
+              continue;
             }
-            chosen.push(record);
-            bytes += size;
+            for (let start = from; start <= last; start += expandBatch) {
+              // oxlint-disable-next-line no-await-in-loop -- one file read, then pieces of it
+              const samples = await host.expandRun(
+                run,
+                start,
+                Math.min(last, start + expandBatch - 1),
+              );
+              for (const record of samples) {
+                scanned += 1;
+                const parsed = shareRecord(record);
+                const here = { date: run.owner_date, series: run.series_id, idx: record.idx };
+                if (!requestMatches(request, parsed) || !visible(parsed)) {
+                  after = here;
+                  continue;
+                }
+                const size =
+                  itemOverhead + (record.byte_length <= inlineLimit ? record.byte_length : 0);
+                if (
+                  chosen.length > 0 &&
+                  (chosen.length >= query.page.maxItems || bytes + size > query.page.maxBytes)
+                ) {
+                  nextPosition = JSON.stringify(lastChosen);
+                  break scan;
+                }
+                chosen.push(record);
+                lastChosen = here;
+                after = here;
+                bytes += size;
+              }
+              // A file gone meanwhile expands to nothing: move past the run.
+              if (samples.length === 0)
+                after = { date: run.owner_date, series: run.series_id, idx: last };
+            }
           }
-          if (batch.next === null || scanned >= maxScan) {
-            if (batch.next !== null) nextPosition = after;
+          if (!batch.more || scanned >= maxScan) {
+            if (batch.more) nextPosition = JSON.stringify(after);
             break;
           }
         }
@@ -356,7 +491,7 @@ export async function readAs(store, viewerInput, input) {
         started = performance.now();
         const values = await Promise.all(
           chosen.map((record) =>
-            record.byte_length <= inlineLimit ? host.readValue(record.record_id) : null,
+            record.byte_length <= inlineLimit ? host.recordValue(record) : null,
           ),
         );
         const check = recheck();
@@ -386,32 +521,51 @@ export async function readAs(store, viewerInput, input) {
       case 'catalog': {
         /** @type {Map<string, {metric_id:string, source_id:string, detail_level:string, count:number, dates:string[], times:string[]}>} */
         const groups = new Map();
+        // Counted per run: a run's count, its date and its time bounds stand for its samples.
+        // Only a share's time selection cuts runs, and then its samples are counted one by one.
+        const cut = covering.some((share) => share.grant.times.kind !== 'all_available');
+        const hint = seriesHint(null, isOwner ? null : covering);
+        /** @param {{metric_ids:string[], source_id:string, detail_level:string, owner_date:string|null}} fields @param {number} count @param {Array<string|null>} times */
+        const add = (fields, count, times) => {
+          for (const metric of fields.metric_ids) {
+            const id = `${metric}\n${fields.source_id}\n${fields.detail_level}`;
+            const group = groups.get(id) ?? {
+              metric_id: metric,
+              source_id: fields.source_id,
+              detail_level: fields.detail_level,
+              count: 0,
+              dates: [],
+              times: [],
+            };
+            group.count += count;
+            if (fields.owner_date) group.dates.push(fields.owner_date);
+            for (const time of times) if (time) group.times.push(time);
+            groups.set(id, group);
+          }
+        };
+        /** @type {SeriesPosition|null} */
         let after = null;
         let scanned = 0;
         for (;;) {
-          const batch = host.scanRecords(null, after, scanBatch);
-          for (const record of batch.records) {
+          const batch = host.scanSeries(hint, after, scanBatch);
+          for (const run of batch.runs) {
+            const { last } = runIndices(run);
+            after = { date: run.owner_date, series: run.series_id, idx: last };
             scanned += 1;
-            if (!visible(shareRecord(record))) continue;
-            for (const metric of record.metric_ids) {
-              const id = `${metric}\n${record.source_id}\n${record.detail_level}`;
-              const group = groups.get(id) ?? {
-                metric_id: metric,
-                source_id: record.source_id,
-                detail_level: record.detail_level,
-                count: 0,
-                dates: [],
-                times: [],
-              };
-              group.count += 1;
-              if (record.owner_date) group.dates.push(record.owner_date);
-              for (const time of [record.start_time, record.end_time])
-                if (time) group.times.push(time);
-              groups.set(id, group);
+            const probe = runRecord(run);
+            if (!cut) {
+              if (visible(probe)) add(run, run.count, [run.first_start, run.last_end]);
+              continue;
+            }
+            if (!untimedVisible(probe)) continue;
+            // oxlint-disable-next-line no-await-in-loop -- one file per cut run
+            for (const record of await host.expandRun(run)) {
+              scanned += 1;
+              if (visible(shareRecord(record)))
+                add(record, 1, [record.start_time, record.end_time]);
             }
           }
-          after = batch.next;
-          if (after === null || scanned >= maxScan) break;
+          if (!batch.more || scanned >= maxScan) break;
         }
         for (const group of sorted([...groups.values()], (a, b) =>
           `${a.metric_id}\n${a.source_id}\n${a.detail_level}` <
@@ -450,7 +604,8 @@ export async function readAs(store, viewerInput, input) {
           const batch = host.scanArtifacts(after, scanBatch);
           for (const artifact of batch.artifacts) {
             after = artifact.artifact_id;
-            const records = host.recordsOfArtifact(artifact.artifact_id).map(shareRecord);
+            const runs = host.runsOfArtifact(artifact.artifact_id);
+            const records = runs.map(runRecord);
             const allowed =
               isOwner ||
               visibleArtifacts(records, owner, viewer.account, covering, directory, nowMs * 1000)
@@ -469,7 +624,7 @@ export async function readAs(store, viewerInput, input) {
               schemas: [{ schema: artifact.schema, schema_version: artifact.schema_version }],
               capture_status: artifact.completeness,
               detail_levels: sorted([...new Set(records.map((r) => r.detailLevel))]),
-              record_count: records.length,
+              record_count: runs.reduce((sum, run) => sum + run.count, 0),
             });
           }
           if (nextPosition !== null || batch.next === null) break;
@@ -479,11 +634,11 @@ export async function readAs(store, viewerInput, input) {
         break;
       }
       case 'record_read': {
-        const record = host.getRecord(String(query.operation.record_id));
+        const record = await host.locateRecord(String(query.operation.record_id));
         if (record && visible(shareRecord(record))) {
           timing.index_ms = performance.now() - started;
           started = performance.now();
-          const bytes = encoder.encode(JSON.stringify(await host.readValue(record.record_id)));
+          const bytes = encoder.encode(JSON.stringify(await host.recordValue(record)));
           const chunk = await chunkItem(
             'record_chunk',
             'record_id',
@@ -504,7 +659,7 @@ export async function readAs(store, viewerInput, input) {
       case 'artifact_read': {
         const artifactId = String(query.operation.artifact_id);
         const artifact = host.getArtifact(artifactId);
-        const records = artifact ? host.recordsOfArtifact(artifactId).map(shareRecord) : [];
+        const records = artifact ? host.runsOfArtifact(artifactId).map(runRecord) : [];
         const allowed =
           artifact !== null &&
           (isOwner ||
@@ -646,15 +801,22 @@ export async function citedVisible(store, viewerInput, input) {
     ? []
     : activeShares(ownerShares(host.sql), directory, owner, viewer.account, Date.now() * 1000);
   if (!isOwner && covering.length === 0) return false;
-  return ids.every((id) => {
-    const record = host.getRecord(id);
+  // One query for existence first: a missing id answers false without reading any file.
+  if (host.existingIds(ids).size !== ids.length) return false;
+  if (isOwner) return true;
+  for (const id of ids) {
+    // oxlint-disable-next-line no-await-in-loop -- at most maxCited, usually a few files
+    const record = await host.locateRecord(id);
     if (record === null) return false;
-    if (isOwner) return true;
     const parsed = shareRecord(record);
-    return covering.some(
-      (share) => grantAllows(share.grant, parsed) && sensitivityAllows(share, parsed),
-    );
-  });
+    if (
+      !covering.some(
+        (share) => grantAllows(share.grant, parsed) && sensitivityAllows(share, parsed),
+      )
+    )
+      return false;
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------- derived: late phone use
@@ -709,14 +871,19 @@ export async function lateUseAs(store, viewerInput, input) {
   /** Per date: whether it has records, and whether the viewer may read all of them. */
   /** @type {Map<string, boolean>} */
   const readable = new Map();
-  /** @type {string|null} */
+  // Judged per run (no time selection here). A share's time selection could cut a run: then the
+  // evening shows only when every run is wholly inside or outside it, which needs the file, so
+  // such shares hide late use rather than guess.
+  if (covering.some((share) => share.grant.times.kind !== 'all_available')) return [];
+  const hint = seriesHint(request, isOwner ? null : covering);
+  /** @type {SeriesPosition|null} */
   let after = null;
   for (let scanned = 0; scanned < maxScan;) {
-    const batch = host.scanRecords(request, after, scanBatch);
-    for (const record of batch.records) {
-      after = record.record_id;
+    const batch = host.scanSeries(hint, after, scanBatch);
+    for (const run of batch.runs) {
+      after = { date: run.owner_date, series: run.series_id, idx: runIndices(run).last };
       scanned += 1;
-      const parsed = shareRecord(record);
+      const parsed = runRecord(run);
       if (!requestMatches(request, parsed) || parsed.ownerDate === null) continue;
       const allowed =
         isOwner ||
@@ -725,8 +892,8 @@ export async function lateUseAs(store, viewerInput, input) {
         );
       readable.set(parsed.ownerDate, (readable.get(parsed.ownerDate) ?? true) && allowed);
     }
-    if (batch.next === null) break;
-    // Too many records to judge: show nothing rather than guess.
+    if (!batch.more) break;
+    // Too many runs to judge: show nothing rather than guess.
     if (scanned >= maxScan) return [];
   }
   const days = lateUseDays(host.sql, start, end).filter(

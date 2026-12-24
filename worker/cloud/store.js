@@ -1313,6 +1313,38 @@ export class CloudStore extends DurableObject {
   recordsOfArtifact(artifactId) {
     return ownerIndex.recordsOfArtifact(this.sql, artifactId);
   }
+  /** Per-series reads (series-index.md, read half).
+   * @param {ownerIndex.SeriesHint} hint @param {ownerIndex.SeriesPosition|null} after @param {number} limit */
+  scanSeries(hint, after, limit) {
+    return ownerIndex.scanSeries(this.sql, hint, after, limit);
+  }
+  /** @param {string} artifactId */
+  runsOfArtifact(artifactId) {
+    return ownerIndex.runsOfArtifact(this.sql, artifactId);
+  }
+  /** @param {ownerIndex.SeriesRun} run @param {number} [from] @param {number} [to] */
+  expandRun(run, from, to) {
+    return this.reader().expand(run, from, to);
+  }
+  /** A visible record by id, its fields read from its file. @param {string} recordId */
+  async locateRecord(recordId) {
+    const found = ownerIndex.locate(this.sql, recordId);
+    if (!found) return null;
+    const [record] = await this.reader().expand(found.run, found.idx, found.idx);
+    return record?.record_id === recordId ? record : null;
+  }
+  /** Whether a record id exists and is visible, without reading its file. @param {string} recordId */
+  recordExists(recordId) {
+    return ownerIndex.locate(this.sql, recordId) !== null;
+  }
+  /** @param {readonly string[]} recordIds */
+  existingIds(recordIds) {
+    return ownerIndex.existingIds(this.sql, recordIds);
+  }
+  /** @param {import('./read.js').IndexedRecord} record */
+  recordValue(record) {
+    return this.reader().value(record);
+  }
   /** @param {string|null} after @param {number} limit */
   scanArtifacts(after, limit) {
     return ownerIndex.scanArtifacts(this.sql, after, limit);
