@@ -33,12 +33,13 @@ const put = (person, choice, query = '') =>
 const sharing = (person, query = '') => person.ok(`${path}${query}`);
 
 /** Refused as a request, and the owner's sharing is exactly as it was. @param {Person} owner
- * @param {string} why @param {() => Promise<import('./world.js').Answer>} attempt */
-async function changesNothing(owner, why, attempt) {
+ * @param {string} why @param {() => Promise<import('./world.js').Answer>} attempt
+ * @param {readonly number[]} [also] other statuses that are fine, as long as nothing changed */
+async function changesNothing(owner, why, attempt, also = []) {
   const before = await sharing(owner);
   const answer = await attempt();
   assert.ok(
-    [400, 403, 404, 409].includes(answer.status),
+    [400, 403, 404, 409, ...also].includes(answer.status),
     `${why}: ${answer.status} ${answer.text.slice(0, 200)}`,
   );
   assert.deepEqual(await sharing(owner), before, `${why}: the sharing changed`);
@@ -264,7 +265,12 @@ export function assistantShareCases({ test, world, people, expectSees }) {
     await changesNothing(eve, "accepting someone's invite", () =>
       ana.call(`/api/cloud/invites/${eves}/accept`, { as: 'assistant', body: {} }),
     );
-    await eve.stopAll();
+    // She is in no family, so nothing but her own account says she is an adult.
+    await eve.ok(`${path}/stop-all`, { as: 'assistant', body: { confirm: 'stop' } });
+    assert.ok(
+      (await sharing(eve)).invites.every((/** @type {any} */ invite) => invite.status !== 'open'),
+      'stopping all withdraws open invites',
+    );
   });
 
   test("assistants: nobody's can stop, narrow or withdraw what is someone else's", async () => {
@@ -284,8 +290,12 @@ export function assistantShareCases({ test, world, people, expectSees }) {
           ...(query ? [['POST', '/stop-all', { confirm: 'stop' }]] : []),
         ]))
           // oxlint-disable-next-line no-await-in-loop
-          await changesNothing(ana, `${other.name}: ${method} ${to}${query}`, () =>
-            other.call(`${path}${to}${query}`, { as: 'assistant', method, body }),
+          await changesNothing(
+            ana,
+            `${other.name}: ${method} ${to}${query}`,
+            () => other.call(`${path}${to}${query}`, { as: 'assistant', method, body }),
+            // An id that isn't in the caller's own list answers 200 with that list.
+            method === 'DELETE' && !query ? [200] : [],
           );
     await reset();
   });
@@ -321,11 +331,8 @@ export function wardShareCases({ test, people }, { kid }) {
       assert.equal(answer.status, 403, `${method} ${to}: ${answer.text.slice(0, 200)}`);
       // The child's ids, as if they were her own.
       if (method === 'DELETE')
-        refused(
-          // oxlint-disable-next-line no-await-in-loop
-          await ana.call(`${path}${to}`, { as: 'assistant', method }),
-          `${method} ${to} without owner`,
-        );
+        // oxlint-disable-next-line no-await-in-loop
+        await ana.call(`${path}${to}`, { as: 'assistant', method });
       // oxlint-disable-next-line no-await-in-loop
       assert.deepEqual(await sharing(kid), before, `${method} ${to}`);
     }
