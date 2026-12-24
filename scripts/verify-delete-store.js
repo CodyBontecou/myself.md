@@ -243,9 +243,10 @@ r2.get = async (/** @type {string} */ key) => {
   } finally {
     console.error = consoleError;
   }
-  // The log names the failure in words (not just "Error"), with nothing from the data.
+  // The log names a platform failure by a fixed reason, never by its message.
   const failed = logged.find((line) => line.startsWith('cloud delete failed'));
-  assert.match(String(failed), /"error":"Error: synthetic R2 failure"/);
+  assert.match(String(failed), /"error":"object_store_unavailable"/);
+  assert.doesNotMatch(String(failed), /synthetic/);
   assert.ok(written.length >= 1, 'some copies were written before the failure');
   const queued = garbage();
   const referenced = new Set(

@@ -192,14 +192,25 @@ function deleteFailure(error) {
     return 'changed_during_delete';
   if (error.message === 'A series run does not resolve in its file.') return 'run_unresolved';
   if (error.message === 'Artifact is not stored.') return 'file_not_stored';
-  // Platform errors (SQLite, R2, limits) say what failed in words; long hex (ids, hashes), dates
-  // and numbers are cut so no record, file or value reaches the log.
-  const words = error.message
-    .replaceAll(/[0-9a-f]{12,}/gi, '…')
-    .replaceAll(/\d[\d:.TZ-]{2,}/g, '#')
-    .slice(0, 120);
-  return `${error.name}: ${words}`;
+  // Platform failures by a fixed reason; anything else by its type only. Messages are never
+  // logged: some quote what they failed on (a JSON parse error quotes the file's text).
+  for (const [reason, pattern] of platformFailures) if (pattern.test(error.message)) return reason;
+  return error.name;
 }
+
+/** @type {ReadonlyArray<[string, RegExp]>} */
+const platformFailures = [
+  ['sql_too_many_variables', /too many SQL variables/i],
+  ['sql_storage_full', /SQLITE_FULL|database or disk is full|storage limit/i],
+  ['memory_limit', /memory limit|out of memory/i],
+  ['cpu_limit', /exceeded CPU|CPU time limit/i],
+  ['subrequest_limit', /too many subrequests/i],
+  ['object_store_unavailable', /\bR2\b|internal error|network connection lost/i],
+  [
+    'durable_object_reset',
+    /Durable Object reset|object was reset|storage operation exceeded timeout/i,
+  ],
+];
 
 /** How many records a file has in the series index. @param {SqlStorage} sql @param {string} artifactId */
 function indexedCount(sql, artifactId) {
