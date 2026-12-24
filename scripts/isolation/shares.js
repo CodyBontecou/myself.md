@@ -440,6 +440,66 @@ export function shareCases({ test, world, people, connections, expectSees }) {
     assert.ok(text.includes('2026-05-11'), 'the days are there');
     assert.ok(!text.includes(String(old)), 'a deleted number is still stored');
   });
+
+  test('deletion: disconnecting and deleting one app reaches that app of that person only', async () => {
+    const [phone, tablet, health, others] = await Promise.all([
+      cat.connect('whereday', 'phone'),
+      cat.connect('whereday', 'tablet'),
+      cat.connect('health_md'),
+      eve.connect('whereday', 'phone'),
+    ]);
+    await Promise.all([
+      cat.send(phone, visitsDay(cat, '2026-05-02')),
+      cat.send(tablet, visitsDay(cat, '2026-05-03')),
+      cat.send(health, healthDay(cat, '2026-05-02')),
+      eve.send(others, visitsDay(eve, '2026-05-02')),
+    ]);
+    const [healthBefore, othersBefore] = await Promise.all([
+      stored(cat, 'health_md'),
+      stored(eve, 'whereday'),
+    ]);
+    const body = {
+      selection: { type: 'app', app: 'whereday' },
+      confirm: 'delete',
+      disconnect: true,
+    };
+    const agent = await cat.call('/api/cloud/delete', { as: 'assistant', body });
+    assert.equal(agent.status, 403);
+    assert.equal(agent.value.error, 'handoff_required');
+    const every = await cat.call('/api/cloud/delete', {
+      body: { ...body, selection: { type: 'all' } },
+    });
+    assert.equal(every.status, 400, 'only for one app');
+    assert.ok(await connected(cat, phone), 'a refusal disconnects nothing');
+    assert.ok((await stored(cat, 'whereday')) >= 2, 'a refusal deletes nothing');
+
+    // Uploads on their way: each is refused, or kept in time for the delete to remove it.
+    const days = Array.from({ length: 12 }, (_, index) => `2026-04-${index + 11}`);
+    const [answer, ...sent] = await Promise.all([
+      cat.call('/api/cloud/delete', { body }),
+      ...days.map((day, index) => cat.upload(index % 2 ? phone : tablet, visitsDay(cat, day))),
+    ]);
+    assert.equal(answer.value?.status, 'completed', answer.text);
+    for (const { status, value, text } of sent)
+      assert.ok(status === 401 || value?.outcome, `${status}: ${text.slice(0, 200)}`);
+    assert.equal(await stored(cat, 'whereday'), 0, 'nothing of the app is left');
+    for (const connection of [phone, tablet]) {
+      // oxlint-disable-next-line no-await-in-loop
+      const late = await cat.upload(connection, visitsDay(cat, '2026-05-04'));
+      assert.equal(late.status, 401);
+      assert.equal(late.value.reason, 'disconnected');
+    }
+    assert.deepEqual(
+      [
+        await connected(cat, health),
+        await stored(cat, 'health_md'),
+        await connected(eve, others),
+        await stored(eve, 'whereday'),
+      ],
+      [true, healthBefore, true, othersBefore],
+      'another app, and another person, keep their devices and data',
+    );
+  });
 }
 
 /** Ana's data: everything the share cases look for. @param {import('./world.js').Person} ana @param {import('./cast.js').Connections} connections */
@@ -452,4 +512,27 @@ export async function seedAna(ana, connections) {
     ana.send(connections.anaWhereday, pointsDay(ana, '2026-03-15')),
     ana.send(connections.anaScreen, screenDay(ana, '2026-03-15')),
   ]);
+}
+
+/** Every app of a person and its devices, stored or not. @param {import('./world.js').Person} person */
+async function appsOf(person) {
+  const { apps, pending_connections: pending } = await person.ok('/api/cloud/apps');
+  return {
+    apps,
+    devices: [...apps.flatMap((/** @type {any} */ app) => app.connections), ...pending],
+  };
+}
+
+/** Whether a device is still connected. @param {import('./world.js').Person} person @param {{id:string}} connection */
+async function connected(person, connection) {
+  const { devices } = await appsOf(person);
+  const device = devices.find((row) => row.connection_id === connection.id);
+  assert.ok(device, 'the device is listed');
+  return device.disconnected_at === null;
+}
+
+/** How many files of an app are stored. @param {import('./world.js').Person} person @param {string} app */
+async function stored(person, app) {
+  const { apps } = await appsOf(person);
+  return apps.find((/** @type {any} */ row) => row.app === app)?.artifacts ?? 0;
 }
