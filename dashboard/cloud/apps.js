@@ -205,6 +205,8 @@ export function AppsPage({ source }) {
   const [pending, setPending] = useState(/** @type {Pending|null} */ (null));
   const [exportJob, setExportJob] = useState(/** @type {CloudJob|null} */ (null));
   const [notice, setNotice] = useState('');
+  // 409 export_running: an assistant's export is running (storage-api.md); not a failure.
+  const [exportBusy, setExportBusy] = useState(false);
   const [agentUse, setAgentUse] = useState(
     /** @type {import('./synthetic-agents.js').AgentUse|null} */ (null),
   );
@@ -420,17 +422,29 @@ export function AppsPage({ source }) {
                   exportJob.status !== 'expired'
                 }
                 onClick={() => {
+                  setExportBusy(false);
                   setExportJob({ job_id: '', status: 'accepted' });
                   source
                     .exportData()
                     .then(setExportJob)
-                    .catch(() => setExportJob({ job_id: '', status: 'failed' }));
+                    .catch((/** @type {unknown} */ reason) => {
+                      if (/** @type {{status?:number}} */ (reason).status === 409) {
+                        setExportJob(null);
+                        setExportBusy(true);
+                      } else setExportJob({ job_id: '', status: 'failed' });
+                    });
                 }}
               >
                 {exportJob && exportJob.status !== 'failed' && exportJob.status !== 'expired'
                   ? 'Preparing your export…'
                   : 'Export all my data'}
               </button>
+            )}
+            {exportBusy && (
+              <p role="status" className="m-0 text-[#bcbcbc]">
+                Another export is running for your account, started by one of your assistants. Try
+                again shortly.
+              </p>
             )}
             {exportJob?.status === 'expired' && (
               <p className="m-0 text-[#bcbcbc]">That export was kept 7 days and has expired.</p>

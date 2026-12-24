@@ -100,7 +100,9 @@ Rules the pages keep, whatever the source:
   and the API; the page has no metric picker). Export and delete poll the job until it finishes.
   A finished export lists its parts (size and files) with a Download link each; the links are
   signed for 15 minutes, so "Get fresh links" reads the job again, and an `expired` export (after
-  7 days) offers a new one. "Delete my account" shows `accountDeletionNotice`
+  7 days) offers a new one. While an assistant's export runs, starting one answers 409
+  `export_running` (storage-api.md); the page says another export is running and to try again
+  shortly, not that it failed. "Delete my account" shows `accountDeletionNotice`
   (`core/account-deletion.js`) and asks for "delete my account" typed out, then reports the
   deletion's `state`. The delete dialog shows the owner-approved warnings for a
   date range ("Your apps may send this again…" and "Records without a date… aren't removed by a

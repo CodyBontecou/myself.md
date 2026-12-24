@@ -200,7 +200,8 @@ async function check(browser, width) {
       (url.pathname === '/api/cloud/agent/ask' &&
         [403, 404, 429, 503].includes(response.status())) ||
       // The stubbed "words changed" answer.
-      (url.pathname === '/api/cloud/agent/permission' && response.status() === 409);
+      (url.pathname === '/api/cloud/agent/permission' && response.status() === 409) ||
+      (url.pathname === '/api/cloud/export' && response.status() === 409);
     if (url.pathname.startsWith('/api/cloud') && response.status() >= 400 && !refusal)
       problems.push(`${response.request().method()} ${url.pathname} → ${response.status()}`);
   });
@@ -234,6 +235,22 @@ async function check(browser, width) {
     (previous, [label, path]) => previous.then(() => visit(page, width, label, path)),
     Promise.resolve(),
   );
+  // An assistant's export running (409 export_running) reads as "try again shortly", not an
+  // error. Stubbed: nothing reaches the server.
+  const exportPath = `${origin}/api/cloud/export`;
+  await page.route(exportPath, (route) =>
+    route.fulfill({
+      status: 409,
+      json: {
+        error: 'export_running',
+        message: 'Another export is running for this account. Try again when it has finished.',
+      },
+    }),
+  );
+  await visit(page, width, 'Apps and storage', '/cloud/apps');
+  await page.getByRole('button', { name: 'Export all my data' }).click();
+  await page.getByText('Try again shortly', { exact: false }).waitFor();
+  await page.unroute(exportPath);
   // Placeholders the server doesn't compute yet say so instead of looking empty.
   await visit(page, width, 'Me', '/cloud');
   await page.getByText('this daily number isn’t available yet').first().waitFor();
