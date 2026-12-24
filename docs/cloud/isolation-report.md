@@ -3,16 +3,24 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 23 December 2026: every case passes on staging (118 of 118, build a9cd8da), and no finding
-is open. The family beta is not cleared yet:**
+**Status, 24 December 2026: the family beta is not cleared, because finding 9 is open.** The last full
+staging run passed (118 of 118, build a9cd8da). The cases added since then found it on a local Worker
+with the same code as staging (65054f0).
 
 | Needed before the beta                             | Status                                                                                |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| No open finding                                    | **Not met:** finding 9                                                                |
 | Guardian consent cases                             | **Pass**, with the store-held upload gate (#116) in place                             |
-| Insights and "Ask your data" with a real model     | **Not run:** staging can't call Claude yet. They pass with a stand-in                 |
 | Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production needs the owner steps in `identity-eu-plan.md` |
 | Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")                   |
 | No EU account's data reaches an AI model of ours   | **Pass** on staging (#139), with the one-time permission (#143)                       |
+
+**"Ask your data" moves to a future release and no longer gates the beta** (owner decision, 24 December
+2026). The work now goes to the API, the dashboard and MCP, and each new MCP tool or dashboard route
+gets its own cases here.
+
+**Weekly insights stay off for everyone until they pass with the real model** (same decision). They
+have passed only with a stand-in, because staging can't call Claude yet.
 
 **The family beta starts without children who need a guardian's consent** (owner decision, 23 December
 2026). Nothing has to be switched off for that: the consent cases pay with Stripe test cards, and the
@@ -31,7 +39,7 @@ Claude can't be kept in the EU. An EU route may come later. Until then, someone 
 - Add `--claude` on a build with the real model. It costs about 25 questions and up to 11 weekly
   runs. A run fails if the model that answers isn't the one it was started for.
 - `npm run verify:isolation` starts a local Worker with the production entry point and takes about
-  20 seconds. It signs its own tokens, so it is for writing cases and checking fixes.
+  a minute. It signs its own tokens, so it is for writing cases and checking fixes.
 - On staging, the consent cases pay with Stripe test cards. They read the test-mode key from ingest's
   staging secrets while running, with the owner's permission; it is never printed or stored.
 - Add `--only <text>` for the cases whose name contains the text (some build on earlier ones).
@@ -59,6 +67,7 @@ It exits 0 only if every case passes and every account it made could be deleted.
 | 6   | Medium   | sharing           | Every sharing refusal answers `503 Retry later` on a real Worker   | fixed (#75)      |
 | 7   | Low      | sharing           | Relatives deleting their accounts at the same moment can get a 503 | fixed (#75, #76) |
 | 8   | Low      | ingest or sharing | A guardian who has just paid can get a 503                         | fixed (#90)      |
+| 9   | Medium   | sharing           | A child's assistant can read the child's whole family              | **open**         |
 
 As found, before the fixes:
 
@@ -86,6 +95,10 @@ As found, before the fixes:
    cards before the fix, and worked on a retry. Nothing leaked. The likely cause is the webhook and
    the guardian's return asking Stripe for the same refund at once; Stripe's own log wasn't checked.
    The suite no longer retries, and the first run after the fix passed.
+9. `myselfmd_get_family` and `GET /api/cloud/family` don't check who is asking. The assistant of a
+   child under the age of digital consent gets every member's name and person id, their roles, who
+   guards whom, and the child's own consent state. By contract it reads nothing. Not covered by a
+   case until now.
 
 ## Where EU data sits
 
@@ -109,8 +122,8 @@ As found, before the fixes:
   `cloud-isolation-eu`, fails as it should today, and joins the suite with the move.
 - A real model. "Ask your data" and the weekly insights have run only with the stand-in. The cases
   for Claude are written: whose numbers an answer has, instructions hidden in a question or a sharing
-  name, and diagnoses. They run with `--claude` once staging can call it, and must pass before any
-  beta use.
+  name, and diagnoses. They run with `--claude` once staging can call it. The insights ones must
+  pass before insights are turned on for anyone, and the others before "Ask your data" is released.
 - The text sent to a model. The cases check what is read (the owner's access log), cited and shown,
   with a US relative as the control for the EU block. In-process tests capture the text itself:
   `verify-ask.js`, `verify-insights-job.js` and `verify-model.js`. They also cover an answer stopped
