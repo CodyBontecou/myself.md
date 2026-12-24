@@ -12,6 +12,7 @@ import {
   people,
   storeOf,
   upload,
+  directoryDb,
   workerModule,
 } from './cloud-world.js';
 
@@ -614,6 +615,47 @@ assert.deepEqual(leaks, [], 'no account id in any response');
   assert.equal(answers.filter((a) => a.status === 200).length, 1, JSON.stringify(answers));
 }
 
+// ---------------------------------------------------------------- export
+
+// "Download all my data" (sharing-export.js): the pages' own bodies, and ages only for the
+// person and their wards under the consent age. No account id leaves (the leak check below).
+{
+  const { sharingExport } = await workerModule('../worker/cloud/sharing-export.js');
+  directoryDb
+    .prepare('INSERT OR REPLACE INTO minor_ages(account_id,birth_month,country) VALUES(?,?,?)')
+    .run('child_d', `${new Date().getUTCFullYear() - 9}-01`, 'US');
+  /** @param {string} account */
+  const exported = async (account) => {
+    const value = await sharingExport(env, { subject: `subject-${account}`, country: 'US' });
+    const text = JSON.stringify(value);
+    for (const id of accountIds)
+      if (text.includes(`"${id}"`)) leaks.push(`export as ${account}: ${id}`);
+    return value;
+  };
+  const guardian = await exported('parent_a');
+  assert.deepEqual(
+    guardian.sharing.shares,
+    (await call('parent_a', 'GET', '/api/cloud/shares')).body.shares,
+  );
+  const { ages, ...family } = guardian.family;
+  assert.deepEqual(family, (await call('parent_a', 'GET', '/api/cloud/family')).body);
+  const ward = family.family.members.find(
+    (/** @type {any} */ m) => m.under_consent_age && m.guardian,
+  );
+  assert.deepEqual(
+    ages.map((/** @type {any} */ a) => a.person),
+    [ward.id],
+    'the guardian gets their ward’s age, not their own (none kept)',
+  );
+  assert.deepEqual(
+    (await exported('child_d')).family.ages.map((/** @type {any} */ a) => a.person),
+    ['you'],
+  );
+  assert.deepEqual((await exported('parent_b')).family.ages, [], 'not their ward');
+  assert.ok(Array.isArray(guardian.sharing.access_log));
+  assert.deepEqual(leaks, [], 'no account id in any export');
+}
+
 console.log(
-  'sharing routes: names, handles, contacts, shares, invites, shared with me, reads, series, access log and a guardian’s delete passed',
+  'sharing routes: names, handles, contacts, shares, invites, shared with me, reads, series, access log, a guardian’s delete and the export passed',
 );
