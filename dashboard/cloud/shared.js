@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { buttonClass } from './dialog.js';
-import { addDays, fillDays, metrics } from './source.js';
+import { addDays, fillDays, metrics, notYet } from './source.js';
 import {
   Avatar,
   Bars,
@@ -76,7 +76,9 @@ export function SharedPage({ source, today }) {
     if (!selected) return undefined;
     let active = true;
     const start = addDays(today, 1 - days);
-    const chartable = metrics.filter((item) => selected.categories[item.category] !== 'off');
+    const chartable = metrics.filter(
+      (item) => selected.categories[item.category] !== 'off' && !notYet(source, item),
+    );
     Promise.all(
       chartable.map(async (metric) => {
         const response = await source.series({
@@ -137,7 +139,8 @@ export function SharedPage({ source, today }) {
   const unchartable = selected
     ? categories.filter(
         (c) =>
-          selected.categories[c.id] !== 'off' && !metrics.some((item) => item.category === c.id),
+          selected.categories[c.id] !== 'off' &&
+          !metrics.some((item) => item.category === c.id && !notYet(source, item)),
       )
     : [];
   const name = selected?.person.name ?? 'Someone';

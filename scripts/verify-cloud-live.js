@@ -234,6 +234,18 @@ async function check(browser, width) {
     (previous, [label, path]) => previous.then(() => visit(page, width, label, path)),
     Promise.resolve(),
   );
+  // Placeholders the server doesn't compute yet say so instead of looking empty.
+  await visit(page, width, 'Me', '/cloud');
+  await page.getByText('this daily number isn’t available yet').first().waitFor();
+  await visit(page, width, 'Across apps', '/cloud/across');
+  assert.equal(
+    await page
+      .getByRole('combobox', { name: 'Against' })
+      .locator('option', { hasText: 'not available yet' })
+      .first()
+      .getAttribute('disabled'),
+    '',
+  );
   if (process.env.CLOUD_LIVE_EXPORT === '1' && width === 1440) await exportOnce(page);
   if (process.env.CLOUD_LIVE_ASK === '1' && width === 1440) {
     await visit(page, width, 'Agents and insights', '/cloud/agents');
