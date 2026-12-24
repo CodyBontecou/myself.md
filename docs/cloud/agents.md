@@ -251,5 +251,23 @@ Newest first, `limit` 1 to 50. Same result for the web page and for `myselfmd_li
 }
 ```
 
+### `GET /api/cloud/insights/:id`
+
+One insight, for the web page and `myselfmd_get_insight {id}`: the list's item, `note`, and
+`sources`, what its cited records are. No values and no record ids; an assistant reads the values
+with `myselfmd_read_shared_data`, where the read is checked and logged as usual.
+
+```json
+"sources": [
+  { "person": null, "app": "health_md", "metric_ids": ["…"], "records": 8, "first_date": "2026-11-01", "last_date": "2026-12-20" },
+  { "person": { "id": "<handle>", "name": "Riley", "initial": "R" }, "app": "health_md", "…": "…" }
+]
+```
+
+`person` is null for the viewer's own data. The rule is the list's: every cited record is checked on
+every view (`citedSources`, `worker/cloud/read.js`, the same check as `citedVisible`). An unknown id,
+someone else's insight, one that cites someone hidden, a stopped share or a deleted record, and any
+insight below the age of digital consent all answer the same 404.
+
 `npm run verify:insights` checks all of this, the weekly run included, on the real `CloudStore` and Read API with synthetic
 data.

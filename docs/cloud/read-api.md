@@ -244,6 +244,8 @@ Built on top:
   - The owner always sees findings from their own records.
   - The answer is one boolean, the same for "not shared" and "no such record", and isn't
     logged: no data leaves the store.
+  - `citedSources(viewer, {owner, recordIds})` applies the same check and says what the records are
+    (app, metric ids, first and last day, count) for showing one insight. Null when any is refused.
   - Call it before showing or returning any stored insight, on every view. Up to 512 cited
     records per owner (the contract's limit).
 

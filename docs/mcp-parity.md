@@ -1,3 +1,7 @@
+## myself.md Cloud insights: one insight — 24 December 2026 (cloud branch)
+
+`myselfmd_get_insight {id}` returns the same body as `GET /api/cloud/insights/:id`: the insight and which records it was made from (person, app, metric ids, days, count). Every cited record is checked again on every view. The web page doesn't use it yet. Verified with synthetic data by `npm run verify:insights`.
+
 ## myself.md Cloud over MCP: reads made complete — 24 December 2026 (cloud branch)
 
 | Web capability                           | MCP                                     | Notes                                                                                                                                                           |

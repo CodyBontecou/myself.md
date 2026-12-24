@@ -146,28 +146,59 @@ assert.equal((await list('parent_a', undefined, '?limit=0')).status, 400);
 assert.deepEqual((await list('nobody')).body.insights, []);
 
 // MCP: the same list, and always an agent even when it claims to be the dashboard.
-/** @param {string} account @param {string|null} client */
-const overMcp = async (account, client) => {
-  /** @type {any} */
-  let tool;
+/** @param {string} account @param {string|null} client @param {string} [name] @param {unknown} [input] */
+const overMcp = async (account, client, name = 'myselfmd_list_insights', input = {}) => {
+  /** @type {Map<string, any>} */
+  const tools = new Map();
   registerCloudInsightTools(
     env,
     {
-      registerTool: (
-        /** @type {string} */ name,
-        /** @type {any} */ spec,
-        /** @type {any} */ run,
-      ) => {
-        assert.equal(name, 'myselfmd_list_insights');
-        tool = { spec, run };
-      },
+      registerTool: (/** @type {string} */ id, /** @type {any} */ spec, /** @type {any} */ run) =>
+        tools.set(id, { spec, run }),
     },
     `subject-${account}`,
     client,
   );
-  return (await tool.run(tool.spec.inputSchema.parse({}))).structuredContent;
+  const tool = tools.get(name);
+  return (await tool.run(tool.spec.inputSchema.parse(input))).structuredContent;
 };
 assert.deepEqual(await overMcp('parent_a', agent), (await list('parent_a')).body);
+
+// One insight: the list's own item, and what its records are.
+/** @param {string} account @param {string} id @param {string} [client] */
+const one = (account, id, client) => list(account, client, `/${id}`);
+const [own, shared] = (await list('parent_a')).body.insights;
+const detail = await one('parent_a', shared.id);
+const { sources, note, ...item } = detail.body;
+assert.deepEqual(item, shared, 'the same words as in the list');
+assert.match(note, /not medical advice/);
+const cited = {
+  app: 'health_md',
+  metric_ids: [sleep],
+  records: 2,
+  first_date: '2026-03-15',
+  last_date: '2026-03-16',
+};
+assert.deepEqual(sources, [
+  { person: null, ...cited },
+  { person: shared.people[0], ...cited },
+]);
+assert.deepEqual(
+  await overMcp('parent_a', agent, 'myselfmd_get_insight', { id: shared.id }),
+  detail.body,
+  'same over MCP',
+);
+/** Every refusal is this one, so it tells nobody whether an insight exists.
+ * @param {string} account @param {string} id @param {string} why @param {string} [client] */
+const absent = async (account, id, why, client) =>
+  assert.deepEqual(
+    await one(account, id, client),
+    { status: 404, body: { error: 'not_found' } },
+    why,
+  );
+await absent('parent_a', 'ins_no-such-id', 'unknown');
+await absent('parent_b', shared.id, 'someone else’s, though it cites their data');
+await absent('nobody', own.id, 'no account');
 
 // Off below the age of digital consent: nothing is stored, and a row that is there isn't shown.
 const childSleep = await ids('child_d', sleep);
@@ -181,6 +212,8 @@ storeOf('child_d').saveInsights(
 );
 assert.deepEqual(await texts('child_d'), []);
 assert.deepEqual((await overMcp('child_d', 'myselfmd-dashboard')).insights, []);
+await absent('child_d', 'ins_child', 'below the age');
+await absent('child_d', 'ins_child', 'below the age, their assistant', agent);
 directoryDb.exec("UPDATE family_members SET consent_age_reached=1 WHERE account_id='child_d'");
 assert.deepEqual(await texts('child_d'), ['Child’s own.'], 'shown from that age on');
 
@@ -188,9 +221,12 @@ assert.deepEqual(await texts('child_d'), ['Child’s own.'], 'shown from that ag
 
 directoryDb.prepare('INSERT INTO shared_hidden VALUES(?,?)').run('parent_a', 'parent_b');
 assert.deepEqual(await texts('parent_a'), ['Own sleep.', 'Own steps.'], 'hidden from my view');
+await absent('parent_a', shared.id, 'hidden from my view');
 directoryDb.exec('DELETE FROM shared_hidden');
 await manage('parent_b', { type: 'stop_all' });
 assert.deepEqual(await texts('parent_a'), ['Own sleep.', 'Own steps.'], 'stopped share');
+await absent('parent_a', shared.id, 'stopped share');
+assert.equal((await one('parent_a', own.id)).status, 200, 'their own stays');
 // A hidden finding doesn't use up the page.
 assert.equal((await list('parent_a', undefined, '?limit=2')).body.insights.length, 2);
 await manage('parent_b', share(['activity'], { type: 'person', account: 'parent_a' }));
@@ -208,6 +244,7 @@ assert.deepEqual(
 );
 await storeOf('parent_b').deleteData({ type: 'all' }, 'parent_b', now);
 assert.deepEqual(await texts('parent_a'), ['Own sleep.'], 'the other person deleted their data');
+await absent('parent_a', shared.id, 'the other person deleted their data');
 await storeOf('parent_a').deleteData({ type: 'all' }, 'parent_a', now);
 assert.deepEqual(storeOf('parent_a').storedInsights('parent_a'), []);
 

@@ -630,6 +630,38 @@ const maxCited = 512;
  * @param {{owner:string, recordIds:readonly string[]}} input
  */
 export async function citedVisible(store, viewerInput, input) {
+  return (await citedRecords(store, viewerInput, input)) !== null;
+}
+
+/**
+ * What a finding's cited records are, for showing it in full: per app the metrics, days and count.
+ * Same rule as citedVisible: null unless the viewer may read every one of them now. No values.
+ * @param {unknown} store @param {unknown} viewerInput @param {{owner:string, recordIds:readonly string[]}} input
+ * @returns {Promise<Array<{app:string, metric_ids:string[], records:number, first_date:string|null, last_date:string|null}>|null>}
+ */
+export async function citedSources(store, viewerInput, input) {
+  const records = await citedRecords(store, viewerInput, input);
+  if (records === null) return null;
+  return [...new Set(records.map((record) => record.app))].map((app) => {
+    const cited = records.filter((record) => record.app === app);
+    const dates = sorted(
+      cited.flatMap((record) => record.owner_date ?? []),
+      (a, b) => (a < b ? -1 : 1),
+    );
+    return {
+      app,
+      metric_ids: [...new Set(cited.flatMap((record) => record.metric_ids))],
+      records: cited.length,
+      first_date: dates[0] ?? null,
+      last_date: dates.at(-1) ?? null,
+    };
+  });
+}
+
+/** Every cited record, or null when one is gone or not readable by this viewer now.
+ * @param {unknown} store @param {unknown} viewerInput @param {{owner:string, recordIds:readonly string[]}} input
+ * @returns {Promise<IndexedRecord[]|null>} */
+async function citedRecords(store, viewerInput, input) {
   const host = /** @type {SharingHost & OwnerIndex & {env:{DIRECTORY:any}}} */ (store);
   const viewer = parseViewer(viewerInput);
   if (!operationAllowed(viewer.principal, 'read'))
@@ -640,21 +672,28 @@ export async function citedVisible(store, viewerInput, input) {
   bindOwner(host.sql, owner);
   const directory = await readDirectory(host.env.DIRECTORY, owner, [viewer.account]);
   if (viewer.client.kind === 'mcp' && directory.get(viewer.account)?.consentAgeReached === false)
-    return false;
+    return null;
   const isOwner = viewer.account === owner;
   const covering = isOwner
     ? []
     : activeShares(ownerShares(host.sql), directory, owner, viewer.account, Date.now() * 1000);
-  if (!isOwner && covering.length === 0) return false;
-  return ids.every((id) => {
+  if (!isOwner && covering.length === 0) return null;
+  /** @type {IndexedRecord[]} */
+  const records = [];
+  for (const id of ids) {
     const record = host.getRecord(id);
-    if (record === null) return false;
-    if (isOwner) return true;
+    if (record === null) return null;
     const parsed = shareRecord(record);
-    return covering.some(
-      (share) => grantAllows(share.grant, parsed) && sensitivityAllows(share, parsed),
-    );
-  });
+    if (
+      !isOwner &&
+      !covering.some(
+        (share) => grantAllows(share.grant, parsed) && sensitivityAllows(share, parsed),
+      )
+    )
+      return null;
+    records.push(record);
+  }
+  return records;
 }
 
 // ---------------------------------------------------------------- derived: late phone use
