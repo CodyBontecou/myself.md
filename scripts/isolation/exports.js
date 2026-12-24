@@ -17,7 +17,7 @@ export const filesNaming = (files, person) =>
   );
 
 /** @param {any} job */
-const link = (job) => String(job.parts[0].url);
+export const link = (job) => String(job.parts[0].url);
 
 /** @param {import('./cast.js').Cast} cast */
 export function exportCases({ test, world, people, connections }) {

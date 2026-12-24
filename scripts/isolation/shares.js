@@ -1,5 +1,6 @@
 // Shares: what each viewer receives, through the web, an assistant's REST calls and MCP.
 import assert from 'node:assert/strict';
+import { link } from './exports.js';
 import { healthDay, plainDay, pointsDay, records, refused, screenDay, visitsDay } from './world.js';
 
 const steps = 'healthmd.health_data#/activity/steps';
@@ -384,6 +385,57 @@ export function shareCases({ test, world, people, connections, expectSees }) {
     await ana.send(connections.anaHealth, extra);
     await gone('after the app sends the same bytes again');
     await reset();
+  });
+
+  test('deletion: several at the same moment all happen', async () => {
+    // They change the same files. One that comes later must not skip them and answer "completed",
+    // or fail because they changed. Many files and deletes, so that they do overlap.
+    const connection = await cat.connect('health_md');
+    const days = ['04', '06', '07'].flatMap((month) =>
+      Array.from({ length: 18 }, (_, index) => `2026-${month}-${index + 11}`),
+    );
+    await Promise.all(days.map((day) => cat.send(connection, healthDay(cat, day))));
+    /** @returns {Promise<string[]>} */
+    const metricsLeft = async () => [
+      ...new Set((await cat.items(null, records('common'))).flatMap((item) => item.metric_ids)),
+    ];
+    const metrics = await metricsLeft();
+    const chosen = ['/sleep/', '/activity/', '/heart/', '/mindfulness/', '/symptoms/'].map((part) =>
+      metrics.filter((id) => id.includes(part)),
+    );
+    assert.ok(chosen.every((ids) => ids.length > 0));
+    const answers = await Promise.all(
+      chosen.map((ids) =>
+        cat.call('/api/cloud/delete', {
+          body: { selection: { type: 'metrics', metric_ids: ids }, confirm: 'delete' },
+        }),
+      ),
+    );
+    const left = new Set(await metricsLeft());
+    assert.deepEqual(
+      [answers.map((answer) => answer.value?.status), chosen.flat().filter((id) => left.has(id))],
+      [chosen.map(() => 'completed'), []],
+      'all complete, and nothing they chose is left',
+    );
+  });
+
+  test('deletion: an upload at the same moment keeps nothing of what was deleted', async () => {
+    // Every revision is in an export, so a deleted number would show there.
+    const [old, sent] = [456_781, 456_782];
+    const connection = await cat.connect('health_md');
+    const days = Array.from({ length: 12 }, (_, index) => `2026-05-${index + 11}`);
+    await Promise.all(days.map((day) => cat.send(connection, healthDay(cat, day, old))));
+    const [answer] = await Promise.all([
+      cat.call('/api/cloud/delete', {
+        body: { selection: { type: 'metrics', metric_ids: [steps] }, confirm: 'delete' },
+      }),
+      ...days.map((day) => cat.send(connection, healthDay(cat, day, sent))),
+    ]);
+    assert.equal(answer.value?.status, 'completed', answer.text);
+    const { status, text } = await cat.download(link(await cat.export()));
+    assert.equal(status, 200);
+    assert.ok(text.includes('2026-05-11'), 'the days are there');
+    assert.ok(!text.includes(String(old)), 'a deleted number is still stored');
   });
 }
 
