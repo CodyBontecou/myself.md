@@ -32,18 +32,24 @@ const userOf = (env, subject) =>
   subject.slice(`${env.ACCOUNT_NAMESPACE || env.OAUTH_ISSUER}|`.length);
 
 /**
- * Take back what the person allowed one assistant: its consent and every token it could renew
- * with. It has to ask again to connect. An access token it already holds is signed and checked
+ * Take back what the person allowed one assistant: its consent, a sign-in code it hasn't used yet
+ * and every token it could renew with. It has to ask again to connect. An access token it already holds is signed and checked
  * without this database, so it works until it expires, at most 5 minutes later.
  * @param {Env} env @param {string} subject @param {string} client
  */
 async function disconnect(env, subject, client) {
   const user = userOf(env, subject);
-  await env.IDENTITY.batch(
-    ['oauthConsent', 'oauthAccessToken', 'oauthRefreshToken'].map((table) =>
+  await env.IDENTITY.batch([
+    // The auth library keeps codes as JSON beside other values, some of them not JSON.
+    env.IDENTITY.prepare(
+      `DELETE FROM verification WHERE CASE WHEN json_valid(value) THEN
+         json_extract(value,'$.type')='authorization_code' AND json_extract(value,'$.userId')=?
+         AND json_extract(value,'$.query.client_id')=? ELSE 0 END`,
+    ).bind(user, client),
+    ...['oauthConsent', 'oauthAccessToken', 'oauthRefreshToken'].map((table) =>
       env.IDENTITY.prepare(`DELETE FROM ${table} WHERE userId=? AND clientId=?`).bind(user, client),
     ),
-  );
+  ]);
 }
 
 /**

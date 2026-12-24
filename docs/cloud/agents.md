@@ -127,7 +127,7 @@ last_used}]}` from the sign-in database: the OAuth clients the person allowed, w
   each read. An assistant picks its own name, so the page must not present it as verified.
   A child sees their list on the web, and their assistant gets none.
 - `DELETE /api/cloud/assistants/:client_id` (id URL-encoded) disconnects one and returns the list that
-  is left. It deletes the consent and every token the assistant could renew with, so it must ask
+  is left. It deletes the consent, a sign-in code not used yet and every token the assistant could renew with, so it must ask
   again to connect. **The access token it already holds works until it expires, at most 5 minutes
   later**, because tokens are checked without the database: pages say "within 5 minutes". Copies it
   already read stay with its provider. Only the person on the web: an assistant gets 403
