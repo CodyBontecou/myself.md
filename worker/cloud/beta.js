@@ -16,7 +16,7 @@
 /** SQL: whether the account in `column` is on the list now (listed, or in a listed organizer's
  * family). Every read of a beta purchase uses it, so leaving the family or being taken off the
  * list ends the plan at once, connected phones included. @param {string} column */
-export const betaListedSql = (column) =>
+const betaListedSql = (column) =>
   `(EXISTS(SELECT 1 FROM beta_accounts bl WHERE bl.account_id=${column})
     OR EXISTS(SELECT 1 FROM family_members bm JOIN families bf ON bf.family_id=bm.family_id
       JOIN beta_accounts bo ON bo.account_id=bf.organizer WHERE bm.account_id=${column}))`;
