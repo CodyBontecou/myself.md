@@ -119,10 +119,12 @@ export function disconnectCases({ test, world, people }, { clients, code, redeem
   test('disconnect: only the person can, and only from their own list', async () => {
     const only = await register(`Only ${ben.subject}`);
     await connect(ben, only);
-    const before = await assistantsOf(ben);
     const outside = await ben.call(at(only.client), { as: 'assistant', method: 'DELETE' });
     assert.equal(outside.status, 403, outside.text);
     assert.equal(outside.value.error, 'handoff_required');
+    // After that request: it signs in the suite's own assistant, which is then on the list too.
+    const before = await assistantsOf(ben);
+    assert.ok(before.some((/** @type {Assistant} */ item) => item.client_id === only.client));
     const unknown = await eve.call(at('x'.repeat(32)), { method: 'DELETE' });
     assert.equal(unknown.status, 404, unknown.text);
     for (const id of [
@@ -135,7 +137,9 @@ export function disconnectCases({ test, world, people }, { clients, code, redeem
     ]) {
       // oxlint-disable-next-line no-await-in-loop
       const answer = await eve.call(at(id), { method: 'DELETE' });
-      assert.ok([404, 405].includes(answer.status), `"${id}": ${answer.status}`);
+      // Without an id the path is no assistant's, and the API refuses it as a whole.
+      const refusal = id ? [404, 405] : [403, 404, 405];
+      assert.ok(refusal.includes(answer.status), `"${id}": ${answer.status} ${answer.text}`);
       if (id) assert.deepEqual(answer.value, unknown.value, `"${id}" answers like an unknown one`);
     }
     await eve.call(`${at(only.client)}?owner=${ben.subject}`, { method: 'DELETE' });
