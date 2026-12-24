@@ -156,3 +156,38 @@ other run, so ordinary uploads write nothing more.
 `seriesBoundsMigration` adds the column, empties `series` and `record_lookup`, and starts the
 backfill again, which rebuilds every run from `records` with the new rules. Runs only exist on
 staging so far. Until the backfill finishes, reads still use `records`.
+
+## Dropping `records`
+
+Since sharing's read switch (#166) nothing reads `records`, and since this change nothing writes
+it. The series index is the only record index:
+
+- **Upload.** `stageRecords` writes runs only. `artifact_metrics` (the catalog) is summed from the
+  file's runs: one row per metric × source × detail level, `SUM(count)` records.
+- **Delete plan.** Every field a selection names (date, app, metric) is shared by all samples of a
+  run, so a run goes whole: the plan is a list of runs per file, and a file goes whole when its
+  runs cover its record count.
+- **Redaction.** The file's records (ids, locators, times) come from its runs, expanded from the
+  bytes the redaction decrypts anyway. Ids are recomputed (condition 1) or, for a run of one with
+  no minting file, read from `series.record_id`.
+- **Citations.** Insights whose cited records are gone are found through `record_lookup`.
+- **Backfill first.** A delete on a store with a backfill pending finishes the backfill before it
+  plans, because `records` is then the only copy of the unconverted files. The backfill skips a
+  file with no blob: deletes no longer clear its `records` rows.
+- **The table goes** (with `records_artifact` and `records_date`) when the backfill finishes, and
+  on every store wake when no backfill is pending (`dropRecordsTable`). Old migrations still name
+  the table: a new store creates it and drops it on its first wake.
+- **Fixture check.** `seriesCheck` no longer compares with `records`: every lookup row sits inside
+  its run and recomputes, every run has `count` lookup rows, and each file's runs add up to its
+  `record_count`.
+
+Measured on synthetic data (node:sqlite, in-memory; scratch scripts, not committed):
+
+| Step                                | With `records`        | Series only           |
+| ----------------------------------- | --------------------- | --------------------- |
+| Stage a 50,000-sample file          | ~220 ms, 100,001 rows | ~142 ms, 50,001 rows  |
+| Redaction input, 50,000-sample file | ~20 ms (read rows)    | ~420 ms (parse + ids) |
+
+Trade-off: a partial delete of a large file costs more CPU (about 0.4 s per 50,000 samples, once
+per affected file, inside the delete job), and every upload costs less and stores half the rows.
+Uploads happen many times a day; partial deletes are rare.

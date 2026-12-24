@@ -1,114 +1,13 @@
 // The owner index (docs/cloud/read-api.md, "Owner index"): what CloudStore answers to the
 // Read API. Only authoritative revisions are visible. Scans are ordered by id; `after` is
 // exclusive and `next` is null at the end.
-import {
-  indexArtifact,
-  recordIdentity,
-  recordValue,
-  recordValues,
-} from '../../core/agent-data-records.js';
+import { indexArtifact, recordIdentity, recordValues } from '../../core/agent-data-records.js';
 import { decryptArtifact, unwrapDataKey } from './crypto.js';
 
 /** @typedef {import('./read.js').IndexedRecord} IndexedRecord */
 /** @typedef {import('./read.js').IndexedArtifact} IndexedArtifact */
-/** @typedef {import('../../core/data-share.js').RecordRequest} RecordRequest */
 /** A record as the Worker sends it for staging: parsed fields plus its id.
  * @typedef {import('../../core/agent-data-records.js').ParsedRecord & {record_id:string}} StagedRecord */
-
-/** A record row is visible while some revision of its blob is authoritative. */
-const visible =
-  'EXISTS (SELECT 1 FROM revisions v WHERE v.sha256 = r.artifact_id AND v.authoritative = 1)';
-
-/** @param {Record<string, SqlStorageValue>} row @returns {IndexedRecord} */
-function recordOf(row) {
-  return {
-    record_id: String(row.record_id),
-    artifact_id: String(row.artifact_id),
-    app: String(row.app),
-    metric_ids: JSON.parse(String(row.metric_ids)),
-    source_id: String(row.source_id),
-    detail_level: row.detail_level === 'lossless' ? 'lossless' : 'common',
-    owner_date: row.owner_date === null ? null : String(row.owner_date),
-    start_time: row.start_time === null ? null : String(row.start_time),
-    end_time: row.end_time === null ? null : String(row.end_time),
-    capture_status: String(row.capture_status),
-    artifact: {
-      artifact_id: String(row.artifact_id),
-      schema: String(row.schema),
-      schema_version: row.schema_version === null ? null : Number(row.schema_version),
-    },
-    locator: JSON.parse(String(row.locator)),
-    byte_length: Number(row.byte_length),
-  };
-}
-
-/** Narrowing hints from the request: dates and detail level. readAs re-applies the full filter.
- * @param {RecordRequest|null} filter */
-function hints(filter) {
-  /** @type {string[]} */
-  const clauses = [];
-  /** @type {SqlStorageValue[]} */
-  const values = [];
-  if (filter?.dates.kind === 'exact') {
-    clauses.push('r.owner_date BETWEEN ? AND ?');
-    values.push(filter.dates.start, filter.dates.end);
-  }
-  if (filter) {
-    clauses.push('r.detail_level = ?');
-    values.push(filter.detailLevel);
-  }
-  return { clauses, values };
-}
-
-/** @param {SqlStorage} sql @param {RecordRequest|null} filter @param {string|null} after @param {number} limit */
-export function scanRecords(sql, filter, after, limit) {
-  const { clauses, values } = hints(filter);
-  const rows = sql
-    .exec(
-      `SELECT r.* FROM records r WHERE ${visible} AND r.record_id > ? ${clauses.map((c) => `AND ${c}`).join(' ')}
-       ORDER BY r.record_id LIMIT ?`,
-      after ?? '',
-      ...values,
-      limit + 1,
-    )
-    .toArray();
-  const page = rows.slice(0, limit).map(recordOf);
-  return { records: page, next: rows.length > limit ? (page.at(-1)?.record_id ?? null) : null };
-}
-
-/** @param {SqlStorage} sql @param {string} recordId */
-export function getRecord(sql, recordId) {
-  const row = sql
-    .exec(`SELECT r.* FROM records r WHERE r.record_id = ? AND ${visible}`, recordId)
-    .toArray()[0];
-  return row ? recordOf(row) : null;
-}
-
-/** @param {SqlStorage} sql @param {string} artifactId */
-export function recordsOfArtifact(sql, artifactId) {
-  return sql
-    .exec(
-      `SELECT r.* FROM records r WHERE r.artifact_id = ? AND ${visible} ORDER BY r.record_id`,
-      artifactId,
-    )
-    .toArray()
-    .map(recordOf);
-}
-
-/** @param {SqlStorage} sql @param {readonly string[]} recordIds */
-export function existing(sql, recordIds) {
-  /** @type {Set<string>} */
-  const found = new Set();
-  for (let index = 0; index < recordIds.length; index += 100) {
-    const batch = recordIds.slice(index, index + 100);
-    for (const row of sql.exec(
-      `SELECT r.record_id FROM records r WHERE r.record_id IN (${batch.map(() => '?').join(',')}) AND ${visible}`,
-      ...batch,
-    ))
-      found.add(String(row.record_id));
-  }
-  return found;
-}
 
 /** One row per authoritative blob, described by its earliest authoritative revision. */
 const artifactRows = `
@@ -243,20 +142,6 @@ export class ArtifactReader {
     return plain;
   }
 
-  /** @param {string} recordId */
-  async readValue(recordId) {
-    const row = this.host.sql
-      .exec('SELECT artifact_id, locator FROM records WHERE record_id = ?', recordId)
-      .toArray()[0];
-    if (!row) throw new Error('Record is not indexed.');
-    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-      await this.bytes(String(row.artifact_id)),
-    );
-    const value = recordValue(text, JSON.parse(String(row.locator)));
-    if (value === undefined) throw new Error('Record locator does not resolve.');
-    return value;
-  }
-
   /**
    * A file parsed once for its records' fields and values (the parse ingest indexed it with).
    * The last few stay in memory, so a page of runs from one file parses it once.
@@ -269,8 +154,10 @@ export class ArtifactReader {
     if (cached) return cached;
     const revision = this.host.sql
       .exec(
+        // Any revision of these bytes (they share a schema); whether a run is visible is the
+        // caller's question (runVisible). Deletes and redactions read history too.
         `SELECT artifact_schema, artifact_schema_version, owner_date, physical_format FROM revisions
-         WHERE sha256 = ? AND authoritative = 1 ORDER BY seq LIMIT 1`,
+         WHERE sha256 = ? ORDER BY authoritative DESC, seq LIMIT 1`,
         artifactId,
       )
       .toArray()[0];
@@ -463,6 +350,15 @@ export function scanSeries(sql, hint, after, limit) {
     .toArray())
     runs.push(runOf(row));
   return runs.length > limit ? { runs: runs.slice(0, limit), more: true } : { runs, more: false };
+}
+
+/** Every run of one file, visible or not (deletes cover history), in run order.
+ * @param {SqlStorage} sql @param {string} artifactId */
+export function allRunsOfArtifact(sql, artifactId) {
+  return sql
+    .exec('SELECT s.* FROM series s WHERE s.artifact_id = ? ORDER BY s.series_id', artifactId)
+    .toArray()
+    .map(runOf);
 }
 
 /** The visible runs of one file, in run order. @param {SqlStorage} sql @param {string} artifactId */

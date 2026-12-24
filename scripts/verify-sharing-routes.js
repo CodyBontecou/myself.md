@@ -621,7 +621,8 @@ assert.equal((await call('parent_b', 'GET', '/api/cloud/shared-with-me')).body.o
 // ---------------------------------------------------------------- a guardian deletes a child's data
 
 /** How many records the child's store holds. */
-const stored = () => storeOf('child_d').scanRecords(null, null, 10).records.length;
+const stored = () =>
+  Number(storeOf('child_d').sql.exec('SELECT COUNT(*) n FROM record_lookup').toArray()[0]?.n);
 
 {
   const childCredential = await connect('child_d', 'health_md');

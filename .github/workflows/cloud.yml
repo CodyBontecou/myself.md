@@ -32,7 +32,7 @@ jobs:
         run: npm run verify:late-phone-use
       - name: Late phone use is derived in the store
         run: npm run verify:late-use-store
-      - name: Series index matches the records it replaces
+      - name: Series index is whole (ids, runs, counts)
         run: npm run verify:series-index
       - name: Staging isolation
         run: npm run verify:cloud-staging

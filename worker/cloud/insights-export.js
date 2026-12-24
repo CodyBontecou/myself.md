@@ -3,7 +3,7 @@
 // else's stays out: downloading in bulk is a separate permission in sharing, and a file can't be
 // hidden again when the share ends.
 import { storedInsights } from './insights-schema.js';
-import { existing } from './owner-index.js';
+import { existingIds } from './owner-index.js';
 
 /** The Monday (UTC) of a week. @param {number} time */
 function weekOf(time) {
@@ -20,7 +20,7 @@ export function insightFiles(sql, account) {
   for (const { insight_id, created, finding, inputs } of storedInsights(sql)) {
     if (!inputs.every(({ owner }) => owner === account)) continue;
     const recordIds = [...new Set(inputs.flatMap(({ record_ids }) => record_ids))];
-    if (existing(sql, recordIds).size !== recordIds.length) continue;
+    if (existingIds(sql, recordIds).size !== recordIds.length) continue;
     const file = `insights/${weekOf(created)}.json`;
     const week = files.get(file) ?? { file, insights: [] };
     week.insights.push({
