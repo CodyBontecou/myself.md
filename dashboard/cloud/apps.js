@@ -12,6 +12,7 @@ import {
   shortDay,
 } from './ui.js';
 import { accountDeletionNotice } from '../../core/account-deletion.js';
+import { HomePlace } from './home-place.js';
 import { deleteNotes } from './source.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
@@ -515,6 +516,7 @@ export function AppsPage({ source }) {
                     destination there stops new uploads and keeps what’s already here.
                   </span>
                 )}
+                {app === 'whereday' && <HomePlace source={source} />}
               </section>
             );
           })}

@@ -94,6 +94,9 @@ export function createLiveSource() {
     deleteAccount: () =>
       call('/api/cloud/account/delete', 'POST', { confirm: 'delete my account' }),
     job: (jobId) => call(`/api/cloud/jobs/${encodeURIComponent(jobId)}`),
+    wheredayHome: () => call('/api/cloud/whereday/home'),
+    setWheredayHome: (placeId) => call('/api/cloud/whereday/home', 'PUT', { place_id: placeId }),
+    resetWheredayHome: () => call('/api/cloud/whereday/home', 'DELETE'),
     shares: (owner) => call(`/api/cloud/shares${scoped(owner)}`),
     contacts: (owner) => call(`/api/cloud/contacts${scoped(owner)}`),
     saveShare: (audience, intent, owner) =>

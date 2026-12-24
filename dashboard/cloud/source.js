@@ -24,6 +24,7 @@
 /** POST /api/cloud/account/delete (202): the account deletion's status.
  * @typedef {{state:'active'|'running'|'failed'|'completed'|'unavailable',error:string|null,statusUrl?:string,notice?:string}} AccountDeletion */
 /** A delete still going, as GET /api/cloud/apps lists it (no dates or metric names). @typedef {{job_id:string,status:CloudJob['status'],selection_type:string,accepted_at:string}} DeleteJobSummary */
+/** GET /api/cloud/whereday/home (ingest): the place time away counts from, and up to 5 candidates by nights in the last 90 days. @typedef {{place:{id:string,name:string}|null,source:'set'|'labelled'|'picked'|null,candidates:{id:string,name:string,nights:number}[]}} WheredayHome */
 /** POST /api/cloud/delete options: `disconnect` (app selection only) disconnects the app's devices first (ingest #188). @typedef {{disconnect?:boolean}} DeleteOptions */
 /** POST /api/cloud/delete selection. @typedef {{type:'all'}|{type:'app',app:AppId,start_date?:string,end_date?:string}|{type:'dates',start_date:string,end_date:string}} DeleteSelection */
 /** @typedef {import('./synthetic-sharing.js').Shares} Shares */
@@ -48,6 +49,9 @@
  *   deleteData:(selection:DeleteSelection,options?:DeleteOptions)=>Promise<CloudJob>,
  *   deleteAccount:()=>Promise<AccountDeletion>,
  *   job:(jobId:string)=>Promise<CloudJob>,
+ *   wheredayHome:()=>Promise<WheredayHome>,
+ *   setWheredayHome:(placeId:string)=>Promise<WheredayHome>,
+ *   resetWheredayHome:()=>Promise<WheredayHome>,
  *   shares:(owner?:string)=>Promise<Shares>,
  *   contacts:(owner?:string)=>Promise<import('./synthetic-sharing.js').Contacts>,
  *   saveShare:(audience:import('./synthetic-sharing.js').AudienceChoice,intent:WireIntent,owner?:string)=>Promise<Shares>,
@@ -389,6 +393,24 @@ export function createSyntheticSource(options = {}) {
     return { ...job };
   };
 
+  /** Jordan's home place (preview): picked from the most nights until Jordan chooses one. */
+  const homeCandidates = [
+    { id: 'place_home', name: 'Home', nights: 74 },
+    { id: 'place_cabin', name: 'Lake cabin', nights: 9 },
+    { id: 'place_parents', name: 'Parents’ house', nights: 4 },
+  ];
+  /** @type {string|null} */
+  let homeSet = null;
+  /** @returns {WheredayHome} */
+  const home = () => {
+    const place = homeCandidates.find((item) => item.id === (homeSet ?? 'place_home'));
+    return {
+      place: place ? { id: place.id, name: place.name } : null,
+      source: homeSet ? 'set' : 'picked',
+      candidates: structuredClone(homeCandidates),
+    };
+  };
+
   /** Jordan's sharing name, which the Sharing page can change. */
   let sharingName = /** @type {string} */ (people.jordan.name);
   const familyRoutes = createSyntheticFamily({ now });
@@ -516,6 +538,16 @@ export function createSyntheticSource(options = {}) {
       sections: structuredClone([...noticeSections]),
     }),
     job: readJob,
+    wheredayHome: async () => home(),
+    setWheredayHome: async (placeId) => {
+      if (!homeCandidates.some((item) => item.id === placeId)) throw new Error('Not found.');
+      homeSet = placeId;
+      return home();
+    },
+    resetWheredayHome: async () => {
+      homeSet = null;
+      return home();
+    },
     ...sharing,
     ...familyRoutes,
     ...createSyntheticAccess({ now, today }),
