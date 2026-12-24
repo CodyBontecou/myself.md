@@ -42,7 +42,7 @@ export function shiftDate(date, days) {
 }
 
 /** The evening a night begins, from its stored date. @param {string} date @param {number|null} schemaVersion */
-function nightDate(date, schemaVersion) {
+export function nightDate(date, schemaVersion) {
   return morningEnds.has(schemaVersion ?? 0) ? shiftDate(date, -1) : date;
 }
 

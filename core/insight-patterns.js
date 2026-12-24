@@ -2,6 +2,7 @@
 // the differences in them that are large and steady enough to mention. The numbers, the basis and
 // the citations all come from here. A language model only picks patterns and words them, and
 // `wordingProblem` refuses wording that adds a number, a medical claim or a cause.
+import { dailyName, nightDate, shiftDate } from './daily-names.js';
 import { sorted } from './collections.js';
 
 /** @typedef {'health_md'|'whereday'|'screentime_md'} App */
@@ -12,7 +13,7 @@ import { sorted } from './collections.js';
 /** One day's number and the records that decide who may see it. @typedef {{value:number, records:string[]}} Day */
 /** @typedef {{owner:string, measure:Measure, days:Map<string, Day>}} Series */
 /** The fields used of a Read API `records` item.
- * @typedef {{record_id:string, metric_ids:string[], owner_date:string|null, capture_status:string, inline:boolean, value?:unknown, artifact:{artifact_id:string, schema_version:number|null}}} RecordItem */
+ * @typedef {{record_id:string, source_id:string, metric_ids:string[], owner_date:string|null, capture_status:string, inline:boolean, value?:unknown, artifact:{artifact_id:string, schema_version:number|null}}} RecordItem */
 /**
  * `facts` is what the model sees: formatted strings only. `plain` is the same finding in fixed words.
  * @typedef {{kind:'days_split'|'change'|'weekday'|'together', facts:Record<string, string>, plain:string,
@@ -50,18 +51,22 @@ function measure(key, label, group, unit, minDifference) {
   return { key, label, group, app, format: unit, minDifference, night: group === 'sleep' };
 }
 
+/** A shared daily name's sources in our unit, best first. @param {string} name @param {string} key
+ * @param {number} scale @returns {Array<[string, [string, number]]>} */
+const named = (name, key, scale) =>
+  (dailyName(name)?.sources ?? []).map((source) => [source.metric, [key, source.scale * scale]]);
 /**
- * Daily numbers in Health.md's JSON and what one unit is in ours. A list, not every metric: the
+ * Daily numbers in Health.md's JSON and what one unit is in ours. Sleep and steps are the numbers
+ * the charts show (daily-names.js). A list, not every metric: the
  * sensitive categories (cycle, mental health, symptoms, clinical, medications) and unclassified
  * metrics are never read for insights.
  * @type {Record<string, [string, number]>}
  */
 export const healthMetrics = {
-  'healthmd.health_data#/sleep/totalDuration': ['sleep', 1],
-  'healthmd.health_data#/sleep/total_hours': ['sleep', 3600],
+  ...Object.fromEntries(named('health.sleep_minutes', 'sleep', minute)),
   'healthmd.health_data#/sleep/deepSleep': ['deep', 1],
   'healthmd.health_data#/sleep/remSleep': ['rem', 1],
-  'healthmd.health_data#/activity/steps': ['steps', 1],
+  ...Object.fromEntries(named('health.steps', 'steps', 1)),
   'healthmd.health_data#/activity/activeCalories': ['energy', 1],
   'healthmd.health_data#/activity/exerciseMinutes': ['exercise', minute],
   'healthmd.health_data#/heart/restingHeartRate': ['resting', 1],
@@ -78,16 +83,8 @@ export const ownMetricIds = [...sharedMetricIds, place, visit];
 /** Many records a day, so read separately in shorter ranges. */
 export const screenMetricIds = [appUse, appSessions];
 
-/** Daily JSON versions that file a night under the day it ends (Health.md sleep-attribution v1);
- * the others file it under the day it begins. */
-const morningEnds = new Set([6, 11]);
-
 // ---------------------------------------------------------------- dates
 
-/** @param {string} date @param {number} days */
-export function shiftDate(date, days) {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-}
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 /** @param {string} date */
 const weekdayOf = (date) => new Date(`${date}T00:00:00Z`).getUTCDay();
@@ -117,10 +114,11 @@ export function dailySeries(owner, items) {
   /** @param {string} key @param {string} date @param {Day} day */
   const add = (key, date, day) => {
     const days = series.get(key) ?? new Map();
-    // Several devices for one day: the first record by id, as the daily series route picks it.
-    if (!days.has(date)) days.set(date, day);
+    days.set(date, day);
     series.set(key, days);
   };
+  /** What each day's number was taken from. @type {Map<string, {rank:number, source:string}>} */
+  const picked = new Map();
   /** @type {Map<string, RecordItem[]>} */
   const placesAndVisits = new Map();
   /** @type {Map<string, RecordItem[]>} */
@@ -132,10 +130,18 @@ export function dailySeries(owner, items) {
     if (health) {
       const [key, scale] = health;
       if (typeof item.value !== 'number' || !Number.isFinite(item.value)) continue;
-      const date =
-        measures[key]?.night && morningEnds.has(item.artifact.schema_version ?? 0)
-          ? shiftDate(item.owner_date, -1)
-          : item.owner_date;
+      const date = measures[key]?.night
+        ? nightDate(item.owner_date, item.artifact.schema_version)
+        : item.owner_date;
+      // Several for one day: the best id, then the first source, as the charts pick it.
+      const rank = sharedMetricIds.indexOf(metric);
+      const before = picked.get(`${key}\n${date}`);
+      if (
+        before &&
+        (before.rank < rank || (before.rank === rank && before.source <= item.source_id))
+      )
+        continue;
+      picked.set(`${key}\n${date}`, { rank, source: item.source_id });
       add(key, date, { value: item.value * scale, records: [item.record_id] });
     } else if (metric === place || metric === visit)
       push(placesAndVisits, `${item.owner_date}\n${item.artifact.artifact_id}`, item);

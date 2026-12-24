@@ -12,7 +12,8 @@ import {
   metricsFor,
 } from '../../core/ask-data.js';
 import { sorted } from '../../core/collections.js';
-import { dailySeries, shiftDate } from '../../core/insight-patterns.js';
+import { dailySeries } from '../../core/insight-patterns.js';
+import { shiftDate } from '../../core/daily-names.js';
 import { existingAccount, planOf, storeIn } from './accounts.js';
 import { peopleSharing, readRange } from './agent-reads.js';
 import { agentsAllowed, insightVisibleTo } from './insights.js';
