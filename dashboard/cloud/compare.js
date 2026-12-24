@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { addDays, fillDays, metrics } from './source.js';
+import { addDays, fillDays, metrics, notYet } from './source.js';
 import { PageHeader, apps, formatValue, shortDay } from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
@@ -192,8 +192,9 @@ export function ComparePage({ source, today }) {
             onChange={(event) => setMetricId(event.target.value)}
           >
             {metrics.map((item) => (
-              <option key={item.metric} value={item.metric}>
+              <option key={item.metric} value={item.metric} disabled={notYet(source, item)}>
                 {item.label} ({apps[item.app].name})
+                {notYet(source, item) ? ' · not available yet' : ''}
               </option>
             ))}
           </select>
