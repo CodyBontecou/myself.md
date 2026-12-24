@@ -1395,12 +1395,24 @@ try {
   const usedAfter = (await status(live.upload_credential)).value.storage.used_bytes;
   assert.ok(usedAfter < usedBefore, `${usedAfter} < ${usedBefore}`);
   // Delete one app's data whole; the overview shows it gone.
+  // "disconnect" goes only with an app selection.
+  const badDisconnect = await deleteAs(web, {
+    selection: { type: 'all' },
+    confirm: 'delete',
+    disconnect: true,
+  });
+  assert.equal(badDisconnect.status, 400, JSON.stringify(badDisconnect.value));
+  // Disconnect and delete (its device was disconnected above, so none is left to disconnect).
   const wheredayDelete = await deleteAs(web, {
     selection: { type: 'app', app: 'whereday' },
     confirm: 'delete',
+    disconnect: true,
   });
   assert.equal(wheredayDelete.status, 200, JSON.stringify(wheredayDelete.value));
   assert.ok(wheredayDelete.value.deleted_artifacts >= 1);
+  assert.equal(wheredayDelete.value.disconnected_connections, 0);
+  // Health.md is still connected, but "may resend" is about this app's devices only.
+  assert.deepEqual(wheredayDelete.value.notes, []);
   const afterApps = (await bearer('/api/cloud/apps', web)).value;
   assert.ok(
     !afterApps.apps.some((/** @type {any} */ app) => app.app === 'whereday' && app.used_bytes > 0),

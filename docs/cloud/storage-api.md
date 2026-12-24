@@ -95,6 +95,12 @@ Person only (agents get `handoff_required`). Body `{"selection": <selection>, "c
 - `{"type":"app","app":"health_md"|"whereday"|"screentime_md"}`, optionally with
   `start_date`/`end_date` (both or neither).
 
+With an app selection, `"disconnect": true` makes it "disconnect and delete": every connected
+device of that app is disconnected first (as `POST /api/cloud/connections/:id/disconnect`; its
+next upload is refused with `disconnected`), then its data is deleted, so nothing it sends
+meanwhile is kept. The response adds `disconnected_connections` (how many were still connected).
+`disconnect` with any other selection is `400 invalid_request`.
+
 It covers every stored revision, not only the readable one (history is deleted too). Effect, in
 one Durable Object transaction, so every reader sees it at once:
 
@@ -131,7 +137,8 @@ Response (200), also readable later at `GET /api/cloud/jobs/:id` (person or agen
 }
 ```
 
-`notes`: `may_resend` while any connection is still connected ("Your apps may send this again…");
+`notes`: `may_resend` while a connection that could send it again is still connected (for an app
+selection, one of that app's; otherwise any) ("Your apps may send this again…");
 `undated_kept` for date ranges (records without a date aren't removed by a date range). The web
 dialog shows both (web-app.md). MCP: no delete tool (handoff to `manage_url`).
 

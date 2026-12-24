@@ -154,7 +154,7 @@ export async function cloudStorageRequest(request, env, caller, collect = noAcco
         {
           error: 'invalid_request',
           message:
-            'Send {"selection": {...}, "confirm": "delete"}; selection type all, dates, metrics or app.',
+            'Send {"selection": {...}, "confirm": "delete"}; selection type all, dates, metrics or app. "disconnect": true goes only with an app selection.',
         },
         400,
       );
@@ -342,14 +342,20 @@ const appSelection = z
   );
 
 /** The contract's DeleteSelection (all, dates, metrics) plus by app, with explicit confirmation.
+ * `"disconnect": true` (app selections only) also disconnects that app's devices first.
  * @param {unknown} body @returns {import('./store.js').DeleteRequest|null} */
 export function deleteRequest(body) {
   const outer = z
-    .object({ selection: z.unknown(), confirm: z.literal('delete') })
+    .object({
+      selection: z.unknown(),
+      confirm: z.literal('delete'),
+      disconnect: z.boolean().optional(),
+    })
     .strict()
     .safeParse(body);
   if (!outer.success) return null;
   const app = appSelection.safeParse(outer.data.selection);
+  const disconnect = outer.data.disconnect === true ? { disconnect: true } : {};
   if (app.success)
     return app.data.start_date
       ? {
@@ -357,8 +363,10 @@ export function deleteRequest(body) {
           app: app.data.app,
           start: app.data.start_date,
           end: String(app.data.end_date),
+          ...disconnect,
         }
-      : { type: 'app', app: app.data.app };
+      : { type: 'app', app: app.data.app, ...disconnect };
+  if (outer.data.disconnect) return null;
   try {
     const selection = parseDeleteSelection(outer.data.selection);
     if (selection.type === 'metrics')

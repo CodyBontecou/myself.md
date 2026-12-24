@@ -658,6 +658,17 @@ const stored = () =>
     400,
     'confirm',
   );
+  assert.equal(
+    (
+      await remove('parent_a', jordanWard, {
+        selection: { type: 'app', app: 'health_md' },
+        confirm: 'delete',
+        disconnect: true,
+      })
+    ).status,
+    400,
+    'a guardian cannot disconnect a child’s devices',
+  );
   assert.ok(stored() > 0, 'nothing deleted by a refused call');
   // A teen past the age of digital consent manages their own data: the guardian can't delete it.
   const teen = (await call('parent_a', 'GET', '/api/cloud/family')).body.family.members.find(

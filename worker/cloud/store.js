@@ -50,7 +50,7 @@ import { partitionView, unauthorizedReason } from '../../core/cloud-ingest.js';
 
 const uploadIdleMs = 30 * 86_400_000;
 
-/** @typedef {{type:'all'}|{type:'dates',start:string,end:string}|{type:'metrics',metricIds:string[]}|{type:'app',app:string,start?:string,end?:string}} DeleteRequest */
+/** @typedef {{type:'all'}|{type:'dates',start:string,end:string}|{type:'metrics',metricIds:string[]}|{type:'app',app:string,start?:string,end?:string,disconnect?:boolean}} DeleteRequest */
 
 /** @param {SqlStorageValue|undefined} value */
 function date(value) {
@@ -895,6 +895,22 @@ export class CloudStore extends DurableObject {
     };
   }
 
+  /** Disconnect every connection of one app (its credentials stop working at once). Returns how
+   * many were still connected. @param {string} app @param {number} now */
+  disconnectApp(app, now) {
+    return this.ctx.storage.transactionSync(() => {
+      const ids = this.sql
+        .exec('SELECT id FROM connections WHERE app=? AND disconnected_at IS NULL', app)
+        .toArray()
+        .map((row) => String(row.id));
+      for (const id of ids) {
+        this.sql.exec('UPDATE credentials SET revoked=1 WHERE connection_id=?', id);
+        this.sql.exec('UPDATE connections SET disconnected_at=? WHERE id=?', now, id);
+      }
+      return ids.length;
+    });
+  }
+
   /** Disconnect one connection from the web: its credentials stop working at once; stored data
    * stays. Returns the revoked credential hashes (for the directory), or null if unknown.
    * @param {string} connectionId @param {number} now */
@@ -939,7 +955,12 @@ export class CloudStore extends DurableObject {
       try {
         // Copies a stopped store left behind (deletes run one at a time, so none is live).
         this.releasePendingWrites(now);
-        const done = await this.deleteUntilGone(selection, accountId, now, timing);
+        // "Disconnect and delete" for one app: its devices first, so no upload lands meanwhile.
+        const disconnected =
+          selection.type === 'app' && selection.disconnect
+            ? this.disconnectApp(selection.app, now)
+            : null;
+        const done = await this.deleteUntilGone(selection, accountId, now, timing, disconnected);
         console.log('cloud delete', JSON.stringify(timing));
         return done;
       } catch (error) {
@@ -974,8 +995,8 @@ export class CloudStore extends DurableObject {
    * planned file while it was being redacted): then the selection is planned again, at most a few
    * times. One job records the totals.
    * @param {DeleteRequest} selection @param {string} accountId @param {number} now
-   * @param {DeleteTiming} [timing] */
-  async deleteUntilGone(selection, accountId, now, timing = deleteTiming()) {
+   * @param {DeleteTiming} [timing] @param {number|null} [disconnected] devices disconnected first */
+  async deleteUntilGone(selection, accountId, now, timing = deleteTiming(), disconnected = null) {
     const total = { removed_records: 0, deleted_artifacts: 0, redacted_artifacts: 0 };
     for (let round = 0; ; round += 1) {
       timing.rounds = round + 1;
@@ -988,11 +1009,17 @@ export class CloudStore extends DurableObject {
       if (round >= 3) throw new Error('The data changed during the delete; try again.');
     }
     return this.ctx.storage.transactionSync(() => {
+      // Who could send it again: for one app, only that app's devices.
       const connected = this.sql
-        .exec('SELECT 1 FROM connections WHERE disconnected_at IS NULL LIMIT 1')
+        .exec(
+          'SELECT 1 FROM connections WHERE disconnected_at IS NULL AND (? IS NULL OR app=?) LIMIT 1',
+          selection.type === 'app' ? selection.app : null,
+          selection.type === 'app' ? selection.app : null,
+        )
         .toArray().length;
       const result = {
         ...total,
+        ...(disconnected === null ? {} : { disconnected_connections: disconnected }),
         notes: [
           ...(connected ? ['may_resend'] : []),
           ...(selection.type === 'dates' || (selection.type === 'app' && selection.start)
