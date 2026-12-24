@@ -9,6 +9,14 @@ pages, as an **agent**, so checks, handles and the access log are one code path.
 consent reads no data: lists are empty, or the call is refused. Everything another person shares is
 read through `readAs` in the owner's store and appears in their "Who looked at my data".
 
+## The ChatGPT connection
+
+`/mcp/chatgpt` is a separate, narrower OAuth resource: neither connection takes the other's tokens,
+and its tokens don't open the API. It has every read below except `get_cloud_job`, plus
+`myselfmd_set_shared_hidden`. Left out: `export_cloud_data` and `get_cloud_job`, whose links download
+everything the person stored, and `myselfmd_turn_off_agent`, because that connection changes no
+permissions. The list is `chatgptToolNames` in `server/chatgpt-tools.js`.
+
 ## Read
 
 | Tool                                                               | Route                             | Notes                                                                                                               |

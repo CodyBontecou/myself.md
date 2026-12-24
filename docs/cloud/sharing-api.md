@@ -323,7 +323,7 @@ by the account-deletion section of `scripts/verify-cloud-app-api.js`.
 ## MCP
 
 `worker/cloud/sharing-mcp.js` registers these tools on the existing OAuth MCP server
-(`registerCloudAppTools` in `worker/account.js`, not on the restricted ChatGPT surface). Each
+(`registerCloudAppTools` in `worker/account.js`; most are on the ChatGPT connection too, see [mcp.md](mcp.md)). Each
 tool calls the route above as an agent caller, with the token's OAuth client as the access-log
 name. A token for the web client arriving over MCP is still treated as an agent.
 
