@@ -206,13 +206,15 @@ Rules the pages keep, whatever the source:
   covered. Never values. The person filter lists everyone who can see your data now plus anyone
   in the log. "Show older reads" pages with `next_before`. It is always your own log: the route
   has no `?owner=`, so there is no view for a ward.
-- **Daily metric ids:** Health.md sleep and steps use registry ids
-  (`healthmd.healthkit_records#metric:sleep_total`, `…#metric:steps`). Whereday's time away and
-  screentime.md's daily total are placeholders: the server computes neither yet (ingest,
-  2026-12-24; time away needs a home place, a total would be derived like late phone use). On
-  live data the pages say so (`notYet` in `source.js`): Me shows "Not yet" for Whereday and uses
-  phone use after 11 pm for screen time; Across apps and Compare list them as "not available
-  yet" and disabled; Shared with me doesn't chart them. The synthetic preview still shows them.
+- **Daily metric ids:** only `screentime.late_phone_minutes` gives daily numbers on live data so
+  far. Health.md sleep and steps (`healthmd.healthkit_records#metric:sleep_total`,
+  `…#metric:steps`) are stored as objects, so the series route refuses them; the server is adding
+  daily names that pick the source id and convert units (sharing and agents, 2026-12-24), dating
+  each night by the evening it begins, like late phone use. Whereday's time away needs a home
+  place and screentime.md has no daily total (ingest). Until then, live pages say so (`notYet`
+  in `source.js`): Me shows "Not yet" for sleep and Whereday and uses phone use after 11 pm for
+  screen time; Across apps says comparing needs two daily numbers; Compare lists the rest as
+  "not available yet"; Shared with me doesn't chart them. The synthetic preview still shows them.
 
 ### Agents and insights backend
 
