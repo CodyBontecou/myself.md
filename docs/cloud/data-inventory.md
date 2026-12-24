@@ -17,7 +17,9 @@ that no longer exists, so a new table needs a decision before it ships.
 - **no: in progress**: state of a running job, gone when it ends.
 
 Rows in `account/` follow the person's view: their own rows, and for shared things (a family,
-a share) only what the person could already see in the app.
+a share) only what the person could already see in the app. `account/sharing.json` and
+`account/family.json` come from sharing's `sharingExport(env, me)` (worker/cloud/sharing-export.js),
+so their visibility rules stay in one place with the pages'.
 
 ## Sign-in (IDENTITY global, IDENTITY_EU people; identity-eu-plan.md)
 
@@ -40,63 +42,63 @@ a share) only what the person could already see in the app.
 
 ## Cloud directory (DIRECTORY)
 
-| Table               | Where     | Holds                                                             | In the download                                        |
-| ------------------- | --------- | ----------------------------------------------------------------- | ------------------------------------------------------ |
-| `cloud_accounts`    | DIRECTORY | account id, sign-in subject, region, created                      | `account/account.json`                                 |
-| `cloud_purchases`   | DIRECTORY | purchases that give Cloud access: store, product, expiry, revoked | `account/purchases.json`                               |
-| `cloud_credentials` | DIRECTORY | upload credential hashes                                          | no: secret (counted per connection in `manifest.json`) |
-| `consent_gates`     | DIRECTORY | accounts whose collection waits for a guardian's consent          | `account/family.json`                                  |
-| `invite_routes`     | DIRECTORY | invite token hashes routed to the owner                           | no: secret (the invites are in `account/sharing.json`) |
-| `tickets`           | DIRECTORY | one-time purchase hand-off ticket hashes                          | no: secret                                             |
-| `accounts`          | DIRECTORY | which legacy subjects were imported                               | no: not the person's (an operations marker)            |
+| Table               | Where     | Holds                                                             | In the download                                             |
+| ------------------- | --------- | ----------------------------------------------------------------- | ----------------------------------------------------------- |
+| `cloud_accounts`    | DIRECTORY | account id, sign-in subject, region, created                      | `account/account.json`                                      |
+| `cloud_purchases`   | DIRECTORY | purchases that give Cloud access: store, product, expiry, revoked | `account/purchases.json`                                    |
+| `cloud_credentials` | DIRECTORY | upload credential hashes                                          | no: secret (counted per connection in `manifest.json`)      |
+| `consent_gates`     | DIRECTORY | accounts whose collection waits for a guardian's consent          | no: derived (the consent state is in `account/family.json`) |
+| `invite_routes`     | DIRECTORY | invite token hashes routed to the owner                           | no: secret (the invites are in `account/sharing.json`)      |
+| `tickets`           | DIRECTORY | one-time purchase hand-off ticket hashes                          | no: secret                                                  |
+| `accounts`          | DIRECTORY | which legacy subjects were imported                               | no: not the person's (an operations marker)                 |
 
 ## Sharing and family (SHARING_DIRECTORY, EU; sharing-api.md)
 
-| Table               | Where             | Holds                                                                       | In the download                                                             |
-| ------------------- | ----------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `cloud_profiles`    | SHARING_DIRECTORY | the name shown to people the person shares with                             | `account/sharing.json`                                                      |
-| `share_edges`       | SHARING_DIRECTORY | who the person shares with and who shares with them                         | `account/sharing.json` (both directions, audience as shown in the app)      |
-| `shared_hidden`     | SHARING_DIRECTORY | owners the person hid from "Shared with me"                                 | `account/sharing.json`                                                      |
-| `families`          | SHARING_DIRECTORY | the person's family and its organizer                                       | `account/family.json`                                                       |
-| `family_names`      | SHARING_DIRECTORY | the family's name                                                           | `account/family.json`                                                       |
-| `family_members`    | SHARING_DIRECTORY | role, guardian, consent age reached, joined                                 | `account/family.json` (the person's row; other members as shown in the app) |
-| `family_invites`    | SHARING_DIRECTORY | invites the person sent: role, birth month, country, status                 | `account/family.json` without the token hash                                |
-| `minor_ages`        | SHARING_DIRECTORY | the person's birth month and country, when under the age of digital consent | `account/family.json`                                                       |
-| `guardian_consents` | SHARING_DIRECTORY | consents given for or by the person: purpose, method, status, dates         | `account/family.json` (evidence is a payment reference, never a card or ID) |
+| Table               | Where             | Holds                                                                                 | In the download                                                                                                                                                                                  |
+| ------------------- | ----------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cloud_profiles`    | SHARING_DIRECTORY | the name shown to people the person shares with                                       | `account/sharing.json`                                                                                                                                                                           |
+| `share_edges`       | SHARING_DIRECTORY | routing hints for shares (the shares themselves are in the owner's store)             | no: derived (`account/sharing.json` has the shares from the store: mine as `GET /api/cloud/shares` shows them, and shared with me as `GET /api/cloud/shared-with-me` shows them)                 |
+| `shared_hidden`     | SHARING_DIRECTORY | owners the person hid from "Shared with me"                                           | `account/sharing.json` (the hidden flag on what is shared with me)                                                                                                                               |
+| `families`          | SHARING_DIRECTORY | the person's family and its organizer                                                 | `account/family.json`                                                                                                                                                                            |
+| `family_names`      | SHARING_DIRECTORY | the family's name                                                                     | `account/family.json`                                                                                                                                                                            |
+| `family_members`    | SHARING_DIRECTORY | role, guardian, consent age reached, joined                                           | `account/family.json` as `GET /api/cloud/family` shows it: own row, other members, and for a guardian their wards under the consent age                                                          |
+| `family_invites`    | SHARING_DIRECTORY | invites the organizer sent: role, birth month and country of an invited child, status | `account/family.json` as the organizer's page shows them (id, role, created, expires); no token hash, birth month or country                                                                     |
+| `minor_ages`        | SHARING_DIRECTORY | a child's birth month and country, until the age of digital consent                   | `account/family.json` of the child, and of their guardian while the child is under the consent age; nowhere else                                                                                 |
+| `guardian_consents` | SHARING_DIRECTORY | consents for a child: purpose, method, evidence reference, status, dates              | `account/family.json` as the page shows them: to the guardian about their ward (with the evidence reference, a payment reference, never a card or ID); to the child only their own consent state |
 
 ## The person's Cloud store (CloudStore Durable Object, the account's region)
 
-| Table                     | Where      | Holds                                                                    | In the download                            |
-| ------------------------- | ---------- | ------------------------------------------------------------------------ | ------------------------------------------ |
-| `blobs`                   | CloudStore | uploaded artifacts (encrypted in R2)                                     | `data/` (built)                            |
-| `revisions`               | CloudStore | every upload of a day: app, kind, completeness                           | `manifest.json` (built)                    |
-| `connections`             | CloudStore | connected apps: device, platform, schedule, last upload, last failure    | `manifest.json` (built)                    |
-| `credentials`             | CloudStore | upload credential hashes per connection                                  | no: secret (counted in `manifest.json`)    |
-| `insights`                | CloudStore | findings written from the person's data                                  | `insights/` (built)                        |
-| `insight_runs`            | CloudStore | when weekly findings ran                                                 | `account/assistants.json`                  |
-| `agent_permission`        | CloudStore | the person's choice about the in-web assistant: provider, version, dates | `account/assistants.json`                  |
-| `agent_use`               | CloudStore | questions asked per month                                                | `account/assistants.json`                  |
-| `sharing_shares`          | CloudStore | shares the person made: audience, what, until                            | `account/sharing.json`                     |
-| `sharing_invites`         | CloudStore | share invites the person sent, without token hash                        | `account/sharing.json`                     |
-| `sharing_access_log`      | CloudStore | who read the person's shared data, when, what categories                 | `account/sharing.json`                     |
-| `sharing_consent_gate`    | CloudStore | whether collection waits for a guardian                                  | `account/family.json`                      |
-| `sharing_owner`           | CloudStore | the store's account id                                                   | `account/account.json`                     |
-| `jobs`                    | CloudStore | deletes and exports the person ran                                       | `account/jobs.json`                        |
-| `deleted_blobs`           | CloudStore | hashes of deleted uploads, so they stay deleted                          | `account/jobs.json` (count only)           |
-| `late_use`                | CloudStore | late phone use minutes per evening (from screentime uploads)             | no: derived (from `data/`)                 |
-| `late_use_dirty`          | CloudStore | evenings to recompute                                                    | no: in progress                            |
-| `records`                 | CloudStore | index of records in uploads                                              | no: derived                                |
-| `record_lookup`           | CloudStore | record id to series index                                                | no: derived                                |
-| `series`                  | CloudStore | per-series index                                                         | no: derived                                |
-| `artifact_metrics`        | CloudStore | metrics per upload                                                       | no: derived                                |
-| `superseded`              | CloudStore | which upload replaced which                                              | no: derived (in `manifest.json` revisions) |
-| `meta`                    | CloudStore | region, wrapped data key                                                 | no: secret                                 |
-| `object_garbage`          | CloudStore | R2 objects waiting for removal                                           | no: in progress                            |
-| `export_state`            | CloudStore | the running export                                                       | no: in progress                            |
-| `export_entries`          | CloudStore | the running export's file list                                           | no: in progress                            |
-| `schema_version`          | CloudStore | store schema version                                                     | no: not the person's                       |
-| `insights_schema_version` | CloudStore | insights schema version                                                  | no: not the person's                       |
-| `sharing_schema_version`  | CloudStore | sharing schema version                                                   | no: not the person's                       |
+| Table                     | Where      | Holds                                                                    | In the download                                                                                      |
+| ------------------------- | ---------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `blobs`                   | CloudStore | uploaded artifacts (encrypted in R2)                                     | `data/` (built)                                                                                      |
+| `revisions`               | CloudStore | every upload of a day: app, kind, completeness                           | `manifest.json` (built)                                                                              |
+| `connections`             | CloudStore | connected apps: device, platform, schedule, last upload, last failure    | `manifest.json` (built)                                                                              |
+| `credentials`             | CloudStore | upload credential hashes per connection                                  | no: secret (counted in `manifest.json`)                                                              |
+| `insights`                | CloudStore | findings written from the person's data                                  | `insights/` (built)                                                                                  |
+| `insight_runs`            | CloudStore | when weekly findings ran                                                 | `account/assistants.json`                                                                            |
+| `agent_permission`        | CloudStore | the person's choice about the in-web assistant: provider, version, dates | `account/assistants.json`                                                                            |
+| `agent_use`               | CloudStore | questions asked per month                                                | `account/assistants.json`                                                                            |
+| `sharing_shares`          | CloudStore | shares the person made: audience, what, until                            | `account/sharing.json` (as `GET /api/cloud/shares` shows them)                                       |
+| `sharing_invites`         | CloudStore | share invites the person sent, without token hash                        | `account/sharing.json`                                                                               |
+| `sharing_access_log`      | CloudStore | who read the person's shared data, when, what categories                 | `account/sharing.json` in full; viewers as the app shows them (names and handles, never account ids) |
+| `sharing_consent_gate`    | CloudStore | whether collection waits for a guardian                                  | no: derived (the consent state is in `account/family.json`)                                          |
+| `sharing_owner`           | CloudStore | the store's account id                                                   | `account/account.json`                                                                               |
+| `jobs`                    | CloudStore | deletes and exports the person ran                                       | `account/jobs.json`                                                                                  |
+| `deleted_blobs`           | CloudStore | hashes of deleted uploads, so they stay deleted                          | `account/jobs.json` (count only)                                                                     |
+| `late_use`                | CloudStore | late phone use minutes per evening (from screentime uploads)             | no: derived (from `data/`)                                                                           |
+| `late_use_dirty`          | CloudStore | evenings to recompute                                                    | no: in progress                                                                                      |
+| `records`                 | CloudStore | index of records in uploads                                              | no: derived                                                                                          |
+| `record_lookup`           | CloudStore | record id to series index                                                | no: derived                                                                                          |
+| `series`                  | CloudStore | per-series index                                                         | no: derived                                                                                          |
+| `artifact_metrics`        | CloudStore | metrics per upload                                                       | no: derived                                                                                          |
+| `superseded`              | CloudStore | which upload replaced which                                              | no: derived (in `manifest.json` revisions)                                                           |
+| `meta`                    | CloudStore | region, wrapped data key                                                 | no: secret                                                                                           |
+| `object_garbage`          | CloudStore | R2 objects waiting for removal                                           | no: in progress                                                                                      |
+| `export_state`            | CloudStore | the running export                                                       | no: in progress                                                                                      |
+| `export_entries`          | CloudStore | the running export's file list                                           | no: in progress                                                                                      |
+| `schema_version`          | CloudStore | store schema version                                                     | no: not the person's                                                                                 |
+| `insights_schema_version` | CloudStore | insights schema version                                                  | no: not the person's                                                                                 |
+| `sharing_schema_version`  | CloudStore | sharing schema version                                                   | no: not the person's                                                                                 |
 
 ## The person's account (MyselfAccount Durable Object; the phone app before Cloud)
 
