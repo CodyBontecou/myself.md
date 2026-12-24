@@ -181,7 +181,13 @@ export function childMcpToolCases({ test, world, people }, { kid, tot }) {
           ['get_cloud_apps', {}],
         ])) {
           // oxlint-disable-next-line no-await-in-loop
-          const result = await child.tool(name, input, on);
+          const result = await child
+            .tool(name, input, on)
+            // The insight tools are gone while the in-app agent is off.
+            .catch((/** @type {unknown} */ error) => {
+              if (String(error).includes(`Tool ${name} not found`)) return { isError: true };
+              throw error;
+            });
           if (result.isError) continue;
           const text = JSON.stringify(result.structuredContent);
           for (const person of [ana, kid, tot, people.ben])

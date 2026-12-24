@@ -62,3 +62,15 @@ jobs:
         run: node scripts/verify-native-sign-in.js && node scripts/verify-account-linking.js && npm run verify:identity
       - name: Sign-in flows, people data in a second database (local workerd, fixture data)
         run: npm run verify:identity-split
+  # What people get: no "Ask your data" and no weekly insights. A job of its own, so it adds no wait.
+  isolation-agent-off:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Isolation with the in-app agent off (local workerd, synthetic data)
+        run: npm run verify:isolation -- --ask-off

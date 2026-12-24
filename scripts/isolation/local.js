@@ -268,7 +268,8 @@ export default {
       });
       assert.equal(answer.status, 204);
     },
-    outside: async () => (await fetch(`${origin}/isolation/outside`)).json(),
+    outside: async () =>
+      /** @type {Promise<string[]>} */ ((await fetch(`${origin}/isolation/outside`)).json()),
     headers: (country) => ({ 'x-myselfmd-test-country': country }),
     token: (person, client) => {
       const reads = client === 'web' || client === 'assistant' || client === 'chatgpt';
