@@ -3,16 +3,13 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 24 December 2026: one finding is open, so the beta waits for its fix.** Finding 11 (medium) is
-about deleting: two deletes at the same moment can leave data behind and still say "completed". Nobody
-else gets to see that data. Everything else needed for families outside the EU is met: all 135 cases have
-passed on staging (build a13c3ea, with "Ask your data" off), and finding 10 is fixed there. The case for
-finding 11 came after that run. EU families have to wait until family and sharing details are stored only
-in the EU.
+**Status, 24 December 2026: for families outside the EU, every isolation condition for the family beta
+is met.** Every case passes on staging (137 of 137, build 18ede0a, with "Ask your data" off) and no
+finding is open. EU families have to wait until family and sharing details are stored only in the EU.
 
 | Needed before the beta                             | Status                                                                                |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| No open finding                                    | **Not met:** finding 11                                                               |
+| No open finding                                    | **Pass**: all eleven are fixed                                                        |
 | Guardian consent cases                             | **Pass**, with the store-held upload gate (#116) in place                             |
 | Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production needs the owner steps in `identity-eu-plan.md` |
 | Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")                   |
@@ -73,7 +70,7 @@ It exits 0 only if every case passes and every account it made could be deleted.
 | 8   | Low      | ingest or sharing | A guardian who has just paid can get a 503                         | fixed (#90)      |
 | 9   | Medium   | sharing           | A child's assistant can read the child's whole family              | fixed (#156)     |
 | 10  | High     | ingest            | An assistant can export sign-in, purchase and children's details   | fixed (#172)     |
-| 11  | Medium   | ingest            | Of two deletes at once, one can leave its data and say it's done   | **open**         |
+| 11  | Medium   | ingest            | Of two deletes at once, one can leave its data and say it's done   | fixed (#180)     |
 
 As found, before the fixes:
 
@@ -114,10 +111,10 @@ As found, before the fixes:
     month and purchases were seen in a file on a local Worker; the sign-in parts are from the code. The fix (#172)
     gives `account/` only to an export the person starts on the web, which no assistant can read.
 
-11. A delete plans which files to change, then rewrites them one by one. If another delete finishes
-    meanwhile, those files have new ids, so the first skips them and still answers "completed". Seen in
-    every local run with 12 days of data and two deletes, for sleep and for activity. The failing case
-    is on branch `cloud-isolation-deletes` and joins the suite with the fix.
+11. A delete plans which files to change, then rewrites them one by one. If another delete finished
+    meanwhile, those files had new ids, so the first skipped them and still answered "completed".
+    Deletes now run one at a time, and plan again if a file changed. The case runs five deletes at
+    once over 54 days: 10 of 10 local runs failed before the fix, and 10 of 10 passed with it.
 
 ## Where EU data sits
 
