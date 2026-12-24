@@ -138,12 +138,21 @@ export const metrics = /** @type {const} */ ([
     category: 'screen_time',
   },
 ]);
-/** Placeholders the server doesn't compute yet (ingest, 2026-12-24): Whereday's time away needs a
- * home place, and screentime.md has no daily total. The live series route answers 400 for them,
- * so live pages say "not available yet"; the synthetic preview still shows them. */
-const pendingMetrics = new Set(['time_away_from_home', 'screen_time_total']);
+/** Daily numbers the live series route can't give yet, so live pages say "not available yet";
+ * the synthetic preview still shows them. Whereday's time away needs a home place and
+ * screentime.md has no daily total (ingest, 2026-12-24). Health.md sleep and steps are stored as
+ * objects under these ids; the server is adding daily names that pick the id and convert
+ * (sharing and agents, 2026-12-24). */
+const pendingMetrics = new Set([
+  'time_away_from_home',
+  'screen_time_total',
+  'healthmd.healthkit_records#metric:sleep_total',
+  'healthmd.healthkit_records#metric:steps',
+]);
 /** @param {{synthetic:boolean}} source @param {{metric:string}} item */
 export const notYet = (source, item) => !source.synthetic && pendingMetrics.has(item.metric);
+/** The daily numbers this source can chart now. @param {{synthetic:boolean}} source */
+export const usableMetrics = (source) => metrics.filter((item) => !notYet(source, item));
 /** One metric per app on the Me page. */
 export const strandMetrics = metrics.filter(
   (item) =>
