@@ -175,7 +175,7 @@ for (const date of dates) {
 }
 const uploadMs = Date.now() - uploadStart;
 
-const web = await signIn(target, dashboard);
+let web = await signIn(target, dashboard);
 /** @param {unknown} selection @param {Record<string, unknown>} [extra] */
 const remove = async (selection, extra = {}) => {
   const start = Date.now();
@@ -196,6 +196,12 @@ const remove = async (selection, extra = {}) => {
     const job = await fetch(`${origin}/api/cloud/jobs/${answer.job_id}`, {
       headers: { Authorization: `Bearer ${web}` },
     });
+    // A long job outlasts the sign-in: sign in again and keep following it.
+    if (job.status === 401) {
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      web = await signIn(target, dashboard);
+      continue;
+    }
     // oxlint-disable-next-line no-await-in-loop -- as above
     answer = await job.json();
   }
@@ -328,17 +334,65 @@ if (tester && final !== 'account') {
 }
 await sleep(15000); // late tail events
 tail.kill();
-// The store's line: ["cloud delete", "<json>"] (or "cloud delete failed") in the event's logs.
-const deleteLines = [
-  ...tailOutput.matchAll(/"cloud delete( failed| retrying)?",\s*"((?:[^"\\]|\\.)*)"/g),
-].map((match) =>
-  Object.assign(
-    { failed: match[1] === ' failed', retrying: match[1] === ' retrying' },
-    JSON.parse(JSON.parse(`"${match[2]}"`)),
-  ),
-);
-// Platform resets show in the tail as an exception on the store's event, not a log line.
-const resets = (tailOutput.match(/exceeded its (CPU time|memory) limit|was reset/g) ?? []).length;
+// The tail prints whole events as JSON objects one after another. Each store event's delete lines
+// (counts and phase times only), with when it ran, its wall and CPU time, and its outcome; a reset
+// (CPU or memory limit) shows as an event outcome or exception, not as a log line.
+/** @param {string} text */
+const events = (text) => {
+  const found = [];
+  let depth = 0;
+  let from = -1;
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quoted) {
+      if (char === '\\') index += 1;
+      else if (char === '"') quoted = false;
+    } else if (char === '"') quoted = true;
+    else if (char === '{') {
+      if (depth === 0) from = index;
+      depth += 1;
+    } else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          found.push(JSON.parse(text.slice(from, index + 1)));
+        } catch {
+          // a cut-off event at the end
+        }
+      }
+    }
+  }
+  return found;
+};
+const deleteLines = [];
+let resets = 0;
+for (const event of events(tailOutput)) {
+  const lines = (event.logs ?? []).filter(
+    (/** @type {any} */ line) =>
+      Array.isArray(line.message) && String(line.message[0]).startsWith('cloud delete'),
+  );
+  const failed = event.outcome !== 'ok' || (event.exceptions ?? []).length;
+  if (failed && /limit|reset/i.test(JSON.stringify(event.exceptions ?? []) + event.outcome))
+    resets += 1;
+  for (const line of lines) {
+    let detail = {};
+    try {
+      detail = JSON.parse(String(line.message[1]));
+    } catch {
+      // a line with no JSON part
+    }
+    deleteLines.push({
+      line: String(line.message[0]),
+      at: event.eventTimestamp,
+      event: event.event?.request ? 'request' : 'alarm',
+      wall_ms: event.wallTime,
+      cpu_ms: event.cpuTime,
+      outcome: event.outcome,
+      ...detail,
+    });
+  }
+}
 
 const result = {
   run,
