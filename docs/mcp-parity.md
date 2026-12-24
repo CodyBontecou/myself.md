@@ -1,3 +1,7 @@
+## myself.md Cloud web app: in-app Claude deferred — 24 December 2026 (cloud branch)
+
+Weekly insights and Ask your data are hidden on the web while the server's flag is off (`insights_enabled`, `ask_enabled` in `GET /api/cloud/agent/permission`, owner 2026-12-24). This removes web capabilities and adds none: `/cloud/agents` keeps the MCP address, the connected assistants (`myselfmd_list_assistants`) and disconnect (a `manage_url` handoff), both unchanged. Me's insights panel and the Anthropic line on New share show only while insights are on, as `myselfmd_list_insights` answers `not_available` while off. Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`, both with the flag off and with it on.
+
 ## Daily numbers say their unit — 24 December 2026 (cloud branch)
 
 `GET /api/cloud/series` and `myselfmd_daily_series` return the metric's `unit`, or null when it isn't known. Both come from the same route. Verified with synthetic data by `node scripts/verify-sharing-routes.js`.

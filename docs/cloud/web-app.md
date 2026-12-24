@@ -10,19 +10,19 @@ The web app is part of the existing dashboard single-page app (`dashboard/cloud/
 `/cloud`. The Worker serves `dashboard/dist/index.html` for each route listed in
 `server/dashboard-assets.js`; client-side links switch pages without a reload.
 
-| Path                 | Page                  | State |
-| -------------------- | --------------------- | ----- |
-| `/cloud`             | Me                    | Built |
-| `/cloud/across`      | Across apps           | Built |
-| `/cloud/agents`      | Agents and insights   | Stub  |
-| `/cloud/shared`      | Shared with me        | Built |
-| `/cloud/compare`     | Compare               | Built |
-| `/cloud/invite`      | Share invite (link)   | Built |
-| `/cloud/sharing`     | Sharing               | Built |
-| `/cloud/sharing/new` | New share             | Built |
-| `/cloud/family`      | Family                | Built |
-| `/cloud/access`      | Who looked at my data | Built |
-| `/cloud/apps`        | Apps and storage      | Built |
+| Path                 | Page                                                       | State |
+| -------------------- | ---------------------------------------------------------- | ----- |
+| `/cloud`             | Me                                                         | Built |
+| `/cloud/across`      | Across apps                                                | Built |
+| `/cloud/agents`      | Assistants (Agents and insights while in-app Claude is on) | Built |
+| `/cloud/shared`      | Shared with me                                             | Built |
+| `/cloud/compare`     | Compare                                                    | Built |
+| `/cloud/invite`      | Share invite (link)                                        | Built |
+| `/cloud/sharing`     | Sharing                                                    | Built |
+| `/cloud/sharing/new` | New share                                                  | Built |
+| `/cloud/family`      | Family                                                     | Built |
+| `/cloud/access`      | Who looked at my data                                      | Built |
+| `/cloud/apps`        | Apps and storage                                           | Built |
 
 The side menu groups pages as Your data, People and Account. Below 768 px it collapses behind a
 Menu button. Placeholders such as `[FAMILY PRICE]` stay as written until pricing is set.
@@ -245,6 +245,22 @@ the canvas's answer to every question, four insights and two assistants. The liv
 weekly insights from `GET /api/cloud/insights`, sends asks to `POST /api/cloud/agent/ask` and lists
 connected assistants from `GET /api/cloud/assistants`. Shapes not yet built
 are the page's proposal; the backend may change them, and the page follows.
+
+**All in-app Claude is deferred** (owner, 2026-12-24): weekly insights as well as Ask your data.
+Assistants connected over MCP stay in v1. The shell reads `GET /api/cloud/agent/permission` once
+per load (`dashboard/cloud/features.js`); `insights_enabled` and `ask_enabled` false or missing
+mean off, and while off the route answers `status: not_available`. With both off:
+
+- The menu item and page are **Assistants**: only the MCP address and the connected assistants,
+  with disconnect. The page reads neither `GET /api/cloud/insights` (403 `not_available` while off)
+  nor the permission.
+- Me has no "This week's insights" panel and doesn't read insights.
+- New share and its invite page drop "Their myself.md weekly insights can also send what you share
+  to Anthropic"; the delete wording drops "and from any insight that cited it" (Apps, Family).
+- The preview turns insights on with the sessionStorage key `myselfmd-cloud-preview-insights`, as
+  the server's flag would; `npm run verify:cloud-web` checks both states, and `npm run
+verify:cloud-live` follows staging's flag (the stubbed permission answers run only while it's
+  on).
 
 **Ask your data is postponed** (owner, 2026-12-24). It shows only when `GET
 /api/cloud/agent/permission` gives `ask_enabled: true`; false or missing hides the question box, its

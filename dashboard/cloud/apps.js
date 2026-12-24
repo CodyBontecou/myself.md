@@ -202,6 +202,14 @@ function DeleteNotes({ notes }) {
   ) : null;
 }
 
+/** Where a delete reaches. Insights are named only while they exist (owner, 2026-12-24).
+ * @param {string} store "your store", "Ava’s store" @param {boolean} insights */
+export function deleteReach(store, insights) {
+  return insights
+    ? `Removes it everywhere at once: from ${store}, from everyone it was shared with, and from any insight that cited it.`
+    : `Removes it everywhere at once: from ${store} and from everyone it was shared with.`;
+}
+
 /**
  * Delete by app and dates: your own data, or (on Family) a guardian's delete of their child's.
  * `whose` ("Ava’s") names a guardian's delete in its progress line.
@@ -213,7 +221,7 @@ export function DeleteData({
   connected = noApps,
   whose,
   title = 'Delete data',
-  description = 'Removes it everywhere at once: from your store, from everyone you shared with, and from any insight that cited it. This can’t be undone.',
+  description = `${deleteReach('your store', false)} This can’t be undone.`,
   onDelete,
   onDone,
   onClose,
@@ -371,8 +379,8 @@ function ConnectionRow({ connection, now, onDisconnect }) {
   );
 }
 
-/** @param {{source:CloudSource}} props */
-export function AppsPage({ source }) {
+/** @param {{source:CloudSource,insights:boolean}} props */
+export function AppsPage({ source, insights }) {
   const [overview, setOverview] = useState(/** @type {CloudApps|null} */ (null));
   const [error, setError] = useState('');
   const [pending, setPending] = useState(/** @type {Pending|null} */ (null));
@@ -638,10 +646,7 @@ export function AppsPage({ source }) {
             )}
           </Panel>
           <Panel id="delete" title="Delete data">
-            <p className="m-0 text-[#bcbcbc]">
-              Removes it everywhere at once: from your store, from everyone you shared with, and
-              from any insight that cited it.
-            </p>
+            <p className="m-0 text-[#bcbcbc]">{deleteReach('your store', insights)}</p>
             <DeleteRuns runs={deletes.runs} onFollow={follow} />
             <div className="flex flex-wrap gap-2">
               <button
@@ -681,6 +686,7 @@ export function AppsPage({ source }) {
           connected={overview.apps
             .filter((entry) => entry.connections.some((item) => !item.disconnected_at))
             .map((entry) => entry.app)}
+          description={`${deleteReach('your store', insights)} This can’t be undone.`}
           onDelete={(selection, options) => source.deleteData(selection, options)}
           onClose={() => setPending(null)}
           onDone={(job, run) => {

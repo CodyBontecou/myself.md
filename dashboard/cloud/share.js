@@ -39,8 +39,9 @@ const fieldClass =
 const cardClass = (on) =>
   `flex min-h-[64px] flex-col items-start gap-1 rounded-[10px] border px-3.5 py-3 text-left ${on ? 'border-[#ededed] bg-[#1c1c1c]' : 'border-border hover:border-[#5a5a5a]'}`;
 
-/** @param {{source:CloudSource,family:{name:string}|null,today:string}} props */
-export function SharePage({ source, family, today }) {
+/** `insights`: weekly insights are on (the server's flag). Only then can what's shared reach
+ * Anthropic, so only then is it said. @param {{source:CloudSource,family:{name:string}|null,today:string,insights:boolean}} props */
+export function SharePage({ source, family, today, insights }) {
   const shareId = new URLSearchParams(location.search).get('share');
   const { scope, error: scopeError } = useScope(source);
   const owner = scope?.owner ?? undefined;
@@ -180,7 +181,7 @@ export function SharePage({ source, family, today }) {
           <p className="m-0 text-[#bcbcbc]">
             It works once and expires {shortDay(invite.expires)}. It shares {chosen.join(', ')} with
             whoever accepts it first, and the AI assistants they connect. Until then, it shares
-            nothing.{!ward && ` ${sentToAnthropic}`}
+            nothing.{!ward && insights && ` ${sentToAnthropic}`}
           </p>
           <code className="rounded-lg border border-border bg-[#080808] px-3 py-2 break-all">
             {invite.link}
@@ -387,7 +388,7 @@ export function SharePage({ source, family, today }) {
               {until ? ` until ${shortDay(`${until}T00:00:00Z`)}` : ''}. You can stop it any time,
               but what they already saw can’t be called back.
               {choice?.kind === 'family' && ' People who leave the family lose it at once.'}
-              {!ward && ` ${sentToAnthropic}`}
+              {!ward && insights && ` ${sentToAnthropic}`}
             </p>
           )}
           {error && (

@@ -21,7 +21,7 @@ import { permissionText, permissionVersion } from '../../core/agent-permission.j
 /** The one-time permission to send data to the model provider (GET /api/cloud/agent/permission,
  * docs/cloud/agents.md). `text` is shown as written: its version is stored with the answer.
  * `ask_enabled` is false while Ask your data is postponed (owner, 2026-12-24); missing means false.
- * @typedef {{allowed:boolean,ask_enabled?:boolean,status:AgentStatus,provider:string|null,version:string,text:{title:string,body:string[],agree:string,decline:string},agreed_at:string|null,turned_off_at:string|null}} AgentPermission */
+ * @typedef {{allowed:boolean,ask_enabled?:boolean,insights_enabled?:boolean,status:AgentStatus,provider:string|null,version:string,text:{title:string,body:string[],agree:string,decline:string},agreed_at:string|null,turned_off_at:string|null}} AgentPermission */
 /** Turn it on with what was shown, or off. @typedef {{allow:true,provider:string|null,version:string}|{allow:false}} PermissionChoice */
 
 /** @type {Omit<Insight,'created_at'>[]} */
@@ -56,8 +56,8 @@ const insights = [
   },
 ];
 
-/** @param {{now:number}} clock */
-export function createSyntheticAgents({ now }) {
+/** `insightsOn` stands for the server's weekly-insights flag. @param {{now:number,insightsOn?:boolean}} clock */
+export function createSyntheticAgents({ now, insightsOn = false }) {
   // Made on the most recent Monday, 06:00 UTC.
   const day = new Date(now);
   const monday = new Date(
@@ -90,7 +90,9 @@ export function createSyntheticAgents({ now }) {
   const permission = () => ({
     allowed: allowed(),
     ask_enabled: ask,
-    status: allowed() ? 'ready' : 'needs_permission',
+    insights_enabled: insightsOn,
+    // While the flag is off the server answers not_available, and refuses {allow:true}.
+    status: !insightsOn && !ask ? 'not_available' : allowed() ? 'ready' : 'needs_permission',
     provider,
     version: permissionVersion(ask),
     text: permissionText(provider, ask),
@@ -161,6 +163,8 @@ export function createSyntheticAgents({ now }) {
         if (given.agreed !== null) given.ended = Date.now();
         return permission();
       }
+      if (!insightsOn && !ask)
+        throw Object.assign(new Error('This isn’t available yet.'), { status: 403 });
       if (choice.provider !== provider || choice.version !== permissionVersion(ask))
         throw Object.assign(
           new Error('This text has changed. Read it again before you turn it on.'),
