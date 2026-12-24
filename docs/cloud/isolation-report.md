@@ -4,7 +4,7 @@ Owner: the isolation workstream. The family beta (real data) starts only when ev
 against staging.
 
 **Status, 24 December 2026: for families outside the EU, every isolation condition for the family beta
-is met.** Every case passes on staging (137 of 137, build 18ede0a, with "Ask your data" off) and no
+is met.** Every case passes on staging (137 of 137, build afb8b41, with "Ask your data" off) and no
 finding is open. EU families have to wait until family and sharing details are stored only in the EU.
 
 | Needed before the beta                             | Status                                                                                |
@@ -115,6 +115,10 @@ As found, before the fixes:
     meanwhile, those files had new ids, so the first skipped them and still answered "completed".
     Deletes now run one at a time, and plan again if a file changed. The case runs five deletes at
     once over 54 days: 10 of 10 local runs failed before the fix, and 10 of 10 passed with it.
+
+One failure has no known cause: on build 598d2fb, one of the five deletes in that case didn't answer
+"completed". Everything it chose was gone, and the case hasn't failed since. The Worker now logs why a
+delete fails, and the case shows the answer.
 
 ## Where EU data sits
 
