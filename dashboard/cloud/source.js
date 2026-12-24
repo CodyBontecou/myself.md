@@ -15,14 +15,15 @@
 /** @typedef {{connection_id:string,app:AppId,device_name:string,platform:string,profile_name:string,schedule:string,connected_at:string,disconnected_at:string|null,last_upload_at:string|null,last_failure:{reason:FailureReason,at:string}|null,days:number,first_date:string|null,last_date:string|null}} Connection */
 /** @typedef {{app:AppId,used_bytes:number,artifacts:number,first_date:string|null,last_date:string|null,connections:Connection[]}} StoredApp */
 /** @typedef {{tier:'included'|'plus'|'none',source_app:AppId|null,active:boolean,quota_bytes:number|null,used_bytes:number,apps:{app:AppId,active:boolean,expires_at:string|null}[]}} Plan */
-/** GET /api/cloud/apps. @typedef {{account:{region:'eu'|'us',earliest_owner_date:string|null}|null,plan:Plan,apps:StoredApp[],pending_connections:Connection[],manage_url:string}} CloudApps */
+/** GET /api/cloud/apps. @typedef {{account:{region:'eu'|'us',earliest_owner_date:string|null}|null,plan:Plan,apps:StoredApp[],pending_connections:Connection[],manage_url:string,delete_jobs?:DeleteJobSummary[]}} CloudApps */
 /** A delete warning (ingest): `may_resend` for a dates or metrics delete, `undated_kept` for a dates delete. @typedef {'may_resend'|'undated_kept'} DeleteNote */
 /** One zip of a completed export; `url` is a signed link valid 15 minutes (empty in the preview).
  * @typedef {{part:number,bytes:number,files:number,url:string}} ExportPart */
 /** GET /api/cloud/jobs/:id. An export adds its parts once completed, and becomes `expired` after 7 days.
- * @typedef {{job_id:string,kind?:string,status:'accepted'|'running'|'completed'|'failed'|'expired',notes?:DeleteNote[],disconnected_connections?:number,files?:number,bytes?:number,expires_at?:string,links_expire_at?:string,parts?:ExportPart[]}} CloudJob */
+ * @typedef {{job_id:string,kind?:string,status:'accepted'|'queued'|'running'|'retrying'|'completed'|'failed'|'expired',reason?:string,accepted_at?:string,notes?:DeleteNote[],disconnected_connections?:number,files?:number,bytes?:number,expires_at?:string,links_expire_at?:string,parts?:ExportPart[]}} CloudJob */
 /** POST /api/cloud/account/delete (202): the account deletion's status.
  * @typedef {{state:'active'|'running'|'failed'|'completed'|'unavailable',error:string|null,statusUrl?:string,notice?:string}} AccountDeletion */
+/** A delete still going, as GET /api/cloud/apps lists it (no dates or metric names). @typedef {{job_id:string,status:CloudJob['status'],selection_type:string,accepted_at:string}} DeleteJobSummary */
 /** POST /api/cloud/delete options: `disconnect` (app selection only) disconnects the app's devices first (ingest #188). @typedef {{disconnect?:boolean}} DeleteOptions */
 /** POST /api/cloud/delete selection. @typedef {{type:'all'}|{type:'app',app:AppId,start_date?:string,end_date?:string}|{type:'dates',start_date:string,end_date:string}} DeleteSelection */
 /** @typedef {import('./synthetic-sharing.js').Shares} Shares */
@@ -335,6 +336,34 @@ export function createSyntheticSource(options = {}) {
     jobs.set(job.job_id, job);
     return { ...job };
   };
+  /** The steps each background delete still has to show, by job id (preview only). @type {Map<string, CloudJob['status'][]>} */
+  const steps = new Map();
+  /**
+   * A delete's answer. Deleting everything goes on in the background, as a big delete does on
+   * the server: running, then retrying until "Try again now" (the same selection again), then
+   * completed. Every other delete finishes at once.
+   * @param {DeleteSelection} selection @param {DeleteNote[]} notes @param {string} [owner]
+   * @returns {CloudJob}
+   */
+  const deleteJob = (selection, notes, owner = '') => {
+    if (selection.type !== 'all') return { ...startJob('delete', notes), status: 'completed' };
+    const again = [...jobs.values()].find(
+      (job) => job.kind === `delete_all${owner}` && !['completed', 'failed'].includes(job.status),
+    );
+    if (again) {
+      again.status = 'running';
+      steps.set(again.job_id, ['completed']);
+      return { ...again };
+    }
+    const job = startJob('delete', notes);
+    Object.assign(jobs.get(job.job_id) ?? {}, {
+      kind: `delete_all${owner}`,
+      status: 'running',
+      accepted_at: new Date(now).toISOString(),
+    });
+    steps.set(job.job_id, ['retrying']);
+    return { ...job, status: 'running' };
+  };
 
   /** Jordan's sharing name, which the Sharing page can change. */
   let sharingName = /** @type {string} */ (people.jordan.name);
@@ -399,7 +428,17 @@ export function createSyntheticSource(options = {}) {
         }),
       };
     },
-    apps: async () => structuredClone(overview),
+    apps: async () => ({
+      ...structuredClone(overview),
+      delete_jobs: [...jobs.values()]
+        .filter((job) => job.kind === 'delete_all' && !['completed', 'failed'].includes(job.status))
+        .map((job) => ({
+          job_id: job.job_id,
+          status: job.status,
+          selection_type: 'all',
+          accepted_at: job.accepted_at ?? '',
+        })),
+    }),
     disconnect: async (connectionId) => {
       const found = overview.apps
         .flatMap((entry) => entry.connections)
@@ -437,8 +476,8 @@ export function createSyntheticSource(options = {}) {
         }
       const ranged =
         selection.type === 'dates' || Boolean(selection.type === 'app' && selection.start_date);
-      const job = startJob(
-        'delete',
+      const job = deleteJob(
+        selection,
         (ranged ? deleteNotes({ dates: true }) : []).filter(
           (note) => !(disconnect && note === 'may_resend'),
         ),
@@ -455,7 +494,11 @@ export function createSyntheticSource(options = {}) {
     job: async (jobId) => {
       const job = jobs.get(jobId);
       if (!job) throw new Error('No such job.');
-      job.status = 'completed';
+      const left = steps.get(jobId);
+      // A background delete moves one step per read and waits at "retrying" for a retry.
+      if (left) job.status = left.shift() ?? job.status;
+      else job.status = 'completed';
+      if (job.status === 'completed') steps.delete(jobId);
       if (job.job_id.startsWith('job_export_')) {
         // A preview export has a part to show but no file: there's nothing real to download.
         Object.assign(job, {
@@ -483,7 +526,7 @@ export function createSyntheticSource(options = {}) {
       familyRoutes.mayDeleteChild(child);
       const ranged =
         selection.type === 'dates' || Boolean(selection.type === 'app' && selection.start_date);
-      return startJob('delete', ranged ? deleteNotes({ dates: true }) : []);
+      return deleteJob(selection, ranged ? deleteNotes({ dates: true }) : [], `:${child}`);
     },
     invitePreview: async (token) =>
       familyRoutes.familyInvitePreview(token) ?? sharing.invitePreview(token),
