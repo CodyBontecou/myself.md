@@ -136,6 +136,13 @@ async function unknownTo(person, ids, when) {
   }
 }
 
+/** Open one on the web, then with each assistant. @param {Person} person @param {string} id */
+async function open(person, id) {
+  await person.call(at(id));
+  await person.tool('myselfmd_get_insight', { id });
+  await person.tool('myselfmd_get_insight', { id }, 'chatgpt');
+}
+
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
 export function insightCases({ test, world, people }, { kid }) {
   const { ana, ben, eve } = people;
@@ -212,6 +219,43 @@ export function insightCases({ test, world, people }, { kid }) {
     for (const { id } of shared) assert.ok(!text.includes(id), 'a finding about ana is not');
     assert.deepEqual(filesNaming(files, ana), [], 'nor her name');
     assert.ok(!text.includes('{{person'), 'nor a finding with a gap where a name goes');
+  });
+
+  test("insights: opening one is in the relative's access log, and a refusal is not", async () => {
+    const log = async () => (await ana.ok('/api/cloud/access-log?limit=200')).entries;
+    let last = (await log())[0].id;
+    /** Ana's new log entries, oldest first; the weekly run's own reads aside. */
+    const added = async () => {
+      const entries = (await log()).filter((/** @type {any} */ entry) => entry.id > last);
+      last = Math.max(last, ...entries.map((/** @type {any} */ entry) => entry.id));
+      return entries
+        .filter((/** @type {any} */ entry) => entry.client.kind !== 'scheduled')
+        .toReversed();
+    };
+    const insights = await list(ben);
+    const shared = about(insights, ana)[0].id;
+    await open(ben, insights.find((insight) => insight.people.length === 0).id);
+    assert.deepEqual(await added(), [], "ben's own finding");
+    await open(ben, shared);
+    const entries = await added();
+    assert.equal(entries.length, 3, 'once on the web and once for each assistant');
+    for (const entry of entries) {
+      assert.equal(entry.viewer.name, ben.subject);
+      assert.equal(entry.operation, 'catalog');
+      assert.deepEqual(entry.categories, ['sleep']);
+      assert.ok(entry.records > 0);
+    }
+    assert.deepEqual(
+      entries.map((/** @type {any} */ entry) => entry.principal === 'agent'),
+      [false, true, true],
+      'the assistants are told apart from ben',
+    );
+    await open(eve, shared);
+    assert.deepEqual(await added(), [], "eve, with ben's id");
+    await ana.stopAll();
+    await open(ben, shared);
+    assert.deepEqual(await added(), [], 'ben, once the share stopped');
+    await anaShares({ sensitive: ['symptoms'] });
   });
 
   test("insights: the run's reads are in the relative's access log, without sensitive data", async () => {
