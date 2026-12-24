@@ -50,11 +50,11 @@ Cloud replaces.
 | PUT    | /api/cloud/profile                                   | person                   | cloud/sharing-api.md  |
 | GET    | /api/cloud/contacts                                  | person, agent            | cloud/sharing-api.md  |
 | GET    | /api/cloud/shares                                    | person, agent            | cloud/sharing-api.md  |
-| PUT    | /api/cloud/shares                                    | person                   | cloud/sharing-api.md  |
-| DELETE | /api/cloud/shares/:id                                | person                   | cloud/sharing-api.md  |
-| POST   | /api/cloud/shares/stop-all                           | person                   | cloud/sharing-api.md  |
+| PUT    | /api/cloud/shares                                    | person, agent            | cloud/sharing-api.md  |
+| DELETE | /api/cloud/shares/:id                                | person, agent            | cloud/sharing-api.md  |
+| POST   | /api/cloud/shares/stop-all                           | person, agent            | cloud/sharing-api.md  |
 | POST   | /api/cloud/shares/invites                            | person                   | cloud/sharing-api.md  |
-| DELETE | /api/cloud/shares/invites/:id                        | person                   | cloud/sharing-api.md  |
+| DELETE | /api/cloud/shares/invites/:id                        | person, agent            | cloud/sharing-api.md  |
 | GET    | /api/cloud/invites/:token                            | person                   | cloud/sharing-api.md  |
 | POST   | /api/cloud/invites/:token/accept                     | person                   | cloud/sharing-api.md  |
 | GET    | /api/cloud/shared-with-me                            | person, agent            | cloud/sharing-api.md  |

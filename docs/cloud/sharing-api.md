@@ -13,7 +13,8 @@ Same model as [storage-api.md](storage-api.md#callers-and-authorization). The Wo
 the OAuth token before `/api/cloud/*`.
 
 - **Person** (`myselfmd-dashboard` client): may read and change.
-- **Agent** (any other client): may read. Changes return
+- **Agent** (any other client): may read, and may stop and narrow the person's own sharing
+  see "Agents" under the owner's shares. Other changes return
   `403 {"error":"handoff_required","message","manage_url"}`, where `manage_url` is the page that
   makes the change.
 - A signed-in person with no Cloud account gets empty results (`account: null`). Nothing is
@@ -121,7 +122,20 @@ Sensitive categories (such as Places) are chosen by their switch, never listed i
 Below the age of digital consent, the guardian creates and widens; the child may narrow or stop.
 A change the caller may not make is `403 not_allowed`.
 
-Agents: `GET` only; changes are handoffs to `/cloud/sharing`.
+Agents (owner decision, 24 December 2026): the person's own assistant may stop and narrow their
+own sharing, never share more:
+
+- `PUT /api/cloud/shares` when the new intent selects nothing or is no wider than the stored share
+  for that audience in every field (categories, metrics, sensitive switches, `from`, `until`,
+  detail, bulk download). It's judged against the share as stored, in the same store step as the
+  write, so a change the person makes on the web meanwhile is never widened.
+- `DELETE /api/cloud/shares/<share_id>`, `POST /api/cloud/shares/stop-all`,
+  `DELETE /api/cloud/shares/invites/<invite_id>`. An unknown id answers 200 with the list unchanged.
+- Only for its own account, only from the age of digital consent (an unknown age counts as
+  under), never for a ward (`?owner=`). An assistant never creates an account: without one, 404.
+- Anything else (a wider save, a new audience, bringing a stopped share back, creating an
+  invite, another person's sharing) is `403 handoff_required` with `manage_url` `/cloud/sharing`.
+  A child's own assistant is refused before any of these (`not_allowed`, see [MCP](#mcp)).
 
 ## Shared with me (viewer)
 
