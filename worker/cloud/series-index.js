@@ -200,16 +200,49 @@ export function stageSeries(sql, artifactId, app, records, minting = artifactId)
   }
 }
 
-/** Remove a file's runs and their lookup rows. @param {SqlLike} sql @param {string} artifactId */
-export function dropSeries(sql, artifactId) {
-  for (const row of sql.exec('SELECT * FROM series WHERE artifact_id=?', artifactId).toArray())
-    deleteLookup(
-      sql,
-      lookupSamples(sql, row).map((sample) => sample.id),
-    );
+/** Remove a file's runs and their lookup rows, each run by id or by the scan (`byIdFactor`).
+ * @param {SqlLike} sql @param {string} artifactId @param {number} [scanFactor] tests pass 0 */
+export function dropSeries(sql, artifactId, scanFactor = byIdFactor) {
+  const stored = storedSamples(sql);
+  for (const row of sql.exec('SELECT * FROM series WHERE artifact_id=?', artifactId).toArray()) {
+    const seriesId = Number(row.series_id);
+    if (stored < scanFactor * Number(row.count)) {
+      sql.exec('DELETE FROM record_lookup WHERE series_id=?', seriesId);
+      continue;
+    }
+    let removed = 0;
+    const samples = runSamples(row);
+    // 99 ids and the series id: a Durable Object statement takes at most 100 bound values.
+    for (let at = 0; at < samples.length; at += 99) {
+      const batch = samples.slice(at, at + 99).map((sample) => sample.id);
+      removed += sql
+        .exec(
+          `DELETE FROM record_lookup WHERE series_id=? AND record_id IN (${batch.map(() => '?').join(',')}) RETURNING 1`,
+          seriesId,
+          ...batch,
+        )
+        .toArray().length;
+    }
+    // Ids that don't account for the run: the rest of its rows go by the scan.
+    if (removed < Number(row.count))
+      sql.exec('DELETE FROM record_lookup WHERE series_id=?', seriesId);
+  }
   sql.exec('DELETE FROM series WHERE artifact_id=?', artifactId);
 }
 
+/**
+ * Finding a run's lookup rows: `record_lookup` has no index on series_id (one write per sample on
+ * upload), so `WHERE series_id=?` reads every sample stored, while going by recomputed id costs a
+ * statement per 99 samples. On staging (a Durable Object) the scan cost about 0.3 µs per sample
+ * stored and ids about 50 µs per sample of the run, so a run goes by id only when everything
+ * stored is at least this many times its size.
+ */
+const byIdFactor = 100;
+
+/** Samples stored, from the runs (no scan of record_lookup). @param {SqlLike} sql */
+function storedSamples(sql) {
+  return Number(sql.exec('SELECT coalesce(sum(count), 0) n FROM series').one().n);
+}
 /**
  * A run's samples, ids recomputed from the run alone (no file read): a minting file, pointer and
  * index give each id, the way `expand` does; a run of one without a minting file names its id.
@@ -246,11 +279,12 @@ function runSamples(row) {
  * by primary key instead; only if they don't account for every row does the run fall back to the
  * scan, so a run written some other way still comes out whole.
  * @param {SqlLike} sql @param {Record<string, any>} row a `series` row
+ * @param {number} stored samples stored (`storedSamples`) @param {number} scanFactor
  * @returns {Array<{id:string, idx:number}>}
  */
-function lookupSamples(sql, row) {
+function lookupSamples(sql, row, stored, scanFactor) {
   const seriesId = Number(row.series_id);
-  const computed = runSamples(row);
+  const computed = stored < scanFactor * Number(row.count) ? [] : runSamples(row);
   let found = 0;
   // 99 ids and the series id: a Durable Object statement takes at most 100 bound values.
   for (let at = 0; at < computed.length; at += 99) {
@@ -263,7 +297,7 @@ function lookupSamples(sql, row) {
       )
       .toArray().length;
   }
-  if (found === computed.length && found === Number(row.count)) return computed;
+  if (computed.length && found === computed.length && found === Number(row.count)) return computed;
   return sql
     .exec('SELECT record_id, idx FROM record_lookup WHERE series_id=? ORDER BY idx', seriesId)
     .toArray()
@@ -291,14 +325,24 @@ function deleteLookup(sql, ids) {
  * @param {ReadonlyMap<number, ReadonlyArray<{id:string, idx:number}>>} [known] each run's samples
  *   in index order, when the caller has them (the redaction expanded the file): lookup rows are
  *   then changed by record id without recomputing them (`lookupSamples` otherwise).
+ * @param {number} [scanFactor] see `byIdFactor` (tests pass 0 to always go by id)
  */
-export function redactSeries(sql, artifactId, redactedId, survivors, times, known) {
+export function redactSeries(
+  sql,
+  artifactId,
+  redactedId,
+  survivors,
+  times,
+  known,
+  scanFactor = byIdFactor,
+) {
   const keep = new Set(survivors);
+  const stored = known ? 0 : storedSamples(sql);
   const runs = sql.exec('SELECT * FROM series WHERE artifact_id=?', artifactId).toArray();
   for (const row of runs) {
     const seriesId = Number(row.series_id);
     const given = known?.get(seriesId);
-    const samples = given ? [...given] : lookupSamples(sql, row);
+    const samples = given ? [...given] : lookupSamples(sql, row, stored, scanFactor);
     deleteLookup(
       sql,
       samples.filter((sample) => !keep.has(sample.id)).map((sample) => sample.id),

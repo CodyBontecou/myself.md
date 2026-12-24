@@ -328,9 +328,18 @@ const watched = {
 const scans = () =>
   seen.filter((query) => /record_lookup WHERE series_id=\?( ORDER BY idx)?$/.test(query.trim()));
 const minted = runs().find((r) => r.artifact_id === old);
-redactSeries(watched, old, '3'.repeat(64), [lookupOfIdx(Number(minted?.series_id), 2)], new Map());
-dropSeries(watched, fresh);
-dropSeries(watched, '3'.repeat(64));
+// (Factor 0: go by id whatever is stored; this store is small, so by default it would scan.)
+redactSeries(
+  watched,
+  old,
+  '3'.repeat(64),
+  [lookupOfIdx(Number(minted?.series_id), 2)],
+  new Map(),
+  undefined,
+  0,
+);
+dropSeries(watched, fresh, 0);
+dropSeries(watched, '3'.repeat(64), 0);
 assert.deepEqual(scans(), [], 'no scan of record_lookup by series_id');
 // (The earlier redaction of `orphaned` left its blob row; it goes too.)
 db.prepare('DELETE FROM blobs WHERE sha256 IN (?,?,?)').run(old, fresh, orphaned);
@@ -341,6 +350,21 @@ assert.equal(
     )
     .get(old, fresh, '3'.repeat(64))?.n,
   0,
+);
+assert.deepEqual((await seriesCheck(sql, hash)).problems, []);
+// The fallback, by id: a run that lost a row and holds one that doesn't recompute still leaves
+// no row behind that points at the dropped file.
+const tampered = '4'.repeat(64);
+stage(tampered, samples(tampered, '/t', [0, 1, 2, 3]));
+const tamperedRun = runs().find((r) => r.artifact_id === tampered)?.series_id;
+db.prepare('DELETE FROM record_lookup WHERE series_id=? AND idx=1').run(tamperedRun);
+db.prepare('INSERT INTO record_lookup VALUES(?, ?, 1)').run('9'.repeat(64), tamperedRun);
+dropSeries(sql, tampered, 0);
+db.prepare('DELETE FROM blobs WHERE sha256=?').run(tampered);
+assert.equal(
+  db.prepare('SELECT COUNT(*) n FROM record_lookup WHERE series_id=?').get(tamperedRun)?.n,
+  0,
+  'nothing left pointing at the dropped run',
 );
 assert.deepEqual((await seriesCheck(sql, hash)).problems, []);
 
