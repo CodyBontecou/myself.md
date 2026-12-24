@@ -204,23 +204,22 @@ await create('oauthAccessToken', {
   createdAt: day(9),
 });
 // Sign-in codes not used yet, as the auth library stores them, and values that aren't codes.
+const codeOf = (/** @type {string} */ account, /** @type {string} */ client) =>
+  JSON.stringify({
+    type: 'authorization_code',
+    userId: `user-${account}`,
+    query: { client_id: client },
+  });
 for (const [identifier, value] of [
-  ['code-mine', { type: 'authorization_code', userId: 'user-parent_a', client: 'client-one' }],
-  ['code-other', { type: 'authorization_code', userId: 'user-parent_a', client: 'client-two' }],
-  ['code-riley', { type: 'authorization_code', userId: 'user-parent_b', client: 'client-one' }],
-  ['not-json', null],
+  ['code-mine', codeOf('parent_a', 'client-one')],
+  ['code-other', codeOf('parent_a', 'client-two')],
+  ['code-riley', codeOf('parent_b', 'client-one')],
+  ['not-json', 'plain text'],
 ])
   // oxlint-disable-next-line eslint/no-await-in-loop -- ordered setup
   await create('verification', {
     identifier,
-    value:
-      value === null || typeof value === 'string'
-        ? 'plain text'
-        : JSON.stringify({
-            type: value.type,
-            userId: value.userId,
-            query: { client_id: value.client },
-          }),
+    value,
     expiresAt: day(30),
     createdAt: day(9),
     updatedAt: day(9),
