@@ -4,7 +4,7 @@
 // OAuth tokens and test purchases (ALLOW_HTTP_DEV=1). Writes timing numbers to .perf/.
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -72,6 +72,8 @@ Object.assign(config.vars, {
   MODEL_STAND_IN: '1',
   ASK_DATA_ENABLED: '1',
 });
+const importSecret = randomBytes(32).toString('hex');
+const legacyKey = Buffer.from('a'.repeat(64), 'hex');
 // Production has no insights queue yet; the staging one runs here, in local workerd.
 config.queues = JSON.parse(
   readFileSync('wrangler.staging.jsonc', 'utf8')
@@ -81,7 +83,7 @@ config.queues = JSON.parse(
 writeFileSync(configPath, JSON.stringify(config));
 writeFileSync(
   join(directory, '.dev.vars'),
-  `IDENTITY_SECRET=fixture-secret-not-production\nCLOUD_ENCRYPTION_KEY=${'a'.repeat(64)}\nCLOUD_MASTER_KEY=${randomBytes(32).toString('hex')}\nIMPORT_SECRET=${randomBytes(32).toString('hex')}\n`,
+  `IDENTITY_SECRET=fixture-secret-not-production\nCLOUD_ENCRYPTION_KEY=${'a'.repeat(64)}\nCLOUD_MASTER_KEY=${randomBytes(32).toString('hex')}\nIMPORT_SECRET=${importSecret}\n`,
   { mode: 0o600 },
 );
 
@@ -1000,6 +1002,152 @@ try {
     ).status,
     404,
   );
+  // A fictional pre-Cloud account for the same person: a paired phone and one hosted export.
+  const legacySubject = `${namespace}|person-a`;
+  const legacyBytes = Buffer.from('{"fictional":"hosted export before Cloud"}\n');
+  /** @param {Buffer} plain @param {string} aad */
+  const seal = (plain, aad) => {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', legacyKey, iv);
+    cipher.setAAD(Buffer.from(aad));
+    const content = Buffer.concat([cipher.update(plain), cipher.final()]);
+    return { blob: Buffer.concat([iv, cipher.getAuthTag(), content]).toString('base64') };
+  };
+  const otherBytes = Buffer.from('{"fictional":"second export of the same day"}\n');
+  /**
+   * One hosted export row. @param {string} id @param {string} profile @param {Buffer|null} bytes
+   * @param {{objectKey?:string, hash?:string, corrupt?:boolean}} [options] objectKey: stored in
+   * R2 under a key that holds nothing (missing); hash: a wrong content hash, corrupt: a flipped
+   * ciphertext byte (both damaged)
+   */
+  const legacyExport = (id, profile, bytes, options = {}) => [
+    id,
+    legacySubject,
+    'legacy-phone',
+    profile,
+    '2025-06-01',
+    'jsonl',
+    1_700_000_000_000,
+    bytes ? legacySeal(bytes, `${legacySubject}|${id}`, options.corrupt) : null,
+    seal(
+      Buffer.from(
+        JSON.stringify({
+          profile: { name: 'Fictional profile', export: { writeMode: 'new_file' } },
+          manifest: { recordCount: 1 },
+        }),
+      ),
+      `${legacySubject}|${id}|metadata`,
+    ),
+    bytes?.length ?? 1,
+    'myself.md.export.v1',
+    options.objectKey ?? null,
+    options.hash ??
+      createHash('sha256')
+        .update(bytes ?? '')
+        .digest('hex'),
+    null,
+  ];
+  const exportColumns = [
+    'id',
+    'subject',
+    'device',
+    'profile',
+    'day',
+    'format',
+    'created',
+    'content',
+    'metadata',
+    'size',
+    'schema',
+    'object_key',
+    'content_hash',
+    'upload_hash',
+  ];
+  /** @param {Buffer} plain @param {string} aad @param {boolean} [corrupt] */
+  const legacySeal = (plain, aad, corrupt = false) => {
+    const value = seal(plain, aad);
+    if (!corrupt) return value;
+    const bytes = Buffer.from(value.blob, 'base64');
+    bytes[bytes.length - 1] = (bytes.at(-1) ?? 0) ^ 0xff;
+    return { blob: bytes.toString('base64') };
+  };
+  /** @param {unknown} batch */
+  const seed = async (batch) => {
+    const seeded = await fetch(`${origin}/v1/test/legacy-account`, {
+      method: 'POST',
+      headers: { Authorization: `Migration ${importSecret}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(batch),
+    });
+    assert.equal(seeded.status, 200, await seeded.clone().text());
+  };
+  await seed({
+    id: 'legacy-export-fixture',
+    subject: legacySubject,
+    tables: [
+      {
+        name: 'devices',
+        columns: ['id', 'subject', 'name', 'created'],
+        rows: [['legacy-phone', legacySubject, 'Fictional old phone', 1_700_000_000_000]],
+      },
+      {
+        name: 'exports',
+        columns: exportColumns,
+        rows: [
+          // Two exports of one day (writeMode new_file), a profile id that tries to leave the
+          // folder, one whose stored object is gone, and one that fails its integrity check.
+          legacyExport('legacy-export-1', 'legacy-profile', legacyBytes),
+          legacyExport('legacy-export-2', 'legacy-profile', otherBytes),
+          legacyExport('legacy-export-3', '../../escape', legacyBytes),
+          legacyExport('legacy-export-damaged', 'legacy-profile', legacyBytes, {
+            hash: '0'.repeat(64),
+          }),
+          legacyExport('legacy-export-corrupt', 'legacy-profile', legacyBytes, { corrupt: true }),
+          legacyExport('legacy-export-missing', 'legacy-profile', null, {
+            objectKey: 'fixture/missing-object',
+          }),
+        ],
+      },
+    ],
+  });
+  // A file deleted or replaced after the export started is "gone" and skipped, not a failure.
+  const fileStatus = async (/** @type {string} */ id) =>
+    /** @type {any} */ (
+      await (
+        await fetch(`${origin}/v1/test/legacy-account`, {
+          method: 'POST',
+          headers: { Authorization: `Migration ${importSecret}` },
+          body: JSON.stringify({ subject: legacySubject, file: id }),
+        })
+      ).json()
+    ).status;
+  assert.equal(await fileStatus('legacy-export-deleted-meanwhile'), 'gone');
+  assert.equal(await fileStatus('legacy-export-damaged'), 'damaged');
+  assert.equal(await fileStatus('legacy-export-corrupt'), 'damaged');
+  assert.equal(await fileStatus('legacy-export-missing'), 'missing');
+  assert.equal(await fileStatus('legacy-export-1'), 'ok');
+  // A busy account: more account files than one SQLite row holds (~2 MB), from fictional
+  // receipts of assistant requests.
+  for (let batch = 0; batch < 4; batch += 1)
+    // oxlint-disable-next-line no-await-in-loop -- one import batch at a time
+    await seed({
+      id: `legacy-receipts-${batch}`,
+      subject: legacySubject,
+      tables: [
+        {
+          name: 'cloud_writes',
+          columns: ['subject', 'device', 'profile', 'request', 'id', 'configuration', 'result'],
+          rows: Array.from({ length: 8 }, (_, index) => [
+            legacySubject,
+            'legacy-phone',
+            'legacy-profile',
+            `fixture-request-${batch}-${index}`,
+            `fixture-upload-${batch}-${index}`,
+            'fixture-config',
+            JSON.stringify({ note: 'x'.repeat(100_000) }),
+          ]),
+        },
+      ],
+    });
   const nextExport = await bearer('/api/cloud/export', web, 'POST');
   assert.equal(nextExport.status, 202, JSON.stringify(nextExport.value));
   assert.notEqual(nextExport.value.job_id, exportStart.value.job_id);
@@ -1026,12 +1174,16 @@ try {
     new Uint8Array(await (await fetch(personal.parts[0].url)).arrayBuffer()),
   );
   const personalListing = JSON.parse(
-    execFileSync('python3', [
-      '-I',
-      '-c',
-      'import sys,zipfile,json\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint(json.dumps({"manifest":json.loads(z.read("manifest.json")),"account":{i.filename:json.loads(z.read(i)) for i in z.infolist() if i.filename.startswith("account/")}}))',
-      personalZip,
-    ]).toString(),
+    execFileSync(
+      'python3',
+      [
+        '-I',
+        '-c',
+        'import sys,zipfile,json\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint(json.dumps({"manifest":json.loads(z.read("manifest.json")),"account":{i.filename:json.loads(z.read(i)) for i in z.infolist() if i.filename.startswith("account/")},"legacy":{i.filename:z.read(i).decode() for i in z.infolist() if i.filename.startswith("legacy/")}}))',
+        personalZip,
+      ],
+      { maxBuffer: 64 * 1024 * 1024 },
+    ).toString(),
   );
   const accountFiles = /** @type {Record<string, any>} */ (personalListing.account);
   assert.deepEqual(new Set(Object.keys(accountFiles)), new Set(personalListing.manifest.account));
@@ -1042,8 +1194,41 @@ try {
     'account/family.json',
     'account/assistants.json',
     'account/jobs.json',
+    'account/devices.json',
+    'account/history.json',
+    'account/experiments.json',
+    'account/purchases-before-cloud.json',
+    'account/legacy-exports.json',
+    'account/authorized-apps-before-cloud.json',
+    'account/legacy-missing.json',
   ])
     assert.ok(name in accountFiles, `${name} is in the person's export`);
+  // Before Cloud: the hosted export byte for byte under legacy/, and the phone in devices.json.
+  // Each export under its own name, the escaping profile id encoded, the gone file skipped, and
+  // the damaged one listed as missing rather than failing the download.
+  assert.deepEqual(personalListing.legacy, {
+    'legacy/exports/legacy-phone/legacy-profile/2025-06-01-legacy-export-1.jsonl':
+      legacyBytes.toString(),
+    'legacy/exports/legacy-phone/legacy-profile/2025-06-01-legacy-export-2.jsonl':
+      otherBytes.toString(),
+    'legacy/exports/legacy-phone/..%2F..%2Fescape/2025-06-01-legacy-export-3.jsonl':
+      legacyBytes.toString(),
+  });
+  assert.deepEqual(
+    new Set(
+      accountFiles['account/legacy-missing.json'].files.map(
+        (/** @type {any} */ f) => `${f.id}:${f.reason}`,
+      ),
+    ),
+    new Set([
+      'legacy-export-damaged:damaged',
+      'legacy-export-corrupt:damaged',
+      'legacy-export-missing:missing',
+    ]),
+  );
+  assert.equal(accountFiles['account/history.json'].phone_requests.length, 32);
+  assert.equal(accountFiles['account/devices.json'].phones[0].name, 'Fictional old phone');
+  assert.equal(accountFiles['account/legacy-exports.json'][0].day, '2025-06-01');
   assert.equal(accountFiles['account/account.json'].region, 'us');
   assert.ok(
     accountFiles['account/jobs.json'].jobs.some(

@@ -34,6 +34,8 @@ jobs:
         run: npm run verify:late-use-store
       - name: Series index is whole (ids, runs, counts)
         run: npm run verify:series-index
+      - name: Export account files survive chunking
+        run: npm run verify:export-chunks
       - name: Staging isolation
         run: npm run verify:cloud-staging
       - name: Agent Data record indexing matches the Health.md reference reader

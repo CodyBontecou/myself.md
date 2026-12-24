@@ -151,6 +151,7 @@
     "verify:zip": "node scripts/verify-zip.js",
     "verify:late-phone-use": "node scripts/verify-late-phone-use.js",
     "verify:late-use-store": "node scripts/verify-late-use-store.js",
+    "verify:export-chunks": "node scripts/verify-export-chunks.js",
     "verify:series-index": "node scripts/verify-series-index.js",
     "verify:cloud-app-clients": "node scripts/verify-cloud-app-clients.js",
     "verify:cloud-crypto": "node scripts/verify-cloud-crypto.js",

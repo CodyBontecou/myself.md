@@ -22,6 +22,7 @@ import { indexArtifact, recordIdentity } from '../../core/agent-data-records.js'
 import { accountOf, bucketFor, planOf, quotaFor, storeIn } from './accounts.js';
 import { storeSweep } from './store-sweep.js';
 import { encryptArtifact, sha256Hex, unwrapDataKey } from './crypto.js';
+import { digest as subjectKey } from '../tickets.js';
 import {
   PurchaseRejected,
   PurchaseUnavailable,
@@ -97,6 +98,12 @@ export async function cloudAppRequest(request, env) {
       /** @type {{CLOUD_TEST_ROUTES?:string}} */ (env).CLOUD_TEST_ROUTES === '1' &&
       request.method === 'POST'
       ? ownerIndexFixture(request, env)
+      : null;
+  if (url.pathname === '/v1/test/legacy-account')
+    return env.ALLOW_HTTP_DEV === '1' &&
+      /** @type {{CLOUD_TEST_ROUTES?:string}} */ (env).CLOUD_TEST_ROUTES === '1' &&
+      request.method === 'POST'
+      ? legacyAccountFixture(request, env)
       : null;
   const routes = {
     'POST /v1/ingest': ingest,
@@ -806,4 +813,25 @@ async function refreshPurchase(request, env, timer) {
     appPlanActive: true,
   });
   return body ? json(body, 200, timer) : transport(env, 'unauthorized', 'signed_out', timer);
+}
+
+/** Local fixtures only (ALLOW_HTTP_DEV=1, CLOUD_TEST_ROUTES=1, and the import secret): seed a
+ * fictional pre-Cloud account (MyselfAccount importBatch) without migration mode, which closes
+ * the routes the checks need, or read one hosted export as the export's legacy copy does. Never routed in production or on staging.
+ * @param {Request} request @param {Env} env */
+async function legacyAccountFixture(request, env) {
+  const supplied = request.headers.get('authorization') ?? '';
+  if (!env.IMPORT_SECRET || supplied !== `Migration ${env.IMPORT_SECRET}`)
+    return apiError('not_found', 'Not found.', 404);
+  const body = /** @type {{subject:string, file?:string}} */ (
+    JSON.parse(new TextDecoder().decode(await readBytes(request, 1024 * 1024)))
+  );
+  const account = /** @type {any} */ (env.ACCOUNTS.getByName(subjectKey(body.subject)));
+  // `file`: what the export's legacy copy gets for one hosted export (gone, damaged or ok).
+  if (body.file) {
+    const got = await account.personalExportFile(body.subject, body.file);
+    return json({ status: got.status }, 200);
+  }
+  await account.importBatch(body);
+  return json({ ok: true }, 200);
 }

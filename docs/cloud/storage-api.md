@@ -175,6 +175,13 @@ with `202` and the job. The store's alarm writes it in steps (about 15 s or 48 M
     (sharing's `sharingExport`).
   - `assistants.json`: the in-web assistant permission, questions per month, weekly findings runs.
   - `jobs.json`: earlier deletes and exports, and how many deleted uploads are kept deleted.
+  - Before Cloud (the phone app's account, `MyselfAccount personalExport`): `devices.json`
+    (phones, watches, export profiles and schedules), `history.json` (the last 90 days of
+    activity and phone request receipts), `experiments.json`, `purchases-before-cloud.json`,
+    `authorized-apps-before-cloud.json`, and `legacy-exports.json`, which lists the hosted
+    exports. Those files are copied byte for byte under
+    `legacy/exports/<device>/<profile>/<day>.<format>`, after the stored artifacts and in steps
+    like them. No hashes, receipts, claim tickets or owner keys.
 
   The Worker collects these when the export starts (`account-export.js`); the store keeps them
   with the running export and writes them in its last step. They are a snapshot of that moment.
