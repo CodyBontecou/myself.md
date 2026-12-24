@@ -416,9 +416,29 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
     });
     test("consent: withdrawing deletes nothing, and the guardian can delete the child's data", async () => {
       assert.ok((await tot.sees(null)).length > 0, 'the child still has what was stored');
-      await ana.ok(`/api/cloud/family/children/${await ana.handleOf(tot)}/delete`, {
-        body: { selection: { type: 'all' }, confirm: 'delete' },
+      const path = `/api/cloud/family/children/${await ana.handleOf(tot)}/delete`;
+      const devices = async () => {
+        const { apps, pending_connections: pending } = await tot.ok('/api/cloud/apps');
+        return [...apps.flatMap((/** @type {any} */ app) => app.connections), ...pending].map(
+          (row) => [row.connection_id, row.disconnected_at],
+        );
+      };
+      const before = await devices();
+      assert.ok(
+        before.some(([, gone]) => gone === null),
+        'the child has a connected device',
+      );
+      const disconnect = await ana.call(path, {
+        body: {
+          selection: { type: 'app', app: 'health_md' },
+          confirm: 'delete',
+          disconnect: true,
+        },
       });
+      assert.equal(disconnect.status, 400, "a guardian can't disconnect the child's devices");
+      assert.deepEqual(await devices(), before);
+      assert.ok((await tot.sees(null)).length > 0, 'a refusal deletes nothing');
+      await ana.ok(path, { body: { selection: { type: 'all' }, confirm: 'delete' } });
       assert.deepEqual(await tot.sees(null), [], 'nothing is left');
     });
   }
