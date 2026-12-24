@@ -30,6 +30,7 @@ import {
 } from './insights-schema.js';
 import { encryptArtifact, newWrappedDataKey, sha256Hex, unwrapDataKey } from './crypto.js';
 import { redactArtifact } from '../../core/artifact-redaction.js';
+import { boundedPool, withRetries } from './bounded.js';
 import { expireExports, exportStep, runningExports, startExport } from './export.js';
 import { digest } from '../tickets.js';
 import { lateUsePending, lateUseSchema, queueLateUse, refreshLateUse } from './late-use-store.js';
@@ -168,8 +169,10 @@ const migrations = [
   `CREATE TABLE export_account(job_id TEXT NOT NULL, seq INTEGER NOT NULL, chunk TEXT NOT NULL, PRIMARY KEY(job_id, seq));`,
 ];
 
-/** Files redacted at once in a delete (deleteRound). */
-const redactConcurrency = 8;
+/** Files redacted at once in a delete (deleteRound): at most 8, and at most 8 MiB of stored
+ * bytes in flight. Each holds its bytes, text, parsed records and rewritten copy (several times
+ * its size) in a Durable Object's 128 MB; a larger file runs alone. */
+const redactLimits = { count: 8, bytes: 8 * 1024 * 1024 };
 
 /** @typedef {{selection?:string, waited_ms?:number, rounds?:number, whole?:number, partial?:number,
  *   backfill_ms?:number, plan_ms?:number, redact_ms?:number, commit_ms?:number, after_ms?:number}} DeleteTiming */
@@ -995,24 +998,26 @@ export class CloudStore extends DurableObject {
     timing.whole = (timing.whole ?? 0) + plan.whole.length;
     timing.partial = (timing.partial ?? 0) + plan.partial.length;
     lap('plan_ms');
-    /** @type {Map<string,{sha256:string,bytes:Uint8Array,r2Key:string,survivors:string[],times:Map<string,{start_time:string|null,end_time:string|null}>,samples:Map<number,{id:string,idx:number}[]>}>} */
+    /** @type {Map<string,{sha256:string,byteCount:number,r2Key:string,survivors:string[],times:Map<string,{start_time:string|null,end_time:string|null}>,samples:Map<number,{id:string,idx:number}[]>}>} */
     const redacted = new Map();
     // A few files at once: each waits on an R2 read and write (~420 ms a file on staging, one
-    // after another), while each holds one decrypted file in memory, so the number is capped.
-    let taken = 0;
-    const worker = async () => {
-      while (taken < plan.partial.length) {
-        const artifact = /** @type {{artifactId:string, runs:number[]}} */ (plan.partial[taken]);
-        taken += 1;
-        // oxlint-disable-next-line no-await-in-loop -- each worker takes the next file
-        const result = await this.redact(artifact, accountId);
-        if (result) redacted.set(artifact.artifactId, result);
-        else plan.whole.push(artifact.artifactId);
-      }
-    };
-    await Promise.all(
-      Array.from({ length: Math.min(redactConcurrency, plan.partial.length) }, worker),
+    // after another). Memory caps how many (redactLimits).
+    const pool = await boundedPool(
+      plan.partial,
+      (artifact) => artifact.bytes,
+      redactLimits,
+      (artifact) => this.redact(artifact, accountId),
     );
+    for (const { item, result } of pool.results)
+      if (result) redacted.set(item.artifactId, result);
+      else plan.whole.push(item.artifactId);
+    if (pool.failed) {
+      // Every started redaction has stopped. The copies already written belong to no file: queue
+      // them for the alarm (each attempt has its own key, so a retry's copy is never one of these).
+      for (const next of redacted.values()) this.queueGarbage(next.r2Key, now);
+      await this.scheduleWork();
+      throw pool.error;
+    }
     lap('redact_ms');
     const detail = this.ctx.storage.transactionSync(() => {
       const affected = this.partitionsOf([...plan.whole, ...redacted.keys()]);
@@ -1053,7 +1058,7 @@ export class CloudStore extends DurableObject {
         this.sql.exec(
           'INSERT INTO blobs(sha256,byte_count,r2_key,created,index_state,record_count) VALUES(?,?,?,?,?,?)',
           next.sha256,
-          next.bytes.length,
+          next.byteCount,
           next.r2Key,
           now,
           'indexed',
@@ -1127,17 +1132,18 @@ export class CloudStore extends DurableObject {
     // Every field a selection names is shared by all samples of a run, so a run goes whole.
     const rows = this.sql
       .exec(
-        `SELECT s.artifact_id, s.series_id, s.count, b.record_count FROM series s
+        `SELECT s.artifact_id, s.series_id, s.count, b.record_count, b.byte_count FROM series s
          JOIN blobs b ON b.sha256 = s.artifact_id WHERE ${where[0]}`,
         ...where[1],
       )
       .toArray();
-    /** @type {Map<string,{count:number,removed:number,runs:number[]}>} */
+    /** @type {Map<string,{count:number,bytes:number,removed:number,runs:number[]}>} */
     const byArtifact = new Map();
     for (const row of rows) {
       const id = String(row.artifact_id);
       const entry = byArtifact.get(id) ?? {
         count: Number(row.record_count),
+        bytes: Number(row.byte_count),
         removed: 0,
         runs: [],
       };
@@ -1147,11 +1153,11 @@ export class CloudStore extends DurableObject {
     }
     /** @type {string[]} */
     const whole = [];
-    /** @type {{artifactId:string, runs:number[]}[]} */
+    /** @type {{artifactId:string, bytes:number, runs:number[]}[]} */
     const partial = [];
     for (const [artifactId, entry] of byArtifact) {
       if (entry.removed >= entry.count) whole.push(artifactId);
-      else partial.push({ artifactId, runs: entry.runs });
+      else partial.push({ artifactId, bytes: entry.bytes, runs: entry.runs });
     }
     // Stored bytes with no records (not indexable) go when the selection covers their partition.
     /** @type {[string, string[]]|null} */
@@ -1184,16 +1190,31 @@ export class CloudStore extends DurableObject {
   /** Rewrite one artifact without the deleted records and store the new bytes in R2. Returns
    * null when nothing worth keeping remains (the caller deletes it whole).
    * Its records come from its series runs, expanded from the file (ids, locators, times).
-   * @param {{artifactId:string, runs:number[]}} artifact the file and the runs that go
+   * @param {{artifactId:string, bytes:number, runs:number[]}} artifact the file and the runs that go
    * @param {string} accountId */
   async redact(artifact, accountId) {
+    try {
+      return await this.redactFile(artifact, accountId);
+    } finally {
+      // Its bytes and parse go either way (the file is replaced, or the delete failed): a
+      // delete of many files shouldn't keep them in the reader's caches.
+      this.reader().forget([artifact.artifactId]);
+    }
+  }
+
+  /** @param {{artifactId:string, runs:number[]}} artifact @param {string} accountId */
+  async redactFile(artifact, accountId) {
     const removedRuns = new Set(artifact.runs);
+    // The R2 read retries a passing storage error (as exports do); then the file is parsed once
+    // for all its runs.
+    const plain = await withRetries(() => this.reader().bytes(artifact.artifactId));
+    const file = await this.reader().parsed(artifact.artifactId);
     /** @type {{id:string, locator:any, start_time:string|null, end_time:string|null, gone:boolean}[]} */
     const rows = [];
     /** @type {Map<number, {id:string, idx:number}[]>} each run's samples, for redactSeries */
     const samples = new Map();
     for (const run of ownerIndex.allRunsOfArtifact(this.sql, artifact.artifactId))
-      for (const record of await this.reader().expand(run)) {
+      for (const record of await this.reader().expand(run, undefined, undefined, file)) {
         const ofRun = samples.get(run.series_id) ?? [];
         ofRun.push({ id: record.record_id, idx: record.idx });
         samples.set(run.series_id, ofRun);
@@ -1205,7 +1226,6 @@ export class CloudStore extends DurableObject {
           gone: removedRuns.has(run.series_id),
         });
       }
-    const plain = await this.reader().bytes(artifact.artifactId);
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(plain);
     const kept = rows.filter((row) => !row.gone);
     const result = redactArtifact(
@@ -1229,13 +1249,18 @@ export class CloudStore extends DurableObject {
         .exec('SELECT MIN(owner_date) d FROM revisions WHERE sha256=?', artifact.artifactId)
         .one().d ?? 'undated',
     );
-    const r2Key = `acct/${accountId}/${ownerDate}/${sha256}`;
+    // Each attempt writes its own key: a failed or missed attempt's copy is queued as garbage,
+    // and the alarm deleting it must never hit the copy a later attempt commits.
+    const r2Key = `acct/${accountId}/${ownerDate}/${sha256}.${randomId()}`;
     const key = await this.dataKey(accountId);
-    await this.bucket().put(r2Key, await encryptArtifact(key, accountId, sha256, bytes), {
-      httpMetadata: { contentType: 'application/octet-stream' },
-    });
+    const sealed = await encryptArtifact(key, accountId, sha256, bytes);
+    await withRetries(() =>
+      this.bucket().put(r2Key, sealed, {
+        httpMetadata: { contentType: 'application/octet-stream' },
+      }),
+    );
     const times = new Map(kept.map((row) => [row.id, row]));
-    return { sha256, bytes, r2Key, survivors, times, samples };
+    return { sha256, byteCount: bytes.length, r2Key, survivors, times, samples };
   }
 
   /** @param {string} accountId */

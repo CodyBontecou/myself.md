@@ -191,10 +191,12 @@ export class ArtifactReader {
    * or, for a run whose ids don't recompute, its stored id. Fails closed when the file doesn't
    * give back what the index says.
    * @param {SeriesRun} run @param {number} [from] @param {number} [to]
+   * @param {Awaited<ReturnType<ArtifactReader['parsed']>>} [parsedFile] the run's file, already
+   *   parsed (a redaction expands every run of one file; the shared cache keeps only a few)
    * @returns {Promise<Array<IndexedRecord & {idx:number}>>}
    */
-  async expand(run, from = runIndices(run).first, to = runIndices(run).last) {
-    const file = await this.parsed(run.artifact_id);
+  async expand(run, from = runIndices(run).first, to = runIndices(run).last, parsedFile) {
+    const file = parsedFile ?? (await this.parsed(run.artifact_id));
     /** @type {Array<IndexedRecord & {idx:number}>} */
     const out = [];
     for (let idx = from; idx <= to; idx += 1) {
