@@ -19,6 +19,7 @@ const readsOnly = new Set([
   'diagnose_phone_export',
   'myselfmd_access_log',
   'myselfmd_agent_permission',
+  'myselfmd_agent_use',
   'myselfmd_daily_series',
   'myselfmd_read_shared_data',
   'myselfmd_shared_with_me',
