@@ -66,24 +66,50 @@ await store.manageShares(
 );
 await store.sharingCatalogChanged?.(owner);
 
+// Rows the index hands back (what a Durable Object bills as rows read, roughly).
+let rowsRead = 0;
+const realExec = store.sql.exec.bind(store.sql);
+store.sql.exec = (/** @type {string} */ query, /** @type {any[]} */ ...bindings) => {
+  const cursor = realExec(query, ...bindings);
+  const toArray = cursor.toArray.bind(cursor);
+  cursor.toArray = () => {
+    const rows = toArray();
+    rowsRead += rows.length;
+    return rows;
+  };
+  return cursor;
+};
 const all = { type: 'all_available' };
 /** Every page of one operation, timed. @param {Record<string, unknown>} operation */
 async function pages(operation) {
   /** @type {string|null} */
   let cursor = null;
-  const result = { pages: 0, items: 0, ms: 0, index_ms: 0, r2_ms: 0, first_page_ms: 0 };
+  const result = {
+    pages: 0,
+    items: 0,
+    ms: 0,
+    index_ms: 0,
+    r2_ms: 0,
+    first_page_ms: 0,
+    rows_read: 0,
+    /** @type {number[]} */
+    record_counts: [],
+  };
+  const rowsBefore = rowsRead;
   for (let page = 0; page < 10_000; page += 1) {
     const t = performance.now();
-    // oxlint-disable-next-line eslint/no-await-in-loop -- ordered pages
-    const { response, timing } = await store.readAs(viewer, {
-      owner,
-      query: {
-        schema: 'healthmd.agent_data_query',
-        schema_version: 1,
-        operation,
-        page: { max_items: 500, max_bytes: 1_048_576, cursor },
-      },
-    });
+    const { response, timing } = /** @type {any} */ (
+      // oxlint-disable-next-line eslint/no-await-in-loop -- ordered pages
+      await store.readAs(viewer, {
+        owner,
+        query: {
+          schema: 'healthmd.agent_data_query',
+          schema_version: 1,
+          operation,
+          page: { max_items: 500, max_bytes: 1_048_576, cursor },
+        },
+      })
+    );
     const ms = performance.now() - t;
     if (page === 0) result.first_page_ms = ms;
     result.ms += ms;
@@ -91,9 +117,12 @@ async function pages(operation) {
     result.r2_ms += timing?.r2_ms ?? 0;
     result.pages += 1;
     result.items += response.items.length;
+    for (const item of response.items)
+      if (item.type === 'metric') result.record_counts.push(item.record_count);
     cursor = response.next_cursor;
     if (cursor === null) break;
   }
+  result.rows_read = rowsRead - rowsBefore;
   for (const key of /** @type {const} */ (['ms', 'index_ms', 'r2_ms', 'first_page_ms']))
     result[key] = Math.round(result[key]);
   return result;
@@ -113,7 +142,9 @@ const report = {
   window: { from, until },
   upload_ms: Math.round(uploadMs),
   records_all_dates: await pages(recordsOp(all)),
-  records_window_dates: await pages(recordsOp({ type: 'exact', start: from, end: until })),
+  records_window_dates: await pages(
+    recordsOp({ type: 'exact', start_date: from, end_date: until }),
+  ),
   catalog: await pages({ type: 'catalog' }),
 };
 console.log(JSON.stringify(report, null, 2));
