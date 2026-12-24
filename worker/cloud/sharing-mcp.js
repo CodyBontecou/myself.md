@@ -186,7 +186,7 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
     {
       title: 'Compare a daily metric across people',
       description:
-        'Daily values of one metric (its id from operation catalog of myselfmd_read_shared_data) for you and up to five people who share it with you, from start to end (inclusive, YYYY-MM-DD). Days without data are absent, never zero. Same data as the Compare page. screentime.late_phone_minutes (phone minutes from 23:00 to 04:00, per evening) is derived: a day marked provisional may still change while the next morning’s screen time arrives.',
+        'Daily values of one metric (its id from operation catalog of myselfmd_read_shared_data) for you and up to five people who share it with you, from start to end (inclusive, YYYY-MM-DD). Days without data are absent, never zero. unit says what the numbers are (s, min, h, count, kcal, bpm, ms); null means unknown, so say so instead of guessing. Same data as the Compare page. screentime.late_phone_minutes (phone minutes from 23:00 to 04:00, per evening) is derived: a day marked provisional may still change while the next morning’s screen time arrives.',
       inputSchema: z
         .object({
           metric: z.string().min(1).max(200),

@@ -492,6 +492,19 @@ export function sleepDay(person, date, seconds) {
     symptoms: { headache: new Date(`${date}T00:00:00Z`).getUTCDay() === 0 ? 5 : 0 },
   });
 }
+/** A day's sleep and steps, without canaries. Version 11 files a night under its morning.
+ * @param {Person} person @param {string} date
+ * @param {{sleep:Record<string, number>, steps:number}} numbers @param {number} [version] */
+export function nightDay(person, date, { sleep, steps }, version = 8) {
+  return artifact('health_data_daily', 'healthmd.health_data', version, date, {
+    schema: 'healthmd.health_data',
+    schema_version: version,
+    date,
+    source: person.subject,
+    sleep,
+    activity: { steps },
+  });
+}
 /** A day with nothing sensitive or unclassified, so a bulk share may include the whole artifact.
  * @param {Person} person @param {string} date */
 export function plainDay(person, date) {

@@ -1,6 +1,7 @@
 /* The live CloudSource: every page action through the Worker's routes, signed in as the person
    (docs/cloud/sharing-api.md, storage-api.md). Same shapes as the synthetic source. */
 import { api } from '../session.js';
+import { inPageUnit, pendingMetric } from './source.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./source.js').CloudApps} CloudApps */
@@ -69,8 +70,8 @@ export function createLiveSource() {
       };
     },
     series: async ({ metric, owners, start, end }) => {
-      // Whereday and screentime.md have no daily numeric metric yet: placeholder ids have no `#`.
-      if (!metric.includes('#'))
+      // Placeholders the server can't answer yet (source.js pendingMetrics).
+      if (pendingMetric(metric))
         return {
           metric_id: metric,
           unit: null,
@@ -78,7 +79,7 @@ export function createLiveSource() {
         };
       const query = new URLSearchParams({ metric, start, end });
       for (const owner of owners) query.append('owner', owner ?? '');
-      return call(`/api/cloud/series?${query}`);
+      return inPageUnit(await call(`/api/cloud/series?${query}`));
     },
     apps: () => call('/api/cloud/apps'),
     disconnect: (connectionId) =>

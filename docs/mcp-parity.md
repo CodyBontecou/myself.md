@@ -1,3 +1,7 @@
+## Daily numbers say their unit — 24 December 2026 (cloud branch)
+
+`GET /api/cloud/series` and `myselfmd_daily_series` return the metric's `unit`, or null when it isn't known. Both come from the same route. Verified with synthetic data by `node scripts/verify-sharing-routes.js`.
+
 ## myself.md Cloud on the ChatGPT connection — 24 December 2026 (cloud branch)
 
 `/mcp/chatgpt` now has the cloud reads and `myselfmd_set_shared_hidden`, through the same routes as `/mcp`. Export links and turning insights off stay off it; [docs/cloud/mcp.md](cloud/mcp.md) lists every tool and connection. The public workflow guide explains the cloud reads on both. Verified in local workerd by `npm run verify:cloud-app-api`: equal bodies, removed tools can't be called, and neither connection accepts the other's token.
@@ -5,6 +9,10 @@
 ## myself.md Cloud insights: one insight — 24 December 2026 (cloud branch)
 
 `myselfmd_get_insight {id}` returns the same body as `GET /api/cloud/insights/:id`: the insight and which records it was made from (person, app, metric ids, days, count). Every cited record is checked again on every view. The web page doesn't use it yet. Verified with synthetic data by `npm run verify:insights`.
+
+## Daily sleep and steps by name — 24 December 2026 (cloud branch)
+
+`GET /api/cloud/series` and `myselfmd_daily_series` accept `health.sleep_minutes` and `health.steps` (core/daily-names.js): the same converted, night-dated numbers for the dashboard and assistants, from one route. Verified with synthetic data by `node scripts/verify-sharing-routes.js`.
 
 ## myself.md Cloud over MCP: reads made complete — 24 December 2026 (cloud branch)
 

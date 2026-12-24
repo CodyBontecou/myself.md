@@ -3,7 +3,7 @@
 // disconnect an assistant.
 import { z } from 'zod';
 import { sorted } from '../../core/collections.js';
-import { appOfClient } from '../../core/cloud-apps.js';
+import { isAssistantClient } from '../assistant-consent.js';
 import { peopleDatabase } from '../identity-people.js';
 import { existingAccount, storeIn } from './accounts.js';
 import { agentStatus } from './agent-permission.js';
@@ -11,9 +11,6 @@ import { monthlyAsks } from './ask.js';
 import { agentsAllowed } from './insights.js';
 import { askEnabled, regionsTaken } from './model.js';
 import { viewerOf } from './sharing-routes.js';
-
-/** myself.md's own clients and the apps that upload aren't assistants. */
-const ownClients = new Set(['myselfmd-phone', 'myselfmd-dashboard']);
 
 /** @param {unknown} body @param {number} [status] */
 const json = (body, status = 200) =>
@@ -34,8 +31,9 @@ const userOf = (env, subject) =>
 
 /**
  * Take back what the person allowed one assistant: its consent, a sign-in code it hasn't used yet
- * and every token it could renew with. It has to ask again to connect. An access token it already holds is signed and checked
- * without this database, so it works until it expires, at most 5 minutes later.
+ * and every token it could renew with. It has to ask again to connect. An access token it already
+ * holds is signed and checked without this database, so it works until it expires, at most 5
+ * minutes later.
  * @param {Env} env @param {string} subject @param {string} client
  */
 async function disconnect(env, subject, client) {
@@ -57,14 +55,15 @@ async function disconnect(env, subject, client) {
       env.IDENTITY.prepare(`DELETE FROM ${table} WHERE userId=? AND clientId=?`).bind(user, client),
     ),
   );
-  // One issued on the old consent meanwhile. A code being redeemed at this very moment can still
-  // leave tokens: `assistantsOf` lists those too, so it shows and can be disconnected again.
+  // One issued on the old consent meanwhile. A code or renewal running at this very moment is
+  // refused by the token endpoint (worker/assistant-consent.js).
   await dropCodes();
 }
 
 /**
- * Assistants the person allowed, or that can still renew their access, latest used first. `last_used` is the last time one connected or
- * renewed its access, which it does every few minutes while in use; single reads aren't recorded.
+ * Assistants the person allowed, or that can still renew their access, latest used first.
+ * `last_used` is the last time one connected or renewed its access, which it does every few minutes
+ * while in use; single reads aren't recorded.
  * @param {Env} env @param {string} subject
  */
 async function assistantsOf(env, subject) {
@@ -81,7 +80,7 @@ async function assistantsOf(env, subject) {
     .bind(user)
     .all();
   const assistants = results
-    .filter(({ clientId: id }) => !ownClients.has(String(id)) && !appOfClient(String(id)))
+    .filter(({ clientId: id }) => isAssistantClient(String(id)))
     .map((row) => ({
       client_id: String(row.clientId),
       name: shownName(row.name),

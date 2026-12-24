@@ -15,6 +15,7 @@ import { askCases } from './isolation/ask.js';
 import { assistantCases, childAssistantCases, disconnectCases } from './isolation/assistants.js';
 import { addChildren, createCast } from './isolation/cast.js';
 import { credentialCases } from './isolation/credentials.js';
+import { dailyNameCases } from './isolation/daily-names.js';
 import { euModelCases } from './isolation/eu-model.js';
 import { exportCases } from './isolation/exports.js';
 import { familyCases } from './isolation/family.js';
@@ -89,6 +90,7 @@ async function runArea(area) {
       askCases(cast, children, options.claude);
       childAssistantCases(cast, children);
       lateUseCases(cast, children);
+      dailyNameCases(cast, children);
       euModelCases(cast);
       insightCases(cast, children);
     }

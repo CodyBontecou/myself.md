@@ -6,6 +6,9 @@
 // People are never shown by account id, and nothing here can tell a stranger whether an account
 // exists.
 import { z } from 'zod';
+import { dailyUnit } from '../../core/daily-units.js';
+import { combineDaily, dailyName, shiftDate } from '../../core/daily-names.js';
+/** @typedef {import('../../core/daily-names.js').DailyItem} DailyItem */
 import { sorted } from '../../core/collections.js';
 import { shareCategories } from '../../core/metric-registry.js';
 import { accountOf, existingAccount, regionOf, storeIn } from './accounts.js';
@@ -758,7 +761,11 @@ export async function cloudSharingRequest(request, env, caller) {
         }),
       );
       if (series.some((s) => s.days === null)) return invalid('That metric isn’t a daily number.');
-      return json({ metric_id: metric, unit: null, series });
+      return json({
+        metric_id: metric,
+        unit: dailyName(metric)?.unit ?? dailyUnit(metric),
+        series,
+      });
     }
 
     // -------------------------------------------------------------- access log
@@ -875,13 +882,49 @@ async function sharesOut(env, me, state) {
  * @returns {Promise<Array<{date:string, value:number, provisional?:boolean}>|null>}
  */
 async function dailySeries(store, viewer, owner, metric, start, end) {
+  // A daily name (core/daily-names.js): each source read as itself, with its own checks, from
+  // `start` to the day after `end` (a night filed under its morning), then converted and
+  // re-dated. A source whose records aren't numbers makes the name fail like the metric would.
+  const name = dailyName(metric);
+  if (name) {
+    const perSource = await Promise.all(
+      name.sources.map((source) =>
+        dailyItems(store, viewer, owner, source.metric, start, shiftDate(end, 1)),
+      ),
+    );
+    if (perSource.some((items) => items === null)) return null;
+    return combineDaily(name, /** @type {DailyItem[][]} */ (perSource), start, end);
+  }
   // Derived in the store, judged there against the records it comes from (read.js lateUseAs).
   if (metric === 'screentime.late_phone_minutes')
     return /** @type {Array<{date:string, value:number, provisional:boolean}>} */ (
       refusalThrown(await store.lateUseAs(viewer, { owner, start, end }))
     );
+  const items = await dailyItems(store, viewer, owner, metric, start, end);
+  if (items === null) return null;
   /** @type {Map<string, {source:string, value:number}>} */
   const days = new Map();
+  for (const item of items) {
+    const current = days.get(item.date);
+    // Several sources for one day: the first source by id, so the choice is stable.
+    if (!current || item.sourceId < current.source)
+      days.set(item.date, { source: item.sourceId, value: item.value });
+  }
+  return sorted([...days.entries()], ([a], [b]) => (a < b ? -1 : 1)).map(([date, { value }]) => ({
+    date,
+    value,
+  }));
+}
+
+/**
+ * A metric's numeric `common` records from start to end, as the viewer may read them, with their
+ * stored date and file schema version. Null when they aren't numbers.
+ * @param {any} store @param {object} viewer @param {string} owner @param {string} metric @param {string} start @param {string} end
+ * @returns {Promise<DailyItem[]|null>}
+ */
+async function dailyItems(store, viewer, owner, metric, start, end) {
+  /** @type {DailyItem[]} */
+  const items = [];
   /** @type {string|null} */
   let cursor = null;
   for (let page = 0; page < 100; page += 1) {
@@ -907,18 +950,17 @@ async function dailySeries(store, viewer, owner, metric, start, end) {
     for (const item of response.items) {
       if (!item.owner_date || !item.inline) continue;
       if (typeof item.value !== 'number' || !Number.isFinite(item.value)) return null;
-      const current = days.get(item.owner_date);
-      // Several sources for one day: the first source by id, so the choice is stable.
-      if (!current || item.source_id < current.source)
-        days.set(item.owner_date, { source: item.source_id, value: item.value });
+      items.push({
+        date: item.owner_date,
+        sourceId: item.source_id,
+        value: item.value,
+        schemaVersion: item.artifact?.schema_version ?? null,
+      });
     }
     cursor = response.next_cursor;
     if (cursor === null) break;
   }
-  return sorted([...days.entries()], ([a], [b]) => (a < b ? -1 : 1)).map(([date, { value }]) => ({
-    date,
-    value,
-  }));
+  return items;
 }
 
 // ---------------------------------------------------------------- family

@@ -128,7 +128,9 @@ last_used}]}` from the sign-in database: the OAuth clients the person allowed or
   A child sees their list on the web, and their assistant gets none.
 - `DELETE /api/cloud/assistants/:client_id` (id URL-encoded) disconnects one and returns the list that
   is left. It deletes the consent, a sign-in code not used yet and every token the assistant could renew with, so it must ask
-  again to connect. **The access token it already holds works until it expires, at most 5 minutes
+  again to connect. A code or renewal running at that very moment is refused: the token endpoint
+  hands an assistant tokens only while its consent exists (`worker/assistant-consent.js`), and
+  answers `invalid_grant` otherwise. **The access token it already holds works until it expires, at most 5 minutes
   later**, because tokens are checked without the database: pages say "within 5 minutes". Copies it
   already read stay with its provider. Only the person on the web: an assistant gets 403
   `handoff_required` with `manage_url`. Anything not in the person's own list, myself.md's own
