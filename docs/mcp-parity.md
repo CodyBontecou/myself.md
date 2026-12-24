@@ -1,3 +1,7 @@
+## myself.md Cloud insights: one insight — 24 December 2026 (cloud branch)
+
+`myselfmd_get_insight {id}` returns the same body as `GET /api/cloud/insights/:id`: the insight and which records it was made from (person, app, metric ids, days, count). Every cited record is checked again on every view. The web page doesn't use it yet. Verified with synthetic data by `npm run verify:insights`.
+
 ## Daily sleep and steps by name — 24 December 2026 (cloud branch)
 
 `GET /api/cloud/series` and `myselfmd_daily_series` accept `health.sleep_minutes` and `health.steps` (core/daily-names.js): the same converted, night-dated numbers for the dashboard and assistants, from one route. Verified with synthetic data by `node scripts/verify-sharing-routes.js`.

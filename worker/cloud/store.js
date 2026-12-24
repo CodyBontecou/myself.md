@@ -2,7 +2,14 @@
 // created in the EU jurisdiction for EU accounts). It is the only place that holds an
 // account's index and decides access. Artifact bytes live encrypted in the region's R2 bucket.
 import { DurableObject } from 'cloudflare:workers';
-import { citedVisible, lateUseAs, manageShares, readAs, sharingCatalogChanged } from './sharing.js';
+import {
+  citedSources,
+  citedVisible,
+  lateUseAs,
+  manageShares,
+  readAs,
+  sharingCatalogChanged,
+} from './sharing.js';
 import * as ownerIndex from './owner-index.js';
 import { sharingSchema } from './sharing-schema.js';
 import { bindOwner, refusalAsData } from './sharing-store.js';
@@ -1419,6 +1426,11 @@ export class CloudStore extends DurableObject {
    * @param {unknown} viewer @param {{owner:string, recordIds:readonly string[]}} input */
   async citedVisible(viewer, input) {
     return citedVisible(this, viewer, input);
+  }
+  /** What those records are, or null unless the viewer may read all of them now.
+   * @param {unknown} viewer @param {{owner:string, recordIds:readonly string[]}} input */
+  async citedSources(viewer, input) {
+    return citedSources(this, viewer, input);
   }
 
   // ---------------------------------------------------------------- insights (docs/cloud/agents.md)

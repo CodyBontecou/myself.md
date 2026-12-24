@@ -99,6 +99,37 @@ export async function storeInsights(env, account, findings, now) {
   return kept.length;
 }
 
+/** This account's stored findings, without the ones that cite someone the viewer hid. Not checked yet.
+ * @param {Env} env @param {string} account @param {'us'|'eu'} region
+ * @returns {Promise<import('./insights-schema.js').StoredInsight[]>} */
+async function candidatesFor(env, account, region) {
+  if (!(await agentsAllowed(env, account))) return [];
+  const stored = /** @type {import('./insights-schema.js').StoredInsight[]} */ (
+    await storeIn(env, account, region).storedInsights(account)
+  );
+  const hidden = new Set(
+    (
+      await env.DIRECTORY.prepare('SELECT owner FROM shared_hidden WHERE viewer=?')
+        .bind(account)
+        .all()
+    ).results.map((row) => String(row.owner)),
+  );
+  return stored.filter((insight) => !insight.inputs.some((input) => hidden.has(input.owner)));
+}
+
+/** @param {import('./insights-schema.js').StoredInsight} insight @param {string} account */
+const shown = (insight, account) => ({
+  id: insight.insight_id,
+  created: insight.created,
+  apps: insight.finding.apps,
+  others: othersIn(insight.inputs, account),
+  /** @param {readonly string[]} names the others' names, in the same order */
+  text: (names) =>
+    insight.finding.text.replace(personToken, (_, index) => names[Number(index) - 1] ?? 'Someone'),
+  /** @param {readonly string[]} names */
+  basis: (names) => basisText(insight, names),
+});
+
 /**
  * The newest insights this viewer may see now: each citation is checked again on every call, and
  * one that is gone or no longer shared hides its whole finding. Hidden findings aren't counted or
@@ -107,44 +138,46 @@ export async function storeInsights(env, account, findings, now) {
  * @param {number} limit
  */
 export async function visibleInsights(env, viewer, region, limit) {
-  if (!(await agentsAllowed(env, viewer.account))) return [];
-  const stored = /** @type {import('./insights-schema.js').StoredInsight[]} */ (
-    await storeIn(env, viewer.account, region).storedInsights(viewer.account)
-  );
-  const hidden = new Set(
-    (
-      await env.DIRECTORY.prepare('SELECT owner FROM shared_hidden WHERE viewer=?')
-        .bind(viewer.account)
-        .all()
-    ).results.map((row) => String(row.owner)),
-  );
-  const candidates = stored.filter(
-    (insight) => !insight.inputs.some((input) => hidden.has(input.owner)),
-  );
-  /** @type {typeof stored} */
-  const shown = [];
-  for (let at = 0; at < candidates.length && shown.length < limit; at += limit) {
+  const candidates = await candidatesFor(env, viewer.account, region);
+  /** @type {typeof candidates} */
+  const kept = [];
+  for (let at = 0; at < candidates.length && kept.length < limit; at += limit) {
     const batch = candidates.slice(at, at + limit);
     // oxlint-disable-next-line eslint/no-await-in-loop -- later batches only when some were hidden
     const visible = await Promise.all(
       batch.map(({ insight_id, inputs }) => insightVisibleTo(env, viewer, { insight_id, inputs })),
     );
-    shown.push(...batch.filter((_, index) => visible[index]));
+    kept.push(...batch.filter((_, index) => visible[index]));
   }
-  return shown.slice(0, limit).map((insight) => ({
-    id: insight.insight_id,
-    created: insight.created,
-    apps: insight.finding.apps,
-    others: othersIn(insight.inputs, viewer.account),
-    /** @param {readonly string[]} names the others' names, in the same order */
-    text: (names) =>
-      insight.finding.text.replace(
-        personToken,
-        (_, index) => names[Number(index) - 1] ?? 'Someone',
-      ),
-    /** @param {readonly string[]} names */
-    basis: (names) => basisText(insight, names),
-  }));
+  return kept.slice(0, limit).map((insight) => shown(insight, viewer.account));
+}
+
+/**
+ * One insight with what it was made from, under the same rule as the list: null for an unknown id
+ * and for one this viewer may not see now, without a difference.
+ * @param {Env} env @param {import('./read.js').Viewer} viewer @param {'us'|'eu'} region @param {string} id
+ */
+export async function visibleInsight(env, viewer, region, id) {
+  const insight = (await candidatesFor(env, viewer.account, region)).find(
+    (candidate) => candidate.insight_id === id,
+  );
+  if (!insight) return null;
+  // Everyone cited first: reading the sources is logged for each relative, so only when it is shown.
+  if (!(await insightVisibleTo(env, viewer, { insight_id: id, inputs: insight.inputs })))
+    return null;
+  const cited = await Promise.all(
+    parseInsight({ insight_id: id, inputs: insight.inputs }).inputs.map(
+      async ({ owner, recordIds }) => {
+        const where = await regionOf(env, owner);
+        const sources = where
+          ? await storeIn(env, owner, where).citedSources(viewer, { owner, recordIds })
+          : null;
+        return sources && { owner: owner === viewer.account ? null : owner, sources };
+      },
+    ),
+  );
+  if (cited.some((one) => one === null)) return null;
+  return { ...shown(insight, viewer.account), cited: cited.filter((one) => one !== null) };
 }
 
 /** @param {import('./insights-schema.js').StoredInsight} insight @param {readonly string[]} names */

@@ -785,6 +785,63 @@ const maxCited = 512;
  * @param {{owner:string, recordIds:readonly string[]}} input
  */
 export async function citedVisible(store, viewerInput, input) {
+  return (await citedRecords(store, viewerInput, input, false)) !== null;
+}
+
+/**
+ * What a finding's cited records are, for showing it in full: per app the metrics, days and count.
+ * Same rule as citedVisible: null unless the viewer may read every one of them now. No values.
+ * @param {unknown} store @param {unknown} viewerInput @param {{owner:string, recordIds:readonly string[]}} input
+ * @returns {Promise<Array<{app:string, metric_ids:string[], records:number, first_date:string|null, last_date:string|null}>|null>}
+ */
+export async function citedSources(store, viewerInput, input) {
+  const cited = await citedRecords(store, viewerInput, input, true);
+  if (cited === null) return null;
+  const { host, viewer, covering, isOwner, records } = cited;
+  // Someone else learns which metrics and days there are, as from a catalog: it is logged as one.
+  if (!isOwner) {
+    const dates = sorted(records.flatMap((record) => record.owner_date ?? []));
+    logAccess(
+      host.sql,
+      {
+        viewer: viewer.account,
+        principal: viewer.principal,
+        clientKind: viewer.client.kind,
+        clientName: viewer.client.name,
+        operation: 'catalog',
+        categories: [
+          ...new Set(
+            records.flatMap((record) => record.metric_ids.map((m) => metricCategory(m) ?? 'other')),
+          ),
+        ],
+        firstDate: dates[0] ?? null,
+        lastDate: dates.at(-1) ?? null,
+        records: records.length,
+        artifacts: 0,
+        shareIds: covering.map((share) => share.shareId),
+      },
+      Date.now(),
+    );
+  }
+  return [...new Set(records.map((record) => record.app))].map((app) => {
+    const ofApp = records.filter((record) => record.app === app);
+    const dates = sorted(ofApp.flatMap((record) => record.owner_date ?? []));
+    return {
+      app,
+      metric_ids: sorted([...new Set(ofApp.flatMap((record) => record.metric_ids))]),
+      records: ofApp.length,
+      first_date: dates[0] ?? null,
+      last_date: dates.at(-1) ?? null,
+    };
+  });
+}
+
+/** Every cited record, or null when one is gone or not readable by this viewer now.
+ * @param {unknown} store @param {unknown} viewerInput @param {{owner:string, recordIds:readonly string[]}} input
+ * @param {boolean} located false when only the answer matters: the owner's own then aren't opened,
+ *   and the list is empty
+ */
+async function citedRecords(store, viewerInput, input, located) {
   const host = /** @type {SharingHost & OwnerIndex & {env:{DIRECTORY:any}}} */ (store);
   const viewer = parseViewer(viewerInput);
   if (!operationAllowed(viewer.principal, 'read'))
@@ -795,28 +852,33 @@ export async function citedVisible(store, viewerInput, input) {
   bindOwner(host.sql, owner);
   const directory = await readDirectory(host.env.DIRECTORY, owner, [viewer.account]);
   if (viewer.client.kind === 'mcp' && directory.get(viewer.account)?.consentAgeReached === false)
-    return false;
+    return null;
   const isOwner = viewer.account === owner;
   const covering = isOwner
     ? []
     : activeShares(ownerShares(host.sql), directory, owner, viewer.account, Date.now() * 1000);
-  if (!isOwner && covering.length === 0) return false;
-  // One query for existence first: a missing id answers false without reading any file.
-  if (host.existingIds(ids).size !== ids.length) return false;
-  if (isOwner) return true;
+  if (!isOwner && covering.length === 0) return null;
+  // One query for existence first: a missing id answers null without reading any file.
+  if (host.existingIds(ids).size !== ids.length) return null;
+  /** @type {IndexedRecord[]} */
+  const records = [];
+  const found = { host, viewer, covering, isOwner, records };
+  if (isOwner && !located) return found;
   for (const id of ids) {
     // oxlint-disable-next-line no-await-in-loop -- at most maxCited, usually a few files
     const record = await host.locateRecord(id);
-    if (record === null) return false;
+    if (record === null) return null;
     const parsed = shareRecord(record);
     if (
+      !isOwner &&
       !covering.some(
         (share) => grantAllows(share.grant, parsed) && sensitivityAllows(share, parsed),
       )
     )
-      return false;
+      return null;
+    records.push(record);
   }
-  return true;
+  return found;
 }
 
 // ---------------------------------------------------------------- derived: late phone use

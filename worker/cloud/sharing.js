@@ -6,6 +6,6 @@ export {
   sharingSummary,
   SharingError,
 } from './sharing-store.js';
-export { citedVisible, lateUseAs, readAs } from './read.js';
+export { citedSources, citedVisible, lateUseAs, readAs } from './read.js';
 export { insightVisibleTo } from './insights.js';
 export { guardianConsentState, recordVerifiedConsent } from './guardian-consent.js';
