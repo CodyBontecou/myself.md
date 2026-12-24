@@ -173,9 +173,11 @@ One family per account. Roles: `organizer`, `member`. A member below the age of 
 has a `guardian`.
 
 - `GET /api/cloud/family` →
-  `{"family": null | {"id","name","members":[person + {"you","role","guardian": person|null, "under_consent_age", "guardian_consent", "storage_bytes": null}], "invites":[{"invite_id","role","created","expires"}]}, "you": {"role","under_consent_age","guardian": person|null}}`.
-  Open invites are listed for the organizer only. `storage_bytes` stays null until family plans
-  exist.
+  `{"family": null | {"id","name","members":[person + {"you","role","guardian": person|null, "under_consent_age", "guardian_consent", "storage_bytes": number|null}], "invites":[{"invite_id","role","created","expires"}]}, "you": {"role","under_consent_age","guardian": person|null}}`.
+  Open invites are listed for the organizer only. `storage_bytes` is the bytes the member stores
+  (what the quota counts): a number on your own row, and on your ward's row while they are under
+  the age of digital consent. It is null on every other row, never another adult's or a teen's past
+  that age. A store that doesn't answer shows null.
 - `POST /api/cloud/family` `{"name"}` creates a family with you as organizer (1–60 characters).
   409 if you're already in one.
 - `POST /api/cloud/family/invites` (organizer) with `{"role":"member"}` or
@@ -331,7 +333,10 @@ The whole list, with who may call each tool: [mcp.md](mcp.md).
 There are no tools for creating, changing or stopping shares, for invites, or for family
 changes. These are owner-only by contract: the tools return `manage_url` and the person acts on
 the page. An agent of a child under the age of digital consent reads nothing, including its own
-person's sharing. Errors come back as `isError` with the route's status and message.
+person's sharing. Every sharing and family route answers it `403 not_allowed`: the family, the
+child's name, who shares with them, their access log and hiding. The exceptions are `contacts`,
+which answers an empty list, the consent notice, which is public text, and reads, which come back
+empty from the owner's store. Errors come back as `isError` with the route's status and message.
 
 ## Build order
 

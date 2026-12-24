@@ -146,6 +146,10 @@ child on the web still sees and exports their own data.
 
 ## `POST /api/cloud/export` — Built
 
+What the download includes from each table, and what stays out and why: data-inventory.md (being
+built: today the zip has `data/`, `insights/` and `manifest.json`; the `account/` and `legacy/`
+folders it lists come next).
+
 Person **and agent** (the owner's own data). Starts an export, or returns the one already running,
 with `202` and the job. The store's alarm writes it in steps (about 15 s or 48 MB per step):
 

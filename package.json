@@ -182,6 +182,7 @@
     "verify:protocol": "node --experimental-vm-modules scripts/verify-protocol-migration.js",
     "verify:embedded-debug": "node scripts/verify-embedded-debug.js",
     "build:debug": "EXPO_NO_DOTENV=1 npx --yes eas-cli@24.12.1 build --profile debug --non-interactive",
+    "verify:data-inventory": "node scripts/verify-data-inventory.js",
     "verify:identity-split": "node scripts/verify-identity-split.js && IDENTITY_SPLIT=1 node scripts/verify-account-linking.js && IDENTITY_SPLIT=1 node scripts/verify-native-sign-in.js && IDENTITY_SPLIT=1 node scripts/verify-assistants.js && IDENTITY_SPLIT=1 npm run verify:identity",
     "verify:account-linking": "node scripts/verify-account-linking.js && npm run verify:identity",
     "build:beta:ios": "node ../local-phone-builds/src/cli.js start-store ios",
