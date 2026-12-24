@@ -46,31 +46,39 @@ function setJob(sql, jobId, status, detail, now) {
   );
 }
 
-/** The running export, if any. @param {SqlStorage} sql */
-export function runningExport(sql) {
+/** The running exports: at most one of the person's and one of their assistants'.
+ * @param {SqlStorage} sql @returns {string[]} */
+export function runningExports(sql) {
+  return sql
+    .exec("SELECT id FROM jobs WHERE kind='export' AND status='running' ORDER BY created")
+    .toArray()
+    .map((row) => String(row.id));
+}
+
+/** The running export of the person (`personal`) or of their assistants, if any.
+ * @param {SqlStorage} sql @param {boolean} personal */
+function runningExport(sql, personal) {
   const row = sql
-    .exec("SELECT id FROM jobs WHERE kind='export' AND status='running' LIMIT 1")
+    .exec(
+      `SELECT id FROM jobs WHERE kind='export' AND status='running'
+         AND coalesce(json_extract(detail, '$.person_only'), 0) = ? LIMIT 1`,
+      personal ? 1 : 0,
+    )
     .toArray()[0];
   return row ? String(row.id) : null;
 }
 
-/** Start an export, or return the one already running. A person's export (`personal`) carries
- * account/ (`account`, collected by the Worker, account-export.js; it waits in export_state until
- * the last step) and is never shown to an assistant: its job is marked `person_only`. While an
- * export for the other kind of caller runs, nothing is started or returned (null): an assistant
- * never gets the person's export as "the running one", and the person never gets one without
- * account/.
+/** Start an export, or return the same kind's export already running. A person's export
+ * (`personal`) carries account/ (`account`, collected by the Worker, account-export.js; it waits
+ * in export_state until the last step) and is never shown to an assistant: its job is marked
+ * `person_only`. The person's and the assistants' exports run side by side, so an assistant never
+ * gets the person's as "the running one", and can't keep the person from getting theirs.
  * @param {SqlStorage} sql @param {string} jobId @param {string} accountId @param {number} now
  * @param {Record<string, unknown>} [account] @param {boolean} [personal]
- * @returns {string|null} */
+ * @returns {string} */
 export function startExport(sql, jobId, accountId, now, account = {}, personal = false) {
-  const running = runningExport(sql);
-  if (running) {
-    const detail = JSON.parse(
-      String(sql.exec('SELECT detail FROM jobs WHERE id=?', running).one().detail ?? '{}'),
-    );
-    return Boolean(detail.person_only) === personal ? running : null;
-  }
+  const running = runningExport(sql, personal);
+  if (running) return running;
   sql.exec(
     "INSERT INTO jobs(id,kind,status,created,updated,detail) VALUES(?, 'export', 'running', ?, ?, ?)",
     jobId,
@@ -219,13 +227,11 @@ function manifest(sql, region, insights, account, now) {
 }
 
 /**
- * Run one step of the running export. Returns true while more work remains.
- * @param {ExportHost} host @param {number} now
+ * Run one step of a running export. Returns true while more work remains.
+ * @param {ExportHost} host @param {number} now @param {string} jobId
  */
-export async function exportStep(host, now) {
+export async function exportStep(host, now, jobId) {
   const { sql } = host;
-  const jobId = runningExport(sql);
-  if (!jobId) return false;
   const state = sql.exec('SELECT * FROM export_state WHERE job_id=?', jobId).toArray()[0];
   if (!state) return false;
   const accountId = String(state.account_id);

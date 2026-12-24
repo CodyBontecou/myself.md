@@ -5,9 +5,10 @@ import {
   dailySeries,
   findPatterns,
   patternDays,
-  shiftDate,
   wordingProblem,
 } from '../core/insight-patterns.js';
+import { sorted } from '../core/collections.js';
+import { combineDaily, dailyName, shiftDate } from '../core/daily-names.js';
 
 const end = '2026-03-31';
 const start = shiftDate(end, 1 - patternDays);
@@ -16,6 +17,7 @@ let next = 0;
 /** @param {string} metric @param {string} date @param {unknown} value @param {Record<string, any>} [change] */
 const record = (metric, date, value, change = {}) => ({
   record_id: `r${(next += 1)}`,
+  source_id: 'phone',
   metric_ids: [metric],
   owner_date: date,
   capture_status: 'complete',
@@ -65,6 +67,46 @@ for (const [version, night] of [
     [night],
     `schema version ${version}`,
   );
+// Sleep and steps are the numbers the charts show, whatever order the records come in.
+for (const [name, key, scale, ids] of /** @type {const} */ ([
+  ['health.sleep_minutes', 'sleep', 60, [sleepId, 'healthmd.health_data#/sleep/total_hours']],
+  ['health.steps', 'steps', 1, [stepsId]],
+])) {
+  const items = ids.flatMap((id, index) =>
+    ['watch', 'phone', 'ring'].map((source, at) =>
+      record(id, '2026-03-10', (index ? 7 : 25200) + at, {
+        source_id: source,
+        artifact: { artifact_id: source, schema_version: source === 'ring' ? 6 : 8 },
+      }),
+    ),
+  );
+  const daily = dailyName(name);
+  assert.ok(daily);
+  const chart = combineDaily(
+    daily,
+    daily.sources.map(({ metric }) =>
+      items
+        .filter((item) => item.metric_ids[0] === metric)
+        .map((item) => ({
+          date: item.owner_date,
+          sourceId: item.source_id,
+          value: Number(item.value),
+          schemaVersion: item.artifact.schema_version,
+        })),
+    ),
+    '2026-03-01',
+    '2026-03-31',
+  );
+  assert.ok(chart.length > 0);
+  for (const order of [items, sorted(items, (a, b) => (a.source_id < b.source_id ? -1 : 1))]) {
+    const days = [...seriesOf(order, key)].map(([date, day]) => [date, Math.round(day.value)]);
+    assert.deepEqual(
+      sorted(days, ([one], [two]) => (String(one) < String(two) ? -1 : 1)),
+      chart.map(({ date, value }) => [date, Math.round(value * scale)]),
+      name,
+    );
+  }
+}
 // Two devices: the first record counts, not the sum. Sensitive and unknown metrics are ignored.
 {
   const items = [
