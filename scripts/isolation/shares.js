@@ -388,8 +388,8 @@ export function shareCases({ test, world, people, connections, expectSees }) {
   });
 
   test('deletion: two at the same moment both happen', async () => {
-    // Both change the same files. Whichever comes second must not skip them and answer "completed".
-    // One round can miss the moment, so there are several, each with days of its own.
+    // Both change the same files. Whichever comes second must not skip them and answer "completed",
+    // or fail because they changed. One round can miss the moment, so there are several.
     const connection = await cat.connect('health_md');
     for (const month of ['04', '06', '07', '08', '09', '10']) {
       const days = Array.from({ length: 12 }, (_, index) => `2026-${month}-${index + 11}`);
@@ -411,15 +411,15 @@ export function shareCases({ test, world, people, connections, expectSees }) {
           }),
         ),
       );
-      assert.ok(answers.some((answer) => answer.value?.status === 'completed'));
       // oxlint-disable-next-line no-await-in-loop
       const items = await cat.items(null, records('common'));
       const left = new Set(items.flatMap((item) => item.metric_ids));
-      answers.forEach((answer, index) => {
-        if (answer.value?.status !== 'completed') return;
-        const kept = (chosen[index] ?? []).filter((id) => left.has(id));
-        assert.deepEqual(kept, [], 'a completed delete left these behind');
-      });
+      const kept = chosen.flat().filter((id) => left.has(id));
+      assert.deepEqual(
+        [answers.map((answer) => answer.value?.status ?? answer.status), kept],
+        [['completed', 'completed'], []],
+        'both complete, and nothing they chose is left',
+      );
     }
   });
 
