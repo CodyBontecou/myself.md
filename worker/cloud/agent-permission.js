@@ -147,7 +147,7 @@ export function registerCloudAgentPermissionTools(env, mcp, subject, client) {
   tool(
     'myselfmd_turn_off_agent',
     `Turn off ${uses}`,
-    'Take back the person’s permission: nothing more is sent to the AI company for them, and no new weekly insights are written. Insights they already have stay. Ask the person first: only they can turn it on again, on the website. Your own access over MCP doesn’t change.',
+    'Take back the person’s permission: nothing more of theirs is sent to the AI company, no new weekly insights are written for them, and what they share is no longer used in new insights for others. Insights already written stay. Ask the person first: only they can turn it on again, on the website. Your own access over MCP doesn’t change.',
     { allow: false },
   );
 }

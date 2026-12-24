@@ -59,7 +59,10 @@ assert.equal(standIn.provider, null);
 const model = await modelFor(staging, us);
 assert.equal(model.provider, 'Anthropic');
 const schema = { type: 'object', properties: {}, additionalProperties: false };
-const ask = () => model.ask({ system: 'Rules', input: '{"q":1}', schema, maxOutputTokens: 4000 });
+/** @param {{accountId:string, region:string}[]} about */
+const askAbout = (about) =>
+  model.ask({ about, system: 'Rules', input: '{"q":1}', schema, maxOutputTokens: 4000 });
+const ask = () => askAbout([]);
 
 // Nothing is sent without permission for this company: the stand-in's doesn't count, nor older words.
 await assert.rejects(ask, /No permission/);
@@ -70,8 +73,27 @@ await assert.rejects(ask, /No permission/);
 turnOnAgent('parent_a', 'Anthropic');
 storeOf('parent_a').endAgentPermission('parent_a', Date.now());
 await assert.rejects(ask, /No permission/, 'turned off between two requests');
-assert.equal(sent.length, 0);
 turnOnAgent('parent_a', 'Anthropic');
+// Nor anything about someone else without theirs: none, the stand-in's, older words, or ended.
+{
+  const about = [{ accountId: 'parent_b', region: 'us' }];
+  const relative = storeOf('parent_b');
+  await assert.rejects(askAbout(about), /No permission/);
+  turnOnAgent('parent_b');
+  await assert.rejects(askAbout(about), /No permission/);
+  relative.giveAgentPermission('parent_b', 'Anthropic', '2020-01-01', Date.now());
+  await assert.rejects(askAbout(about), /No permission/);
+  turnOnAgent('parent_b', 'Anthropic');
+  relative.endAgentPermission('parent_b', Date.now());
+  await assert.rejects(askAbout(about), /No permission/);
+  assert.equal(sent.length, 0);
+  turnOnAgent('parent_b', 'Anthropic');
+  reply = message({});
+  await askAbout(about);
+  assert.equal(sent.length, 1);
+  assert.ok(!JSON.stringify(sent[0]?.body).includes('parent_b'), 'nor who it is about');
+  sent = [];
+}
 
 reply = message({});
 assert.deepEqual(await ask(), {

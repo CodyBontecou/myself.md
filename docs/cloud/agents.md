@@ -34,7 +34,7 @@ insights.
    - from up to 6 people who share with them, only the Health.md measures in that list. Each such
      read is in the owner's access log. People the person hid are skipped. So are children under
      the age of digital consent, because the notice their guardian agreed to names no model
-     provider.
+     provider, and people who haven't turned on their own insights (see "The one-time permission").
    - Never cycle, mental health, symptoms, clinical records, medications or unclassified metrics.
 3. **Finds patterns in code** (`core/insight-patterns.js`): a change between the two 4-week halves,
    a weekday that stands out, days with more or less of one thing set against another (a day goes
@@ -145,11 +145,11 @@ questions_included, status, ask_enabled, provider}`. Months are UTC. `status` is
 ## The model
 
 `modelFor(env, me)` (`worker/cloud/model.js`) is the only way to a language model. It returns
-`{provider, paidBy: 'myself.md'|'person', ask({system, input, schema, maxOutputTokens})}` or null, so the
+`{provider, paidBy: 'myself.md'|'person', ask({about, system, input, schema, maxOutputTokens})}` or null, so the
 provider, the model and whose key pays can change without touching callers. Owner decisions, 23
 December 2026: myself.md pays, on its own Claude key, with a monthly question allowance per person;
 both the weekly insights and Ask your data may send daily values and dates to Anthropic, including
-what others share with the person.
+what others share with the person if they agreed too.
 
 **Data stored in the EU goes to no model yet** (owner decision, 23 December 2026). Claude's own API
 can't be limited to the EU (only `us` or `global`). `routes` in `model.js` says, for each region's
@@ -162,6 +162,9 @@ none. The stand-in follows the same routes. So:
   before a question is sent. The answer says it couldn't use their data. The weekly run also leaves
   out earlier findings that cite them;
 - shares, the web pages and people's own assistants over MCP work as before.
+
+The route will be Claude on Amazon Bedrock in an EU region, after the beta (owner decision, 24
+December 2026). The owner creates the AWS account. EU accounts get no insights until then.
 
 To open it, add an EU provider in `modelFor` and its route. It may then take `us` data as well.
 
@@ -187,8 +190,13 @@ ask_enabled, provider, version, text: {title, body[], agree, decline}, agreed_at
 - **Without it:** asking answers 403 `permission_needed` and the weekly run ends as `no_permission`,
   both before anything is read. `GET /api/cloud/agent/use` has `status: "needs_permission"`. Insights
   already written stay.
-- **It covers the person's own agent.** What they share can still be sent for someone who shares with
-  them and turned theirs on (owner decision); the text says so.
+- **It covers what the person shares too** (owner decision, 24 December 2026). Someone's shared data
+  is read for a relative's insights or answer, and sent, only if that someone has agreed to the same
+  company in today's words and hasn't turned it off. `peopleSharing` leaves the others out before
+  anything is read, `ask` checks everyone in `about` again right before each request (one who turned
+  it off meanwhile fails the run, which is tried again without them), and a finding about someone who
+  turned it off while the model wrote isn't stored. Findings already written stay while the share
+  lasts. Shares, the web pages and people's own assistants over MCP don't depend on it.
 
 **Claude** (`worker/cloud/claude.js`) answers wherever the `ANTHROPIC_API_KEY` secret is set and
 `MODEL_STAND_IN` isn't, except on myself.md: `modelFor` refuses it there until the isolation tests pass with the real model, and

@@ -94,6 +94,7 @@ assert.deepEqual([again.allowed, again.turned_off_at], [true, null]);
 // Agreeing to insights alone doesn't cover questions: offering them later asks again.
 assert.deepEqual([again.ask_enabled, again.text.title], [false, 'Turn on weekly insights?']);
 assert.doesNotMatch(JSON.stringify(again.text), /question|Ask your data/i);
+assert.match(again.text.body.join(' '), /This also covers what you share/);
 /** @type {any} */ (env).ASK_DATA_ENABLED = '1';
 const wider = (await call('parent_a')).body;
 assert.deepEqual([wider.ask_enabled, wider.status], [true, 'needs_permission']);

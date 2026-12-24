@@ -75,16 +75,16 @@ Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:clo
 
 ## myself.md Cloud web app: Agents and insights (stub) — 22 December 2026 (cloud branch)
 
-| Web capability (`/cloud/agents`)           | MCP                                   | Notes                                                                                             |
-| ------------------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Ask your data                              | None by design                        | An MCP client is itself the agent and reads the same Read API tools.                              |
-| Weekly insights                            | `myselfmd_list_insights`              | Built; the page and the tool read the same `GET /api/cloud/insights`.                             |
-| Connected assistants                       | `myselfmd_list_assistants`            | Built; same `GET /api/cloud/assistants`.                                                          |
-| Questions used this month                  | `myselfmd_agent_use`                  | Built; same `GET /api/cloud/agent/use`.                                                           |
-| See if it is on, and the text you agree to | `myselfmd_agent_permission`           | Built; same `GET /api/cloud/agent/permission`.                                                    |
-| Turn on insights and Ask your data         | Handoff: `manage_url` `/cloud/agents` | Only the person can agree to send their data to an AI company; agents get `403 handoff_required`. |
-| Turn them off                              | `myselfmd_turn_off_agent`             | Built; same `POST /api/cloud/agent/permission`.                                                   |
-| Copy the MCP address                       | Not needed                            | The agent is already connected to it.                                                             |
+| Web capability (`/cloud/agents`)           | MCP                                   | Notes                                                                                                         |
+| ------------------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Ask your data                              | None by design                        | An MCP client is itself the agent and reads the same Read API tools.                                          |
+| Weekly insights                            | `myselfmd_list_insights`              | Built; the page and the tool read the same `GET /api/cloud/insights`.                                         |
+| Connected assistants                       | `myselfmd_list_assistants`            | Built; same `GET /api/cloud/assistants`.                                                                      |
+| Questions used this month                  | `myselfmd_agent_use`                  | Built; same `GET /api/cloud/agent/use`.                                                                       |
+| See if it is on, and the text you agree to | `myselfmd_agent_permission`           | Built; same `GET /api/cloud/agent/permission`.                                                                |
+| Turn on insights and Ask your data         | Handoff: `manage_url` `/cloud/agents` | Only the person can agree to send their data to an AI company; agents get `403 handoff_required`.             |
+| Turn them off                              | `myselfmd_turn_off_agent`             | Built; same `POST /api/cloud/agent/permission`. Also ends the use of what they share in others' new insights. |
+| Copy the MCP address                       | Not needed                            | The agent is already connected to it.                                                                         |
 
 The backend this needs is listed in [docs/cloud/web-app.md](cloud/web-app.md#agents-and-insights-backend). Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`.
 
