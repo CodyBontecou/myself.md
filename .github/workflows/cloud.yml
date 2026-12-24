@@ -36,6 +36,8 @@ jobs:
         run: npm run verify:series-index
       - name: Export account files survive chunking
         run: npm run verify:export-chunks
+      - name: Deletes (budget, retries, failure cleanup)
+        run: npm run verify:delete-store
       - name: Staging isolation
         run: npm run verify:cloud-staging
       - name: Agent Data record indexing matches the Health.md reference reader

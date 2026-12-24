@@ -11,6 +11,7 @@ import {
   zipPartEntryLimit,
   zipPartLimit,
 } from '../../core/zip.js';
+import { withRetries } from './bounded.js';
 import { decryptArtifact } from './crypto.js';
 import { insightFiles } from './insights-export.js';
 import * as ownerIndex from './owner-index.js';
@@ -122,21 +123,6 @@ export function storedAccount(sql, jobId) {
   // An export started before the chunked table kept its files in export_state.account_files.
   const old = sql.exec('SELECT account_files FROM export_state WHERE job_id=?', jobId).toArray()[0];
   return JSON.parse(String(old?.account_files ?? '{}'));
-}
-
-/** A storage call tried up to three times, waiting 1 s and then 2 s, before the step fails.
- * @template T @param {() => Promise<T>} call @returns {Promise<T>} */
-async function withRetries(call) {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- one attempt after another
-      return await call();
-    } catch (error) {
-      if (attempt >= 2) throw error;
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      await new Promise((done) => setTimeout(done, 1000 * (attempt + 1)));
-    }
-  }
 }
 
 /** Characters per export_account row, well under the row limit. */
