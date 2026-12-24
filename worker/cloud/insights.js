@@ -162,6 +162,9 @@ export async function visibleInsight(env, viewer, region, id) {
     (candidate) => candidate.insight_id === id,
   );
   if (!insight) return null;
+  // Everyone cited first: reading the sources is logged for each relative, so only when it is shown.
+  if (!(await insightVisibleTo(env, viewer, { insight_id: id, inputs: insight.inputs })))
+    return null;
   const cited = await Promise.all(
     parseInsight({ insight_id: id, inputs: insight.inputs }).inputs.map(
       async ({ owner, recordIds }) => {
