@@ -27,6 +27,7 @@ import { childMcpToolCases, mcpToolCases } from './isolation/mcp-tools.js';
 import { oauthCases } from './isolation/oauth.js';
 import { permissionCases } from './isolation/permission.js';
 import { refusalCases } from './isolation/refusals.js';
+import { routeCases } from './isolation/routes.js';
 import { shareCases } from './isolation/shares.js';
 import { signInEuCases } from './isolation/sign-in-eu.js';
 import { stagingTarget } from './isolation/staging.js';
@@ -70,6 +71,7 @@ async function runArea(area) {
     });
     if (area === 'adults') {
       credentialCases(cast);
+      routeCases(cast);
       if (target.oauth) {
         oauthCases(cast, target.oauth);
         assistantCases(cast, target.oauth);
