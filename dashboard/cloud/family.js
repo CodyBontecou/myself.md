@@ -1,7 +1,17 @@
-import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import { useEffect, useMemo, useState } from 'react';
 import { DeleteData, appIds, deleteNoteText } from './apps.js';
 import { Confirm, buttonClass, dangerClass, primaryClass } from './dialog.js';
-import { CloudLink, PageHeader, Panel, PrimaryLink, navigate, shortDay, takeFlash } from './ui.js';
+import {
+  CloudLink,
+  PageHeader,
+  Panel,
+  PrimaryLink,
+  formatBytes,
+  navigate,
+  shortDay,
+  takeFlash,
+} from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./synthetic-family.js').FamilyState} FamilyState */
@@ -48,6 +58,38 @@ async function goToCardCheck(source, child) {
 /** The card check's result when Stripe sends the guardian back (`?card_check=&child=`).
  * @typedef {{kind:'verified'|'cancelled'}|{kind:'refused'|'retry',child:string}} CardReturn */
 
+/** The invite link as a QR code, for a phone in the same room. It holds the same one-time link
+ * as the text above, so it is shown only to the organizer who made it. @param {{link:string}} props */
+function InviteQr({ link }) {
+  const qr = useMemo(() => {
+    const { modules } = QRCode.create(link);
+    const path = Array.from(modules.data, (dark, index) =>
+      dark ? `M${(index % modules.size) + 4} ${Math.floor(index / modules.size) + 4}h1v1h-1z` : '',
+    ).join('');
+    return { size: modules.size + 8, path };
+  }, [link]);
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <svg
+        role="img"
+        aria-label="QR code of the invite link"
+        width={152}
+        height={152}
+        viewBox={`0 0 ${qr.size} ${qr.size}`}
+        shapeRendering="crispEdges"
+        className="rounded-md"
+      >
+        <rect width="100%" height="100%" fill="white" />
+        <path d={qr.path} fill="black" />
+      </svg>
+      <p className="m-0 max-w-[26ch] text-xs text-[#9a9a9a]">
+        Or let them scan it with their phone’s camera. Anyone who scans it can use it, so show it
+        only to them.
+      </p>
+    </div>
+  );
+}
+
 /** @param {{source:CloudSource,state:FamilyState,onState:(state:FamilyState)=>void}} props */
 function InviteSomeone({ source, state, onState }) {
   const [role, setRole] = useState(/** @type {'member'|'child'} */ ('member'));
@@ -87,6 +129,7 @@ function InviteSomeone({ source, state, onState }) {
           <code className="rounded-lg border border-border bg-[#080808] px-3 py-2 break-all">
             {link.link}
           </code>
+          <InviteQr link={link.link} />
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -427,6 +470,9 @@ export function FamilyPage({ source }) {
               <th scope="col" className="px-4 py-3 font-medium">
                 Who controls their data
               </th>
+              <th scope="col" className="px-4 py-3 text-right font-medium">
+                Storage
+              </th>
               <th scope="col" className="px-4 py-3">
                 <span className="sr-only">Actions</span>
               </th>
@@ -452,6 +498,17 @@ export function FamilyPage({ source }) {
                     : member.you
                       ? 'You'
                       : nameOf(member)}
+                </td>
+                <td className="px-4 py-3 text-right font-mono text-xs whitespace-nowrap">
+                  {/* Only your own and your child's (under the consent age); others stay private. */}
+                  {member.storage_bytes === null ? (
+                    <span className="text-[#9a9a9a]">
+                      <span aria-hidden="true">—</span>
+                      <span className="sr-only">Not shown</span>
+                    </span>
+                  ) : (
+                    formatBytes(member.storage_bytes)
+                  )}
                 </td>
                 <td className="px-4 py-3 text-right">
                   {canRemove(member) && (

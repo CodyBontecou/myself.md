@@ -156,6 +156,25 @@ assert.deepEqual(
 const kidState = (await call('kid', 'GET', '/api/cloud/family')).body;
 assert.equal(kidState.you.under_consent_age, true);
 assert.equal(kidState.you.guardian.name, 'Alex');
+// Storage use: your own, and your ward's while under the consent age; never another adult's.
+/** @param {any} body */
+const storage = (body) =>
+  body.family.members.map((/** @type {any} */ m) => [m.name, typeof m.storage_bytes]);
+assert.deepEqual(storage(state), [
+  ['Alex', 'number'],
+  ['Blair', 'object'],
+  ['Kit', 'number'],
+]);
+assert.deepEqual(storage((await call('blair', 'GET', '/api/cloud/family')).body), [
+  ['Alex', 'object'],
+  ['Blair', 'number'],
+  ['Kit', 'object'],
+]);
+assert.deepEqual(storage(kidState), [
+  ['Alex', 'object'],
+  ['Blair', 'object'],
+  ['Kit', 'number'],
+]);
 // Someone already in a family can't join another.
 const other = (await call('outsider', 'POST', '/api/cloud/family', { name: 'Oak' })).body;
 assert.equal(other.family.name, 'Oak');
@@ -578,6 +597,7 @@ directoryDb
   .run(`${year - 17}-01`, 'DE');
 state = (await call('alex', 'GET', '/api/cloud/family')).body;
 assert.equal(member(state, 'Kit').under_consent_age, false);
+assert.equal(member(state, 'Kit').storage_bytes, null, 'past the consent age, Kit’s use is Kit’s');
 assert.equal(
   directoryDb.prepare('SELECT COUNT(*) AS n FROM minor_ages').get()?.n,
   0,

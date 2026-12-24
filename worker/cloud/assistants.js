@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import { sorted } from '../../core/collections.js';
 import { appOfClient } from '../../core/cloud-apps.js';
+import { peopleDatabase } from '../identity-people.js';
 import { existingAccount, storeIn } from './accounts.js';
 import { agentStatus } from './agent-permission.js';
 import { monthlyAsks } from './ask.js';
@@ -39,32 +40,43 @@ const userOf = (env, subject) =>
  */
 async function disconnect(env, subject, client) {
   const user = userOf(env, subject);
-  await env.IDENTITY.batch([
-    // The auth library keeps codes as JSON beside other values, some of them not JSON.
-    env.IDENTITY.prepare(
-      `DELETE FROM verification WHERE CASE WHEN json_valid(value) THEN
-         json_extract(value,'$.type')='authorization_code' AND json_extract(value,'$.userId')=?
-         AND json_extract(value,'$.query.client_id')=? ELSE 0 END`,
-    ).bind(user, client),
-    ...['oauthConsent', 'oauthAccessToken', 'oauthRefreshToken'].map((table) =>
+  // Unused codes are in the people database (identity-split.js), so they can't share the batch. The
+  // auth library keeps them as JSON beside other values, some of them not JSON.
+  const dropCodes = () =>
+    peopleDatabase(env)
+      .prepare(
+        `DELETE FROM verification WHERE CASE WHEN json_valid(value) THEN
+           json_extract(value,'$.type')='authorization_code' AND json_extract(value,'$.userId')=?
+           AND json_extract(value,'$.query.client_id')=? ELSE 0 END`,
+      )
+      .bind(user, client)
+      .run();
+  await dropCodes();
+  await env.IDENTITY.batch(
+    ['oauthConsent', 'oauthAccessToken', 'oauthRefreshToken'].map((table) =>
       env.IDENTITY.prepare(`DELETE FROM ${table} WHERE userId=? AND clientId=?`).bind(user, client),
     ),
-  ]);
+  );
+  // One issued on the old consent meanwhile. A code being redeemed at this very moment can still
+  // leave tokens: `assistantsOf` lists those too, so it shows and can be disconnected again.
+  await dropCodes();
 }
 
 /**
- * Assistants the person allowed, latest used first. `last_used` is the last time one connected or
+ * Assistants the person allowed, or that can still renew their access, latest used first. `last_used` is the last time one connected or
  * renewed its access, which it does every few minutes while in use; single reads aren't recorded.
  * @param {Env} env @param {string} subject
  */
 async function assistantsOf(env, subject) {
   const user = userOf(env, subject);
   const { results } = await env.IDENTITY.prepare(
-    `SELECT c.clientId, c.name, MAX(a.updatedAt) allowed,
+    `SELECT c.clientId, c.name,
+       (SELECT MAX(a.updatedAt) FROM oauthConsent a WHERE a.userId=?1 AND a.clientId=c.clientId) allowed,
        (SELECT MAX(r.createdAt) FROM oauthRefreshToken r WHERE r.userId=?1 AND r.clientId=c.clientId) renewed,
        (SELECT MAX(t.createdAt) FROM oauthAccessToken t WHERE t.userId=?1 AND t.clientId=c.clientId) issued
-     FROM oauthConsent a JOIN oauthClient c ON c.clientId=a.clientId
-     WHERE a.userId=?1 AND COALESCE(c.disabled,0)=0 GROUP BY c.clientId`,
+     FROM oauthClient c WHERE COALESCE(c.disabled,0)=0 AND c.clientId IN (
+       SELECT clientId FROM oauthConsent WHERE userId=?1
+       UNION SELECT clientId FROM oauthRefreshToken WHERE userId=?1 AND revoked IS NULL)`,
   )
     .bind(user)
     .all();

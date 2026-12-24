@@ -122,8 +122,8 @@ question stands alone: nothing earlier is sent along.
 `worker/cloud/assistants.js`, read-only, the same for the web page and MCP.
 
 - `GET /api/cloud/assistants` (`myselfmd_list_assistants`) returns `{assistants: [{client_id, name,
-last_used}]}` from the sign-in database: the OAuth clients the person allowed, without myself.md's
-  own apps. `last_used` is when it last connected or renewed its access (tokens last 5 minutes), not
+last_used}]}` from the sign-in database: the OAuth clients the person allowed or that can still renew
+  their access, without myself.md's own apps. `last_used` is when it last connected or renewed its access (tokens last 5 minutes), not
   each read. An assistant picks its own name, so the page must not present it as verified.
   A child sees their list on the web, and their assistant gets none.
 - `DELETE /api/cloud/assistants/:client_id` (id URL-encoded) disconnects one and returns the list that
