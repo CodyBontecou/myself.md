@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { addDays, fillDays, metrics, notYet } from './source.js';
+import { addDays, fillDays, metrics, notYet, usableMetrics } from './source.js';
 import { PageHeader, apps, formatValue, shortDay } from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
@@ -99,7 +99,8 @@ function LineChart({ lines, unit, label, colorOf }) {
 /** @param {{source:CloudSource,today:string}} props */
 export function ComparePage({ source, today }) {
   const [owners, setOwners] = useState(/** @type {Incoming[]|null} */ (null));
-  const [metricId, setMetricId] = useState(/** @type {string} */ (metrics[0].metric));
+  const first = usableMetrics(source)[0] ?? metrics[0];
+  const [metricId, setMetricId] = useState(/** @type {string} */ (first.metric));
   const [range, setRange] = useState(/** @type {30|90} */ (30));
   const [people, setPeople] = useState(/** @type {string[]|null} */ (null));
   const [loaded, setLoaded] = useState(/** @type {Loaded|null} */ (null));
@@ -119,7 +120,7 @@ export function ComparePage({ source, today }) {
           asked
             ? [asked]
             : visible
-                .filter((owner) => owner.categories[metrics[0].category] !== 'off')
+                .filter((owner) => owner.categories[first.category] !== 'off')
                 .slice(0, 3)
                 .map((owner) => owner.person.id),
         );
@@ -131,7 +132,7 @@ export function ComparePage({ source, today }) {
     return () => {
       active = false;
     };
-  }, [source]);
+  }, [source, first.category]);
   const sharing = (owners ?? []).filter((owner) => owner.categories[metric.category] !== 'off');
   const chosen = (people ?? []).filter((id) => sharing.some((owner) => owner.person.id === id));
   const chosenKey = chosen.join(',');
