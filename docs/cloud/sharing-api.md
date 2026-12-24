@@ -142,10 +142,14 @@ viewer may.
 - `POST /api/cloud/read` `{"owner": "<handle>|null", "query": <agent_data_query>}` →
   `agent_query_response`. `owner: null` means the viewer's own data.
 - `GET /api/cloud/series?owner=<handle>&metric=<metric_id>&start=<date>&end=<date>` →
-  `{"metric_id","unit":null,"series":[{"owner":<handle>|null,"days":[{"date","value"}]}]}`, one
+  `{"metric_id","unit","series":[{"owner":<handle>|null,"days":[{"date","value"}]}]}`, one
   entry per `owner` parameter (repeat it, up to 6; none means your own data). One number per owner date, from the metric's
   `common` daily records. Days with no record are **absent, never 0**. If several sources report
   the same day, the value is from the first source by id. 400 if the metric isn't a daily numeric metric.
+  `unit` is `"s"`, `"min"`, `"h"`, `"count"`, `"kcal"`, `"bpm"`, `"ms"` or null when unknown. It comes
+  from the metric id alone (`core/daily-units.js`), because records hold bare numbers; it never says
+  whether anything is stored. The same thing can have two ids with different units: sleep is
+  `healthmd.health_data#/sleep/totalDuration` in seconds and `…#/sleep/total_hours` in hours.
 - **Daily names** (`core/daily-names.js`), one definition for the pages, MCP and agents:
   - `health.sleep_minutes` (`unit: "min"`): from `healthmd.health_data#/sleep/totalDuration`
     (seconds ÷ 60), else `…#/sleep/total_hours` (× 60). A day with both takes `totalDuration`.

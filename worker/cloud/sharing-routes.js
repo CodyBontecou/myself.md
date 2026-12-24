@@ -6,6 +6,7 @@
 // People are never shown by account id, and nothing here can tell a stranger whether an account
 // exists.
 import { z } from 'zod';
+import { dailyUnit } from '../../core/daily-units.js';
 import { combineDaily, dailyName, shiftDate } from '../../core/daily-names.js';
 /** @typedef {import('../../core/daily-names.js').DailyItem} DailyItem */
 import { sorted } from '../../core/collections.js';
@@ -760,7 +761,11 @@ export async function cloudSharingRequest(request, env, caller) {
         }),
       );
       if (series.some((s) => s.days === null)) return invalid('That metric isn’t a daily number.');
-      return json({ metric_id: metric, unit: dailyName(metric)?.unit ?? null, series });
+      return json({
+        metric_id: metric,
+        unit: dailyName(metric)?.unit ?? dailyUnit(metric),
+        series,
+      });
     }
 
     // -------------------------------------------------------------- access log
