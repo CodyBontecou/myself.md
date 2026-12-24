@@ -7,7 +7,7 @@ const table = new URL('../../docs/cloud/api-routes.md', import.meta.url);
 const row = /^\|\s*(GET|POST|PUT|DELETE)\s*\|\s*(\/\S+)\s*\|\s*([^|]+?)\s*\|/gm;
 
 /** @returns {{method:string, path:string, caller:string}[]} */
-function routes() {
+export function routes() {
   return [...readFileSync(table, 'utf8').matchAll(row)].map((match) => ({
     method: String(match[1]),
     // Ids that belong to nobody: a refusal must not depend on finding something.

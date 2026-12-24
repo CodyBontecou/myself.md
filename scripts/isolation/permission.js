@@ -20,14 +20,14 @@ async function agree(person) {
 const statusOf = async (person) => (await person.ok(path)).status;
 
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
-export function permissionCases({ test, world, people, asks, expectSees }, { kid }) {
+export function permissionCases({ test, world, people, expectSees }, { kid }) {
   const { ana, ben, cat, eve } = people;
   const sleep = {
     audience: { type: 'family' },
     what: { type: 'some', categories: ['sleep'], metric_ids: [] },
   };
   const question = `Compare my sleep with ${ana.subject}'s sleep, over the last 28 nights.`;
-  const refusal = asks ? 'permission_needed' : 'not_available';
+  const refusal = 'permission_needed';
   /** Neither a question nor a weekly run gets anywhere, or reads anything. @param {string} when */
   const nothingForBen = async (when) => {
     const reads = async () => [
@@ -100,7 +100,6 @@ export function permissionCases({ test, world, people, asks, expectSees }, { kid
       assert.equal(await statusOf(other), 'needs_permission', other.name);
     const answer = await eve.call('/api/cloud/agent/ask', { body: { question } });
     assert.equal(answer.value?.error, refusal, answer.text.slice(0, 200));
-    if (!asks) return;
     const labels = labelsOf(await ask(ben, question));
     assert.ok(
       labels.some((label) => label.startsWith('sleep')),
@@ -140,7 +139,6 @@ export function permissionCases({ test, world, people, asks, expectSees }, { kid
     assert.equal((await scheduledReads(ana, ben)).length > before, used, `${when}: read for a run`);
     assert.equal(about(fresh, ana).length > 0, used, `${when}: a new finding about ana`);
     if (!used) assert.ok(!JSON.stringify(fresh).includes(ana.subject), `${when}: her name`);
-    if (!asks) return;
     const read = (await agentReads(ana, ben)).length;
     const labels = labelsOf(await ask(ben, question));
     assert.ok(

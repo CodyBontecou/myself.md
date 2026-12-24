@@ -36,6 +36,7 @@ import { fakeStripe } from './fake-stripe.js';
  * and `pay` tries to pay a guardian's card check with a test card. `hold` (local only) stops the
  * deletes of the store with this device name after that many more steps; 'fail' makes the delete
  * that is next fail at every step, and no other; 'after' stops a step once its work is saved; null lets them go on.
+ * `outside` (local only) lists the hosts the Worker tried to reach beyond this computer.
  * @typedef {{
  *   origin: string,
  *   local: boolean,
@@ -46,6 +47,7 @@ import { fakeStripe } from './fake-stripe.js';
  *   oauth: OAuth | null,
  *   pay(checkout: string, card: 'good' | 'declined'): Promise<void>,
  *   hold: ((device: string, steps: number | 'fail' | 'after' | null) => Promise<void>) | null,
+ *   outside: (() => Promise<string[]>) | null,
  *   close(): Promise<void>,
  * }} Target
  */
@@ -79,19 +81,19 @@ const jsonc = (path) =>
 const secret = () => randomBytes(32).toString('hex');
 
 /** A free port can be taken before the Worker binds it (parallel runs); then start on another.
- * @param {boolean} asks whether it offers "Ask your data" @param {number} [tries] @returns {Promise<Target>} */
-export async function localTarget(asks, tries = 3) {
+ * @param {boolean} models whether "Ask your data" and weekly insights are on @param {number} [tries] @returns {Promise<Target>} */
+export async function localTarget(models, tries = 3) {
   try {
-    return await start(asks);
+    return await start(models);
   } catch (error) {
     if (tries > 1 && String(error).includes('Address already in use'))
-      return localTarget(asks, tries - 1);
+      return localTarget(models, tries - 1);
     throw error;
   }
 }
 
 /** @returns {Promise<Target>} */
-async function start(/** @type {boolean} */ asks) {
+async function start(/** @type {boolean} */ models) {
   mkdirSync('.local', { recursive: true });
   const directory = mkdtempSync(resolve('.local/isolation-'));
   const state = join(directory, 'state');
@@ -146,17 +148,24 @@ export class CloudStore extends Store {
   }
 }
 const real = globalThis.fetch;
-globalThis.fetch = (input, init) =>
-  real(
+const outside = [];
+globalThis.fetch = async (input, init) => {
+  const to =
     typeof input === 'string'
       ? input.replace(/^https:\\/\\/api\\.stripe\\.com/, ${JSON.stringify(stripeOrigin)})
-      : input,
-    init,
-  );
+      : input;
+  const { hostname } = new URL(to instanceof Request ? to.url : to);
+  if (hostname === '127.0.0.1') return real(to, init);
+  // Nothing leaves this computer; a case reads where it wanted to go.
+  outside.push(hostname);
+  return new Response('{}', { status: 400, headers: { 'Content-Type': 'application/json' } });
+};
 export default {
   ...worker,
   async fetch(request, ...rest) {
-    if (new URL(request.url).pathname !== '/isolation/hold') return worker.fetch(request, ...rest);
+    const { pathname } = new URL(request.url);
+    if (pathname === '/isolation/outside') return Response.json(outside);
+    if (pathname !== '/isolation/hold') return worker.fetch(request, ...rest);
     const { device, steps } = await request.json();
     if (steps === null) held.delete(device);
     else held.set(device, steps);
@@ -180,8 +189,11 @@ export default {
     // What opens the synthetic-only insight run; vars, as only listed secrets are loaded.
     SYNTHETIC_LOGIN_ENABLED: '1',
     SYNTHETIC_PASSWORD: secret(),
-    MODEL_STAND_IN: '1',
-    ...(asks ? { ASK_DATA_ENABLED: '1' } : {}),
+    // Off, as people get it: with a key in place, so that only the switch keeps a model from
+    // being asked. The key is no real one, and the request wouldn't leave this computer.
+    ...(models
+      ? { MODEL_STAND_IN: '1', IN_APP_AGENT_ENABLED: '1' }
+      : { ANTHROPIC_API_KEY: 'not-a-key' }),
     STRIPE_SECRET_KEY: 'sk_test_fake',
     STRIPE_WEBHOOK_SECRET: 'whsec_fake',
   });
@@ -256,6 +268,7 @@ export default {
       });
       assert.equal(answer.status, 204);
     },
+    outside: async () => (await fetch(`${origin}/isolation/outside`)).json(),
     headers: (country) => ({ 'x-myselfmd-test-country': country }),
     token: (person, client) => {
       const reads = client === 'web' || client === 'assistant' || client === 'chatgpt';

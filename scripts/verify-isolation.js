@@ -5,7 +5,7 @@
 //   npm run verify:isolation                    a local Worker (needs `npm run dashboard:build`)
 //   npm run verify:isolation -- --base <url>    the staging Worker, as its synthetic testers
 //   npm run verify:isolation -- --only <text>   the cases whose name contains the text; may be repeated
-//   npm run verify:isolation -- --ask-off       a local Worker without "Ask your data", like staging
+//   npm run verify:isolation -- --ask-off       a local Worker without "Ask your data" and weekly insights, like staging
 //   --claude   with --base, on a build that has the real model: costs about 25 questions and 11 runs
 //
 // Every case runs even after a failure. Exit 0: all passed; 1: a case failed or data leaked.
@@ -30,6 +30,7 @@ import { insightCases, insightPeople } from './isolation/insights.js';
 import { lateUseCases } from './isolation/late-use.js';
 import { localTarget } from './isolation/local.js';
 import { childMcpToolCases, mcpToolCases } from './isolation/mcp-tools.js';
+import { noModelCases } from './isolation/no-model.js';
 import { oauthCases } from './isolation/oauth.js';
 import { permissionCases } from './isolation/permission.js';
 import { refusalCases } from './isolation/refusals.js';
@@ -107,13 +108,15 @@ async function runArea(area) {
       wardShareCases(cast, children);
       familyCases(cast, children);
       insightPeople(cast, children);
-      permissionCases(cast, children);
-      askCases(cast, children, options.claude);
+      if (cast.asks) {
+        permissionCases(cast, children);
+        askCases(cast, children, options.claude);
+      } else noModelCases(cast, children);
       childAssistantCases(cast, children);
       lateUseCases(cast, children);
       dailyNameCases(cast, children);
       euModelCases(cast);
-      insightCases(cast, children);
+      if (cast.asks) insightCases(cast, children);
     }
     console.log(`${area}: set up in ${Math.round(performance.now() - setup)} ms`);
     let ready = true;
