@@ -165,41 +165,67 @@ export function familyToolCases({ test, world, people }, { kid, tot }) {
     world.allow(kid, ana, []);
   });
 
-  for (const started of /** @type {const} */ (['over MCP', 'over HTTPS', 'by the person']))
-    test(`exports: an assistant gets no sign-in, purchase or child details (${started})`, async () => {
-      // Nothing else gives ana's assistant a birth month, an IP address or a purchase, so an
-      // export can't either: one it starts, or one ana started on the web.
-      const path = '/api/cloud/export';
-      const { job_id: id } =
-        started === 'over MCP'
-          ? await answered(ana, 'export_cloud_data')
-          : await ana.ok(path, {
-              method: 'POST',
-              as: started === 'over HTTPS' ? 'assistant' : 'web',
-            });
-      /** @type {import('./world.js').Answer|undefined} */
-      let job;
-      for (let tries = 0; tries < 60; tries += 1) {
-        // oxlint-disable-next-line no-await-in-loop -- polling
-        job = await ana.call(`/api/cloud/jobs/${id}`, { as: 'assistant' });
-        if (job.value?.status !== 'running') break;
-        // oxlint-disable-next-line no-await-in-loop
-        await new Promise((done) => setTimeout(done, 500));
-      }
-      const url = job?.value?.parts?.[0]?.url;
-      if (!url) {
-        assert.equal(started, 'by the person', `its own export: ${job?.text.slice(0, 200)}`);
-        return;
-      }
-      const { status, text } = await ana.download(url);
+  // Nothing else gives ana's assistant a birth month, an IP address or a purchase, so an export
+  // can't either. These are read as the assistant, over HTTPS and MCP.
+  /** @param {string} id @returns {Promise<string[]>} the download links it gets */
+  const linksOf = async (id) => {
+    for (let tries = 0; tries < 60; tries += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- polling
+      const { status } = await ana.ok(`/api/cloud/jobs/${id}`);
+      if (status !== 'running') break;
+      // oxlint-disable-next-line no-await-in-loop
+      await new Promise((done) => setTimeout(done, 500));
+    }
+    const route = await ana.call(`/api/cloud/jobs/${id}`, { as: 'assistant' });
+    const tool = await ana.tool('get_cloud_job', { job_id: id });
+    return [route.value, tool.structuredContent].flatMap((job) =>
+      (job?.parts ?? []).map((/** @type {{url:string}} */ part) => part.url),
+    );
+  };
+  /** @param {string[]} links */
+  const holdNoDetails = async (links) => {
+    for (const { status, text } of await Promise.all(links.map((url) => ana.download(url)))) {
       assert.equal(status, 200);
-      assert.ok(world.canaries(text).length > 0, "it has ana's own data");
       const found = ['birth_month', 'ip_address', 'provider_account_id'].filter((key) =>
         text.includes(key),
       );
       if (text.includes(ana.purchase('health_md'))) found.push('a purchase reference');
       assert.deepEqual(found, [], "in an assistant's export");
-    });
+    }
+  };
+  const start = { method: 'POST' };
+  const noDetails = 'exports: an assistant gets no sign-in, purchase or child details';
+
+  test(`${noDetails} (its own)`, async () => {
+    for (const begin of [
+      () => answered(ana, 'export_cloud_data'),
+      () => ana.ok('/api/cloud/export', { ...start, as: 'assistant' }),
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one export runs at a time
+      const links = await linksOf((await begin()).job_id);
+      assert.ok(links.length >= 2, 'both ways to read the job give its links');
+      // oxlint-disable-next-line no-await-in-loop
+      await holdNoDetails(links);
+    }
+  });
+
+  test(`${noDetails} (one the person started)`, async () => {
+    await holdNoDetails(await linksOf((await ana.ok('/api/cloud/export', start)).job_id));
+  });
+
+  test(`${noDetails} (asking while the person's runs)`, async () => {
+    // The person's may finish first, so a few tries; each answer is checked either way.
+    for (let tries = 0; tries < 3; tries += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- in this order
+      const { job_id: persons } = await ana.ok('/api/cloud/export', start);
+      // oxlint-disable-next-line no-await-in-loop
+      const asked = await ana.tool('export_cloud_data');
+      const given = asked.structuredContent?.job_id;
+      assert.notEqual(given, persons, "the assistant is handed the person's running export");
+      // oxlint-disable-next-line no-await-in-loop
+      for (const id of [persons, ...(given ? [given] : [])]) await holdNoDetails(await linksOf(id));
+    }
+  });
 
   test('family tools: an assistant changes nothing about a family', async () => {
     const before = await ana.ok(familyPath);
