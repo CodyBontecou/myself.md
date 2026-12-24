@@ -152,6 +152,23 @@ Errors: `400 invalid_request`, `401` (access token missing/expired), `402 purcha
 missing, invalid, not this app's paid plan, refunded or expired; a free trial counts as an active subscription), `409 app_mismatch` (`app`
 doesn't match the OAuth client). Bodies are `{"error":"<code>","message":"<English text>"}`.
 
+**Family beta.** TestFlight and developer builds can only make Apple sandbox or local test
+purchases, which production refuses. While the beta runs, an account on the allowlist connects (and
+refreshes) without a valid purchase: the proof is checked first, and only when it fails does the
+list stand in. The account gets a `beta` plan for that app, ending with the beta
+(`app_purchase.expires_at`). Apps send the purchase proof as usual and change nothing.
+
+- `beta_accounts` (DIRECTORY): the accounts the owner put on the list with
+  `node scripts/beta-allow.js add <account id>` (`remove`, `list`). A row works at once, with no
+  deploy. An account id is in the person's download (`account/account.json`).
+- Everyone in a family organized by a listed account is on the list too, so family members add
+  themselves by joining the family on the web; leaving it takes them off. No email or other detail
+  is collected. A member needs a myself.md Cloud account (joining creates it) before connecting.
+- `CLOUD_BETA_UNTIL` (variable, `2027-01-31`): the beta's last day, UTC. Without it, or after that
+  day, nobody is on the list, and a beta plan lapses like an expired subscription.
+- `worker/cloud/beta.js`; checked by `npm run verify:beta` (the list's SQL on the real schema) and
+  `npm run verify:cloud-app-api` (connect in local workerd).
+
 ## 3. Upload: `POST /v1/ingest`
 
 One artifact per request, framed exactly as Agent Data v1's HTTPS transport: one `\n`-terminated

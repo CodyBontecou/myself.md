@@ -28,3 +28,5 @@ CREATE TABLE IF NOT EXISTS cloud_profiles(account_id TEXT PRIMARY KEY, name TEXT
 CREATE TABLE IF NOT EXISTS shared_hidden(viewer TEXT NOT NULL, owner TEXT NOT NULL, PRIMARY KEY(viewer, owner));
 -- Routing only: this account's store holds a consent gate copy, so uploads ask the store (worker/cloud/consent-gate.js). Set for every family member, not only children.
 CREATE TABLE IF NOT EXISTS consent_gates(account_id TEXT PRIMARY KEY);
+-- The family beta allowlist (worker/cloud/beta.js): accounts the owner added with scripts/beta-allow.js. Members of their families are on it too.
+CREATE TABLE IF NOT EXISTS beta_accounts(account_id TEXT PRIMARY KEY, added INTEGER NOT NULL);

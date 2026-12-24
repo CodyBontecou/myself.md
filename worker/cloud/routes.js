@@ -20,6 +20,7 @@ import {
 } from '../../core/cloud-ingest.js';
 import { indexArtifact, recordIdentity } from '../../core/agent-data-records.js';
 import { accountOf, bucketFor, planOf, quotaFor, storeIn } from './accounts.js';
+import { betaUntil, purchaseCountsSql } from './beta.js';
 import { storeSweep } from './store-sweep.js';
 import { encryptArtifact, sha256Hex, unwrapDataKey } from './crypto.js';
 import { digest as subjectKey } from '../tickets.js';
@@ -145,8 +146,8 @@ async function credentialRoute(env, hash, now) {
   const row = await env.DIRECTORY.withSession('first-primary')
     .prepare(
       `SELECT c.account_id, c.app, a.region, a.created,
-         EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1)) plan_active,
-         EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.app=c.app AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1)) app_active,
+         EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1) AND ${purchaseCountsSql('p')}) plan_active,
+         EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.app=c.app AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1) AND ${purchaseCountsSql('p')}) app_active,
          EXISTS(SELECT 1 FROM minor_ages y WHERE y.account_id=c.account_id) child_age_known,
          EXISTS(SELECT 1 FROM consent_gates g WHERE g.account_id=c.account_id) gated
        FROM cloud_credentials c JOIN cloud_accounts a ON a.account_id=c.account_id WHERE c.hash=?2`,
@@ -228,6 +229,50 @@ async function connectToken(request, env) {
   }
 }
 
+/**
+ * The store proof, checked; when it's refused or isn't this app's paid plan, the family beta
+ * allowlist (beta.js) may stand in for it. Returns the refusal to send otherwise.
+ * @param {Env} env @param {CloudApp} app @param {unknown} proof @param {number} now
+ * @param {{subject?:string, accountId?:string}} who
+ * @returns {Promise<Response|{evidence:any, decision:any}|{betaUntil:number}>}
+ */
+async function checkedPurchase(env, app, proof, now, who) {
+  /** @type {Response} */
+  let refusal;
+  try {
+    const evidence = await verifyPurchase(env, app, /** @type {any} */ (proof));
+    const decision = purchaseEligibility(app, evidence, now);
+    if (decision.eligible) return { evidence, decision };
+    refusal = apiError(
+      'purchase_required',
+      `A paid plan of this app is required (${decision.reason}).`,
+      402,
+    );
+  } catch (error) {
+    if (error instanceof PurchaseUnavailable)
+      refusal = apiError(
+        'purchase_unavailable',
+        'Purchase verification is unavailable. Try again later.',
+        503,
+      );
+    else if (error instanceof PurchaseRejected)
+      refusal = apiError('purchase_required', 'A paid plan of this app is required.', 402);
+    else throw error;
+  }
+  const until = await betaUntil(/** @type {any} */ (env), who, now);
+  return until === null ? refusal : { betaUntil: until };
+}
+
+/** The purchase row to record: the store's, or the account's beta plan for this app.
+ * @param {{evidence:any, decision:any}|{betaUntil:number}} checked @param {string} accountId @param {CloudApp} app */
+function settled(checked, accountId, app) {
+  if (!('betaUntil' in checked)) return checked;
+  return {
+    evidence: { store: 'beta', reference: `${accountId}:${app}`, productId: null },
+    decision: { kind: 'beta', expiresAt: checked.betaUntil },
+  };
+}
+
 /** @param {Request} request @param {Env} env */
 async function connect(request, env) {
   const timer = new Timer();
@@ -245,33 +290,17 @@ async function connect(request, env) {
   if (input.app !== auth.app)
     return apiError('app_mismatch', 'This app signed in as a different app.', 409);
   const now = Date.now();
-  let evidence;
-  try {
-    evidence = await verifyPurchase(env, input.app, input.purchase);
-  } catch (error) {
-    if (error instanceof PurchaseUnavailable)
-      return apiError(
-        'purchase_unavailable',
-        'Purchase verification is unavailable. Try again later.',
-        503,
-      );
-    if (error instanceof PurchaseRejected)
-      return apiError('purchase_required', 'A paid plan of this app is required.', 402);
-    throw error;
-  }
-  const decision = purchaseEligibility(input.app, evidence, now);
-  if (!decision.eligible)
-    return apiError(
-      'purchase_required',
-      `A paid plan of this app is required (${decision.reason}).`,
-      402,
-    );
+  const checked = await checkedPurchase(env, input.app, input.purchase, now, {
+    subject: auth.subject,
+  });
+  if (checked instanceof Response) return checked;
   timer.mark('purchase');
   // Local fixtures (ALLOW_HTTP_DEV=1 only) may set the sign-in country to exercise EU storage.
   const country =
     (env.ALLOW_HTTP_DEV === '1' ? request.headers.get('x-myselfmd-test-country') : null) ??
     /** @type {{cf?:{country?:string}}} */ (request).cf?.country;
   const account = await accountOf(env, auth.subject, country);
+  const { evidence, decision } = settled(checked, account.accountId, input.app);
   const gate = await env.DIRECTORY.withSession('first-primary')
     .prepare(
       `SELECT EXISTS(SELECT 1 FROM consent_gates WHERE account_id=?1) gated,
@@ -770,25 +799,11 @@ async function refreshPurchase(request, env, timer) {
     return apiError('invalid_request', 'The purchase proof is invalid.', 400);
   }
   const { route, now } = authorized;
-  let evidence;
-  try {
-    evidence = await verifyPurchase(env, route.app, proof);
-  } catch (error) {
-    if (error instanceof PurchaseUnavailable)
-      return apiError(
-        'purchase_unavailable',
-        'Purchase verification is unavailable. Try again later.',
-        503,
-      );
-    return apiError('purchase_required', 'A paid plan of this app is required.', 402);
-  }
-  const decision = purchaseEligibility(route.app, evidence, now);
-  if (!decision.eligible)
-    return apiError(
-      'purchase_required',
-      `A paid plan of this app is required (${decision.reason}).`,
-      402,
-    );
+  const checked = await checkedPurchase(env, route.app, proof, now, {
+    accountId: route.accountId,
+  });
+  if (checked instanceof Response) return checked;
+  const { evidence, decision } = settled(checked, route.accountId, route.app);
   const db = env.DIRECTORY.withSession('first-primary');
   await db
     .prepare(

@@ -1,6 +1,7 @@
 // When weekly insights run (docs/cloud/agents.md, "The schedule"): on Mondays the daily cron
 // queues one message per account with a paid app, and the queue runs them one at a time each.
 // A message holds an opaque account id and the week, nothing else.
+import { purchaseCountsSql } from './beta.js';
 import { z } from 'zod';
 import { runWeeklyInsights } from './insights-job.js';
 import { agentEnabled } from './model.js';
@@ -26,8 +27,8 @@ export async function queueWeeklyInsights(env, now) {
   for (;;) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- each page starts after the last
     const { results } = await env.DIRECTORY.prepare(
-      `SELECT DISTINCT account_id FROM cloud_purchases
-       WHERE revoked=0 AND (expires_at IS NULL OR expires_at>?) AND account_id>? ORDER BY account_id LIMIT ?`,
+      `SELECT DISTINCT account_id FROM cloud_purchases p
+       WHERE revoked=0 AND ${purchaseCountsSql('p')} AND (expires_at IS NULL OR expires_at>?) AND account_id>? ORDER BY account_id LIMIT ?`,
     )
       .bind(now, after, pageSize)
       .all();

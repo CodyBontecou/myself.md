@@ -101,6 +101,8 @@ Object.assign(config.vars, {
   SYNTHETIC_PASSWORD: randomBytes(24).toString('hex'),
   MODEL_STAND_IN: '1',
   IN_APP_AGENT_ENABLED: '1',
+  // The family beta's last day (worker/cloud/beta.js).
+  CLOUD_BETA_UNTIL: '2099-12-31',
 });
 const importSecret = randomBytes(32).toString('hex');
 const legacyKey = Buffer.from('a'.repeat(64), 'hex');
@@ -217,6 +219,41 @@ try {
   // The same purchase can't be bound to another account.
   const stolen = await connect(await accessToken('person-z', 'healthmd-phone'), healthConnect());
   assert.equal(stolen.status, 402);
+
+  // The family beta allowlist (worker/cloud/beta.js): an account in beta_accounts connects an app
+  // without a valid purchase, as a beta plan that ends with CLOUD_BETA_UNTIL.
+  const betaFirst = await connect(
+    await accessToken('person-beta', 'healthmd-phone'),
+    healthConnect({ purchase: testPurchase('com.codybontecou.obsidianhealth.unlock', 'b0') }),
+  );
+  assert.equal(betaFirst.status, 201, 'a fixture account, made with a valid purchase');
+  const betaToken = await accessToken('person-beta', 'whereday-phone');
+  const notThisApp = healthConnect({
+    app: 'whereday',
+    purchase: testPurchase('com.codybontecou.obsidianhealth.unlock', 'b1'),
+  });
+  assert.equal((await connect(betaToken, notThisApp)).status, 402, 'not on the list: refused');
+  await wrangler([
+    'd1',
+    'execute',
+    'myself-md-directory',
+    '--config',
+    configPath,
+    '--local',
+    '--persist-to',
+    state,
+    '--command',
+    `INSERT INTO beta_accounts(account_id, added) SELECT account_id, 0 FROM cloud_accounts WHERE subject='${namespace}|person-beta'`,
+  ]);
+  const beta = await connect(betaToken, notThisApp);
+  assert.equal(beta.status, 201, JSON.stringify(beta.value));
+  const betaStatus = /** @type {any} */ (beta.value).status;
+  assert.equal(betaStatus.app_purchase.verified, true);
+  assert.equal(
+    betaStatus.app_purchase.expires_at,
+    '2100-01-01T00:00:00.000Z',
+    'ends with the beta',
+  );
 
   // ------------------------------------------------------------ upload and promotion
   const day = syntheticHealthDay('2026-03-15', 1);

@@ -118,6 +118,7 @@
     "ACCOUNT_NAMESPACE": "https://myself.md/auth/realms/myselfmd",
     "AUTH_ORIGIN": "https://myself.md",
     "IOS_APP_ID": "67KC823C9A.com.myself.md",
+    "CLOUD_BETA_UNTIL": "2027-01-31",
     "ALLOW_HTTP_DEV": "0",
     "MIGRATION_ENABLED": "0",
     "REVIEWER_LOGIN_ENABLED": "1",

@@ -157,6 +157,7 @@
     "verify:delete-jobs": "node scripts/verify-delete-jobs.js",
     "verify:api-routes": "node scripts/verify-api-routes.js",
     "verify:error-shape": "node scripts/verify-error-shape.js",
+    "verify:beta": "node scripts/verify-beta.js",
     "verify:series-index": "node scripts/verify-series-index.js",
     "verify:cloud-app-clients": "node scripts/verify-cloud-app-clients.js",
     "verify:cloud-crypto": "node scripts/verify-cloud-crypto.js",

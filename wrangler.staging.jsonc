@@ -105,6 +105,7 @@
     "ACCOUNT_NAMESPACE": "https://myself-md-staging.costream.workers.dev/auth/realms/myselfmd",
     "AUTH_ORIGIN": "https://myself-md-staging.costream.workers.dev",
     "IOS_APP_ID": "",
+    "CLOUD_BETA_UNTIL": "2027-01-31",
     "ALLOW_HTTP_DEV": "0",
     // Staging only: log SQLite rows per request for the cost measurement (cost-per-user.md).
     "COST_TRACE": "1",
