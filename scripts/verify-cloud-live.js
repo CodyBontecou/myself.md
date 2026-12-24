@@ -179,6 +179,45 @@ async function stubbedPermission(page, width) {
   await page.unroute(path);
 }
 
+/**
+ * Disconnect and delete (#188): the delete dialog offers the box for an app with a connected
+ * device. Opens the dialog and cancels; any delete request is aborted, so nothing is deleted or
+ * disconnected on the shared reviewer.
+ * @param {import('playwright').Page} page @param {number} width
+ */
+async function deleteDialog(page, width) {
+  await page.route(`${origin}/api/cloud/delete`, (route) => route.abort());
+  const overview = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/cloud/apps',
+  );
+  await visit(page, width, 'Apps and storage', '/cloud/apps');
+  const { apps } =
+    /** @type {{apps:{app:string,used_bytes:number,connections:{disconnected_at:string|null}[]}[]}} */ (
+      await (await overview).json()
+    );
+  await page.getByRole('button', { name: 'By app or dates' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Delete data' });
+  const unplug = dialog.getByLabel('Also disconnect this app’s devices', { exact: false });
+  assert.equal(await unplug.count(), 0, 'no disconnect box for all apps');
+  const stored = apps.filter((entry) => entry.used_bytes > 0);
+  /** @param {(typeof stored)[number]} entry */
+  const pick = async (entry) => {
+    await dialog.getByLabel('From').selectOption(entry.app);
+    const connected = entry.connections.some((item) => !item.disconnected_at);
+    assert.equal(await unplug.count(), connected ? 1 : 0, `box for ${entry.app}`);
+    if (connected) assert.ok(await unplug.isChecked(), `box for ${entry.app} starts checked`);
+  };
+  // One app at a time: the dialog has one picker.
+  await stored.reduce((previous, entry) => previous.then(() => pick(entry)), Promise.resolve());
+  console.log(
+    `Delete dialog at ${width}px: ${stored.filter((entry) => entry.connections.some((item) => !item.disconnected_at)).length} of ${stored.length} stored apps offer disconnect.`,
+  );
+  await page.screenshot({ path: `.local/cloud-live/apps-delete-${width}.png` });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.unroute(`${origin}/api/cloud/delete`);
+}
+
 /** @param {import('playwright').Browser} browser @param {number} width */
 async function check(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme: 'dark' });
@@ -246,6 +285,7 @@ async function check(browser, width) {
       .getAttribute('disabled'),
     '',
   );
+  await deleteDialog(page, width);
   if (process.env.CLOUD_LIVE_EXPORT === '1' && width === 1440) await exportOnce(page);
   if (process.env.CLOUD_LIVE_ASK === '1' && width === 1440) {
     await visit(page, width, 'Agents and insights', '/cloud/agents');

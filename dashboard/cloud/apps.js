@@ -36,6 +36,9 @@ function shortDate(instant) {
   });
 }
 
+/** @type {AppId[]} */
+const noApps = [];
+
 /** The delete warnings the owner approved, keyed like the delete job's `notes`. */
 export const deleteNoteText = {
   may_resend:
@@ -60,10 +63,12 @@ function DeleteNotes({ notes }) {
 
 /**
  * Delete by app and dates: your own data, or (on Family) a guardian's delete of their child's.
- * @param {{choices:AppId[],title?:string,description?:string,onDelete:(selection:import('./source.js').DeleteSelection)=>Promise<CloudJob>,onDone:(job:CloudJob)=>void,onClose:()=>void}} props
+ * `connected` lists the apps with a connected device: picking one offers to disconnect it too.
+ * @param {{choices:AppId[],connected?:AppId[],title?:string,description?:string,onDelete:(selection:import('./source.js').DeleteSelection,options:import('./source.js').DeleteOptions)=>Promise<CloudJob>,onDone:(job:CloudJob)=>void,onClose:()=>void}} props
  */
 export function DeleteData({
   choices,
+  connected = noApps,
   title = 'Delete data',
   description = 'Removes it everywhere at once: from your store, from everyone you shared with, and from any insight that cited it. This can’t be undone.',
   onDelete,
@@ -73,6 +78,9 @@ export function DeleteData({
   const [app, setApp] = useState(/** @type {AppId|'all'} */ ('all'));
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
+  const [unplug, setUnplug] = useState(true);
+  const offerDisconnect = app !== 'all' && connected.includes(app);
+  const disconnect = offerDisconnect && unplug;
   const dated = Boolean(start || end);
   const ready = !dated || (Boolean(start) && Boolean(end) && start <= end);
   const fieldClass =
@@ -93,7 +101,7 @@ export function DeleteData({
             : dated
               ? /** @type {const} */ ({ type: 'app', app, start_date: start, end_date: end })
               : /** @type {const} */ ({ type: 'app', app });
-        onDone(await onDelete(selection));
+        onDone(await onDelete(selection, { disconnect }));
       }}
     >
       <label className="flex flex-col gap-1.5">
@@ -133,7 +141,28 @@ export function DeleteData({
         </label>
       </fieldset>
       {!ready && <p className="m-0 text-xs text-[#f0b36a]">Pick a first and last day, in order.</p>}
-      <DeleteNotes notes={deleteNotes({ dates: dated })} />
+      {offerDisconnect && (
+        <label className="flex items-start gap-2">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 accent-[#ededed]"
+            checked={unplug}
+            onChange={(event) => setUnplug(event.target.checked)}
+          />
+          <span>
+            Also disconnect this app’s devices
+            <span className="block text-xs text-[#9a9a9a]">
+              They stop sending {apps[app].name} data, so nothing comes back. To send again, connect
+              them in {apps[app].name}.
+            </span>
+          </span>
+        </label>
+      )}
+      <DeleteNotes
+        notes={deleteNotes({ dates: dated }).filter(
+          (note) => !(disconnect && note === 'may_resend'),
+        )}
+      />
     </Confirm>
   );
 }
@@ -481,12 +510,19 @@ export function AppsPage({ source }) {
       {pending?.kind === 'delete' && (
         <DeleteData
           choices={overview.apps.filter((entry) => entry.used_bytes > 0).map((entry) => entry.app)}
-          onDelete={(selection) => source.deleteData(selection)}
+          connected={overview.apps
+            .filter((entry) => entry.connections.some((item) => !item.disconnected_at))
+            .map((entry) => entry.app)}
+          onDelete={(selection, options) => source.deleteData(selection, options)}
           onClose={() => setPending(null)}
           onDone={(job) => {
+            const count = job.disconnected_connections ?? 0;
             setNotice(
               [
                 'Deleted. It no longer shows anywhere; stored copies are erased within 24 hours.',
+                ...(count
+                  ? [`${count === 1 ? '1 device is' : `${count} devices are`} disconnected.`]
+                  : []),
                 ...(job.notes ?? []).map((note) => deleteNoteText[note]),
               ].join(' '),
             );

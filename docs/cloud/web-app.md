@@ -56,7 +56,7 @@ Gaps in the live source, for the owning sessions:
 | `apps()`                                                | `GET /api/cloud/apps` (ingest, built; same shape, `storage-api.md`)                                      |
 | `disconnect(id)`                                        | `POST /api/cloud/connections/:id/disconnect` (ingest, built)                                             |
 | `exportData()`, `job(id)`                               | `POST /api/cloud/export`, `GET /api/cloud/jobs/:id` (ingest)                                             |
-| `deleteData(selection)`                                 | `POST /api/cloud/delete` with `confirm: "delete"` (ingest)                                               |
+| `deleteData(selection, {disconnect})`                   | `POST /api/cloud/delete` with `confirm: "delete"`, plus `disconnect: true` when asked (ingest #188)      |
 | `deleteAccount()`                                       | `POST /api/cloud/account/delete {confirm:'delete my account'}` (ingest)                                  |
 | `shares(owner?)`                                        | `GET /api/cloud/shares[?owner=<ward>]` (sharing, `sharing-api.md`); `owner?` on every share method below |
 | `contacts(owner?)`                                      | `GET /api/cloud/contacts` (sharing)                                                                      |
@@ -105,7 +105,11 @@ Rules the pages keep, whatever the source:
   deletion's `state`. The delete dialog shows the owner-approved warnings for a
   date range ("Your apps may send this again…" and "Records without a date… aren't removed by a
   date range…"), and the notice after a delete repeats the job's `notes` (`may_resend`,
-  `undated_kept`), so MCP clients and the page say the same thing.
+  `undated_kept`), so MCP clients and the page say the same thing. When one app is picked and
+  it has a connected device, the dialog offers "Also disconnect this app's devices" (checked to
+  start): it sends `disconnect: true` (ingest #188), drops "Your apps may send this again" from the
+  warnings, and the notice adds how many devices were disconnected (`disconnected_connections`).
+  The guardian's delete on Family has no such box (the child-delete route refuses `disconnect`).
 - **Sharing:** `GET /api/cloud/shares` as documented: the grid shows every share-screen category
   (sensitive ones marked) from each share's `grid`, open invites, and `effective` for "What each
   person ends up seeing". Stop all sharing asks for confirmation first.
@@ -319,7 +323,8 @@ the same routes as these pages, so validation, grants and the access log are the
 `npm run verify:cloud-web` builds the dashboard and drives every `/cloud` route in Chrome at 1440
 and 375 px: headings, current menu item, menu closing after navigation, range switching, no
 horizontal overflow and no console errors. On Apps and storage it also checks failure wording,
-disconnect (cancel and confirm), export, delete by app with date validation and the typed
+disconnect (cancel and confirm), export, delete by app with date validation, disconnect and
+delete (the box, its warning and the notice), and the typed
 account-deletion confirmation. Screenshots go to ignored `.local/cloud-web/`.
 It serves the pages with the dashboard's real Content-Security-Policy, so a blocked font or image
 fails it, and it starts signed out: the sign-in screen, then the preview.
@@ -331,4 +336,6 @@ fails on a failed `/api/cloud` call, a console error, an error on the page or an
 the reviewer's `password`, never printed). Screenshots go to ignored `.local/cloud-live/`.
 With `CLOUD_LIVE_EXPORT=1` it also exports from Apps and storage (the Worker keeps the zip 7 days),
 waits for it and checks the first part's link returns a zip, printing counts only. It never
-deletes the account (the reviewer is shared).
+deletes the account (the reviewer is shared). It opens the delete dialog, checks the disconnect box
+shows for each stored app with a connected device (and starts checked) and for no other, then
+cancels; any `POST /api/cloud/delete` is aborted, so it deletes and disconnects nothing.
