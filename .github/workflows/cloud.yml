@@ -42,6 +42,8 @@ jobs:
         run: npm run verify:delete-jobs
       - name: API routes, inventory and docs agree
         run: npm run verify:api-routes
+      - name: 'Error shape: one code and message for Cloud routes'
+        run: npm run verify:error-shape
       - name: Staging isolation
         run: npm run verify:cloud-staging
       - name: Agent Data record indexing matches the Health.md reference reader

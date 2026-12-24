@@ -28,6 +28,7 @@ import { continueProviderLogin, identityRequest, reviewerActive } from './identi
 import { reviewerUserId } from '../server/reviewer.js';
 import { cloudAppRequest } from './cloud/routes.js';
 import { cloudExportDownload, cloudStorageRequest } from './cloud/storage.js';
+import { withErrorShape } from './cloud/error-shape.js';
 import { cloudAgentPermissionRequest } from './cloud/agent-permission.js';
 import { cloudAskRequest } from './cloud/ask.js';
 import { cloudAssistantsRequest } from './cloud/assistants.js';
@@ -89,7 +90,7 @@ async function boundedJson(request, limit) {
 }
 const limitPublicRead = createPublicReadLimiter();
 const limitPlayStatus = createPublicReadLimiter();
-export default {
+const worker = {
   /** @param {ScheduledController} controller @param {Env} env */
   async scheduled(controller, env) {
     await createAnalytics(env).cleanup();
@@ -119,8 +120,13 @@ export default {
   async queue(batch, env) {
     await runQueuedInsights(env, batch);
   },
-  /** @param {Request} request @param {Env} env */
+  /** Cloud API errors take one shape (cloud/error-shape.js).
+   * @param {Request} request @param {Env} env */
   async fetch(request, env) {
+    return withErrorShape(request, await worker.serve(request, env));
+  },
+  /** @param {Request} request @param {Env} env */
+  async serve(request, env) {
     try {
       const url = new URL(request.url);
       if (url.pathname.startsWith('/v1/')) {
@@ -455,6 +461,7 @@ export default {
     }
   },
 };
+export default worker;
 /** @param {Env} env @param {boolean} [chatgpt] */
 function unauthorized(env, chatgpt = false) {
   return Response.json(

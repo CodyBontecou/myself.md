@@ -21,6 +21,7 @@ import { join, resolve as absolutePath } from 'node:path';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { chatgptMcpPath, chatgptToolNames } from '../server/chatgpt-tools.js';
+import { cloudShaped } from '../worker/cloud/error-shape.js';
 
 mkdirSync('.local', { recursive: true });
 const directory = mkdtempSync(absolutePath('.local/cloud-api-test-'));
@@ -49,6 +50,35 @@ assert.ok(probeAddress && typeof probeAddress !== 'string');
 const port = probeAddress.port;
 await new Promise((closed) => probe.close(closed));
 const origin = `http://127.0.0.1:${port}`;
+// One error shape (docs/cloud/api-routes.md#errors): every error answer from a Cloud route this
+// suite gets, under /api/cloud/ and the /v1 app API, is checked on the way.
+/** @type {Map<string, number>} code → answers */
+const errorCodes = new Map();
+const plainFetch = globalThis.fetch;
+/** @param {string|URL|Request} input @param {RequestInit} [init] @returns {Promise<Response>} */
+globalThis.fetch = async (input, init) => {
+  /** @type {Response} */
+  const response = await plainFetch(input, init);
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  const cloudApp = /^\/v1\/(connections|connection|ingest)(\/|$)/.test(url.pathname);
+  if (url.origin === origin && response.status >= 400 && (cloudShaped(url.pathname) || cloudApp)) {
+    const body = /** @type {any} */ (
+      await response
+        .clone()
+        .json()
+        .catch(() => null)
+    );
+    const where = `${init?.method ?? 'GET'} ${url.pathname} ${response.status}`;
+    assert.match(String(body?.error), /^[a-z][a-z0-9_]*$/, `${where}: error is a code`);
+    // The app API's upload refusals are the frozen `myselfmd.transport_error` v1 body (app-api.md):
+    // apps key off `error` and show text for `reason`; everything else has a message.
+    const text = body?.schema === 'myselfmd.transport_error' ? body.reason : body?.message;
+    assert.equal(typeof text, 'string', `${where}: a message (or a transport reason)`);
+    assert.ok(String(text).trim(), `${where}: a message`);
+    errorCodes.set(body.error, (errorCodes.get(body.error) ?? 0) + 1);
+  }
+  return response;
+};
 const namespace = 'https://myself.example/auth/realms/test';
 
 const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*([}\]])/g, '$1'));
@@ -1739,6 +1769,11 @@ try {
     `${JSON.stringify({ at: new Date().toISOString(), artifactBytes: syntheticHealthDay('2026-02-01', 9).length, stages: summary }, null, 2)}\n`,
   );
   console.log('local ingest timing (ms, p50/p95):', JSON.stringify(summary));
+  const errorAnswers = [...errorCodes.values()].reduce((sum, count) => sum + count, 0);
+  assert.ok(errorAnswers >= 20, `the error shape was checked on real answers (${errorAnswers})`);
+  console.log(
+    `error shape: ${errorAnswers} error answers, codes ${[...errorCodes.keys()].join(', ')}`,
+  );
   console.log('cloud app API checks passed');
   passed = true;
 } finally {

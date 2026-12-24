@@ -5,10 +5,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { sorted } from '../core/collections.js';
+import { beforeCloudPaths } from '../worker/cloud/error-shape.js';
 
 const root = new URL('..', import.meta.url).pathname;
 /** Outside this list: the public site (its own OpenAPI) and the hosted QA Worker. */
-const outside = new Set(['server/public-discovery.js', 'worker/cloud-qa.js']);
+const outside = new Set([
+  'server/public-discovery.js',
+  'worker/cloud-qa.js',
+  // Not a router: it matches paths only to decide which errors to reshape.
+  'worker/cloud/error-shape.js',
+]);
 
 /** @param {string} directory @param {(path: string) => boolean} keep @returns {string[]} */
 function files(directory, keep) {
@@ -84,6 +91,7 @@ const rows = readFileSync(join(root, inventoryFile), 'utf8')
     method: String(match[1]),
     path: String(match[2]),
     key: normalize(String(match[2])),
+    caller: String(match[0].split('|')[3]).trim(),
     doc: `docs/${match[3]}`,
   }));
 assert.ok(rows.length > 40, `the inventory has its rows (${rows.length})`);
@@ -98,6 +106,16 @@ for (const row of rows)
   if (!code.has(row.key))
     problems.push(`${row.method} ${row.path} is listed but no code serves it`);
 const pairs = new Set(rows.map((row) => `${row.method} ${row.key}`));
+// The error shape leaves the hosted service's routes alone (error-shape.js beforeCloudPaths): that
+// list is the inventory's "before Cloud" rows (a path with an /:id tail counts as its base).
+const beforeCloud = new Set(
+  rows.filter((row) => row.caller === 'before Cloud').map((row) => row.path.replace(/\/:\w+$/, '')),
+);
+assert.deepEqual(
+  sorted([...beforeCloud]),
+  sorted(beforeCloudPaths),
+  'error-shape.js beforeCloudPaths matches the "before Cloud" rows',
+);
 assert.equal(pairs.size, rows.length, 'no row is listed twice');
 
 // ---------------------------------------------------------------- the documents
