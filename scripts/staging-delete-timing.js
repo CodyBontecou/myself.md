@@ -147,13 +147,13 @@ const web = await signIn(target, {
   redirect: `${origin}/dashboard/callback`,
   scope: 'openid profile email myselfmd offline_access',
 });
-/** @param {unknown} selection */
-const remove = async (selection) => {
+/** @param {unknown} selection @param {Record<string, unknown>} [extra] */
+const remove = async (selection, extra = {}) => {
   const start = Date.now();
   const response = await fetch(`${origin}/api/cloud/delete`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${web}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ selection, confirm: 'delete' }),
+    body: JSON.stringify({ selection, confirm: 'delete', ...extra }),
   });
   let answer = /** @type {any} */ (await response.json());
   const answered = Date.now() - start;
@@ -191,7 +191,14 @@ const month = monthDates.length
     })
   : null;
 const metric = await remove({ type: 'metrics', metric_ids: [probe] });
-const cleanup = await remove({ type: 'dates', start_date: '1998-01-01', end_date: '1998-12-31' });
+// FINAL=app: the last delete (which also cleans up) is Health.md's data in 1998; otherwise the
+// year by date. Both remove the whole 1998 run and nothing else of the shared reviewer account
+// (no `all`, no disconnecting its other devices: those need an account of their own).
+const final = process.env.FINAL ?? 'dates';
+const year = { start_date: '1998-01-01', end_date: '1998-12-31' };
+const cleanup = await remove(
+  final === 'app' ? { type: 'app', app: 'health_md', ...year } : { type: 'dates', ...year },
+);
 await fetch(`${origin}/v1/connection`, {
   method: 'DELETE',
   headers: { Authorization: `Bearer ${credential}` },
@@ -213,6 +220,7 @@ const result = {
   transient_retries: transient,
   month_delete: month,
   metric_delete: metric,
+  final,
   cleanup_delete: cleanup,
   store: deleteLines,
 };
