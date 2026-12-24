@@ -20,9 +20,10 @@
 /** One zip of a completed export; `url` is a signed link valid 15 minutes (empty in the preview).
  * @typedef {{part:number,bytes:number,files:number,url:string}} ExportPart */
 /** GET /api/cloud/jobs/:id. An export adds its parts once completed, and becomes `expired` after 7 days.
- * @typedef {{job_id:string,kind?:string,status:'accepted'|'running'|'completed'|'failed'|'expired',notes?:DeleteNote[],files?:number,bytes?:number,expires_at?:string,links_expire_at?:string,parts?:ExportPart[]}} CloudJob */
+ * @typedef {{job_id:string,kind?:string,status:'accepted'|'running'|'completed'|'failed'|'expired',notes?:DeleteNote[],disconnected_connections?:number,files?:number,bytes?:number,expires_at?:string,links_expire_at?:string,parts?:ExportPart[]}} CloudJob */
 /** POST /api/cloud/account/delete (202): the account deletion's status.
  * @typedef {{state:'active'|'running'|'failed'|'completed'|'unavailable',error:string|null,statusUrl?:string,notice?:string}} AccountDeletion */
+/** POST /api/cloud/delete options: `disconnect` (app selection only) disconnects the app's devices first (ingest #188). @typedef {{disconnect?:boolean}} DeleteOptions */
 /** POST /api/cloud/delete selection. @typedef {{type:'all'}|{type:'app',app:AppId,start_date?:string,end_date?:string}|{type:'dates',start_date:string,end_date:string}} DeleteSelection */
 /** @typedef {import('./synthetic-sharing.js').Shares} Shares */
 /** @typedef {import('./synthetic-family.js').FamilyState} FamilyState */
@@ -43,7 +44,7 @@
  *   apps:()=>Promise<CloudApps>,
  *   disconnect:(connectionId:string)=>Promise<CloudApps>,
  *   exportData:()=>Promise<CloudJob>,
- *   deleteData:(selection:DeleteSelection)=>Promise<CloudJob>,
+ *   deleteData:(selection:DeleteSelection,options?:DeleteOptions)=>Promise<CloudJob>,
  *   deleteAccount:()=>Promise<AccountDeletion>,
  *   job:(jobId:string)=>Promise<CloudJob>,
  *   shares:(owner?:string)=>Promise<Shares>,
@@ -409,7 +410,21 @@ export function createSyntheticSource(options = {}) {
       return structuredClone(overview);
     },
     exportData: async () => startJob('export'),
-    deleteData: async (selection) => {
+    deleteData: async (selection, { disconnect = false } = {}) => {
+      if (disconnect && selection.type !== 'app')
+        throw new Error('Only an app can be disconnected.');
+      // Disconnect and delete: the app's connected devices are disconnected first.
+      const unplugged =
+        disconnect && selection.type === 'app'
+          ? (overview.apps.find((entry) => entry.app === selection.app)?.connections ?? []).filter(
+              (found) => !found.disconnected_at,
+            )
+          : [];
+      for (const found of unplugged) {
+        found.disconnected_at = new Date(now).toISOString();
+        found.last_failure = null;
+      }
+      const disconnected = unplugged.length;
       // Deleting removes stored data at once; synthetic bytes shrink by the app's share.
       for (const entry of overview.apps)
         if (selection.type === 'all' || (selection.type === 'app' && selection.app === entry.app)) {
@@ -422,7 +437,13 @@ export function createSyntheticSource(options = {}) {
         }
       const ranged =
         selection.type === 'dates' || Boolean(selection.type === 'app' && selection.start_date);
-      return startJob('delete', ranged ? deleteNotes({ dates: true }) : []);
+      const job = startJob(
+        'delete',
+        (ranged ? deleteNotes({ dates: true }) : []).filter(
+          (note) => !(disconnect && note === 'may_resend'),
+        ),
+      );
+      return disconnect ? { ...job, disconnected_connections: disconnected } : job;
     },
     deleteAccount: async () => ({ state: 'running', error: null }),
     consentNotice: async () => ({

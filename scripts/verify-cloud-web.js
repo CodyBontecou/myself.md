@@ -121,20 +121,32 @@ async function verifyApps(page, width) {
 
   await page.getByRole('button', { name: 'By app or dates' }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete data' });
+  const unplug = dialog.getByLabel('Also disconnect this app’s devices', { exact: false });
+  // Disconnect and delete (ingest #188) is offered only for one app with a connected device.
+  assert.equal(await unplug.count(), 0, 'no disconnect box for all apps');
   await dialog.getByLabel('From').selectOption('whereday');
+  assert.ok(await unplug.isChecked(), 'disconnect starts checked');
+  await unplug.uncheck();
   await dialog.getByLabel('First day').fill('2026-12-01');
   assert.equal(await dialog.getByRole('button', { name: 'Delete' }).isDisabled(), true);
   // A date range carries both approved warnings; a whole-app delete carries none.
   await dialog.getByText('Your apps may send this again.', { exact: false }).waitFor();
   await dialog.getByText('Records without a date', { exact: false }).waitFor();
+  // Disconnecting too means nothing is sent again.
+  await unplug.check();
+  assert.equal(
+    await dialog.getByText('Your apps may send this again.', { exact: false }).count(),
+    0,
+  );
   await page.screenshot({ path: `.local/cloud-web/apps-delete-${width}.png` });
   await dialog.getByLabel('First day').fill('');
   assert.equal(await dialog.getByRole('note').count(), 0);
   assert.ok((await overflow(page)) <= 0, `delete dialog overflows at ${width}px`);
   await dialog.getByRole('button', { name: 'Delete' }).click();
-  await page.getByText(/^Deleted\./).waitFor();
+  await page.getByText(/^Deleted\..*1 device is disconnected\.$/).waitFor();
   const whereday = page.getByRole('region', { name: 'Whereday' });
   await whereday.getByText('0 MB').waitFor();
+  await whereday.getByText(/^Disconnected .*What it sent stays here\.$/).waitFor();
   await page.getByRole('button', { name: 'By app or dates' }).click();
   await dialog.getByLabel('First day').fill('2026-12-01');
   await dialog.getByLabel('Last day').fill('2026-12-07');
