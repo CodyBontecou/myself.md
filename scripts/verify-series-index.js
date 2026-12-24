@@ -13,6 +13,7 @@ const {
   dropSeries,
   redactSeries,
   seriesBackfillPending,
+  seriesBoundsMigration,
   seriesCheck,
   seriesMigration,
   stageSeries,
@@ -36,6 +37,7 @@ db.exec(`CREATE TABLE records(record_id TEXT PRIMARY KEY, artifact_id TEXT NOT N
   locator TEXT, byte_length INTEGER)`);
 db.exec('CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)');
 sql.exec(seriesMigration);
+sql.exec(seriesBoundsMigration);
 
 /** @param {string} text */
 const hex = (text) => createHash('sha256').update(text).digest('hex');
@@ -85,6 +87,9 @@ function insertRecord(artifact, record) {
     record.byte_length,
   );
 }
+/** The record id of a run of one. @param {number} seriesId */
+const lookupOf = (seriesId) =>
+  db.prepare('SELECT record_id FROM record_lookup WHERE series_id=?').get(seriesId)?.record_id;
 const runs = () =>
   /** @type {any[]} */ (db.prepare('SELECT * FROM series ORDER BY series_id').all());
 
@@ -137,6 +142,33 @@ assert.deepEqual(
   ],
 );
 
+// Bounds cover every start and end time by instant: an end with no start counts, and offsets are
+// compared as times, not strings. On a tie the first string seen stays.
+const timed = '9'.repeat(64);
+const times = [
+  ['2026-03-10T00:30:00Z', '2026-03-10T02:30:00+02:00'],
+  [null, '2026-03-10T01:00:00+02:00'],
+  ['2026-03-10T00:40:00Z', '2026-03-10T00:50:00Z'],
+  [null, '2026-03-10T02:50:00+02:00'],
+];
+stage(
+  timed,
+  samples(timed, '/t', [0, 1, 2, 3]).map((record, index) =>
+    Object.assign(record, {
+      start_time: times[index]?.[0] ?? null,
+      end_time: times[index]?.[1] ?? null,
+    }),
+  ),
+);
+assert.deepEqual(
+  runs()
+    .filter((r) => r.artifact_id === timed)
+    .map((r) => [r.count, r.first_start, r.last_end, r.record_id]),
+  [[4, '2026-03-10T01:00:00+02:00', '2026-03-10T00:50:00Z', null]],
+);
+db.prepare('DELETE FROM records WHERE artifact_id=?').run(timed);
+dropSeries(sql, timed);
+
 // Redaction removes samples 10–19 and 40: the run splits in three, ids keep recomputing.
 const redacted = 'c'.repeat(64);
 const removed = new Set([...all.slice(10, 20), all[40]].map((r) => r?.record_id));
@@ -145,17 +177,24 @@ db.prepare(
   `UPDATE records SET artifact_id=? WHERE record_id IN (SELECT value FROM json_each(?))`,
 ).run(redacted, JSON.stringify(survivors));
 db.prepare('DELETE FROM records WHERE artifact_id=?').run(file);
-redactSeries(sql, file, redacted, survivors);
+redactSeries(
+  sql,
+  file,
+  redacted,
+  survivors,
+  new Map([...all, scalar].map((record) => [record.record_id, record])),
+);
 assert.deepEqual(
   runs()
     .filter((r) => r.artifact_id === redacted)
-    .map((r) => [r.minting_artifact_id, r.idx_base, r.count]),
+    .map((r) => [r.minting_artifact_id, r.idx_base, r.count, r.first_start, r.last_end]),
   [
-    [file, 0, 10],
-    [file, 20, 20],
-    [file, 41, 9],
-    [file, null, 1],
+    [file, 0, 10, '2026-03-10T00:00:00Z', '2026-03-10T00:09:30Z'],
+    [file, 20, 20, '2026-03-10T00:20:00Z', '2026-03-10T00:39:30Z'],
+    [file, 41, 9, '2026-03-10T00:41:00Z', '2026-03-10T00:49:30Z'],
+    [file, null, 1, scalar.start_time, scalar.end_time],
   ],
+  'each piece is bounded by its own samples',
 );
 assert.equal(runs().filter((r) => r.artifact_id === file).length, 0);
 assert.deepEqual((await seriesCheck(sql, hash)).problems, []);
@@ -198,15 +237,50 @@ assert.deepEqual(
     r.minting_artifact_id?.slice(0, 1) ?? null,
     r.idx_base,
     r.count,
+    r.record_id === null ? null : r.record_id === lookupOf(r.series_id),
   ]),
   [
-    ['1', '1', 0, 2],
-    ['0', null, null, 1],
-    ['0', null, null, 1],
-    ['0', null, null, 1],
-    ['d', 'd', 0, 6],
+    ['1', '1', 0, 2, null],
+    ['0', null, null, 1, true],
+    ['0', null, null, 1, true],
+    ['0', null, null, 1, true],
+    ['d', 'd', 0, 6, null],
   ],
+  'a run of one with no minting file names its record',
 );
 assert.deepEqual((await seriesCheck(sql, hash)).problems, []);
 assert.deepEqual(await backfillSeries(sql, hash), { files: 0, records: 0, done: true });
+// Redacting a file of runs of one: a surviving run keeps the record it names.
+const orphanIds = runs()
+  .filter((r) => r.artifact_id === orphaned)
+  .map((r) => String(r.record_id));
+const keptOrphan = orphanIds.slice(1);
+const reorphaned = '2'.repeat(64);
+redactSeries(sql, orphaned, reorphaned, keptOrphan, new Map());
+assert.deepEqual(
+  runs()
+    .filter((r) => r.artifact_id === reorphaned)
+    .map((r) => r.record_id),
+  keptOrphan,
+);
+
+// The migration on a store that already has runs: they're dropped and rebuilt by the backfill.
+const before = new DatabaseSync(':memory:');
+before.exec(seriesMigration);
+before.exec('CREATE TABLE records(record_id TEXT PRIMARY KEY)');
+before.exec('CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+before.exec("INSERT INTO records VALUES('r1')");
+before.exec(
+  "INSERT INTO series(artifact_id,app,metric_ids,source_id,schema,detail_level,capture_status,pointer,count,byte_length) VALUES('a','x','[]','s','s','d','c','/p',1,1)",
+);
+before.exec("INSERT INTO record_lookup VALUES('r1', 1, 0)");
+before.exec(seriesBoundsMigration);
+assert.deepEqual(
+  [
+    before.prepare('SELECT COUNT(*) n FROM series').get()?.n,
+    before.prepare('SELECT COUNT(*) n FROM record_lookup').get()?.n,
+    before.prepare("SELECT value FROM meta WHERE key='series_backfill'").get()?.value,
+  ],
+  [0, 0, ''],
+);
 console.log('series index write checks passed');

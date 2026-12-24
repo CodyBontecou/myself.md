@@ -34,8 +34,10 @@ CREATE TABLE series(
   pointer TEXT NOT NULL,                 -- JSON pointer of the array, or the record's own locator JSON
   idx_base INTEGER,                      -- first array index in this run; NULL for a run of one
   count INTEGER NOT NULL,                -- elements in the run (idx_base … idx_base+count-1)
-  first_start TEXT, last_end TEXT,       -- min start_time / max end_time of the run's samples
-  byte_length INTEGER NOT NULL);         -- sum over the run
+  first_start TEXT, last_end TEXT,       -- earliest / latest of every start_time and end_time
+                                         -- of the run's samples, by instant (original string)
+  byte_length INTEGER NOT NULL,          -- sum over the run
+  record_id TEXT);                       -- a run of one with no minting file: its record id
 CREATE INDEX series_date ON series(owner_date, series_id);
 CREATE INDEX series_artifact ON series(artifact_id);
 
@@ -102,8 +104,8 @@ The alarm then converts them file by file, in id order and about 2,000 records a
 
 - A file whose every id recomputes from the file itself gets real runs.
 - A file redacted before the series index has ids minted from a file that's gone. Each of its
-  records becomes a run of one with `minting_artifact_id` NULL, and the stored id lives only in
-  `record_lookup`. Later redactions carry the NULL forward.
+  records becomes a run of one with `minting_artifact_id` NULL, and its stored id is the run's
+  `record_id` (and its `record_lookup` row). Later redactions carry both forward.
 - Files that already have runs (dual-written since #113) are skipped.
 - Ids are hashed before the step's writes, and each file is re-read just before writing, so a
   delete that runs meanwhile leaves no orphan runs.
@@ -129,3 +131,25 @@ every store must be done, so the store sweep wakes inactive ones:
 - Per-sample times come from the file. Measure the R2 reads this costs before adding a
   `series.times` column.
 - `locate` and `existing` keep today's row shape, and `existing` is one batched query.
+
+## Bounds and runs of one (second migration)
+
+Reads use `first_start`/`last_end` to skip runs that a time filter can't match, and the catalog's
+coverage comes from them, so they must bound every time of the run:
+
+- Each is the earliest (or latest) of all non-null `start_time` **and** `end_time` values of the
+  run's samples, so a sample with only an end (or only a start) is inside them.
+- Times are compared by instant (`Date.parse`), not as strings, because offsets differ
+  (`2026-03-10T01:00:00+02:00` is before `2026-03-10T00:30:00Z`). The stored value is the extreme
+  value's original string. On a tie the string seen first stays. Times that don't parse compare as
+  strings.
+- A redaction gives each piece the bounds of its own surviving samples (their times come from the
+  redaction's read of the file's records), not the old run's.
+
+A run of one with `minting_artifact_id` NULL also stores its record id in `series.record_id`, so a
+read goes from the run to the id without scanning `record_lookup`. The column is NULL for every
+other run, so ordinary uploads write nothing more.
+
+`seriesBoundsMigration` adds the column, empties `series` and `record_lookup`, and starts the
+backfill again, which rebuilds every run from `records` with the new rules. Runs only exist on
+staging so far. Until the backfill finishes, reads still use `records`.
