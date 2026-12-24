@@ -1702,6 +1702,10 @@ async function familyChange(request, env, me, path, method) {
       return invalid(
         'Send {"selection": {...}, "confirm": "delete"}; selection type all, dates, metrics or app.',
       );
+    // A guardian deletes a child's data but has no route to disconnect the child's devices;
+    // "disconnect and delete" stays the person's own (storage.js) until that is decided.
+    if (selection.type === 'app' && selection.disconnect)
+      return invalid('"disconnect" is not available for a child\'s data.');
     const region = await regionOf(env, child);
     if (!region) return json({ error: 'Nothing is stored.' }, 404);
     return json(

@@ -6,7 +6,15 @@
 import assert from 'node:assert/strict';
 import { sorted } from '../core/collections.js';
 import { boundedPool, withRetries } from '../worker/cloud/bounded.js';
-import { connect, env, healthDay, manifestOf, upload } from './cloud-world.js';
+import {
+  connect,
+  env,
+  healthDay,
+  manifestOf,
+  upload,
+  visits,
+  visitsManifest,
+} from './cloud-world.js';
 
 const MiB = 1024 * 1024;
 const sleep = (/** @type {number} */ ms) => new Promise((done) => setTimeout(done, ms));
@@ -341,4 +349,76 @@ const stepsMetric = 'healthmd.health_data#/activity/steps';
   assert.ok(alarmTried, 'the cleanup tried to set the alarm');
   assert.equal(done.status, 'completed');
 }
-console.log('delete store: budget, retries, failure cleanup and pending copies pass');
+{
+  // Disconnect and delete one app: its devices are disconnected first (their uploads are refused
+  // after), its data goes, the other app's devices and data stay; "may resend" looks only at the
+  // app's own devices.
+  const wheredayCredential = await connect(account, 'whereday');
+  const [visitDay] = days(90, 1);
+  const visitBytes = visits(String(visitDay));
+  await upload(wheredayCredential, visitsManifest(visitBytes, String(visitDay)), visitBytes);
+  const healthBefore = sql
+    .exec(
+      `SELECT COUNT(*) n FROM revisions v JOIN connections c ON c.id = v.connection_id WHERE c.app='health_md'`,
+    )
+    .one().n;
+  assert.ok(Number(healthBefore) > 0);
+  const done = await store.deleteData(
+    { type: 'app', app: 'whereday', disconnect: true },
+    account,
+    Date.now(),
+  );
+  assert.equal(done.status, 'completed');
+  assert.equal(done.disconnected_connections, 1);
+  assert.ok(done.deleted_artifacts >= 1);
+  assert.deepEqual(done.notes, [], 'Health.md still sends, but not this app');
+  assert.equal(
+    sql
+      .exec("SELECT COUNT(*) n FROM connections WHERE app='whereday' AND disconnected_at IS NULL")
+      .one().n,
+    0,
+  );
+  assert.equal(
+    sql
+      .exec(
+        "SELECT COUNT(*) n FROM credentials k JOIN connections c ON c.id = k.connection_id WHERE c.app='whereday' AND k.revoked=0",
+      )
+      .one().n,
+    0,
+  );
+  const [nextDay] = days(91, 1);
+  const nextBytes = visits(String(nextDay));
+  await assert.rejects(
+    upload(wheredayCredential, visitsManifest(nextBytes, String(nextDay)), nextBytes),
+    /disconnected|unauthorized|40[13]/,
+    'a disconnected app cannot upload',
+  );
+  assert.equal(
+    sql
+      .exec(
+        `SELECT COUNT(*) n FROM revisions v JOIN connections c ON c.id = v.connection_id WHERE c.app='whereday'`,
+      )
+      .one().n,
+    0,
+  );
+  assert.equal(
+    sql
+      .exec(
+        `SELECT COUNT(*) n FROM revisions v JOIN connections c ON c.id = v.connection_id WHERE c.app='health_md'`,
+      )
+      .one().n,
+    healthBefore,
+    "the other app's data stays",
+  );
+  // Without disconnect, a connected app's delete warns that it may send the data again.
+  const health = await store.deleteData(
+    { type: 'app', app: 'health_md', start: days(80, 1)[0], end: days(80, 1)[0] },
+    account,
+    Date.now(),
+  );
+  assert.deepEqual(health.notes, ['may_resend', 'undated_kept']);
+  assert.equal(health.disconnected_connections, undefined);
+}
+console.log(
+  'delete store: budget, retries, failure cleanup, pending copies and app disconnect pass',
+);
