@@ -33,6 +33,8 @@ import { signInEuCases } from './isolation/sign-in-eu.js';
 import { stagingTarget } from './isolation/staging.js';
 import { createWorld } from './isolation/world.js';
 
+/** Everything after it in its area needs the people and data it sets up. */
+const familySetup = 'agents: a family with eight weeks of data';
 /** Each area has its own people; together they need the twelve accounts staging has. */
 const areas = /** @type {const} */ (['adults', 'family']);
 const { values: options } = parseArgs({
@@ -49,6 +51,8 @@ const target = options.base
   : await localTarget(!options['ask-off']);
 /** @type {Array<{area:string, name:string, ok:boolean, ms:number, error:string|null}>} */
 const results = [];
+
+let skipped = 0;
 
 /** One area with its own people, so areas run at the same time without affecting each other.
  * @param {typeof areas[number]} area */
@@ -97,8 +101,15 @@ async function runArea(area) {
       insightCases(cast, children);
     }
     console.log(`${area}: set up in ${Math.round(performance.now() - setup)} ms`);
+    let ready = true;
     for (const { name, run } of cases) {
       const begin = performance.now();
+      if (!ready) {
+        // These checked nothing, so the run still fails. Some would wait minutes to find that out.
+        results.push({ area, name, ok: false, ms: 0, error: `not run: "${familySetup}" failed` });
+        skipped += 1;
+        continue;
+      }
       const before = world.leaks.size;
       /** @type {string|null} */
       let error = null;
@@ -111,6 +122,7 @@ async function runArea(area) {
       const leaked = [...world.leaks].slice(before).map((leak) => `LEAK: ${leak}`);
       if (leaked.length) error = [...leaked, error ?? ''].join('\n');
       record(name, begin, error);
+      if (name === familySetup && error !== null) ready = false;
     }
   } catch (thrown) {
     record(`${area}: setup`, setup, thrown instanceof Error ? thrown.message : String(thrown));
@@ -128,11 +140,14 @@ try {
   await target.close();
 }
 const failed = results.filter((result) => !result.ok).length;
+const notRun = skipped ? `, ${skipped} not run because "${familySetup}" failed` : '';
 const ms = Math.round(performance.now() - started);
 mkdirSync('.perf', { recursive: true });
 writeFileSync(
   '.perf/isolation.json',
   JSON.stringify({ origin: target.origin, ms, results }, null, 2),
 );
-console.log(`${results.length - failed} passed, ${failed} failed in ${(ms / 1000).toFixed(1)} s`);
+console.log(
+  `${results.length - failed} passed, ${failed - skipped} failed${notRun} in ${(ms / 1000).toFixed(1)} s`,
+);
 process.exitCode = failed || !results.length ? 1 : 0;
