@@ -19,13 +19,13 @@ import { join, resolve } from 'node:path';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { fakeStripe } from './fake-stripe.js';
 
-/** @typedef {'health_md'|'whereday'|'screentime_md'|'web'|'assistant'} ClientKind */
+/** @typedef {'health_md'|'whereday'|'screentime_md'|'web'|'assistant'|'chatgpt'} ClientKind */
 /** @typedef {{client:string, redirect:string, scope:string, resource?:string}} OAuthClient */
 /**
  * The real sign-in server, step by step.
  * @typedef {{
  *   clients: Record<ClientKind, OAuthClient>,
- *   code(person: string, client: OAuthClient): Promise<{code:string|null, verifier:string, why:string}>,
+ *   code(person: string, client: OAuthClient): Promise<{code:string|null, verifier:string, why:string, consented:boolean}>,
  *   register(name: string): Promise<OAuthClient>,
  *   redeem(form: Record<string, string>): Promise<{status:number, value:any}>,
  * }} OAuth
@@ -54,6 +54,7 @@ const clients = {
   screentime_md: 'screentime-phone',
   web: 'myselfmd-dashboard',
   assistant: 'isolation-assistant',
+  chatgpt: 'isolation-chatgpt',
 };
 
 /** @param {import('node:http').Server} server */
@@ -215,14 +216,15 @@ export default worker;
     pay: stripe.pay,
     headers: (country) => ({ 'x-myselfmd-test-country': country }),
     token: (person, client) => {
-      const reads = client === 'web' || client === 'assistant';
+      const reads = client === 'web' || client === 'assistant' || client === 'chatgpt';
+      const opens = client === 'chatgpt' ? 'mcp/chatgpt' : reads ? 'mcp' : 'v1';
       return new SignJWT({
         scope: reads ? 'myselfmd' : 'myselfmd.connect',
         azp: clients[client],
       })
         .setProtectedHeader({ alg: 'RS256', kid: 'fixture' })
         .setIssuer(issuer)
-        .setAudience(`${origin}/${reads ? 'mcp' : 'v1'}`)
+        .setAudience(`${origin}/${opens}`)
         .setSubject(person)
         .setIssuedAt()
         .setExpirationTime('30m')

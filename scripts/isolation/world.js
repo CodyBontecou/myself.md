@@ -10,6 +10,8 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 
 /** @typedef {import('./local.js').Target} Target */
 /** @typedef {import('./local.js').ClientKind} ClientKind */
+/** Which MCP connection an outside assistant uses. @typedef {'assistant'|'chatgpt'} Outside */
+/** @typedef {'web'|'assistant'|'mcp'|'chatgpt'} Via */
 /** @typedef {{status:number, text:string, value:any, headers:Headers}} Answer */
 /** @typedef {{app:'health_md'|'whereday'|'screentime_md', id:string, credential:string}} Connection */
 
@@ -76,8 +78,8 @@ export function createWorld(target) {
       this.country = country;
       this.local = target.local;
       this.subject = `iso-${run}-${name}`;
-      /** @type {Promise<Client>|null} */
-      this.client = null;
+      /** @type {Map<Outside, Promise<Client>>} */
+      this.connections = new Map();
     }
     /** @param {string} tag @param {string} date */
     canary(tag, date) {
@@ -129,38 +131,50 @@ export function createWorld(target) {
       );
       return answer.value;
     }
-    /** An MCP tool call through this person's outside assistant. @param {string} name @param {Record<string, unknown>} [input] @returns {Promise<any>} */
-    async tool(name, input = {}) {
-      this.client ??= this.assistant().catch((error) => {
-        this.client = null;
+    /** This person's outside assistant, connected. @param {Outside} on @returns {Promise<Client>} */
+    outside(on) {
+      const known = this.connections.get(on);
+      if (known) return known;
+      const made = this.assistant(on).catch((error) => {
+        this.connections.delete(on);
         throw error;
       });
-      const client = await this.client;
+      this.connections.set(on, made);
+      return made;
+    }
+    /** An MCP tool call through this person's outside assistant. @param {string} name @param {Record<string, unknown>} [input] @param {Outside} [on] @returns {Promise<any>} */
+    async tool(name, input = {}, on = 'assistant') {
+      const client = await this.outside(on);
       const result = await client.callTool({ name, arguments: input });
-      observe(this.name, `MCP ${name}`, JSON.stringify(result));
+      observe(this.name, `MCP ${name} (${on})`, JSON.stringify(result));
       return result;
     }
-    async assistant() {
+    /** @param {Outside} on */
+    async assistant(on) {
       // Before connecting: waiting out a sign-in limit would use up the MCP request's own timeout.
-      await target.token(this.subject, 'assistant');
+      await target.token(this.subject, on);
       const client = new Client({ name: 'isolation-suite', version: '1' });
       await client.connect(
-        new StreamableHTTPClientTransport(new URL(`${target.origin}/mcp`), {
-          fetch: async (url, init) => {
-            const headers = new Headers(init?.headers);
-            const token = await target.token(this.subject, 'assistant');
-            headers.set('Authorization', `Bearer ${token}`);
-            return fetch(url, { ...init, headers });
+        new StreamableHTTPClientTransport(
+          new URL(`${target.origin}${on === 'chatgpt' ? '/mcp/chatgpt' : '/mcp'}`),
+          {
+            fetch: async (url, init) => {
+              const headers = new Headers(init?.headers);
+              const token = await target.token(this.subject, on);
+              headers.set('Authorization', `Bearer ${token}`);
+              return fetch(url, { ...init, headers });
+            },
           },
-        }),
+        ),
       );
       return client;
     }
     /** Delete the account, its data and its sign-in. */
     async erase() {
-      const client = await this.client?.catch(() => null);
-      this.client = null;
-      await client?.close().catch(() => {});
+      const open = [...this.connections.values()];
+      this.connections.clear();
+      for (const made of await Promise.allSettled(open))
+        if (made.status === 'fulfilled') await made.value.close().catch(() => {});
       await this.ok('/api/cloud/account/delete', { body: { confirm: 'delete my account' } });
       target.forget(this.subject);
     }
@@ -225,7 +239,7 @@ export function createWorld(target) {
       const contacts = await this.ok('/api/cloud/contacts');
       return contacts.people.find((/** @type {any} */ p) => p.name === other.subject)?.id ?? null;
     }
-    /** One page of one Agent Data query. @param {string|null} owner handle, null for self @param {Record<string, unknown>} operation @param {{cursor?:string|null, items?:number, bytes?:number, via?:'web'|'assistant'|'mcp'}} [page] @returns {Promise<Answer>} */
+    /** One page of one Agent Data query. @param {string|null} owner handle, null for self @param {Record<string, unknown>} operation @param {{cursor?:string|null, items?:number, bytes?:number, via?:Via}} [page] @returns {Promise<Answer>} */
     async query(owner, operation, page = {}) {
       const query = {
         schema: 'healthmd.agent_data_query',
@@ -237,12 +251,13 @@ export function createWorld(target) {
           cursor: page.cursor ?? null,
         },
       };
-      if (page.via !== 'mcp')
+      if (page.via !== 'mcp' && page.via !== 'chatgpt')
         return this.call('/api/cloud/read', { as: page.via ?? 'web', body: { owner, query } });
-      const result = await this.tool('myselfmd_read_shared_data', {
-        ...(owner === null ? {} : { person: owner }),
-        query,
-      });
+      const result = await this.tool(
+        'myselfmd_read_shared_data',
+        { ...(owner === null ? {} : { person: owner }), query },
+        page.via === 'chatgpt' ? 'chatgpt' : 'assistant',
+      );
       const value = result.structuredContent;
       return {
         status: value?.status ?? (result.isError ? 500 : 200),
@@ -251,7 +266,7 @@ export function createWorld(target) {
         headers: new Headers(),
       };
     }
-    /** Every item of an operation, following cursors. @param {string|null} owner @param {Record<string, unknown>} operation @param {'web'|'assistant'|'mcp'} [via] @param {number} [items] */
+    /** Every item of an operation, following cursors. @param {string|null} owner @param {Record<string, unknown>} operation @param {Via} [via] @param {number} [items] */
     async items(owner, operation, via = 'web', items = 1000) {
       /** @type {any[]} */
       const found = [];
@@ -267,7 +282,7 @@ export function createWorld(target) {
       return found;
     }
     /** What this person can see of `owner`, as `tag@date` canaries over both detail levels.
-     * @param {string|null} owner @param {'web'|'assistant'|'mcp'} [via] */
+     * @param {string|null} owner @param {Via} [via] */
     async sees(owner, via = 'web') {
       const items = await Promise.all([
         this.items(owner, records('common'), via),

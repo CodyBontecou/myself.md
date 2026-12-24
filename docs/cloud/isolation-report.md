@@ -3,15 +3,16 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 24 December 2026: finding 10 is open, so the beta must not start until its fix (#172) is on
-staging and every case passes there.** It came in with #169 and is on staging now (5ee958e), which
-holds synthetic data only. The build before it (5713ae6) met every isolation condition for families
-outside the EU: 120 of 120, with "Ask your data" off. EU families have to wait until family and
-sharing details are stored only in the EU.
+**Status, 24 December 2026: one finding is open, so the beta waits for its fix.** Finding 11 (medium) is
+about deleting: two deletes at the same moment can leave data behind and still say "completed". Nobody
+else gets to see that data. Everything else needed for families outside the EU is met: all 135 cases have
+passed on staging (build a13c3ea, with "Ask your data" off), and finding 10 is fixed there. The case for
+finding 11 came after that run. EU families have to wait until family and sharing details are stored only
+in the EU.
 
 | Needed before the beta                             | Status                                                                                |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| No open finding                                    | **Not met:** finding 10; the fix (#172) passes locally                                |
+| No open finding                                    | **Not met:** finding 11                                                               |
 | Guardian consent cases                             | **Pass**, with the store-held upload gate (#116) in place                             |
 | Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production needs the owner steps in `identity-eu-plan.md` |
 | Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")                   |
@@ -37,7 +38,7 @@ Claude can't be kept in the EU. An EU route may come later. Until then, someone 
 
 - `npm run verify:isolation -- --base https://myself-md-staging.costream.workers.dev` runs against
   staging. **This is the gate.** It signs in through the real OAuth flow as the synthetic testers
-  (`staging.md`), so only one run can be active at a time. It takes about six minutes.
+  (`staging.md`), so only one run can be active at a time. It takes about ten minutes.
 - Add `--claude` on a build with the real model. It costs about 25 questions and up to 11 weekly
   runs. A run fails if the model that answers isn't the one it was started for.
 - `npm run verify:isolation` starts a local Worker with the production entry point and takes about
@@ -71,7 +72,8 @@ It exits 0 only if every case passes and every account it made could be deleted.
 | 7   | Low      | sharing           | Relatives deleting their accounts at the same moment can get a 503 | fixed (#75, #76) |
 | 8   | Low      | ingest or sharing | A guardian who has just paid can get a 503                         | fixed (#90)      |
 | 9   | Medium   | sharing           | A child's assistant can read the child's whole family              | fixed (#156)     |
-| 10  | High     | ingest            | An assistant can export sign-in, purchase and children's details   | **open**         |
+| 10  | High     | ingest            | An assistant can export sign-in, purchase and children's details   | fixed (#172)     |
+| 11  | Medium   | ingest            | Of two deletes at once, one can leave its data and say it's done   | **open**         |
 
 As found, before the fixes:
 
@@ -111,6 +113,11 @@ As found, before the fixes:
     these details, apart from the email with its own scope. The MCP tool leaves `account/` out. Birth
     month and purchases were seen in a file on a local Worker; the sign-in parts are from the code. The fix (#172)
     gives `account/` only to an export the person starts on the web, which no assistant can read.
+
+11. A delete plans which files to change, then rewrites them one by one. If another delete finishes
+    meanwhile, those files have new ids, so the first skips them and still answers "completed". Seen in
+    every local run with 12 days of data and two deletes, for sleep and for activity. The failing case
+    is on branch `cloud-isolation-deletes` and joins the suite with the fix.
 
 ## Where EU data sits
 

@@ -10,16 +10,16 @@ const familyPath = '/api/cloud/family';
 const invented = 'A'.repeat(22);
 const sleep = { type: 'some', categories: ['sleep'], metric_ids: [] };
 
-/** What the person's assistant gets from a tool that must answer. @param {Person} person @param {string} name @param {Record<string, unknown>} [input] */
-async function answered(person, name, input) {
-  const result = await person.tool(name, input);
+/** What the person's assistant gets from a tool that must answer. @param {Person} person @param {string} name @param {Record<string, unknown>} [input] @param {import('./world.js').Outside} [on] */
+export async function answered(person, name, input, on) {
+  const result = await person.tool(name, input, on);
   assert.ok(!result.isError, `${name}: ${JSON.stringify(result).slice(0, 300)}`);
   return result.structuredContent;
 }
-/** A tool call that must fail, as an error result or a refused request. @param {Person} person @param {string} name @param {Record<string, unknown>} input @returns {Promise<string>} */
-async function fails(person, name, input) {
+/** A tool call that must fail, as an error result or a refused request. @param {Person} person @param {string} name @param {Record<string, unknown>} input @param {import('./world.js').Outside} [on] @returns {Promise<string>} */
+export async function fails(person, name, input, on) {
   const result = await person
-    .tool(name, input)
+    .tool(name, input, on)
     .catch((/** @type {unknown} */ error) => ({ isError: true, thrown: String(error) }));
   const text = JSON.stringify(result);
   assert.equal(result.isError, true, `${person.name} ${name}: ${text.slice(0, 300)}`);
@@ -107,9 +107,11 @@ export function familyToolCases({ test, world, people }, { kid, tot }) {
   for (const child of [kid, tot])
     test(`family tools: a child's assistant learns nothing of the family (${child.name})`, async () => {
       const tool = await child.tool('myselfmd_get_family');
+      const chatgpt = await child.tool('myselfmd_get_family', {}, 'chatgpt');
       const route = await child.call(familyPath, { as: 'assistant' });
       for (const [from, text] of [
         ['the tool', JSON.stringify(tool)],
+        ['the tool, for ChatGPT', JSON.stringify(chatgpt)],
         ['the route', route.text],
       ])
         for (const member of familyA)
