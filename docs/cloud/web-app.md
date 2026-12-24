@@ -165,8 +165,8 @@ Rules the pages keep, whatever the source:
 {selection, confirm:'delete'}`; the answer and its notes are those of `/api/cloud/delete`.
   - A child under the consent age sees who their guardian is, and that their apps can't upload
     while collection consent is missing.
-  - Not built yet: the canvas's per-member storage column (`storage_bytes` is null until family
-    plans exist) and the invite QR code.
+  - Not built yet: the canvas's per-member storage column (the API fills `storage_bytes` for you
+    and your wards under the consent age; see sharing-api.md) and the invite QR code.
   - "Manage Ava's sharing" in the guardian panel opens the ward's sharing (below).
 - **Your sharing name:** a panel on Sharing (your own, not a ward's) reads `GET /api/cloud/profile`
   and saves with `PUT {name}` (1–40 characters, trimmed). It says who sees the name and that the
