@@ -4,12 +4,13 @@
 // has, deletes that metric (so every file is redacted and nothing else of the account is touched),
 // then deletes this run's days. `wrangler tail` records the store's `cloud delete` line (counts
 // and phase times only). Results go to .perf/ and stdout; no values or credentials are printed.
-//   DAYS=54 SAMPLES=10 node scripts/staging-delete-timing.js
+//   DAYS=54 SAMPLES=10 [MONTH=1] node scripts/staging-delete-timing.js
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { sorted } from '../core/collections.js';
 import { signIn } from './staging-e2e.js';
 
 const config = resolve('wrangler.staging.jsonc');
@@ -153,6 +154,16 @@ const remove = async (selection) => {
     deleted: answer.deleted_artifacts,
   };
 };
+// MONTH=1: first delete this run's first 31 days by date (whole files, no redaction), then the
+// metric over the rest.
+const monthDates = process.env.MONTH === '1' ? sorted(dates).slice(0, 31) : [];
+const month = monthDates.length
+  ? await remove({
+      type: 'dates',
+      start_date: monthDates[0],
+      end_date: monthDates.at(-1),
+    })
+  : null;
 const metric = await remove({ type: 'metrics', metric_ids: [probe] });
 const cleanup = await remove({ type: 'dates', start_date: '1998-01-01', end_date: '1998-12-31' });
 await fetch(`${origin}/v1/connection`, {
@@ -173,6 +184,7 @@ const result = {
   days,
   samples,
   upload_ms: uploadMs,
+  month_delete: month,
   metric_delete: metric,
   cleanup_delete: cleanup,
   store: deleteLines,
@@ -182,5 +194,10 @@ writeFileSync(join('.perf', `delete-timing-${run}.json`), `${JSON.stringify(resu
 console.log(JSON.stringify(result, null, 2));
 if (!deleteLines.length) console.error(`no delete lines in the tail: ${tailErrors.slice(0, 300)}`);
 assert.equal(metric.result, 'completed');
-assert.equal(metric.redacted, days, 'every uploaded day was stored and redacted');
+if (month) assert.equal(month.result, 'completed');
+assert.equal(
+  metric.redacted,
+  days - (month?.deleted ?? 0),
+  'every uploaded day still stored was redacted',
+);
 assert.equal(cleanup.result, 'completed');
