@@ -1646,6 +1646,42 @@ try {
   } finally {
     await restrictedClient.close();
   }
+  // An assistant renews only while the person's permission for it exists. Removing just the
+  // permission is what a disconnect leaves behind when a renewal finishes after it.
+  const renewRestricted = (/** @type {string|undefined} */ token) =>
+    post('/oauth2/token', {
+      grant_type: 'refresh_token',
+      client_id: 'myselfmd-mcp',
+      refresh_token: String(token),
+      resource: restrictedResource,
+    });
+  const renewed = await renewRestricted(restrictedTokens.refresh_token);
+  assert.equal(renewed.status, 200, await renewed.clone().text());
+  const held = tokenSchema.parse(await renewed.json()).refresh_token;
+  /** @param {string} command */
+  const sql = (command) =>
+    cli([
+      'd1',
+      'execute',
+      'myself-md-identity',
+      '--local',
+      '--config',
+      configPath,
+      '--persist-to',
+      join(directory, 'state'),
+      '--command',
+      command,
+    ]);
+  await sql(
+    `CREATE TABLE keptConsent AS SELECT * FROM oauthConsent WHERE clientId='myselfmd-mcp' AND userId='${reviewerUserId}'; DELETE FROM oauthConsent WHERE clientId='myselfmd-mcp' AND userId='${reviewerUserId}';`,
+  );
+  const refused = await renewRestricted(held);
+  assert.equal(refused.status, 400);
+  assert.equal(z.object({ error: z.string() }).parse(await refused.json()).error, 'invalid_grant');
+  // Its tokens are gone, so they stay refused even once the permission is back.
+  await sql('INSERT INTO oauthConsent SELECT * FROM keptConsent; DROP TABLE keptConsent;');
+  assert.equal((await renewRestricted(held)).status, 400);
+  console.log('PASS an assistant whose permission was removed cannot renew its access.');
   console.log(
     'PASS ChatGPT resource audience isolation, shared data reads, safe docs, and executable exclusion of diagnostics/commerce/support/deletion tools.',
   );
