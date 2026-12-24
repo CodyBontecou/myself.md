@@ -46,6 +46,9 @@ const iso = (value) =>
     ? null
     : new Date(Number(value)).toISOString();
 
+/** A hosted export that no longer exists. @param {unknown} error */
+const isGone = (error) => error instanceof PairingError && error.status === 404;
+
 /** One zip path segment from a phone-supplied value. @param {unknown} value */
 const segment = (value) => {
   const encoded = encodeURIComponent(String(value));
@@ -755,15 +758,29 @@ export class Account extends DurableObject {
     if (this.ctx.storage.kv.get('deletion')) return { status: 'gone' };
     /** @type {import('../server/cloud-store.js').Row} */
     let row;
+    try {
+      row = this.cloud.row(subject, id);
+    } catch (error) {
+      // Deleted or replaced since the export started (a replace-mode upload of the same day).
+      if (isGone(error)) return { status: 'gone' };
+      throw error;
+    }
+    // A missing object is told apart from a storage error (objectStorage reports both as 503).
+    // CloudStore.delete removes the object before the row, so look at the row again.
+    if (row.object_key && !(await this.env.EXPORTS.head(row.object_key)))
+      return this.db.prepare('SELECT 1 FROM exports WHERE subject=? AND id=?').get(subject, id)
+        ? { status: 'missing' }
+        : { status: 'gone' };
     /** @type {Uint8Array} */
     let plain;
     try {
-      row = this.cloud.row(subject, id);
       plain = await this.cloud.bytes(row);
     } catch (error) {
-      // Deleted or replaced since the export started (a replace-mode upload of the same day).
-      if (error instanceof PairingError && error.status === 404) return { status: 'gone' };
-      throw error;
+      if (isGone(error)) return { status: 'gone' };
+      // A storage error is thrown for the export to retry; anything else is a decryption
+      // (AES-GCM authentication) failure: damaged bytes.
+      if (error instanceof PairingError) throw error;
+      return { status: 'damaged' };
     }
     if (row.content_hash && this.cloud.digest(plain) !== row.content_hash)
       return { status: 'damaged' };

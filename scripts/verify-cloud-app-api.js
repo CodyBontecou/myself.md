@@ -1016,8 +1016,9 @@ try {
   const otherBytes = Buffer.from('{"fictional":"second export of the same day"}\n');
   /**
    * One hosted export row. @param {string} id @param {string} profile @param {Buffer|null} bytes
-   * @param {{objectKey?:string, hash?:string}} [options] objectKey: stored in R2 under a key
-   * that holds nothing (gone); hash: a wrong content hash (damaged)
+   * @param {{objectKey?:string, hash?:string, corrupt?:boolean}} [options] objectKey: stored in
+   * R2 under a key that holds nothing (missing); hash: a wrong content hash, corrupt: a flipped
+   * ciphertext byte (both damaged)
    */
   const legacyExport = (id, profile, bytes, options = {}) => [
     id,
@@ -1027,7 +1028,7 @@ try {
     '2025-06-01',
     'jsonl',
     1_700_000_000_000,
-    bytes ? seal(bytes, `${legacySubject}|${id}`) : null,
+    bytes ? legacySeal(bytes, `${legacySubject}|${id}`, options.corrupt) : null,
     seal(
       Buffer.from(
         JSON.stringify({
@@ -1062,6 +1063,14 @@ try {
     'content_hash',
     'upload_hash',
   ];
+  /** @param {Buffer} plain @param {string} aad @param {boolean} [corrupt] */
+  const legacySeal = (plain, aad, corrupt = false) => {
+    const value = seal(plain, aad);
+    if (!corrupt) return value;
+    const bytes = Buffer.from(value.blob, 'base64');
+    bytes[bytes.length - 1] = (bytes.at(-1) ?? 0) ^ 0xff;
+    return { blob: bytes.toString('base64') };
+  };
   /** @param {unknown} batch */
   const seed = async (batch) => {
     const seeded = await fetch(`${origin}/v1/test/legacy-account`, {
@@ -1092,6 +1101,10 @@ try {
           legacyExport('legacy-export-damaged', 'legacy-profile', legacyBytes, {
             hash: '0'.repeat(64),
           }),
+          legacyExport('legacy-export-corrupt', 'legacy-profile', legacyBytes, { corrupt: true }),
+          legacyExport('legacy-export-missing', 'legacy-profile', null, {
+            objectKey: 'fixture/missing-object',
+          }),
         ],
       },
     ],
@@ -1109,6 +1122,8 @@ try {
     ).status;
   assert.equal(await fileStatus('legacy-export-deleted-meanwhile'), 'gone');
   assert.equal(await fileStatus('legacy-export-damaged'), 'damaged');
+  assert.equal(await fileStatus('legacy-export-corrupt'), 'damaged');
+  assert.equal(await fileStatus('legacy-export-missing'), 'missing');
   assert.equal(await fileStatus('legacy-export-1'), 'ok');
   // A busy account: more account files than one SQLite row holds (~2 MB), from fictional
   // receipts of assistant requests.
@@ -1200,8 +1215,16 @@ try {
       legacyBytes.toString(),
   });
   assert.deepEqual(
-    accountFiles['account/legacy-missing.json'].files.map((/** @type {any} */ f) => f.id),
-    ['legacy-export-damaged'],
+    new Set(
+      accountFiles['account/legacy-missing.json'].files.map(
+        (/** @type {any} */ f) => `${f.id}:${f.reason}`,
+      ),
+    ),
+    new Set([
+      'legacy-export-damaged:damaged',
+      'legacy-export-corrupt:damaged',
+      'legacy-export-missing:missing',
+    ]),
   );
   assert.equal(accountFiles['account/history.json'].phone_requests.length, 32);
   assert.equal(accountFiles['account/devices.json'].phones[0].name, 'Fictional old phone');

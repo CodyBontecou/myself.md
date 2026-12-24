@@ -26,7 +26,7 @@ const stepInputBytes = 48 * 1024 * 1024;
  *   bucket: () => R2Bucket,
  *   dataKey: (accountId:string) => Promise<import('node:crypto').webcrypto.CryptoKey>,
  *   meta: (key:string) => string|null,
- *   legacyFile: (subject:string, id:string) => Promise<{status:'ok', bytes:Uint8Array}|{status:'gone'|'damaged'}>,
+ *   legacyFile: (subject:string, id:string) => Promise<{status:'ok', bytes:Uint8Array}|{status:'gone'|'damaged'|'missing'}>,
  * }} ExportHost
  * A person's export may carry `legacy` in its account files: their pre-Cloud hosted exports
  * (MyselfAccount personalExport), copied into legacy/ after the stored artifacts.
@@ -92,19 +92,27 @@ export function startExport(sql, jobId, accountId, now, account = {}, personal =
   sql.exec('INSERT INTO export_state(job_id, account_id) VALUES(?, ?)', jobId, accountId);
   // In chunks: a row holds at most about 2 MB, and account files of a busy account can be more.
   const text = JSON.stringify(account);
-  for (let seq = 0; seq * accountChunk < text.length; seq += 1)
+  let seq = 0;
+  for (let start = 0; start < text.length; seq += 1) {
+    let end = Math.min(start + accountChunk, text.length);
+    // Never between the two halves of a surrogate pair (an emoji in a name or a reflection):
+    // each half alone would be stored as a replacement character.
+    const last = text.charCodeAt(end - 1);
+    if (end < text.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
     sql.exec(
       'INSERT INTO export_account(job_id, seq, chunk) VALUES(?, ?, ?)',
       jobId,
       seq,
-      text.slice(seq * accountChunk, (seq + 1) * accountChunk),
+      text.slice(start, end),
     );
+    start = end;
+  }
   return jobId;
 }
 
 /** The account files collected at start (startExport). @param {SqlStorage} sql @param {string} jobId
  * @returns {Record<string, any>} */
-function storedAccount(sql, jobId) {
+export function storedAccount(sql, jobId) {
   const chunks = sql
     .exec('SELECT chunk FROM export_account WHERE job_id=? ORDER BY seq', jobId)
     .toArray()
@@ -113,6 +121,21 @@ function storedAccount(sql, jobId) {
   // An export started before the chunked table kept its files in export_state.account_files.
   const old = sql.exec('SELECT account_files FROM export_state WHERE job_id=?', jobId).toArray()[0];
   return JSON.parse(String(old?.account_files ?? '{}'));
+}
+
+/** A storage call tried up to three times, waiting 1 s and then 2 s, before the step fails.
+ * @template T @param {() => Promise<T>} call @returns {Promise<T>} */
+async function withRetries(call) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one attempt after another
+      return await call();
+    } catch (error) {
+      if (attempt >= 2) throw error;
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await new Promise((done) => setTimeout(done, 1000 * (attempt + 1)));
+    }
+  }
 }
 
 /** Characters per export_account row, well under the row limit. */
@@ -259,7 +282,7 @@ export async function exportStep(host, now, jobId) {
   if (!state) return false;
   const accountId = String(state.account_id);
   const job = sql.exec('SELECT detail FROM jobs WHERE id=?', jobId).toArray()[0];
-  /** @type {{files:number, bytes:number, parts:{part:number, bytes:number, files:number}[], person_only?:boolean, legacy_missing?:{id:string, path:string}[]}} */
+  /** @type {{files:number, bytes:number, parts:{part:number, bytes:number, files:number}[], person_only?:boolean, legacy_missing?:{id:string, path:string, reason:string}[]}} */
   const detail = JSON.parse(String(job?.detail ?? '{}'));
   const bucket = host.bucket();
   let part = Number(state.part);
@@ -410,14 +433,14 @@ export async function exportStep(host, now, jobId) {
         // oxlint-disable-next-line no-await-in-loop -- a new zip part when this one is full
         if (partOffset > zipPartLimit || entriesInPart >= zipPartEntryLimit) await finishPart();
         // oxlint-disable-next-line no-await-in-loop -- one file at a time bounds memory
-        const got = await host.legacyFile(legacy.subject, file.id);
+        const got = await withRetries(() => host.legacyFile(legacy.subject, file.id));
         legacyDone += 1;
         if (got.status === 'gone') continue; // deleted or replaced since the export started
         if (got.status !== 'ok') {
           // Listed in account/legacy-missing.json, not a reason to fail the whole download.
           detail.legacy_missing = [
             ...(detail.legacy_missing ?? []),
-            { id: file.id, path: file.path },
+            { id: file.id, path: file.path, reason: got.status },
           ];
           continue;
         }
@@ -447,7 +470,7 @@ export async function exportStep(host, now, jobId) {
       delete account.legacy;
       if (detail.legacy_missing?.length)
         account['legacy-missing.json'] = {
-          note: 'These hosted exports failed their integrity check and are not in legacy/.',
+          note: 'These hosted exports could not be read (damaged: failed decryption or integrity check; missing: stored bytes not found) and are not in legacy/.',
           files: detail.legacy_missing,
         };
       const accountNames = Object.keys(account)
