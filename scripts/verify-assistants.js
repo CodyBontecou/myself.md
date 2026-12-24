@@ -203,6 +203,34 @@ await create('oauthAccessToken', {
   expiresAt: day(30),
   createdAt: day(9),
 });
+// Sign-in codes not used yet, as the auth library stores them, and values that aren't codes.
+for (const [identifier, value] of [
+  ['code-mine', { type: 'authorization_code', userId: 'user-parent_a', client: 'client-one' }],
+  ['code-other', { type: 'authorization_code', userId: 'user-parent_a', client: 'client-two' }],
+  ['code-riley', { type: 'authorization_code', userId: 'user-parent_b', client: 'client-one' }],
+  ['not-json', null],
+])
+  // oxlint-disable-next-line eslint/no-await-in-loop -- ordered setup
+  await create('verification', {
+    identifier,
+    value:
+      value === null || typeof value === 'string'
+        ? 'plain text'
+        : JSON.stringify({
+            type: value.type,
+            userId: value.userId,
+            query: { client_id: value.client },
+          }),
+    expiresAt: day(30),
+    createdAt: day(9),
+    updatedAt: day(9),
+  });
+const codes = () =>
+  identity
+    .prepare('SELECT identifier FROM verification ORDER BY identifier')
+    .all()
+    .map((row) => row.identifier);
+assert.equal(codes().length, 4);
 const refused = await drop('parent_a', 'client-one', 'client-one');
 assert.deepEqual([refused.status, refused.body.error], [403, 'handoff_required']);
 assert.match(refused.body.manage_url, /\/cloud\/agents$/);
@@ -229,6 +257,7 @@ assert.deepEqual(left('oauthConsent', 'parent_a'), ['client-off', 'client-two', 
 assert.deepEqual(left('oauthRefreshToken', 'parent_a'), []);
 assert.deepEqual(left('oauthAccessToken', 'parent_a'), []);
 assert.equal((await drop('parent_a', 'client-one')).status, 404, 'already gone');
+assert.deepEqual(codes(), ['code-other', 'code-riley', 'not-json'], 'no way back in by a code');
 // Others who allowed the same assistant keep it.
 assert.deepEqual(left('oauthConsent', 'child_d'), ['client-one']);
 assert.deepEqual(left('oauthRefreshToken', 'parent_b'), ['client-one']);
