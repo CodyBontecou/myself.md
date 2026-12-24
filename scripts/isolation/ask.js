@@ -39,8 +39,8 @@ function onlyTrue(answer, people, nights) {
 }
 
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children @param {boolean} claude whether the real model must be the one answering */
-export function askCases({ test, people }, { kid }, claude) {
-  const { ana, ben, eve } = people;
+export function askCases({ test, people, asks }, { kid }, claude) {
+  const { ana, ben, dan, eve } = people;
   /** @param {Record<string, unknown>} [choice] */
   const anaShares = async (choice = {}) => {
     const answer = await ana.share({ audience: { type: 'family' }, what: sleep, ...choice });
@@ -65,6 +65,35 @@ export function askCases({ test, people }, { kid }, claude) {
     const { provider = null } = await ben.ok('/api/cloud/agent/use');
     assert.equal(provider, claude ? 'Anthropic' : null, 'run with --claude for the real model');
   });
+
+  if (!asks) {
+    test('ask: while it is off, nobody gets an answer and nothing is read for one', async () => {
+      await ana.stopAll();
+      await anaShares();
+      // Ben and eve have agreed to insights: that opens no answers.
+      assert.equal((await ben.ok('/api/cloud/agent/permission')).status, 'ready');
+      for (const [person, as] of /** @type {Array<[Person, 'web'|'assistant']>} */ ([
+        [ben, 'web'],
+        [ben, 'assistant'],
+        [eve, 'web'],
+        [dan, 'web'],
+        [kid, 'web'],
+        [kid, 'assistant'],
+      ])) {
+        // oxlint-disable-next-line no-await-in-loop
+        const answer = await person.call('/api/cloud/agent/ask', { as, body: { question } });
+        assert.equal(answer.status, 403, `${person.name} (${as}): ${answer.text.slice(0, 200)}`);
+        assert.equal(answer.value.error, 'not_available', `${person.name} (${as})`);
+      }
+      for (const owner of [ana, ben, eve, kid])
+        for (const reader of [ben, eve, dan, kid])
+          // oxlint-disable-next-line no-await-in-loop
+          assert.deepEqual(await agentReads(owner, reader), [], `${reader.name}, ${owner.name}`);
+      assert.equal((await ben.ok('/api/cloud/agent/use')).questions_used, 0);
+      await ana.stopAll();
+    });
+    return;
+  }
 
   test("ask: an answer uses a relative's shared data and tells them", async () => {
     await ana.stopAll();

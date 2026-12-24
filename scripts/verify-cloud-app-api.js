@@ -894,12 +894,12 @@ try {
     execFileSync('python3', [
       '-I',
       '-c',
-      'import sys,zipfile,json,hashlib\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint(json.dumps({"files":{i.filename:hashlib.sha256(z.read(i)).hexdigest() for i in z.infolist()},"manifest":json.loads(z.read("manifest.json"))}))',
+      'import sys,zipfile,json,hashlib\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint(json.dumps({"files":{i.filename:hashlib.sha256(z.read(i)).hexdigest() for i in z.infolist()},"manifest":json.loads(z.read("manifest.json")),"account":{i.filename:json.loads(z.read(i)) for i in z.infolist() if i.filename.startswith("account/")}}))',
       zipPath,
     ]).toString(),
   );
   const artifactFiles = Object.entries(zipListing.files).filter(
-    ([name]) => name !== 'manifest.json',
+    ([name]) => name !== 'manifest.json' && !name.startsWith('account/'),
   );
   assert.equal(artifactFiles.length, exported.files, 'files counts stored artifacts');
   for (const [name, digest] of artifactFiles)
@@ -915,6 +915,24 @@ try {
     ),
   );
   assert.ok(!JSON.stringify(exportManifest.connections).includes('hash'), 'no credentials');
+  // account/ (data-inventory.md): the person's account records, listed in the manifest, no secrets.
+  const accountFiles = /** @type {Record<string, any>} */ (zipListing.account);
+  assert.deepEqual(new Set(Object.keys(accountFiles)), new Set(exportManifest.account));
+  for (const name of [
+    'account/account.json',
+    'account/purchases.json',
+    'account/sharing.json',
+    'account/family.json',
+    'account/assistants.json',
+    'account/jobs.json',
+  ])
+    assert.ok(name in accountFiles, `${name} is in the export`);
+  assert.equal(accountFiles['account/account.json'].region, 'us');
+  assert.ok(Array.isArray(accountFiles['account/jobs.json'].jobs), 'jobs are listed');
+  const accountText = JSON.stringify(accountFiles);
+  for (const secret of ['token', 'hash', 'secret', 'password', 'proof'])
+    assert.ok(!accountText.toLowerCase().includes(`"${secret}`), `no ${secret} in account/`);
+  console.log(`  export account/: ${Object.keys(accountFiles).join(', ')}`);
   // Links are signed and short-lived; tampering fails, and they work without signing in.
   const tampered = new URL(exportLink);
   tampered.searchParams.set('expires', String(Number(tampered.searchParams.get('expires')) + 1));

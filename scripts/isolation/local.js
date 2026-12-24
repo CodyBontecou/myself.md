@@ -75,19 +75,19 @@ const jsonc = (path) =>
 const secret = () => randomBytes(32).toString('hex');
 
 /** A free port can be taken before the Worker binds it (parallel runs); then start on another.
- * @param {number} [tries] @returns {Promise<Target>} */
-export async function localTarget(tries = 3) {
+ * @param {boolean} asks whether it offers "Ask your data" @param {number} [tries] @returns {Promise<Target>} */
+export async function localTarget(asks, tries = 3) {
   try {
-    return await start();
+    return await start(asks);
   } catch (error) {
     if (tries > 1 && String(error).includes('Address already in use'))
-      return localTarget(tries - 1);
+      return localTarget(asks, tries - 1);
     throw error;
   }
 }
 
 /** @returns {Promise<Target>} */
-async function start() {
+async function start(/** @type {boolean} */ asks) {
   mkdirSync('.local', { recursive: true });
   const directory = mkdtempSync(resolve('.local/isolation-'));
   const state = join(directory, 'state');
@@ -145,7 +145,7 @@ export default worker;
     SYNTHETIC_LOGIN_ENABLED: '1',
     SYNTHETIC_PASSWORD: secret(),
     MODEL_STAND_IN: '1',
-    ASK_DATA_ENABLED: '1',
+    ...(asks ? { ASK_DATA_ENABLED: '1' } : {}),
     STRIPE_SECRET_KEY: 'sk_test_fake',
     STRIPE_WEBHOOK_SECRET: 'whsec_fake',
   });
