@@ -320,7 +320,9 @@ for (const reply of [
   await sendHealth('friend_e', false);
   await share('friend_e', 'friend_e', ['sleep']);
   const [record] = storeOf('friend_e')
-    .sql.exec("SELECT record_id FROM records WHERE metric_ids LIKE '%sleep%' LIMIT 1")
+    .sql.exec(
+      "SELECT l.record_id FROM record_lookup l JOIN series s ON s.series_id = l.series_id WHERE s.metric_ids LIKE '%sleep%' LIMIT 1",
+    )
     .toArray();
   storeOf('parent_a').saveInsights(
     'parent_a',

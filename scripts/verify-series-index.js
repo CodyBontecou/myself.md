@@ -36,6 +36,7 @@ db.exec(`CREATE TABLE records(record_id TEXT PRIMARY KEY, artifact_id TEXT NOT N
   detail_level TEXT, owner_date TEXT, start_time TEXT, end_time TEXT, capture_status TEXT,
   locator TEXT, byte_length INTEGER)`);
 db.exec('CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+db.exec('CREATE TABLE blobs(sha256 TEXT PRIMARY KEY, record_count INTEGER NOT NULL)');
 sql.exec(seriesMigration);
 sql.exec(seriesBoundsMigration);
 
@@ -63,12 +64,24 @@ const samples = (artifact, pointer, indices, { date = '2026-03-10' } = {}) =>
       byte_length: 20,
     };
   });
-/** Stage like store.stageRecords: `records` rows and the series index together. @param {string} artifact @param {any[]} batch */
+/** Stage like store.stageRecords (the series index only), and keep the file's blob row and
+ * record count as commit does. @param {string} artifact @param {any[]} batch */
 function stage(artifact, batch) {
-  for (const record of batch) insertRecord(artifact, record);
   stageSeries(sql, artifact, 'sample_app', batch);
+  setBlob(artifact);
 }
-/** A `records` row as store.stageRecords writes it. @param {string} artifact @param {any} record */
+/** The file's blob row, its record count taken from its runs. @param {string} artifact */
+function setBlob(artifact) {
+  db.prepare(
+    'INSERT OR REPLACE INTO blobs SELECT ?, coalesce(SUM(count), 0) FROM series WHERE artifact_id=?',
+  ).run(artifact, artifact);
+}
+/** Drop a file as store.js does: its runs and its blob row. @param {string} artifact */
+function drop(artifact) {
+  dropSeries(sql, artifact);
+  db.prepare('DELETE FROM blobs WHERE sha256=?').run(artifact);
+}
+/** A `records` row of a store from before the series index. @param {string} artifact @param {any} record */
 function insertRecord(artifact, record) {
   db.prepare('INSERT OR IGNORE INTO records VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
     record.record_id,
@@ -166,17 +179,12 @@ assert.deepEqual(
     .map((r) => [r.count, r.first_start, r.last_end, r.record_id]),
   [[4, '2026-03-10T01:00:00+02:00', '2026-03-10T00:50:00Z', null]],
 );
-db.prepare('DELETE FROM records WHERE artifact_id=?').run(timed);
-dropSeries(sql, timed);
+drop(timed);
 
 // Redaction removes samples 10–19 and 40: the run splits in three, ids keep recomputing.
 const redacted = 'c'.repeat(64);
 const removed = new Set([...all.slice(10, 20), all[40]].map((r) => r?.record_id));
 const survivors = [...all, scalar].map((r) => r.record_id).filter((id) => !removed.has(id));
-db.prepare(
-  `UPDATE records SET artifact_id=? WHERE record_id IN (SELECT value FROM json_each(?))`,
-).run(redacted, JSON.stringify(survivors));
-db.prepare('DELETE FROM records WHERE artifact_id=?').run(file);
 redactSeries(
   sql,
   file,
@@ -197,29 +205,45 @@ assert.deepEqual(
   'each piece is bounded by its own samples',
 );
 assert.equal(runs().filter((r) => r.artifact_id === file).length, 0);
+db.prepare('DELETE FROM blobs WHERE sha256=?').run(file);
+setBlob(redacted);
+assert.equal(db.prepare('SELECT record_count n FROM blobs WHERE sha256=?').get(redacted)?.n, 40);
 assert.deepEqual((await seriesCheck(sql, hash)).problems, []);
 
-// A wrong id or a missing lookup row is reported.
-insertRecord(redacted, { ...scalar, record_id: 'f'.repeat(64) });
-assert.deepEqual((await seriesCheck(sql, hash)).problems, [`${'f'.repeat(12)}: no lookup row`]);
-db.prepare('DELETE FROM records WHERE record_id=?').run('f'.repeat(64));
+// A lookup row whose id doesn't recompute, a run that lost a sample, and a file whose runs don't
+// add up to its record count are reported.
+const runOfOne = runs().find((r) => r.artifact_id === redacted && r.idx_base === null)?.series_id;
+const firstRun = runs().find((r) => r.artifact_id === redacted)?.series_id;
+db.prepare('INSERT INTO record_lookup VALUES(?, ?, 0)').run('f'.repeat(64), runOfOne);
+db.prepare('DELETE FROM record_lookup WHERE series_id=? AND idx=9').run(firstRun);
+db.prepare('UPDATE blobs SET record_count=99 WHERE sha256=?').run(other);
+assert.deepEqual((await seriesCheck(sql, hash)).problems, [
+  `${'f'.repeat(12)}: id does not recompute`,
+  "2 runs whose samples don't match their count",
+  "1 files whose runs don't add up to their records",
+]);
+db.prepare('DELETE FROM record_lookup WHERE record_id=?').run('f'.repeat(64));
 
 // Dropping a file removes its runs and lookup rows.
-db.prepare('DELETE FROM records WHERE artifact_id=?').run(redacted);
-dropSeries(sql, redacted);
-db.prepare('DELETE FROM records WHERE artifact_id=?').run(other);
-dropSeries(sql, other);
+drop(redacted);
+drop(other);
 assert.equal(db.prepare('SELECT COUNT(*) n FROM record_lookup').get()?.n, 0);
 assert.equal(runs().length, 0);
 // Backfill: files with `records` rows only (indexed before the series index). A file minted from
 // itself gets runs; one whose ids came from a file that's gone (redacted before) gets runs of one;
 // a dual-written file is left alone. Small budget: several steps.
+// A file deleted after the series index shipped keeps stale `records` rows (deletes no longer
+// touch the table); with no blob it gets no runs.
 const old = 'd'.repeat(64);
 const shuffled = samples(old, '/metrics/heart_rate', [5, 0, 3, 1, 4, 2]);
 for (const record of shuffled) insertRecord(old, record);
+db.prepare('INSERT INTO blobs VALUES(?, 6)').run(old);
 const gone = 'e'.repeat(64);
 const orphaned = '0'.repeat(64);
 for (const record of samples(gone, '/x', [0, 1, 2])) insertRecord(orphaned, record);
+db.prepare('INSERT INTO blobs VALUES(?, 3)').run(orphaned);
+const deleted = '5'.repeat(64);
+for (const record of samples(deleted, '/z', [0, 1])) insertRecord(deleted, record);
 const fresh = '1'.repeat(64);
 stage(fresh, samples(fresh, '/y', [0, 1]));
 db.exec("INSERT INTO meta VALUES('series_backfill', '')");
@@ -249,6 +273,12 @@ assert.deepEqual(
   'a run of one with no minting file names its record',
 );
 assert.deepEqual((await seriesCheck(sql, hash)).problems, []);
+// Once the backfill is done nothing needs `records`: the table is gone, and further steps are no-ops.
+assert.equal(
+  db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'records%'").get()?.n,
+  0,
+  'the records table and its indexes are dropped',
+);
 assert.deepEqual(await backfillSeries(sql, hash), { files: 0, records: 0, done: true });
 // Redacting a file of runs of one: a surviving run keeps the record it names.
 const orphanIds = runs()

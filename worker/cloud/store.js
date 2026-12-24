@@ -34,6 +34,7 @@ import { expireExports, exportStep, runningExports, startExport } from './export
 import { lateUsePending, lateUseSchema, queueLateUse, refreshLateUse } from './late-use-store.js';
 import {
   backfillSeries,
+  dropRecordsTable,
   dropSeries,
   redactSeries,
   seriesBackfillPending,
@@ -162,6 +163,14 @@ const migrations = [
        AND json_extract(detail, '$.person_only') IS NULL;`,
 ];
 
+/** How many records a file has in the series index. @param {SqlStorage} sql @param {string} artifactId */
+function indexedCount(sql, artifactId) {
+  return Number(
+    sql.exec('SELECT coalesce(SUM(count), 0) n FROM series WHERE artifact_id=?', artifactId).one()
+      .n,
+  );
+}
+
 /** Staging-only (COST_TRACE=1, docs/cloud/cost-per-user.md): counts the SQLite rows each request
  * reads and writes, which Durable Objects bill, and logs one line per turn of the event loop for
  * `wrangler tail`. Counts only; no values. @param {SqlStorage} sql @returns {SqlStorage} */
@@ -210,6 +219,7 @@ export class CloudStore extends DurableObject {
     ctx.blockConcurrencyWhile(async () => {
       this.migrate();
       if (seriesBackfillPending(this.sql)) await this.scheduleWork();
+      else dropRecordsTable(this.sql);
     });
   }
 
@@ -523,10 +533,7 @@ export class CloudStore extends DurableObject {
         .exec('SELECT r2_key FROM blobs WHERE sha256=?', manifest.sha256)
         .toArray()[0];
       if (!blob) {
-        const staged = Number(
-          this.sql.exec('SELECT COUNT(*) n FROM records WHERE artifact_id=?', manifest.sha256).one()
-            .n,
-        );
+        const staged = indexedCount(this.sql, manifest.sha256);
         if (!input.r2Key || !input.index || staged !== input.index.records) {
           if (input.r2Key) this.queueGarbage(input.r2Key, input.now);
           this.dropStaged(manifest.sha256);
@@ -549,9 +556,9 @@ export class CloudStore extends DurableObject {
         );
         this.sql.exec(
           `INSERT OR IGNORE INTO artifact_metrics(artifact_id,metric_id,source_id,detail_level,app,first_date,last_date,records)
-           SELECT r.artifact_id, m.value, r.source_id, r.detail_level, r.app, MIN(r.owner_date), MAX(r.owner_date), COUNT(*)
-           FROM records r, json_each(r.metric_ids) m WHERE r.artifact_id=?
-           GROUP BY r.artifact_id, m.value, r.source_id, r.detail_level, r.app`,
+           SELECT s.artifact_id, m.value, s.source_id, s.detail_level, s.app, MIN(s.owner_date), MAX(s.owner_date), SUM(s.count)
+           FROM series s, json_each(s.metric_ids) m WHERE s.artifact_id=?
+           GROUP BY s.artifact_id, m.value, s.source_id, s.detail_level, s.app`,
           manifest.sha256,
         );
       } else if (input.r2Key && input.r2Key !== String(blob.r2_key)) {
@@ -627,7 +634,6 @@ export class CloudStore extends DurableObject {
   /** Index rows staged for a blob that never got stored. @param {string} sha256 */
   dropStaged(sha256) {
     if (this.sql.exec('SELECT 1 FROM blobs WHERE sha256=?', sha256).toArray().length) return;
-    this.sql.exec('DELETE FROM records WHERE artifact_id=?', sha256);
     dropSeries(this.sql, sha256);
     this.sql.exec('DELETE FROM artifact_metrics WHERE artifact_id=?', sha256);
   }
@@ -636,28 +642,7 @@ export class CloudStore extends DurableObject {
    * until a revision of the blob is authoritative.
    * @param {string} artifactId @param {string} app @param {import('./owner-index.js').StagedRecord[]} records */
   stageRecords(artifactId, app, records) {
-    this.ctx.storage.transactionSync(() => {
-      for (const record of records)
-        this.sql.exec(
-          `INSERT OR IGNORE INTO records(record_id,artifact_id,app,metric_ids,source_id,schema,schema_version,detail_level,owner_date,start_time,end_time,capture_status,locator,byte_length)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-          record.record_id,
-          artifactId,
-          app,
-          JSON.stringify(record.metric_ids),
-          record.source_id,
-          record.schema,
-          record.schema_version,
-          record.detail_level,
-          record.owner_date,
-          record.start_time,
-          record.end_time,
-          record.capture_status,
-          JSON.stringify(record.locator),
-          record.byte_length,
-        );
-      stageSeries(this.sql, artifactId, app, records);
-    });
+    this.ctx.storage.transactionSync(() => stageSeries(this.sql, artifactId, app, records));
   }
 
   /** After an upload changed what the index returns: re-materialize shares against the new
@@ -753,7 +738,6 @@ export class CloudStore extends DurableObject {
       if (this.sql.exec('SELECT 1 FROM revisions WHERE sha256=?', sha256).toArray().length)
         continue;
       const blob = this.sql.exec('SELECT r2_key FROM blobs WHERE sha256=?', sha256).toArray()[0];
-      this.sql.exec('DELETE FROM records WHERE artifact_id=?', sha256);
       dropSeries(this.sql, sha256);
       this.sql.exec('DELETE FROM artifact_metrics WHERE artifact_id=?', sha256);
       this.sql.exec('DELETE FROM blobs WHERE sha256=?', sha256);
@@ -894,6 +878,11 @@ export class CloudStore extends DurableObject {
    * @param {DeleteRequest} selection @param {string} accountId @param {number} now
    */
   async deleteData(selection, accountId, now) {
+    // A delete reads every file's records from its series runs, so files indexed before the
+    // series index are converted first (their `records` rows are the only other copy).
+    while (seriesBackfillPending(this.sql))
+      // oxlint-disable-next-line no-await-in-loop -- steps of ~2,000 records, in order
+      await backfillSeries(this.sql, (text) => sha256Hex(new TextEncoder().encode(text)));
     const plan = this.deletePlan(selection);
     /** @type {Map<string,{sha256:string,bytes:Uint8Array,r2Key:string,survivors:string[],times:Map<string,{start_time:string|null,end_time:string|null}>}>} */
     const redacted = new Map();
@@ -913,10 +902,7 @@ export class CloudStore extends DurableObject {
           .exec('SELECT r2_key FROM blobs WHERE sha256=?', artifactId)
           .toArray()[0];
         if (!blob) continue;
-        removedRecords += Number(
-          this.sql.exec('SELECT COUNT(*) n FROM records WHERE artifact_id=?', artifactId).one().n,
-        );
-        this.sql.exec('DELETE FROM records WHERE artifact_id=?', artifactId);
+        removedRecords += indexedCount(this.sql, artifactId);
         dropSeries(this.sql, artifactId);
         this.sql.exec('DELETE FROM artifact_metrics WHERE artifact_id=?', artifactId);
         this.sql.exec('DELETE FROM revisions WHERE sha256=?', artifactId);
@@ -945,23 +931,14 @@ export class CloudStore extends DurableObject {
           'indexed',
           next.survivors.length,
         );
-        this.sql.exec(
-          'UPDATE records SET artifact_id=? WHERE artifact_id=? AND record_id IN (SELECT value FROM json_each(?))',
-          next.sha256,
-          artifactId,
-          JSON.stringify(next.survivors),
-        );
+        removedRecords += indexedCount(this.sql, artifactId) - next.survivors.length;
         redactSeries(this.sql, artifactId, next.sha256, next.survivors, next.times);
-        removedRecords += Number(
-          this.sql.exec('SELECT COUNT(*) n FROM records WHERE artifact_id=?', artifactId).one().n,
-        );
-        this.sql.exec('DELETE FROM records WHERE artifact_id=?', artifactId);
         this.sql.exec('DELETE FROM artifact_metrics WHERE artifact_id=?', artifactId);
         this.sql.exec(
           `INSERT OR IGNORE INTO artifact_metrics(artifact_id,metric_id,source_id,detail_level,app,first_date,last_date,records)
-           SELECT r.artifact_id, m.value, r.source_id, r.detail_level, r.app, MIN(r.owner_date), MAX(r.owner_date), COUNT(*)
-           FROM records r, json_each(r.metric_ids) m WHERE r.artifact_id=?
-           GROUP BY r.artifact_id, m.value, r.source_id, r.detail_level, r.app`,
+           SELECT s.artifact_id, m.value, s.source_id, s.detail_level, s.app, MIN(s.owner_date), MAX(s.owner_date), SUM(s.count)
+           FROM series s, json_each(s.metric_ids) m WHERE s.artifact_id=?
+           GROUP BY s.artifact_id, m.value, s.source_id, s.detail_level, s.app`,
           next.sha256,
         );
         this.sql.exec('UPDATE revisions SET sha256=? WHERE sha256=?', next.sha256, artifactId);
@@ -1020,40 +997,46 @@ export class CloudStore extends DurableObject {
       selection.type === 'all'
         ? ['1', []]
         : selection.type === 'dates'
-          ? ['r.owner_date BETWEEN ? AND ?', [selection.start, selection.end]]
+          ? ['s.owner_date BETWEEN ? AND ?', [selection.start, selection.end]]
           : selection.type === 'metrics'
             ? [
-                'EXISTS (SELECT 1 FROM json_each(r.metric_ids) m WHERE m.value IN (SELECT value FROM json_each(?)))',
+                'EXISTS (SELECT 1 FROM json_each(s.metric_ids) m WHERE m.value IN (SELECT value FROM json_each(?)))',
                 [JSON.stringify(selection.metricIds)],
               ]
             : selection.start
               ? [
-                  'r.app = ? AND r.owner_date BETWEEN ? AND ?',
+                  's.app = ? AND s.owner_date BETWEEN ? AND ?',
                   [selection.app, selection.start, String(selection.end)],
                 ]
-              : ['r.app = ?', [selection.app]];
+              : ['s.app = ?', [selection.app]];
+    // Every field a selection names is shared by all samples of a run, so a run goes whole.
     const rows = this.sql
       .exec(
-        `SELECT r.artifact_id, r.record_id, b.record_count FROM records r
-         JOIN blobs b ON b.sha256 = r.artifact_id WHERE ${where[0]}`,
+        `SELECT s.artifact_id, s.series_id, s.count, b.record_count FROM series s
+         JOIN blobs b ON b.sha256 = s.artifact_id WHERE ${where[0]}`,
         ...where[1],
       )
       .toArray();
-    /** @type {Map<string,{count:number,removed:string[]}>} */
+    /** @type {Map<string,{count:number,removed:number,runs:number[]}>} */
     const byArtifact = new Map();
     for (const row of rows) {
       const id = String(row.artifact_id);
-      const entry = byArtifact.get(id) ?? { count: Number(row.record_count), removed: [] };
-      entry.removed.push(String(row.record_id));
+      const entry = byArtifact.get(id) ?? {
+        count: Number(row.record_count),
+        removed: 0,
+        runs: [],
+      };
+      entry.removed += Number(row.count);
+      entry.runs.push(Number(row.series_id));
       byArtifact.set(id, entry);
     }
     /** @type {string[]} */
     const whole = [];
-    /** @type {{artifactId:string, removed:string[]}[]} */
+    /** @type {{artifactId:string, runs:number[]}[]} */
     const partial = [];
     for (const [artifactId, entry] of byArtifact) {
-      if (entry.removed.length >= entry.count) whole.push(artifactId);
-      else partial.push({ artifactId, removed: entry.removed });
+      if (entry.removed >= entry.count) whole.push(artifactId);
+      else partial.push({ artifactId, runs: entry.runs });
     }
     // Stored bytes with no records (not indexable) go when the selection covers their partition.
     /** @type {[string, string[]]|null} */
@@ -1085,27 +1068,28 @@ export class CloudStore extends DurableObject {
 
   /** Rewrite one artifact without the deleted records and store the new bytes in R2. Returns
    * null when nothing worth keeping remains (the caller deletes it whole).
-   * @param {{artifactId:string, removed:string[]}} artifact @param {string} accountId */
+   * Its records come from its series runs, expanded from the file (ids, locators, times).
+   * @param {{artifactId:string, runs:number[]}} artifact the file and the runs that go
+   * @param {string} accountId */
   async redact(artifact, accountId) {
-    const rows = this.sql
-      .exec(
-        'SELECT record_id, locator, start_time, end_time FROM records WHERE artifact_id=?',
-        artifact.artifactId,
-      )
-      .toArray()
-      .map((row) => ({
-        id: String(row.record_id),
-        locator: JSON.parse(String(row.locator)),
-        start_time: row.start_time === null ? null : String(row.start_time),
-        end_time: row.end_time === null ? null : String(row.end_time),
-      }));
-    const gone = new Set(artifact.removed);
+    const removedRuns = new Set(artifact.runs);
+    /** @type {{id:string, locator:any, start_time:string|null, end_time:string|null, gone:boolean}[]} */
+    const rows = [];
+    for (const run of ownerIndex.allRunsOfArtifact(this.sql, artifact.artifactId))
+      for (const record of await this.reader().expand(run))
+        rows.push({
+          id: record.record_id,
+          locator: record.locator,
+          start_time: record.start_time,
+          end_time: record.end_time,
+          gone: removedRuns.has(run.series_id),
+        });
     const plain = await this.reader().bytes(artifact.artifactId);
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(plain);
-    const kept = rows.filter((row) => !gone.has(row.id));
+    const kept = rows.filter((row) => !row.gone);
     const result = redactArtifact(
       text,
-      rows.filter((row) => gone.has(row.id)).map((row) => row.locator),
+      rows.filter((row) => row.gone).map((row) => row.locator),
       kept,
     );
     const lost = new Set(result.lost);
@@ -1322,17 +1306,31 @@ export class CloudStore extends DurableObject {
 
   // ---------------------------------------------------------------- owner index (docs/cloud/read-api.md)
 
-  /** @param {import('../../core/data-share.js').RecordRequest|null} filter @param {string|null} after @param {number} limit */
-  scanRecords(filter, after, limit) {
-    return ownerIndex.scanRecords(this.sql, filter, after, limit);
+  /** Fixture checks (routes.js fixtureOperations): every visible record, file by file. */
+  async indexedRecords() {
+    /** @type {import('./read.js').IndexedRecord[]} */
+    const out = [];
+    for (const row of this.sql
+      .exec('SELECT DISTINCT artifact_id FROM series ORDER BY artifact_id')
+      .toArray())
+      // oxlint-disable-next-line no-await-in-loop -- fixture check, file by file
+      out.push(...(await this.recordsOfArtifact(String(row.artifact_id))));
+    return out;
   }
-  /** @param {string} recordId */
-  getRecord(recordId) {
-    return ownerIndex.getRecord(this.sql, recordId);
+  /** Fixture checks: a visible record's value by id. @param {string} recordId */
+  async readValue(recordId) {
+    const record = await this.locateRecord(recordId);
+    if (!record) throw new Error('Record is not indexed.');
+    return this.recordValue(record);
   }
-  /** @param {string} artifactId */
-  recordsOfArtifact(artifactId) {
-    return ownerIndex.recordsOfArtifact(this.sql, artifactId);
+  /** Fixture checks: a visible file's records, in run order. @param {string} artifactId */
+  async recordsOfArtifact(artifactId) {
+    /** @type {import('./read.js').IndexedRecord[]} */
+    const out = [];
+    for (const run of ownerIndex.runsOfArtifact(this.sql, artifactId))
+      // oxlint-disable-next-line no-await-in-loop -- fixture check, one file
+      out.push(...(await this.reader().expand(run)));
+    return out;
   }
   /** Per-series reads (series-index.md, read half).
    * @param {ownerIndex.SeriesHint} hint @param {ownerIndex.SeriesPosition|null} after @param {number} limit */
@@ -1374,16 +1372,8 @@ export class CloudStore extends DurableObject {
   getArtifact(artifactId) {
     return ownerIndex.getArtifact(this.sql, artifactId);
   }
-  /** @param {readonly string[]} recordIds */
-  existing(recordIds) {
-    return ownerIndex.existing(this.sql, recordIds);
-  }
   coverage() {
     return ownerIndex.coverage(this.sql);
-  }
-  /** @param {string} recordId */
-  readValue(recordId) {
-    return this.reader().readValue(recordId);
   }
   /** @param {string} artifactId @param {number} offset @param {number} maxBytes */
   readArtifactChunk(artifactId, offset, maxBytes) {
@@ -1419,7 +1409,7 @@ export class CloudStore extends DurableObject {
     return { pending };
   }
 
-  /** Fixture check that the series index matches `records` (docs/cloud/series-index.md). */
+  /** Fixture check that the series index is whole (docs/cloud/series-index.md). */
   seriesCheck() {
     return seriesCheck(this.sql, (text) => sha256Hex(new TextEncoder().encode(text)));
   }

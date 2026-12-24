@@ -348,21 +348,14 @@ try {
         c.detail_level === 'lossless',
     ),
   );
-  // Scans page by id with an exclusive cursor and cover every visible record.
-  const firstPage = (await owner(health.upload_credential, 'scanRecords', [null, null, 5])).result;
-  assert.equal(firstPage.records.length, 5);
-  const secondPage = (
-    await owner(health.upload_credential, 'scanRecords', [null, firstPage.next, 1000])
-  ).result;
-  assert.equal(secondPage.next, null);
-  const allIds = [...firstPage.records, ...secondPage.records].map(
+  // Every visible record is indexed, the corpus file's included.
+  const allIds = (await owner(health.upload_credential, 'indexedRecords')).result.map(
     (/** @type {any} */ r) => r.record_id,
   );
-  assert.deepEqual(allIds, sortedCopy(allIds), 'ordered by id');
   const allIdSet = new Set(allIds);
   assert.ok(
     corpusRecords.every((/** @type {any} */ r) => allIdSet.has(r.record_id)),
-    'scans include the artifact',
+    'the index includes the artifact',
   );
   // A partial never hides the complete revision; a newer complete supersedes it.
   const partialCorpus = Buffer.from(corpusDay.toString().replace('1234', '1235'));
@@ -375,7 +368,7 @@ try {
     }),
     partialCorpus,
   );
-  assert.ok((await owner(health.upload_credential, 'getRecord', [steps.record_id])).result);
+  assert.ok((await owner(health.upload_credential, 'locateRecord', [steps.record_id])).result);
   assert.equal(
     (await owner(health.upload_credential, 'recordsOfArtifact', [sha(partialCorpus)])).result
       .length,
@@ -385,14 +378,14 @@ try {
   const newerCorpus = Buffer.from(corpusDay.toString().replace('1234', '4321'));
   await upload(health.upload_credential, healthManifest(newerCorpus, '2026-04-01'), newerCorpus);
   assert.equal(
-    (await owner(health.upload_credential, 'getRecord', [steps.record_id])).result,
+    (await owner(health.upload_credential, 'locateRecord', [steps.record_id])).result,
     null,
   );
   assert.equal(
     (await owner(health.upload_credential, 'getArtifact', [sha(corpusDay)])).result,
     null,
   );
-  const visibleNow = await owner(health.upload_credential, 'existing', [
+  const visibleNow = await owner(health.upload_credential, 'existingIds', [
     [
       steps.record_id,
       ...(
@@ -615,14 +608,13 @@ try {
     usageRecords.map((/** @type {any} */ r) => r.metric_ids),
     [['screentime.md.device-day#applications']],
   );
-  const otherScan = (await owner(personB.upload_credential, 'scanRecords', [null, null, 1000]))
-    .result;
+  const otherScan = (await owner(personB.upload_credential, 'indexedRecords')).result;
   assert.ok(
-    otherScan.records.every((/** @type {any} */ r) => r.app === 'screentime_md'),
+    otherScan.every((/** @type {any} */ r) => r.app === 'screentime_md'),
     "another account's index holds only its own records",
   );
   assert.equal(
-    (await owner(personB.upload_credential, 'getRecord', [steps.record_id])).result,
+    (await owner(personB.upload_credential, 'locateRecord', [steps.record_id])).result,
     null,
   );
   const isolation = await request('/v1/ingest/known', personB.upload_credential, 'POST', {
@@ -1120,13 +1112,13 @@ try {
     'old cursors are refused',
   );
   assert.equal(
-    (await owner(live.upload_credential, 'getRecord', [newerSteps.record_id])).result,
+    (await owner(live.upload_credential, 'locateRecord', [newerSteps.record_id])).result,
     null,
   );
   const survivorRows = await Promise.all(
     survivorIds.map(
       async (/** @type {string} */ id) =>
-        (await owner(live.upload_credential, 'getRecord', [id])).result,
+        (await owner(live.upload_credential, 'locateRecord', [id])).result,
     ),
   );
   assert.ok(survivorRows.every(Boolean), 'other records keep their ids');
@@ -1150,10 +1142,9 @@ try {
     !Buffer.from(redactedChunk.base64, 'base64').toString().includes('4321'),
     'the deleted value is gone from the stored bytes',
   );
-  const everything = (await owner(live.upload_credential, 'scanRecords', [null, null, 100000]))
-    .result;
+  const everything = (await owner(live.upload_credential, 'indexedRecords')).result;
   assert.ok(
-    everything.records.every((/** @type {any} */ r) => !r.metric_ids.includes(stepsMetric)),
+    everything.every((/** @type {any} */ r) => !r.metric_ids.includes(stepsMetric)),
     'no record of the metric remains, in any revision',
   );
   assert.ok(
@@ -1175,7 +1166,7 @@ try {
   );
   assert.equal(resent.value.outcome, 'accepted', JSON.stringify(resent.value));
   assert.equal(
-    (await owner(live.upload_credential, 'getRecord', [newerSteps.record_id])).result,
+    (await owner(live.upload_credential, 'locateRecord', [newerSteps.record_id])).result,
     null,
   );
   assert.deepEqual(

@@ -157,7 +157,7 @@ export function deleteInsightsOfMissingRecords(sql, owner, everything) {
     `DELETE FROM insights WHERE EXISTS (
        SELECT 1 FROM json_each(insights.inputs) i, json_each(i.value,'$.record_ids') c
        WHERE json_extract(i.value,'$.owner')=?
-         AND NOT EXISTS (SELECT 1 FROM records r WHERE r.record_id=c.value))`,
+         AND NOT EXISTS (SELECT 1 FROM record_lookup r WHERE r.record_id=c.value))`,
     owner,
   );
 }

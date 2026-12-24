@@ -46,9 +46,6 @@ import { lateUseDays } from './late-use-store.js';
  *   physical_format:'json'|'ndjson', connection_id:string, device_name:string}} IndexedArtifact
  * @typedef {{
  *   revision():string,
- *   scanRecords(filter:RecordRequest|null, after:string|null, limit:number):{records:IndexedRecord[], next:string|null},
- *   getRecord(recordId:string):IndexedRecord|null,
- *   recordsOfArtifact(artifactId:string):IndexedRecord[],
  *   scanSeries(hint:SeriesHint, after:SeriesPosition|null, limit:number):{runs:SeriesRun[], more:boolean},
  *   runsOfArtifact(artifactId:string):SeriesRun[],
  *   expandRun(run:SeriesRun, from?:number, to?:number):Promise<Array<IndexedRecord & {idx:number}>>,
@@ -58,7 +55,6 @@ import { lateUseDays } from './late-use-store.js';
  *   recordValue(record:IndexedRecord):Promise<unknown>,
  *   scanArtifacts(after:string|null, limit:number):{artifacts:IndexedArtifact[], next:string|null},
  *   getArtifact(artifactId:string):IndexedArtifact|null,
- *   readValue(recordId:string):Promise<unknown>,
  *   readArtifactChunk(artifactId:string, offset:number, maxBytes:number):Promise<Uint8Array>,
  * }} OwnerIndex
  * Scans are ordered by id (record_id, artifact_id); `after` is the last id already seen
