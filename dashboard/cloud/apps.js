@@ -57,7 +57,8 @@ export function deleteDetails(job) {
 }
 
 /** A delete the page is following: big ones finish in the background (ingest).
- * @typedef {{job:CloudJob,label:string,retry?:()=>Promise<CloudJob>}} DeleteRun */
+ * `misses`: reads that failed in a row, which slow the polling down.
+ * @typedef {{job:CloudJob,label:string,retry?:()=>Promise<CloudJob>,misses?:number}} DeleteRun */
 
 const deleteEnded = new Set(['completed', 'failed', 'expired']);
 const deleteRunText = {
@@ -69,7 +70,8 @@ const deleteRunText = {
 };
 
 /**
- * Follows deletes that answered 202: polls each job (every 2 s; every 15 s while only retrying)
+ * Follows deletes that answered 202: polls each job (every 2 s; every 15 s while only retrying
+ * or after a failed read)
  * and hands it to `onEnded` once it completes or fails.
  * @param {CloudSource} source @param {(run:DeleteRun)=>void} onEnded
  */
@@ -82,14 +84,14 @@ export function useDeleteRuns(source, onEnded) {
   useEffect(() => {
     const open = runs.filter((run) => !deleteEnded.has(run.job.status));
     if (!open.length) return;
-    const delay = open.some((run) => run.job.status !== 'retrying') ? 2000 : 15000;
+    const delay = open.some((run) => run.job.status !== 'retrying' && !run.misses) ? 2000 : 15000;
     const timer = setTimeout(() => {
       Promise.all(
         open.map((run) =>
           source.job(run.job.job_id).then(
-            (job) => ({ ...run, job: { ...run.job, ...job } }),
-            // A failed read keeps the run; the next poll tries again.
-            () => ({ ...run, job: { ...run.job } }),
+            (job) => ({ ...run, misses: 0, job: { ...run.job, ...job } }),
+            // A failed read keeps the run; the next poll tries again, every 15 s.
+            () => ({ ...run, misses: (run.misses ?? 0) + 1, job: { ...run.job } }),
           ),
         ),
       )
@@ -144,6 +146,11 @@ export function DeleteRuns({ runs, onFollow }) {
           <span className="min-w-0 flex-1">
             {[
               `${run.label}: ${deleteRunText[/** @type {keyof typeof deleteRunText} */ (run.job.status)] ?? deleteRunText.running}`,
+              ...(run.job.status === 'retrying' && run.job.next_try_at
+                ? [
+                    `Next try around ${new Date(run.job.next_try_at).toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' })}.`,
+                  ]
+                : []),
               ...deleteDetails(run.job),
             ].join(' ')}
           </span>
