@@ -122,7 +122,8 @@ Rules the pages keep, whatever the source:
   export line adds "N files still being deleted are left out" from the job's `withheld`. After a reload the page follows the jobs `GET /api/cloud/apps` lists in
   `delete_jobs` (no dates or names: "All your data", "Data in a date range"). A refused fourth
   delete (`429 delete_queue_full`) shows the route's message in the dialog. Family's guardian
-  delete shows the same lines ("All of Ava's data: Deleting…"); the preview runs "All apps" this
+  delete shows the same lines ("All of Ava's data: Deleting…"), following the job through
+  `GET /api/cloud/family/children/:handle/jobs/:id` (`childJob`); the preview runs "All apps" this
   way: running, retrying, and completed after "Try again now".
 - **Sharing:** `GET /api/cloud/shares` as documented: the grid shows every share-screen category
   (sensitive ones marked) from each share's `grid`, open invites, and `effective` for "What each
@@ -180,7 +181,8 @@ Rules the pages keep, whatever the source:
     the child's data at once; withdrawing storing stops uploads; nothing is deleted.
   - "Delete Ava's data" (while the child is under the age) opens the same app-and-dates picker
     as Apps and storage and sends `POST /api/cloud/family/children/<handle>/delete
-{selection, confirm:'delete'}`; the answer and its notes are those of `/api/cloud/delete`.
+{selection, confirm:'delete'}`; the answer and its notes are those of `/api/cloud/delete`. A
+    202 is followed with `GET /api/cloud/family/children/<handle>/jobs/<id>` (ingest).
   - A child under the consent age sees who their guardian is, and that their apps can't upload
     while collection consent is missing.
   - A new invite link also shows as a QR code (drawn in the page with `qrcode`, nothing sent), with

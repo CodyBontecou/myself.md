@@ -411,6 +411,11 @@ async function verifyFamily(page, width) {
     .getByRole('list', { name: 'Deletes in progress' })
     .getByText('All of Ava’s data: Deleting…', { exact: false })
     .waitFor();
+  // The guardian follows it through the child's job route.
+  await page
+    .getByRole('list', { name: 'Deletes in progress' })
+    .getByText('All of Ava’s data: Not deleted yet.', { exact: false })
+    .waitFor({ timeout: 5000 });
 
   await page.getByRole('radio', { name: /^A child/ }).check();
   await page.getByLabel('Birth month').fill('2008-01');

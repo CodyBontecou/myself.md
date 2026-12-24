@@ -57,8 +57,9 @@ export function deleteDetails(job) {
 }
 
 /** A delete the page is following: big ones finish in the background (ingest).
- * `misses`: reads that failed in a row, which slow the polling down.
- * @typedef {{job:CloudJob,label:string,retry?:()=>Promise<CloudJob>,misses?:number}} DeleteRun */
+ * `read`: how to read the job (a guardian reads a child's through the family route); default
+ * `source.job`. `misses`: reads that failed in a row, which slow the polling down.
+ * @typedef {{job:CloudJob,label:string,retry?:()=>Promise<CloudJob>,read?:()=>Promise<CloudJob>,misses?:number}} DeleteRun */
 
 const deleteEnded = new Set(['completed', 'failed', 'expired']);
 const deleteRunText = {
@@ -88,7 +89,7 @@ export function useDeleteRuns(source, onEnded) {
     const timer = setTimeout(() => {
       Promise.all(
         open.map((run) =>
-          source.job(run.job.job_id).then(
+          (run.read ? run.read() : source.job(run.job.job_id)).then(
             (job) => ({ ...run, misses: 0, job: { ...run.job, ...job } }),
             // A failed read keeps the run; the next poll tries again, every 15 s.
             () => ({ ...run, misses: (run.misses ?? 0) + 1, job: { ...run.job } }),

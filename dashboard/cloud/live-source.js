@@ -133,6 +133,10 @@ export function createLiveSource() {
         selection,
         confirm: 'delete',
       }),
+    childJob: (child, jobId) =>
+      call(
+        `/api/cloud/family/children/${encodeURIComponent(child)}/jobs/${encodeURIComponent(jobId)}`,
+      ),
     startCardCheck: (child) => call('/api/cloud/family/consents/card-check', 'POST', { child }),
     completeCardCheck: (sessionId) =>
       call('/api/cloud/family/consents/card-check/complete', 'POST', { session_id: sessionId }),

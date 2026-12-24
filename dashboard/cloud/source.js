@@ -72,6 +72,7 @@
  *   consentNotice:()=>Promise<ConsentNotice>,
  *   withdrawConsent:(input:{child:string,purpose:import('./synthetic-family.js').ConsentPurpose})=>Promise<FamilyState&{withdrawn:{purpose:string,consents:number}}>,
  *   deleteChildData:(child:string,selection:DeleteSelection)=>Promise<CloudJob>,
+ *   childJob:(child:string,jobId:string)=>Promise<CloudJob>,
  *   insights:(input:{limit:number})=>Promise<InsightList>,
  *   askAgent:(input:{question:string})=>Promise<import('./synthetic-agents.js').AgentAnswer>,
  *   assistants:()=>Promise<import('./synthetic-agents.js').Assistant[]|null>,
@@ -365,6 +366,29 @@ export function createSyntheticSource(options = {}) {
     return { ...job, status: 'running' };
   };
 
+  /** @param {string} jobId @returns {Promise<CloudJob>} */
+  const readJob = async (jobId) => {
+    const job = jobs.get(jobId);
+    if (!job) throw new Error('No such job.');
+    const left = steps.get(jobId);
+    // A background delete moves one step per read and waits at "retrying" for a retry.
+    if (left) job.status = left.shift() ?? job.status;
+    else job.status = 'completed';
+    if (job.status === 'completed') steps.delete(jobId);
+    if (job.job_id.startsWith('job_export_')) {
+      // A preview export has a part to show but no file: there's nothing real to download.
+      Object.assign(job, {
+        kind: 'export',
+        files: 412,
+        bytes: overview.plan.used_bytes,
+        expires_at: new Date(now + 7 * 86400000).toISOString(),
+        links_expire_at: new Date(now + 15 * 60000).toISOString(),
+        parts: [{ part: 1, bytes: overview.plan.used_bytes, files: 413, url: '' }],
+      });
+    }
+    return { ...job };
+  };
+
   /** Jordan's sharing name, which the Sharing page can change. */
   let sharingName = /** @type {string} */ (people.jordan.name);
   const familyRoutes = createSyntheticFamily({ now });
@@ -491,27 +515,7 @@ export function createSyntheticSource(options = {}) {
       title: noticeTitle,
       sections: structuredClone([...noticeSections]),
     }),
-    job: async (jobId) => {
-      const job = jobs.get(jobId);
-      if (!job) throw new Error('No such job.');
-      const left = steps.get(jobId);
-      // A background delete moves one step per read and waits at "retrying" for a retry.
-      if (left) job.status = left.shift() ?? job.status;
-      else job.status = 'completed';
-      if (job.status === 'completed') steps.delete(jobId);
-      if (job.job_id.startsWith('job_export_')) {
-        // A preview export has a part to show but no file: there's nothing real to download.
-        Object.assign(job, {
-          kind: 'export',
-          files: 412,
-          bytes: overview.plan.used_bytes,
-          expires_at: new Date(now + 7 * 86400000).toISOString(),
-          links_expire_at: new Date(now + 15 * 60000).toISOString(),
-          parts: [{ part: 1, bytes: overview.plan.used_bytes, files: 413, url: '' }],
-        });
-      }
-      return { ...job };
-    },
+    job: readJob,
     ...sharing,
     ...familyRoutes,
     ...createSyntheticAccess({ now, today }),
@@ -527,6 +531,11 @@ export function createSyntheticSource(options = {}) {
       const ranged =
         selection.type === 'dates' || Boolean(selection.type === 'app' && selection.start_date);
       return deleteJob(selection, ranged ? deleteNotes({ dates: true }) : [], `:${child}`);
+    },
+    childJob: async (child, jobId) => {
+      familyRoutes.mayDeleteChild(child);
+      if (!jobs.get(jobId)?.kind?.endsWith(`:${child}`)) throw new Error('Not found.');
+      return readJob(jobId);
     },
     invitePreview: async (token) =>
       familyRoutes.familyInvitePreview(token) ?? sharing.invitePreview(token),

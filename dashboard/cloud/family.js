@@ -803,7 +803,8 @@ export function FamilyPage({ source }) {
             else {
               // A big delete goes on in the background; it's hidden everywhere already.
               setNotice('');
-              followDelete({ ...run, job });
+              const child = dialog.member.id;
+              followDelete({ ...run, job, read: () => source.childJob(child, job.job_id) });
             }
           }}
         />
