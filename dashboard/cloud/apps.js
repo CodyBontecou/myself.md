@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Confirm, buttonClass, dangerClass } from './dialog.js';
 import {
   Dot,
@@ -47,6 +47,147 @@ export const deleteNoteText = {
     'Records without a date (for example some place details) aren’t removed by a date range; delete by app or metric to remove them.',
 };
 
+/** What a delete job says after its first line: disconnected devices, then its notes. @param {CloudJob} job */
+export function deleteDetails(job) {
+  const count = job.disconnected_connections ?? 0;
+  return [
+    ...(count ? [`${count === 1 ? '1 device is' : `${count} devices are`} disconnected.`] : []),
+    ...(job.notes ?? []).map((note) => deleteNoteText[note]),
+  ];
+}
+
+/** A delete the page is following: big ones finish in the background (ingest).
+ * `read`: how to read the job (a guardian reads a child's through the family route); default
+ * `source.job`. `misses`: reads that failed in a row, which slow the polling down.
+ * @typedef {{job:CloudJob,label:string,retry?:()=>Promise<CloudJob>,read?:()=>Promise<CloudJob>,misses?:number}} DeleteRun */
+
+const deleteEnded = new Set(['completed', 'failed', 'expired']);
+const deleteRunText = {
+  accepted: 'Deleting… It’s already hidden everywhere. You can close this page.',
+  running: 'Deleting… It’s already hidden everywhere. You can close this page.',
+  queued:
+    'Waiting for an earlier delete to finish. It’s already hidden everywhere. You can close this page.',
+  retrying: 'Not deleted yet. It stays hidden and we keep trying.',
+};
+
+/**
+ * Follows deletes that answered 202: polls each job (every 2 s; every 15 s while only retrying
+ * or after a failed read)
+ * and hands it to `onEnded` once it completes or fails.
+ * @param {CloudSource} source @param {(run:DeleteRun)=>void} onEnded
+ */
+export function useDeleteRuns(source, onEnded) {
+  const [runs, setRuns] = useState(/** @type {DeleteRun[]} */ ([]));
+  const ended = useRef(onEnded);
+  useEffect(() => {
+    ended.current = onEnded;
+  });
+  useEffect(() => {
+    const open = runs.filter((run) => !deleteEnded.has(run.job.status));
+    if (!open.length) return;
+    const delay = open.some((run) => run.job.status !== 'retrying' && !run.misses) ? 2000 : 15000;
+    const timer = setTimeout(() => {
+      Promise.all(
+        open.map((run) =>
+          (run.read ? run.read() : source.job(run.job.job_id)).then(
+            (job) => ({ ...run, misses: 0, job: { ...run.job, ...job } }),
+            // A failed read keeps the run; the next poll tries again, every 15 s.
+            () => ({ ...run, misses: (run.misses ?? 0) + 1, job: { ...run.job } }),
+          ),
+        ),
+      )
+        .then((polled) => {
+          polled.filter((run) => deleteEnded.has(run.job.status)).forEach(ended.current);
+          setRuns((list) =>
+            list.flatMap((run) => {
+              const next = polled.find((item) => item.job.job_id === run.job.job_id) ?? run;
+              return deleteEnded.has(next.job.status) ? [] : [next];
+            }),
+          );
+          return undefined;
+        })
+        .catch(() => undefined);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [source, runs]);
+  // Follow a delete; the same job again (a repeated selection) replaces it.
+  const follow = useCallback(
+    (/** @type {DeleteRun} */ run) =>
+      setRuns((list) => [...list.filter((item) => item.job.job_id !== run.job.job_id), run]),
+    [],
+  );
+  return { runs, follow };
+}
+
+/**
+ * The notice when a followed delete ends. `replaced_by_all`: a later "delete everything" covered it.
+ * @param {DeleteRun} run @param {string} deleted the first line of a finished delete
+ */
+export function deleteEndedText(run, deleted) {
+  if (run.job.status !== 'completed')
+    return `${run.label}: this delete stopped because the account is being deleted.`;
+  if (run.job.reason === 'replaced_by_all') return `${run.label}: covered by deleting everything.`;
+  return [deleted, ...deleteDetails(run.job)].join(' ');
+}
+
+/** @param {{runs:DeleteRun[],onFollow:(run:DeleteRun)=>void}} props */
+export function DeleteRuns({ runs, onFollow }) {
+  const [busy, setBusy] = useState('');
+  return runs.length ? (
+    <ul
+      aria-label="Deletes in progress"
+      aria-live="polite"
+      className="m-0 flex list-none flex-col gap-2 p-0"
+    >
+      {runs.map((run) => (
+        <li
+          key={run.job.job_id}
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-card px-3.5 py-2.5"
+        >
+          <span className="min-w-0 flex-1">
+            {[
+              `${run.label}: ${deleteRunText[/** @type {keyof typeof deleteRunText} */ (run.job.status)] ?? deleteRunText.running}`,
+              ...(run.job.status === 'retrying' && run.job.next_try_at
+                ? [
+                    `Next try around ${new Date(run.job.next_try_at).toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' })}.`,
+                  ]
+                : []),
+              ...deleteDetails(run.job),
+            ].join(' ')}
+          </span>
+          {run.job.status === 'retrying' && run.retry && (
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={busy === run.job.job_id}
+              onClick={() => {
+                const { retry } = run;
+                if (!retry) return;
+                setBusy(run.job.job_id);
+                retry()
+                  .then((job) => onFollow({ ...run, job: { ...run.job, ...job } }))
+                  .catch(() => undefined)
+                  .finally(() => setBusy(''));
+              }}
+            >
+              Try again now
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  ) : null;
+}
+
+/** Names a delete for its progress line; `whose` ("Ava’s") for a guardian's delete.
+ * @param {import('./source.js').DeleteSelection|{type:string}} selection @param {string} [whose] */
+export function deleteLabel(selection, whose) {
+  if ('app' in selection)
+    return `${whose ? `${whose} ` : ''}${apps[selection.app].name} data${'start_date' in selection && selection.start_date ? ' in a date range' : ''}`;
+  if (selection.type === 'all') return whose ? `All of ${whose} data` : 'All your data';
+  return `${whose ? `${whose} data` : 'Data'}${selection.type === 'dates' ? ' in a date range' : ''}`;
+}
+
 /** @param {{notes:import('./source.js').DeleteNote[]}} props */
 function DeleteNotes({ notes }) {
   return notes.length ? (
@@ -63,12 +204,14 @@ function DeleteNotes({ notes }) {
 
 /**
  * Delete by app and dates: your own data, or (on Family) a guardian's delete of their child's.
+ * `whose` ("Ava’s") names a guardian's delete in its progress line.
  * `connected` lists the apps with a connected device: picking one offers to disconnect it too.
- * @param {{choices:AppId[],connected?:AppId[],title?:string,description?:string,onDelete:(selection:import('./source.js').DeleteSelection,options:import('./source.js').DeleteOptions)=>Promise<CloudJob>,onDone:(job:CloudJob)=>void,onClose:()=>void}} props
+ * @param {{choices:AppId[],connected?:AppId[],whose?:string,title?:string,description?:string,onDelete:(selection:import('./source.js').DeleteSelection,options:import('./source.js').DeleteOptions)=>Promise<CloudJob>,onDone:(job:CloudJob,run:{label:string,retry:()=>Promise<CloudJob>})=>void,onClose:()=>void}} props
  */
 export function DeleteData({
   choices,
   connected = noApps,
+  whose,
   title = 'Delete data',
   description = 'Removes it everywhere at once: from your store, from everyone you shared with, and from any insight that cited it. This can’t be undone.',
   onDelete,
@@ -101,7 +244,8 @@ export function DeleteData({
             : dated
               ? /** @type {const} */ ({ type: 'app', app, start_date: start, end_date: end })
               : /** @type {const} */ ({ type: 'app', app });
-        onDone(await onDelete(selection, { disconnect }));
+        const retry = () => onDelete(selection, { disconnect });
+        onDone(await retry(), { label: deleteLabel(selection, whose), retry });
       }}
     >
       <label className="flex flex-col gap-1.5">
@@ -234,6 +378,16 @@ export function AppsPage({ source }) {
   const [pending, setPending] = useState(/** @type {Pending|null} */ (null));
   const [exportJob, setExportJob] = useState(/** @type {CloudJob|null} */ (null));
   const [notice, setNotice] = useState('');
+  const deletes = useDeleteRuns(source, (run) => {
+    setNotice(
+      deleteEndedText(
+        run,
+        'Deleted. It no longer shows anywhere; stored copies are erased within 24 hours.',
+      ),
+    );
+    void source.apps().then(setOverview);
+  });
+  const { follow } = deletes;
   const [agentUse, setAgentUse] = useState(
     /** @type {import('./synthetic-agents.js').AgentUse|null} */ (null),
   );
@@ -250,7 +404,17 @@ export function AppsPage({ source }) {
     source
       .apps()
       .then((result) => {
-        if (active) setOverview(result);
+        if (!active) return undefined;
+        setOverview(result);
+        // Deletes still running after a reload, from the overview (no dates or names in it).
+        (result.delete_jobs ?? [])
+          .filter((job) => !['completed', 'failed'].includes(job.status))
+          .forEach((job) =>
+            follow({
+              job: { job_id: job.job_id, status: job.status },
+              label: deleteLabel({ type: job.selection_type }),
+            }),
+          );
         return undefined;
       })
       .catch(() => {
@@ -259,7 +423,7 @@ export function AppsPage({ source }) {
     return () => {
       active = false;
     };
-  }, [source]);
+  }, [source, follow]);
   // Poll a running export about every 2 seconds until it completes or fails.
   useEffect(() => {
     // An empty id is the placeholder while the export request is still on its way.
@@ -400,6 +564,9 @@ export function AppsPage({ source }) {
                     ? '.'
                     : `: ${exportJob.files.toLocaleString('en')} files, ${formatBytes(exportJob.bytes ?? 0)}.`}
                   {exportJob.expires_at ? ` Kept until ${shortDay(exportJob.expires_at)}.` : ''}
+                  {exportJob.withheld
+                    ? ` ${exportJob.withheld === 1 ? '1 file' : `${exportJob.withheld.toLocaleString('en')} files`} still being deleted ${exportJob.withheld === 1 ? 'is' : 'are'} left out.`
+                    : ''}
                 </p>
                 <ul aria-label="Export files" className="m-0 flex list-none flex-col gap-1.5 p-0">
                   {(exportJob.parts ?? []).map((part) => (
@@ -475,6 +642,7 @@ export function AppsPage({ source }) {
               Removes it everywhere at once: from your store, from everyone you shared with, and
               from any insight that cited it.
             </p>
+            <DeleteRuns runs={deletes.runs} onFollow={follow} />
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -515,17 +683,19 @@ export function AppsPage({ source }) {
             .map((entry) => entry.app)}
           onDelete={(selection, options) => source.deleteData(selection, options)}
           onClose={() => setPending(null)}
-          onDone={(job) => {
-            const count = job.disconnected_connections ?? 0;
-            setNotice(
-              [
-                'Deleted. It no longer shows anywhere; stored copies are erased within 24 hours.',
-                ...(count
-                  ? [`${count === 1 ? '1 device is' : `${count} devices are`} disconnected.`]
-                  : []),
-                ...(job.notes ?? []).map((note) => deleteNoteText[note]),
-              ].join(' '),
-            );
+          onDone={(job, run) => {
+            if (job.status === 'completed')
+              setNotice(
+                [
+                  'Deleted. It no longer shows anywhere; stored copies are erased within 24 hours.',
+                  ...deleteDetails(job),
+                ].join(' '),
+              );
+            else {
+              // A big delete goes on in the background; it's hidden everywhere already.
+              setNotice('');
+              follow({ ...run, job });
+            }
             void source.apps().then(setOverview);
           }}
         />

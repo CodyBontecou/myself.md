@@ -110,6 +110,21 @@ Rules the pages keep, whatever the source:
   start): it sends `disconnect: true` (ingest #188), drops "Your apps may send this again" from the
   warnings, and the notice adds how many devices were disconnected (`disconnected_connections`).
   The guardian's delete on Family has no such box (the child-delete route refuses `disconnect`).
+  A big delete answers `202` and goes on in the background (ingest): the data is hidden everywhere
+  at once, and the Delete data panel shows a line per job, polling `GET /api/cloud/jobs/:id` every
+  2 s (every 15 s while it only retries): `queued` "Waiting for an earlier delete to finish…",
+  `running` "Deleting… It's already hidden everywhere. You can close this page.", `retrying` "Not
+  deleted yet. It stays hidden and we keep trying." with "Try again now" (the same body again,
+  which gives the same job), then the usual "Deleted…" notice. `failed` (only when account deletion
+  cancels the job) says so; a job a later "delete everything" replaced ends `completed` with
+  `reason: replaced_by_all` and says "covered by deleting everything". "All" and an app delete with
+  `disconnect` are never refused. An export taken while a delete runs leaves those files out; the
+  export line adds "N files still being deleted are left out" from the job's `withheld`. After a reload the page follows the jobs `GET /api/cloud/apps` lists in
+  `delete_jobs` (no dates or names: "All your data", "Data in a date range"). A refused fourth
+  delete (`429 delete_queue_full`) shows the route's message in the dialog. Family's guardian
+  delete shows the same lines ("All of Ava's data: Deleting…"), following the job through
+  `GET /api/cloud/family/children/:handle/jobs/:id` (`childJob`); the preview runs "All apps" this
+  way: running, retrying, and completed after "Try again now".
 - **Sharing:** `GET /api/cloud/shares` as documented: the grid shows every share-screen category
   (sensitive ones marked) from each share's `grid`, open invites, and `effective` for "What each
   person ends up seeing". Stop all sharing asks for confirmation first.
@@ -166,7 +181,8 @@ Rules the pages keep, whatever the source:
     the child's data at once; withdrawing storing stops uploads; nothing is deleted.
   - "Delete Ava's data" (while the child is under the age) opens the same app-and-dates picker
     as Apps and storage and sends `POST /api/cloud/family/children/<handle>/delete
-{selection, confirm:'delete'}`; the answer and its notes are those of `/api/cloud/delete`.
+{selection, confirm:'delete'}`; the answer and its notes are those of `/api/cloud/delete`. A
+    202 is followed with `GET /api/cloud/family/children/<handle>/jobs/<id>` (ingest).
   - A child under the consent age sees who their guardian is, and that their apps can't upload
     while collection consent is missing.
   - A new invite link also shows as a QR code (drawn in the page with `qrcode`, nothing sent), with
@@ -324,7 +340,8 @@ the same routes as these pages, so validation, grants and the access log are the
 and 375 px: headings, current menu item, menu closing after navigation, range switching, no
 horizontal overflow and no console errors. On Apps and storage it also checks failure wording,
 disconnect (cancel and confirm), export, delete by app with date validation, disconnect and
-delete (the box, its warning and the notice), and the typed
+delete (the box, its warning and the notice), a background delete (running, retrying, Try again
+now, Deleted) on Apps and on Family, and the typed
 account-deletion confirmation. Screenshots go to ignored `.local/cloud-web/`.
 It serves the pages with the dashboard's real Content-Security-Policy, so a blocked font or image
 fails it, and it starts signed out: the sign-in screen, then the preview.
@@ -338,4 +355,6 @@ With `CLOUD_LIVE_EXPORT=1` it also exports from Apps and storage (the Worker kee
 waits for it and checks the first part's link returns a zip, printing counts only. It never
 deletes the account (the reviewer is shared). It opens the delete dialog, checks the disconnect box
 shows for each stored app with a connected device (and starts checked) and for no other, then
-cancels; any `POST /api/cloud/delete` is aborted, so it deletes and disconnects nothing.
+cancels, then deletes once more against a stubbed `202` and job (answered in the browser, with an
+abort underneath and an empty 1990 day picked), and follows it to "Deleted". It checks
+`GET /api/cloud/apps` lists `delete_jobs`. It deletes and disconnects nothing.

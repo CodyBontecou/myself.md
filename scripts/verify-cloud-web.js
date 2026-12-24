@@ -155,6 +155,24 @@ async function verifyApps(page, width) {
     .getByText(/^Deleted\..*Your apps may send this again\..*Records without a date/)
     .waitFor();
 
+  // A big delete goes on in the background (ingest): hidden at once, followed by polling, a
+  // retry while it keeps trying, then the usual "Deleted." The preview does this for All apps.
+  await page.getByRole('button', { name: 'By app or dates' }).click();
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  const running = page.getByRole('list', { name: 'Deletes in progress' });
+  await running
+    .getByText('All your data: Deleting… It’s already hidden everywhere. You can close this page.')
+    .waitFor();
+  assert.equal(await page.getByText(/^Deleted\./).count(), 0, 'not "Deleted" while it runs');
+  await running
+    .getByText('All your data: Not deleted yet. It stays hidden and we keep trying.')
+    .waitFor({ timeout: 5000 });
+  await page.screenshot({ path: `.local/cloud-web/apps-delete-retrying-${width}.png` });
+  assert.ok((await overflow(page)) <= 0, `delete progress overflows at ${width}px`);
+  await running.getByRole('button', { name: 'Try again now' }).click();
+  await page.getByText(/^Deleted\. It no longer shows anywhere/).waitFor({ timeout: 6000 });
+  assert.equal(await running.count(), 0, 'the finished delete leaves the list');
+
   await page.getByRole('button', { name: 'Delete my account' }).click();
   const account = page.getByRole('dialog', { name: 'Delete my account' });
   const confirm = account.getByRole('button', { name: 'Delete my account' });
@@ -386,6 +404,18 @@ async function verifyFamily(page, width) {
   await erase.getByLabel('Last day').fill('2026-12-07');
   await erase.getByRole('button', { name: 'Delete' }).click();
   await page.getByText('Deleted Ava’s data.', { exact: false }).waitFor();
+  // Everything of Ava's goes on in the background, like the guardian's own big deletes.
+  await page.getByRole('button', { name: 'Delete Ava’s data' }).click();
+  await erase.getByRole('button', { name: 'Delete' }).click();
+  await page
+    .getByRole('list', { name: 'Deletes in progress' })
+    .getByText('All of Ava’s data: Deleting…', { exact: false })
+    .waitFor();
+  // The guardian follows it through the child's job route.
+  await page
+    .getByRole('list', { name: 'Deletes in progress' })
+    .getByText('All of Ava’s data: Not deleted yet.', { exact: false })
+    .waitFor({ timeout: 5000 });
 
   await page.getByRole('radio', { name: /^A child/ }).check();
   await page.getByLabel('Birth month').fill('2008-01');

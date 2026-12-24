@@ -181,8 +181,9 @@ async function stubbedPermission(page, width) {
 
 /**
  * Disconnect and delete (#188): the delete dialog offers the box for an app with a connected
- * device. Opens the dialog and cancels; any delete request is aborted, so nothing is deleted or
- * disconnected on the shared reviewer.
+ * device. Opens the dialog and cancels, then follows a stubbed 202 delete to its end. Every delete
+ * request is answered in the browser or aborted, so nothing is deleted or disconnected on the
+ * shared reviewer.
  * @param {import('playwright').Page} page @param {number} width
  */
 async function deleteDialog(page, width) {
@@ -191,10 +192,11 @@ async function deleteDialog(page, width) {
     (response) => new URL(response.url()).pathname === '/api/cloud/apps',
   );
   await visit(page, width, 'Apps and storage', '/cloud/apps');
-  const { apps } =
-    /** @type {{apps:{app:string,used_bytes:number,connections:{disconnected_at:string|null}[]}[]}} */ (
+  const { apps, delete_jobs: deleteJobs } =
+    /** @type {{apps:{app:string,used_bytes:number,connections:{disconnected_at:string|null}[]}[],delete_jobs?:unknown}} */ (
       await (await overview).json()
     );
+  assert.ok(Array.isArray(deleteJobs), 'GET /api/cloud/apps lists delete_jobs');
   await page.getByRole('button', { name: 'By app or dates' }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete data' });
   const unplug = dialog.getByLabel('Also disconnect this app’s devices', { exact: false });
@@ -215,6 +217,42 @@ async function deleteDialog(page, width) {
   await page.screenshot({ path: `.local/cloud-live/apps-delete-${width}.png` });
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await dialog.waitFor({ state: 'hidden' });
+
+  // A background delete, answered in the browser: the delete and its job are stubbed, so the
+  // server sees neither (the abort above stays underneath as a backstop). Shapes from ingest #201.
+  const at = new Date().toISOString();
+  const job = {
+    job_id: 'job_web_stub',
+    kind: 'delete',
+    created_at: at,
+    updated_at: at,
+    selection_type: 'app',
+    accepted_at: at,
+    notes: [],
+  };
+  let stubbed = 0;
+  await page.route(`${origin}/api/cloud/delete`, (route) => {
+    stubbed += 1;
+    return route.fulfill({ status: 202, json: { ...job, status: 'running' } });
+  });
+  await page.route(`${origin}/api/cloud/jobs/job_web_stub`, (route) =>
+    route.fulfill({ json: { ...job, status: 'completed', removed_records: 0 } }),
+  );
+  await page.getByRole('button', { name: 'By app or dates' }).click();
+  // A day with no data, without disconnecting, in case a stub were ever bypassed.
+  await dialog.getByLabel('From').selectOption(stored[0]?.app ?? 'health_md');
+  if (await unplug.count()) await unplug.uncheck();
+  await dialog.getByLabel('First day').fill('1990-01-01');
+  await dialog.getByLabel('Last day').fill('1990-01-01');
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await page
+    .getByRole('list', { name: 'Deletes in progress' })
+    .getByText('Deleting… It’s already hidden everywhere.', { exact: false })
+    .waitFor();
+  await page.screenshot({ path: `.local/cloud-live/apps-delete-running-${width}.png` });
+  await page.getByText(/^Deleted\. It no longer shows anywhere/).waitFor({ timeout: 6000 });
+  assert.equal(stubbed, 1, 'the delete went to the stub');
+  await page.unroute(`${origin}/api/cloud/jobs/job_web_stub`);
   await page.unroute(`${origin}/api/cloud/delete`);
 }
 

@@ -1,6 +1,13 @@
 import QRCode from 'qrcode';
 import { useEffect, useMemo, useState } from 'react';
-import { DeleteData, appIds, deleteNoteText } from './apps.js';
+import {
+  DeleteData,
+  DeleteRuns,
+  appIds,
+  deleteDetails,
+  deleteEndedText,
+  useDeleteRuns,
+} from './apps.js';
 import { Confirm, buttonClass, dangerClass, primaryClass } from './dialog.js';
 import {
   CloudLink,
@@ -240,6 +247,14 @@ export function FamilyPage({ source }) {
   const [state, setState] = useState(/** @type {FamilyState|null} */ (null));
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(takeFlash);
+  const { runs: deleting, follow: followDelete } = useDeleteRuns(source, (run) =>
+    setNotice(
+      deleteEndedText(
+        run,
+        `Deleted: ${run.label}. It no longer shows anywhere; stored copies are erased within 24 hours.`,
+      ),
+    ),
+  );
   const [name, setName] = useState('');
   const [dialog, setDialog] = useState(
     /** @type {{kind:'leave'}|{kind:'remove',member:Member}|{kind:'consent'|'withdraw',member:Member,purpose:'collection'|'disclosure'}|{kind:'delete',member:Member}|null} */ (
@@ -339,6 +354,7 @@ export function FamilyPage({ source }) {
           {notice}
         </p>
       )}
+      <DeleteRuns runs={deleting} onFollow={followDelete} />
       {cardReturn?.kind === 'verified' && (
         <p role="status" className="m-0 rounded-lg border border-border bg-card px-3.5 py-2.5">
           Verified. The 0.50 charge was refunded.
@@ -773,16 +789,24 @@ export function FamilyPage({ source }) {
           choices={appIds}
           title={`Delete ${nameOf(dialog.member)}’s data`}
           description={`Removes it everywhere at once: from ${nameOf(dialog.member)}’s store, from everyone it was shared with, and from any insight that cited it. This can’t be undone.`}
+          whose={`${nameOf(dialog.member)}’s`}
           onDelete={(selection) => source.deleteChildData(dialog.member.id, selection)}
           onClose={() => setDialog(null)}
-          onDone={(job) =>
-            setNotice(
-              [
-                `Deleted ${nameOf(dialog.member)}’s data. It no longer shows anywhere; stored copies are erased within 24 hours.`,
-                ...(job.notes ?? []).map((note) => deleteNoteText[note]),
-              ].join(' '),
-            )
-          }
+          onDone={(job, run) => {
+            if (job.status === 'completed')
+              setNotice(
+                [
+                  `Deleted ${nameOf(dialog.member)}’s data. It no longer shows anywhere; stored copies are erased within 24 hours.`,
+                  ...deleteDetails(job),
+                ].join(' '),
+              );
+            else {
+              // A big delete goes on in the background; it's hidden everywhere already.
+              setNotice('');
+              const child = dialog.member.id;
+              followDelete({ ...run, job, read: () => source.childJob(child, job.job_id) });
+            }
+          }}
         />
       )}
     </>

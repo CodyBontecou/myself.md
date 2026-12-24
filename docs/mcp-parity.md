@@ -2,6 +2,16 @@
 
 `GET /api/cloud/series` and `myselfmd_daily_series` return the metric's `unit`, or null when it isn't known. Both come from the same route. Verified with synthetic data by `node scripts/verify-sharing-routes.js`.
 
+## myself.md Cloud web app: following a big delete — 25 December 2026 (cloud branch)
+
+| Web capability (`/cloud/apps`, `/cloud/family`)                         | MCP / handoff                                     | Notes                                                                                                                                                                                                            |
+| ----------------------------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| See a delete that goes on in the background (queued, running, retrying) | `get_cloud_job`; `get_cloud_apps` (`delete_jobs`) | Same `GET /api/cloud/jobs/:id` and `GET /api/cloud/apps` bodies as the page. No dates or metric names in `delete_jobs`.                                                                                          |
+| "Try again now" on a retrying delete                                    | Handoff: `manage_url` (`/cloud/apps`)             | It re-posts the same delete (same job). Deleting is the person's only, like every delete.                                                                                                                        |
+| A guardian follows a child's delete                                     | Handoff: `manage_url` (`/cloud/family`)           | `GET /api/cloud/family/children/:handle/jobs/:id`. The delete itself is guardian-only on the web; no MCP tool reads a child's job yet, so an agent sees the result as the child's data no longer being returned. |
+
+Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web` (running, retrying, Try again now, Deleted; Ava's delete followed through the family route), and on staging by `npm run verify:cloud-live` with a 202 answered in the browser (nothing deleted).
+
 ## myself.md Cloud on the ChatGPT connection — 24 December 2026 (cloud branch)
 
 `/mcp/chatgpt` now has the cloud reads and `myselfmd_set_shared_hidden`, through the same routes as `/mcp`. Export links and turning insights off stay off it; [docs/cloud/mcp.md](cloud/mcp.md) lists every tool and connection. The public workflow guide explains the cloud reads on both. Verified in local workerd by `npm run verify:cloud-app-api`: equal bodies, removed tools can't be called, and neither connection accepts the other's token.
