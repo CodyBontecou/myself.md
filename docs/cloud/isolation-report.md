@@ -3,13 +3,13 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 24 December 2026: the family beta is not cleared until the fix for finding 9 (#156) passes on
-staging.** With the fix, every case passes on a local Worker (116 of 116). The last full staging run
-(118 of 118, build a9cd8da) was before the cases that found it.
+**Status, 24 December 2026: for families outside the EU, every isolation condition for the family beta
+is met.** Every case passes on staging (129 of 129, build 94ea515) and no finding is open. EU families
+have to wait until family and sharing details are stored only in the EU.
 
 | Needed before the beta                             | Status                                                                                |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| No open finding                                    | **Not met:** finding 9 is fixed, not yet run on staging                               |
+| No open finding                                    | **Pass**: all nine are fixed                                                          |
 | Guardian consent cases                             | **Pass**, with the store-held upload gate (#116) in place                             |
 | Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production needs the owner steps in `identity-eu-plan.md` |
 | Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")                   |
