@@ -1,3 +1,11 @@
+## myself.md Cloud: disconnect an assistant — 24 December 2026 (cloud branch)
+
+| Web capability (`/cloud/agents`) | MCP / handoff                         | Notes                                                                                                                                           |
+| -------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Disconnect an assistant          | Handoff: `manage_url` `/cloud/agents` | `DELETE /api/cloud/assistants/:client_id` is the person's only; agents get `403 handoff_required`. `myselfmd_list_assistants` shows the result. |
+
+Renewal stops at once; an access token already issued lasts at most 5 minutes. Verified on the real sign-in schema with synthetic data by `npm run verify:insights`.
+
 ## myself.md Cloud: Ask your data deferred — 24 December 2026 (cloud branch)
 
 Ask your data is off by default (`ASK_DATA_ENABLED`), so `myselfmd_agent_use`, which counts its questions, isn't registered. `myselfmd_agent_permission` and `myselfmd_turn_off_agent` stay for weekly insights, and both the route and the tool return `ask_enabled`. People bring their own assistant over MCP instead. Verified with synthetic data by `npm run verify:insights`.
@@ -35,7 +43,7 @@ Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:clo
 | ------------------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | Ask your data                              | None by design                        | An MCP client is itself the agent and reads the same Read API tools.                              |
 | Weekly insights                            | `myselfmd_list_insights`              | Built; the page and the tool read the same `GET /api/cloud/insights`.                             |
-| Connected assistants                       | `myselfmd_list_assistants`            | Built; same `GET /api/cloud/assistants`. Disconnecting one isn't built.                           |
+| Connected assistants                       | `myselfmd_list_assistants`            | Built; same `GET /api/cloud/assistants`.                                                          |
 | Questions used this month                  | `myselfmd_agent_use`                  | Built; same `GET /api/cloud/agent/use`.                                                           |
 | See if it is on, and the text you agree to | `myselfmd_agent_permission`           | Built; same `GET /api/cloud/agent/permission`.                                                    |
 | Turn on insights and Ask your data         | Handoff: `manage_url` `/cloud/agents` | Only the person can agree to send their data to an AI company; agents get `403 handoff_required`. |

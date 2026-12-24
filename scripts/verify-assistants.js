@@ -131,7 +131,8 @@ assert.match(mine.assistants[1].name, /^Odd name x+$/);
 assert.equal(mine.assistants[1].name.length, 60);
 assert.deepEqual(
   (await call('parent_b', 'assistants')).body.assistants.map((/** @type {any} */ o) => o.client_id),
-  ['client-two'],
+  ['client-one', 'client-two'],
+  'one that can still renew is listed too, without a consent',
 );
 assert.deepEqual((await call('nobody', 'assistants')).body, { assistants: [] });
 assert.equal((await call('parent_a', 'assistants', undefined, 'DELETE')).status, 405);
@@ -180,4 +181,109 @@ assert.deepEqual(
   ),
   ['client-one'],
 );
-console.log('assistants verified: own list, last use, names, children, monthly use');
+
+// Disconnecting: the person only, on the web, and only what their list shows.
+/** @param {string} account @param {string} id @param {string} [client] */
+const drop = (account, id, client) =>
+  call(account, `assistants/${encodeURIComponent(id)}`, client, 'DELETE');
+/** @param {string} table @param {string} account */
+const left = (table, account) =>
+  identity
+    .prepare(`SELECT clientId FROM ${table} WHERE userId=? ORDER BY clientId`)
+    .all(`user-${account}`)
+    .map((row) => String(row.clientId));
+const [refresh] = identity
+  .prepare("SELECT id FROM oauthRefreshToken WHERE userId='user-parent_a'")
+  .all();
+await create('oauthAccessToken', {
+  token: 'access-parent_a',
+  clientId: 'client-one',
+  userId: 'user-parent_a',
+  refreshId: refresh?.id,
+  scopes: ['myselfmd'],
+  expiresAt: day(30),
+  createdAt: day(9),
+});
+// Sign-in codes not used yet, as the auth library stores them, and values that aren't codes.
+const codeOf = (/** @type {string} */ account, /** @type {string} */ client) =>
+  JSON.stringify({
+    type: 'authorization_code',
+    userId: `user-${account}`,
+    query: { client_id: client },
+  });
+for (const [identifier, value] of [
+  ['code-mine', codeOf('parent_a', 'client-one')],
+  ['code-other', codeOf('parent_a', 'client-two')],
+  ['code-riley', codeOf('parent_b', 'client-one')],
+  ['not-json', 'plain text'],
+])
+  // oxlint-disable-next-line eslint/no-await-in-loop -- ordered setup
+  await create('verification', {
+    identifier,
+    value,
+    expiresAt: day(30),
+    createdAt: day(9),
+    updatedAt: day(9),
+  });
+const codes = () =>
+  people
+    .prepare('SELECT identifier FROM verification ORDER BY identifier')
+    .all()
+    .map((row) => row.identifier);
+assert.equal(codes().length, 4);
+const refused = await drop('parent_a', 'client-one', 'client-one');
+assert.deepEqual([refused.status, refused.body.error], [403, 'handoff_required']);
+assert.match(refused.body.manage_url, /\/cloud\/agents$/);
+for (const [account, id] of [
+  ['parent_a', 'client-unknown'],
+  ['parent_b', 'client-unknown'],
+  ['parent_a', 'healthmd-phone'], // an app that uploads
+  ['parent_a', 'client-off'],
+  ['parent_a', 'myselfmd-dashboard'],
+  ['nobody', 'client-one'],
+]) {
+  // oxlint-disable-next-line eslint/no-await-in-loop -- in turn
+  const answer = await drop(String(account), String(id));
+  assert.deepEqual([answer.status, answer.body], [404, { error: 'not_found' }], id);
+}
+assert.equal((await call('parent_a', 'assistants/%', undefined, 'DELETE')).status, 404);
+assert.equal((await call('parent_a', 'assistants/client-one')).status, 405);
+assert.equal((await call('parent_a', 'assistants')).body.assistants.length, 2, 'nothing changed');
+
+const after = await drop('parent_a', 'client-one');
+assert.deepEqual(after, { status: 200, body: { assistants: [mine.assistants[1]] } });
+assert.deepEqual((await call('parent_a', 'assistants')).body, after.body);
+assert.deepEqual(left('oauthConsent', 'parent_a'), ['client-off', 'client-two', 'healthmd-phone']);
+assert.deepEqual(left('oauthRefreshToken', 'parent_a'), []);
+assert.deepEqual(left('oauthAccessToken', 'parent_a'), []);
+assert.equal((await drop('parent_a', 'client-one')).status, 404, 'already gone');
+assert.deepEqual(codes(), ['code-other', 'code-riley', 'not-json'], 'no way back in by a code');
+// Others who allowed the same assistant keep it.
+assert.deepEqual(left('oauthConsent', 'child_d'), ['client-one']);
+assert.deepEqual(left('oauthRefreshToken', 'parent_b'), ['client-one']);
+assert.equal((await drop('child_d', 'client-one')).status, 200, 'a child, their own');
+assert.equal((await drop('parent_b', 'client-one')).status, 200, 'without a consent');
+assert.deepEqual(left('oauthRefreshToken', 'parent_b'), []);
+
+// A renewal in flight writes its new token just after the first delete: it is caught, not hidden.
+const slip = (/** @type {string} */ id) =>
+  create('oauthRefreshToken', {
+    token: id,
+    clientId: 'client-two',
+    userId: 'user-parent_b',
+    scopes: ['myselfmd'],
+    expiresAt: day(30),
+    createdAt: day(21),
+  });
+await slip('renewing');
+identity.exec(`CREATE TABLE slipped(n INTEGER);
+  CREATE TRIGGER slip AFTER DELETE ON oauthRefreshToken
+  WHEN OLD.clientId='client-two' AND (SELECT COUNT(*) FROM slipped)=0 BEGIN
+    INSERT INTO slipped VALUES(1);
+    INSERT INTO oauthRefreshToken(id,token,clientId,userId,scopes,expiresAt,createdAt)
+    VALUES('slipped','slipped','client-two','user-parent_b',OLD.scopes,OLD.expiresAt,OLD.createdAt);
+  END;`);
+assert.deepEqual(await drop('parent_b', 'client-two'), { status: 200, body: { assistants: [] } });
+assert.equal(identity.prepare('SELECT COUNT(*) n FROM slipped').get()?.n, 1, 'it did slip through');
+assert.deepEqual(left('oauthRefreshToken', 'parent_b'), []);
+console.log('assistants verified: own list, last use, names, children, monthly use, disconnecting');
