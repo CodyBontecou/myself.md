@@ -393,13 +393,11 @@ export function shareCases({ test, world, people, connections, expectSees }) {
     const days = Array.from({ length: 12 }, (_, index) => `2026-04-${index + 11}`);
     await Promise.all(days.map((day) => cat.send(connection, healthDay(cat, day))));
     const before = await cat.items(null, records('common'));
-    const chosen = [/\/sleep\//, /\/activity\//].map((category) => [
-      ...new Set(
-        before
-          .flatMap((item) => item.metric_ids)
-          .filter((/** @type {string} */ id) => category.test(id)),
-      ),
-    ]);
+    /** @type {string[]} */
+    const metrics = [...new Set(before.flatMap((item) => item.metric_ids))];
+    const chosen = ['/sleep/', '/activity/'].map((part) =>
+      metrics.filter((id) => id.includes(part)),
+    );
     assert.ok(chosen.every((ids) => ids.length > 0));
     const answers = await Promise.all(
       chosen.map((ids) =>
@@ -423,7 +421,6 @@ export function shareCases({ test, world, people, connections, expectSees }) {
     const connection = await cat.connect('health_md');
     const days = Array.from({ length: 12 }, (_, index) => `2026-05-${index + 11}`);
     await Promise.all(days.map((day) => cat.send(connection, healthDay(cat, day, old))));
-    const steps = 'healthmd.health_data#/activity/steps';
     const [answer] = await Promise.all([
       cat.call('/api/cloud/delete', {
         body: { selection: { type: 'metrics', metric_ids: [steps] }, confirm: 'delete' },
