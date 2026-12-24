@@ -413,7 +413,8 @@ export function registerCloudAppTools(env, mcp, subject, client = null) {
       inputSchema: z.object({}).strict(),
       annotations: {
         title: 'Export everything stored in myself.md Cloud',
-        readOnlyHint: false,
+        // Copies stored data into a download; nothing stored changes.
+        readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
         openWorldHint: false,
@@ -446,7 +447,14 @@ export function registerCloudAppTools(env, mcp, subject, client = null) {
       title: 'Check a myself.md Cloud job',
       description:
         'Read an export or delete job by job_id: status (running, completed, failed, expired), counts, and for a completed export the download links of its zip parts (valid 15 minutes).',
-      inputSchema: z.object({ job_id: z.string().regex(/^job_[A-Za-z0-9_-]{1,40}$/) }).strict(),
+      inputSchema: z
+        .object({
+          job_id: z
+            .string()
+            .regex(/^job_[A-Za-z0-9_-]{1,40}$/)
+            .describe('The job id an export or delete answered (job_…).'),
+        })
+        .strict(),
       annotations: {
         title: 'Check a myself.md Cloud job',
         readOnlyHint: true,

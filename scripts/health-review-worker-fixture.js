@@ -313,8 +313,23 @@ export async function verifyHealthReviewWorker({ origin, request, token }) {
       uri: 'ui://myself-md/activity-sleep-review-v1.html',
     });
     assert.equal(resource.contents[0]?.mimeType, 'text/html;profile=mcp-app');
+    // The phone deletes its own hosted export (pre-Cloud `DELETE /api/cloud/exports/:id`): another
+    // account can't, and after it the export is gone from the list and can't be read.
+    /** @param {string} who */
+    const listed = async (who) =>
+      /** @type {{value:{id:string}[]}} */ (await request('/api/cloud/exports', who)).value.map(
+        (item) => item.id,
+      );
+    assert.ok((await listed(phone)).includes(id), 'the export is listed before');
     assert.equal((await request(`/api/cloud/exports/${id}`, intruder, 'DELETE')).status, 404);
+    assert.ok((await listed(phone)).includes(id), 'still listed after a refused delete');
     assert.equal((await request(`/api/cloud/exports/${id}`, phone, 'DELETE')).status, 200);
+    assert.ok(!(await listed(phone)).includes(id), 'gone from the list');
+    assert.equal(
+      (await request(`/api/cloud/exports/${id}`, phone, 'DELETE')).status,
+      404,
+      'a second delete finds nothing',
+    );
     assert.equal(
       (
         await client.callTool({
