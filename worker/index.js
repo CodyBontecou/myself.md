@@ -1,3 +1,4 @@
+import { accountFiles } from './cloud/account-export.js';
 import { deletedOwner } from '../server/billing-store.js';
 import { catalogMapTileResponse } from '../server/chatgpt-catalog.js';
 import { createAnalytics } from './analytics.js';
@@ -392,10 +393,12 @@ export default {
         return json({ error: 'Synthetic testers are disabled.' }, 401);
       const subject = `${env.ACCOUNT_NAMESPACE}|${payload.sub}`;
       if (url.pathname.startsWith('/api/cloud/')) {
-        const storage = await cloudStorageRequest(request, env, {
-          subject,
-          client: typeof payload.azp === 'string' ? payload.azp : null,
-        });
+        const storage = await cloudStorageRequest(
+          request,
+          env,
+          { subject, client: typeof payload.azp === 'string' ? payload.azp : null },
+          accountFiles,
+        );
         if (storage) return storage;
         const insights = await cloudInsightsRequest(request, env, {
           subject,

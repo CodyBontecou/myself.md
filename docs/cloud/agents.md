@@ -264,7 +264,8 @@ with `myselfmd_read_shared_data`, where the read is checked and logged as usual.
 ]
 ```
 
-`person` is null for the viewer's own data. The rule is the list's: every cited record is checked on
+`person` is null for the viewer's own data. Someone else's sources appear in their "Who looked at my
+data" as a `catalog` read, and only when the insight is shown. The rule is the list's: every cited record is checked on
 every view (`citedSources`, `worker/cloud/read.js`, the same check as `citedVisible`). An unknown id,
 someone else's insight, one that cites someone hidden, a stopped share or a deleted record, and any
 insight below the age of digital consent all answer the same 404.

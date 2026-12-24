@@ -188,6 +188,47 @@ assert.deepEqual(
   detail.body,
   'same over MCP',
 );
+// Seeing what a relative's records are is a read of theirs: it is in their log, and not in one's own.
+/** @param {string} account */
+const reads = async (account) =>
+  /** @type {any} */ (await manage(account, { type: 'access_log' })).entries;
+const before = { own: (await reads('parent_a')).length, theirs: (await reads('parent_b')).length };
+await one('parent_a', own.id);
+await one('parent_a', shared.id);
+assert.equal((await reads('parent_a')).length, before.own, 'their own data isn’t logged');
+const log = await reads('parent_b');
+assert.equal(log.length, before.theirs + 1);
+const [{ viewer: seenBy, operation, categories, firstDate, lastDate, records, shareIds }] = log;
+assert.deepEqual(
+  { seenBy, operation, categories, firstDate, lastDate, records, shares: shareIds.length },
+  {
+    seenBy: 'parent_a',
+    operation: 'catalog',
+    categories: ['sleep'],
+    firstDate: cited.first_date,
+    lastDate: cited.last_date,
+    records: 2,
+    shares: 1,
+  },
+);
+// One of its records is gone: nobody sees it, so nobody's log says they did.
+storeOf('parent_a').saveInsights(
+  'parent_a',
+  [
+    {
+      insight_id: 'ins_broken',
+      finding: { text: 'Gone.', apps: ['health_md'], basis: { count: 2, of: null, unit: 'days' } },
+      inputs: [
+        { owner: 'parent_b', record_ids: await ids('parent_b', sleep) },
+        { owner: 'parent_a', record_ids: ['no-such-record'] },
+      ],
+    },
+  ],
+  now - 86_400_000,
+);
+const beforeBroken = (await reads('parent_b')).length;
+assert.equal((await one('parent_a', 'ins_broken')).status, 404);
+assert.equal((await reads('parent_b')).length, beforeBroken);
 /** Every refusal is this one, so it tells nobody whether an insight exists.
  * @param {string} account @param {string} id @param {string} why @param {string} [client] */
 const absent = async (account, id, why, client) =>

@@ -71,11 +71,16 @@ export async function createCast(world, test) {
     joinFamily(cat, dan, { role: 'member' }),
   ]);
 
+  // A build from before the switch has no such field, and answers questions.
+  const { ask_enabled: asks = true } = await ben.ok('/api/cloud/agent/use');
+
   return {
     world,
     test,
     people,
     connections,
+    /** Whether this build offers "Ask your data"; it is off until a later release. */
+    asks: Boolean(asks),
     /** `viewer` receives exactly `expected` (`tag@day`) of `owner`, whichever way they read.
      * @param {Person} viewer @param {Person} owner @param {readonly string[]} expected */
     async expectSees(viewer, owner, expected) {

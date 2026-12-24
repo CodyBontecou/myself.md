@@ -80,7 +80,7 @@ export function assistantCases({ test, people }, oauth) {
 }
 
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
-export function childAssistantCases({ test, world, people }, { kid }) {
+export function childAssistantCases({ test, world, people, asks }, { kid }) {
   const { ana, ben, eve } = people;
   if (!world.target.local)
     test("assistants: a child sees their own list, and their assistant doesn't", async () => {
@@ -92,6 +92,7 @@ export function childAssistantCases({ test, world, people }, { kid }) {
       );
     });
 
+  if (!asks) return;
   test('assistants: a question counts only for the person who asked', async () => {
     const others = [ana, eve, kid];
     const before = await Promise.all(others.map(use));

@@ -9,6 +9,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { createIdentity } from '../server/identity.js';
 import { hashedRateLimitStorage } from '../server/identity-split.js';
 import { copyPeople, scrubGlobal } from './identity-split-data.js';
+import { authorizedApps, signInFile } from '../worker/cloud/sign-in-export.js';
 
 const origin = 'https://fixture.example';
 const issuer = `${origin}/auth/realms/myselfmd`;
@@ -198,6 +199,62 @@ const p = people.raw;
 assert.equal(p.prepare('SELECT email FROM "user" WHERE id=?').get('u1')?.email, email);
 assert.equal(p.prepare('SELECT ipAddress FROM session WHERE id=?').get(session.id)?.ipAddress, ip);
 assert.equal(p.prepare('SELECT COUNT(*) n FROM account').get()?.n, 1);
+
+// "Download all my data" (account-export.js): sign-in data from the people database, the apps the
+// person allowed from the global one, and no token, token hash or password hash in either.
+/** D1's statement API over node:sqlite, for the export's readers. @param {DatabaseSync} raw */
+const d1 = (raw) => {
+  /** @param {string} query @param {any[]} [values] */
+  const statement = (query, values = []) => ({
+    /** @param {any[]} next */
+    bind: (...next) => statement(query, next),
+    all: async () => ({ results: raw.prepare(query).all(...values) }),
+    first: async () => raw.prepare(query).get(...values) ?? null,
+    run: () => ({ results: raw.prepare(query).all(...values) }),
+  });
+  return {
+    prepare: statement,
+    /** @param {{run:() => unknown}[]} statements */
+    batch: async (statements) => statements.map((one) => one.run()),
+  };
+};
+const exportEnv = { IDENTITY: d1(g), IDENTITY_EU: d1(p) };
+const signIn = /** @type {any} */ (await signInFile(exportEnv.IDENTITY_EU, 'u1'));
+assert.deepEqual(
+  { name: signIn.user.name, email: signIn.user.email },
+  { name: 'Fixture Person', email },
+  'name and email come from the people database',
+);
+assert.deepEqual(
+  signIn.sign_in_accounts.map((/** @type {any} */ row) => row.provider),
+  ['github'],
+);
+assert.ok(signIn.sessions.some((/** @type {any} */ row) => row.ip_address === ip));
+await context.adapter.create({
+  model: 'oauthConsent',
+  data: {
+    clientId: 'myselfmd-dashboard',
+    userId: 'u1',
+    scopes: ['openid', 'myselfmd'],
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  },
+});
+const allowed = /** @type {any} */ (await authorizedApps(exportEnv.IDENTITY, 'u1'));
+assert.deepEqual(
+  allowed.consents.map((/** @type {any} */ row) => [row.client_name, row.active_sign_ins > 0]),
+  [['Fixture', true]],
+  'allowed apps with their active sign-ins',
+);
+const exportedText = JSON.stringify({ signIn, allowed });
+for (const secretText of [
+  session.token,
+  first.refresh_token,
+  'provider-token',
+  '"token',
+  'password',
+])
+  assert.equal(exportedText.includes(secretText), false, `export holds ${secretText}`);
 
 // Ending a session detaches its tokens, as the foreign key's ON DELETE SET NULL did.
 const bound = () =>

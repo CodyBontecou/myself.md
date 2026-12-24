@@ -19,13 +19,14 @@ async function agree(person) {
 const statusOf = async (person) => (await person.ok(path)).status;
 
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
-export function permissionCases({ test, world, people }, { kid }) {
+export function permissionCases({ test, world, people, asks }, { kid }) {
   const { ana, ben, cat, eve } = people;
   const sleep = {
     audience: { type: 'family' },
     what: { type: 'some', categories: ['sleep'], metric_ids: [] },
   };
   const question = `Compare my sleep with ${ana.subject}'s sleep, over the last 28 nights.`;
+  const refusal = asks ? 'permission_needed' : 'not_available';
   /** Neither a question nor a weekly run gets anywhere, or reads anything. @param {string} when */
   const nothingForBen = async (when) => {
     const reads = async () => [
@@ -37,7 +38,7 @@ export function permissionCases({ test, world, people }, { kid }) {
     const [before, insights] = [await reads(), await list(ben)];
     const answer = await ben.call('/api/cloud/agent/ask', { body: { question } });
     assert.equal(answer.status, 403, `${when}: ${answer.text.slice(0, 200)}`);
-    assert.equal(answer.value.error, 'permission_needed', when);
+    assert.equal(answer.value.error, refusal, when);
     await ben.call('/api/cloud/insights/run', { method: 'POST' });
     await new Promise((done) => setTimeout(done, world.target.local ? 1500 : 15_000));
     assert.deepEqual(await list(ben), insights, `${when}: a weekly run stored something`);
@@ -97,7 +98,8 @@ export function permissionCases({ test, world, people }, { kid }) {
       // oxlint-disable-next-line no-await-in-loop
       assert.equal(await statusOf(other), 'needs_permission', other.name);
     const answer = await eve.call('/api/cloud/agent/ask', { body: { question } });
-    assert.equal(answer.value?.error, 'permission_needed', answer.text.slice(0, 200));
+    assert.equal(answer.value?.error, refusal, answer.text.slice(0, 200));
+    if (!asks) return;
     await ben.ok('/api/cloud/agent/ask', { body: { question } });
     assert.ok((await agentReads(ana, ben)).length > 0, "ben's own answer reads what ana shares");
   });
