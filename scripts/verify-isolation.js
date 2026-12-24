@@ -5,6 +5,7 @@
 //   npm run verify:isolation                    a local Worker (needs `npm run dashboard:build`)
 //   npm run verify:isolation -- --base <url>    the staging Worker, as its synthetic testers
 //   npm run verify:isolation -- --only <text>   the cases whose name contains the text
+//   npm run verify:isolation -- --ask-off       a local Worker without "Ask your data", like staging
 //   --claude   with --base, on a build that has the real model: costs about 25 questions and 11 runs
 //
 // Every case runs even after a failure. Exit 0: all passed; 1: a case failed or data leaked.
@@ -36,10 +37,13 @@ const { values: options } = parseArgs({
     base: { type: 'string', default: '' },
     only: { type: 'string', default: '' },
     claude: { type: 'boolean', default: false },
+    'ask-off': { type: 'boolean', default: false },
   },
 });
 const started = performance.now();
-const target = options.base ? await stagingTarget(options.base) : await localTarget();
+const target = options.base
+  ? await stagingTarget(options.base)
+  : await localTarget(!options['ask-off']);
 /** @type {Array<{area:string, name:string, ok:boolean, ms:number, error:string|null}>} */
 const results = [];
 
