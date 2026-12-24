@@ -23,7 +23,7 @@ const origin = 'https://cloud.fixture';
 /** @type {[string, string][]} */
 const pages = [
   ['/cloud/across', 'Across apps'],
-  ['/cloud/agents', 'Agents and insights'],
+  ['/cloud/agents', 'Assistants'],
   ['/cloud/shared', 'Shared with me'],
   ['/cloud/compare', 'Compare'],
   ['/cloud/sharing', 'Sharing'],
@@ -224,8 +224,8 @@ async function verifySharing(page, width) {
   await page.getByRole('button', { name: /^Casey/ }).click();
   await page.getByRole('checkbox', { name: 'Heart' }).check();
   await page.getByText('Casey, and the AI assistants they connect').waitFor();
-  const anthropic = 'Their myself.md weekly insights can also send what you share to Anthropic';
-  await page.getByText(anthropic, { exact: false }).waitFor();
+  // Weekly insights are off (owner, 2026-12-24): nothing shared can reach Anthropic, so it isn't said.
+  assert.equal(await page.getByText('Anthropic', { exact: false }).count(), 0);
   assert.ok((await overflow(page)) <= 0, `/cloud/sharing/new overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/share-${width}.png`, fullPage: true });
   await page.getByRole('button', { name: 'Share', exact: true }).click();
@@ -237,7 +237,7 @@ async function verifySharing(page, width) {
   await page.getByRole('checkbox', { name: 'Everything that isn’t sensitive' }).check();
   await page.getByRole('button', { name: 'Create invite link' }).click();
   await page.getByRole('heading', { level: 1, name: 'Send this link yourself' }).waitFor();
-  await page.getByText(anthropic, { exact: false }).waitFor();
+  assert.equal(await page.getByText('Anthropic', { exact: false }).count(), 0);
   await page.getByRole('link', { name: 'Done' }).click();
   await row('Invite link').waitFor();
   await page.getByRole('button', { name: 'Withdraw' }).click();
@@ -543,10 +543,62 @@ async function verifySharingName(page, width) {
   assert.ok((await overflow(page)) <= 0, `/cloud/sharing overflows at ${width}px`);
 }
 
-/** Agents and insights, against the stub: weekly insights with their one-time permission and off
- * switch, assistants. Ask your data is postponed (owner, 2026-12-24): no question box.
+/** Assistants, with in-app Claude deferred (owner, 2026-12-24): only the assistants people connect
+ * over MCP. No insights, no question box, no model named. Me has no insights panel.
  * @param {import('playwright').Page} page @param {number} width */
-async function verifyAgents(page, width) {
+async function verifyAssistants(page, width) {
+  await page.goto(`${origin}/cloud/agents`);
+  await page.getByRole('heading', { level: 1, name: 'Assistants' }).waitFor();
+  assert.equal(await page.title(), 'Assistants · myself.md');
+  const assistants = page.getByRole('list', { name: 'Connected assistants' });
+  await assistants.getByText('Last connected 2 h ago').waitFor();
+  await page.getByText(`${origin}/mcp`).waitFor();
+  assert.equal(await page.getByRole('region', { name: 'Weekly insights' }).count(), 0);
+  assert.equal(await page.getByRole('region', { name: 'Ask your data' }).count(), 0);
+  assert.equal(await page.getByRole('textbox', { name: 'Message' }).count(), 0);
+  assert.equal(await page.getByText(/Anthropic|insight/i).count(), 0);
+  // Assistants may narrow sharing, never widen it (agents #204, #209).
+  await page
+    .getByText('They can stop or reduce what you share, but never share more', { exact: false })
+    .waitFor();
+  assert.ok((await overflow(page)) <= 0, `/cloud/agents overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/assistants-${width}.png`, fullPage: true });
+  // Disconnect one assistant: a confirmation that says what it means, then a shorter list.
+  await assistants.getByRole('button', { name: 'Disconnect ChatGPT' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Disconnect ChatGPT?' });
+  await dialog.getByText('loses access within 5 minutes', { exact: false }).waitFor();
+  await dialog.getByRole('button', { name: 'Disconnect' }).click();
+  await page.getByText('ChatGPT is disconnected.').waitFor();
+  assert.equal(await assistants.getByRole('listitem').count(), 1);
+  await assistants.getByRole('button', { name: 'Disconnect Claude' }).waitFor();
+  // Me and Apps don't mention insights either.
+  await page.goto(`${origin}/cloud`);
+  await page.getByRole('heading', { name: 'Your last 30 days' }).waitFor();
+  assert.equal(await page.getByRole('region', { name: "This week's insights" }).count(), 0);
+  assert.equal(await page.getByText(/insight/i).count(), 0);
+  await page.goto(`${origin}/cloud/apps`);
+  await page.getByRole('heading', { level: 2, name: 'Whereday' }).waitFor();
+  assert.equal(await page.getByText(/insight/i).count(), 0);
+}
+
+/** With the server's insights flag on (the preview's sessionStorage switch): weekly insights with
+ * their one-time permission and off switch, on Agents and on Me, and the Anthropic line when sharing.
+ * Ask your data stays off: no question box.
+ * @param {import('playwright').Page} page @param {number} width */
+async function verifyInsightsOn(page, width) {
+  await page.evaluate("sessionStorage.setItem('myselfmd-cloud-preview-insights', '1')");
+  await page.goto(`${origin}/cloud`);
+  await page.getByRole('region', { name: "This week's insights" }).waitFor();
+  await page.goto(`${origin}/cloud/sharing/new`);
+  await page.getByRole('button', { name: /^Casey/ }).click();
+  await page.getByRole('checkbox', { name: 'Heart' }).check();
+  await page
+    .getByText('Their myself.md weekly insights can also send what you share to Anthropic', {
+      exact: false,
+    })
+    .waitFor();
+  await page.goto(`${origin}/cloud/apps`);
+  await page.getByText('from any insight that cited it', { exact: false }).first().waitFor();
   await page.goto(`${origin}/cloud/agents`);
   await page.getByRole('heading', { level: 1, name: 'Agents and insights' }).waitFor();
   const weekly = page.getByRole('region', { name: 'Weekly insights' });
@@ -583,18 +635,6 @@ async function verifyAgents(page, width) {
   await page.getByText(`${origin}/mcp`).waitFor();
   assert.ok((await overflow(page)) <= 0, `/cloud/agents overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/agents-${width}.png`, fullPage: true });
-  // Disconnect one assistant: a confirmation that says what it means, then a shorter list.
-  // Assistants may narrow sharing, never widen it (agents #204, #209).
-  await page
-    .getByText('They can stop or reduce what you share, but never share more', { exact: false })
-    .waitFor();
-  await assistants.getByRole('button', { name: 'Disconnect ChatGPT' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Disconnect ChatGPT?' });
-  await dialog.getByText('loses access within 5 minutes', { exact: false }).waitFor();
-  await dialog.getByRole('button', { name: 'Disconnect' }).click();
-  await page.getByText('ChatGPT is disconnected.').waitFor();
-  assert.equal(await assistants.getByRole('listitem').count(), 1);
-  await assistants.getByRole('button', { name: 'Disconnect Claude' }).waitFor();
   // The off switch: insights already written stay.
   await weekly.getByRole('button', { name: 'Turn off' }).click();
   await weekly.getByText('Weekly insights are off. Nothing is sent.').waitFor();
@@ -743,8 +783,10 @@ async function verifyWidth(browser, width) {
   await verifyCardReturn(page);
   await verifyAccess(page, width);
   await verifyAcross(page, width);
-  await verifyAgents(page, width);
+  await verifyAssistants(page, width);
   await verifySharingName(page, width);
+  // Last: it turns the preview's insights flag on for the rest of this page's tab.
+  await verifyInsightsOn(page, width);
   assert.deepEqual(problems, [], `no console errors at ${width}px`);
   await page.close();
 }

@@ -2,6 +2,7 @@ import QRCode from 'qrcode';
 import { useEffect, useMemo, useState } from 'react';
 import {
   DeleteData,
+  deleteReach,
   DeleteRuns,
   appIds,
   deleteDetails,
@@ -242,8 +243,8 @@ function InviteSomeone({ source, state, onState }) {
   );
 }
 
-/** @param {{source:CloudSource}} props */
-export function FamilyPage({ source }) {
+/** @param {{source:CloudSource,insights:boolean}} props */
+export function FamilyPage({ source, insights }) {
   const [state, setState] = useState(/** @type {FamilyState|null} */ (null));
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(takeFlash);
@@ -788,7 +789,7 @@ export function FamilyPage({ source }) {
         <DeleteData
           choices={appIds}
           title={`Delete ${nameOf(dialog.member)}’s data`}
-          description={`Removes it everywhere at once: from ${nameOf(dialog.member)}’s store, from everyone it was shared with, and from any insight that cited it. This can’t be undone.`}
+          description={`${deleteReach(`${nameOf(dialog.member)}’s store`, insights)} This can’t be undone.`}
           whose={`${nameOf(dialog.member)}’s`}
           onDelete={(selection) => source.deleteChildData(dialog.member.id, selection)}
           onClose={() => setDialog(null)}

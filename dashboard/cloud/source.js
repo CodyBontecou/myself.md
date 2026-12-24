@@ -236,7 +236,9 @@ const people = /** @type {const} */ ({
   morgan: { id: 'acct_morgan', name: 'Morgan', age: null, relation: 'outside' },
 });
 
-/** Synthetic stand-in for the Read API and app API. @param {{today?:string}} [options] @returns {CloudSource} */
+/** Synthetic stand-in for the Read API and app API. `insights` turns weekly insights on, as the
+ * server's flag does; they are off by default (owner, 2026-12-24).
+ * @param {{today?:string,insights?:boolean}} [options] @returns {CloudSource} */
 export function createSyntheticSource(options = {}) {
   const today = options.today ?? '2026-12-21';
   const historyStart = '2025-03-01';
@@ -519,7 +521,7 @@ export function createSyntheticSource(options = {}) {
     ...sharing,
     ...familyRoutes,
     ...createSyntheticAccess({ now, today }),
-    ...createSyntheticAgents({ now }),
+    ...createSyntheticAgents({ now, insightsOn: options.insights === true }),
     withdrawConsent: async (input) => {
       const result = await familyRoutes.withdrawConsent(input);
       // Withdrawing consent to sharing stops every share of the child's data at once.

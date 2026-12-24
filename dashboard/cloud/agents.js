@@ -87,8 +87,10 @@ function Permission({ permission, busy, notice, onAgree, onDecline }) {
   );
 }
 
-/** @param {{source:CloudSource,viewer:Viewer|null}} props */
-export function AgentsPage({ source, viewer }) {
+/** In-app Claude (weekly insights, Ask your data) is deferred (owner, 2026-12-24): with `features`
+ * off, this page is only the assistants people connect over MCP, and nothing mentions a model.
+ * @param {{source:CloudSource,viewer:Viewer|null,features:import('./features.js').ClaudeFeatures}} props */
+export function AgentsPage({ source, viewer, features }) {
   const [messages, setMessages] = useState(/** @type {Message[]} */ ([]));
   const [question, setQuestion] = useState('');
   const [asking, setAsking] = useState(false);
@@ -111,26 +113,29 @@ export function AgentsPage({ source, viewer }) {
   const provider = permission?.provider ?? null;
   const status = permission?.status ?? 'ready';
   const mcpUrl = `${location.origin}/mcp`;
+  const claude = features.ask || features.insights;
   useEffect(() => {
     let active = true;
-    source
-      .insights({ limit: 20 })
-      .then((result) => {
-        if (active) setInsights(result);
-        return undefined;
-      })
-      .catch(() => {
-        if (active) setInsights({ insights: [], note: '' });
-      });
-    source
-      .agentPermission()
-      .then((result) => {
-        if (active) setPermission(result);
-        return undefined;
-      })
-      .catch(() => {
-        if (active) setPermission(null);
-      });
+    if (features.insights)
+      source
+        .insights({ limit: 20 })
+        .then((result) => {
+          if (active) setInsights(result);
+          return undefined;
+        })
+        .catch(() => {
+          if (active) setInsights({ insights: [], note: '' });
+        });
+    if (claude)
+      source
+        .agentPermission()
+        .then((result) => {
+          if (active) setPermission(result);
+          return undefined;
+        })
+        .catch(() => {
+          if (active) setPermission(null);
+        });
     source
       .assistants()
       .then((result) => {
@@ -143,7 +148,7 @@ export function AgentsPage({ source, viewer }) {
     return () => {
       active = false;
     };
-  }, [source]);
+  }, [source, claude, features.insights]);
   /** @param {import('./synthetic-agents.js').PermissionChoice} choice */
   const choose = async (choice) => {
     setChanging(true);
@@ -189,7 +194,7 @@ export function AgentsPage({ source, viewer }) {
     }
   };
   // Ask your data is postponed (owner, 2026-12-24): shown only when the server says it is on.
-  const askEnabled = permission?.ask_enabled === true;
+  const askEnabled = features.ask;
   const feature = askEnabled ? 'Insights and Ask your data' : 'Weekly insights';
   const control = (
     <>
@@ -288,186 +293,206 @@ export function AgentsPage({ source, viewer }) {
       )}
     </Panel>
   );
+  const assistantsPanel = (
+    <Panel id="assistants" title={claude ? 'Your own assistants' : 'Connect an assistant'}>
+      <p className="m-0 text-[#bcbcbc]">
+        Connect ChatGPT, Claude or Cursor with this address.{' '}
+        {claude
+          ? 'They read the same things your agent can, including what others share with you.'
+          : 'They read your own data, plus what others share with you.'}{' '}
+        They can stop or reduce what you share, but never share more, and never change a child’s
+        sharing. ChatGPT added from its app directory can’t change your sharing.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="rounded-md border border-border bg-[#080808] px-2.5 py-1.5 font-mono break-all">
+          {mcpUrl}
+        </code>
+        <button
+          type="button"
+          className={buttonClass}
+          onClick={() => {
+            void navigator.clipboard?.writeText(mcpUrl);
+            setCopied(true);
+          }}
+        >
+          {copied ? 'Copied' : 'Copy address'}
+        </button>
+      </div>
+      {assistants === null ? (
+        <p className="m-0 text-xs text-[#9a9a9a]">
+          The assistants you’ve connected couldn’t be listed. Reload the page to try again.
+        </p>
+      ) : assistants?.length ? (
+        <>
+          <ul aria-label="Connected assistants" className="m-0 flex list-none flex-col p-0">
+            {assistants.map((assistant) => (
+              <li
+                key={assistant.client_id}
+                className="flex min-h-9 items-center justify-between border-t border-border first:border-0"
+              >
+                <span>{assistant.name}</span>
+                <span className="flex items-center gap-3 text-xs text-[#9a9a9a]">
+                  Last connected {ago(assistant.last_used, source.now)}
+                  <button
+                    type="button"
+                    className="min-h-9 cursor-pointer border-0 bg-transparent p-0 text-xs text-[#ededed] underline"
+                    onClick={() => {
+                      setDisconnected('');
+                      setLeaving(assistant);
+                    }}
+                  >
+                    Disconnect<span className="sr-only"> {assistant.name}</span>
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="m-0 text-xs text-[#9a9a9a]">
+            Each assistant chooses the name shown here. Their reads of someone else’s data show in
+            that person’s “Who looked at my data”.
+          </p>
+        </>
+      ) : (
+        assistants && <p className="m-0 text-[#9a9a9a]">No assistants connected yet.</p>
+      )}
+      {disconnected && (
+        <p role="status" className="m-0 text-xs text-[#bcbcbc]">
+          {disconnected}
+        </p>
+      )}
+    </Panel>
+  );
   return (
     <>
-      <PageHeader
-        title="Agents and insights"
-        description="Your agents read your own data from all three apps, plus what people have shared with you. Nothing else."
-      />
-      <div className="flex flex-wrap items-start gap-4">
-        {askEnabled ? (
-          <section
-            aria-labelledby="chat"
-            className="flex min-w-0 flex-[999_1_520px] flex-col rounded-xl border border-border bg-card"
-          >
-            <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
-              <h2 id="chat" className="m-0 text-[15px] font-semibold">
-                Ask your data
-              </h2>
-              <span className="text-xs text-[#9a9a9a]">Reads as {viewer?.name ?? 'you'}</span>
-            </div>
-            <div className="flex flex-col gap-4 p-5">
-              {control}
-              {permission !== undefined && status === 'ready' && messages.length === 0 && (
-                <div className="flex flex-col gap-2.5">
-                  <p className="m-0 text-[#bcbcbc]">
-                    Ask about your sleep, places or screen time. Answers say what they read, and
-                    point out patterns, never diagnoses. Each question is answered on its own, so
-                    say which days you mean.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {examples.map((text) => (
-                      <button
-                        key={text}
-                        type="button"
-                        className={buttonClass}
-                        onClick={() => void ask(text)}
-                      >
-                        {text}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <div role="log" aria-label="Conversation" className="flex flex-col gap-4">
-                {messages.map((message) =>
-                  message.role === 'you' ? (
-                    <div
-                      key={message.id}
-                      className="max-w-[80%] self-end rounded-xl bg-[#242424] px-3.5 py-2.5"
-                    >
-                      {message.text}
-                    </div>
-                  ) : message.role === 'agent' ? (
-                    <Answer key={message.id} answer={message.answer} />
-                  ) : (
-                    <p key={message.id} role="alert" className="m-0 text-[#f08484]">
-                      {message.text}
+      {claude ? (
+        <PageHeader
+          title="Agents and insights"
+          description="Your agents read your own data from all three apps, plus what people have shared with you. Nothing else."
+        />
+      ) : (
+        <PageHeader
+          title="Assistants"
+          description="Connect your own AI assistant to read your data from all three apps, plus what people have shared with you. Nothing else."
+        />
+      )}
+      {!claude ? (
+        <div className="flex max-w-[720px] flex-col gap-4">{assistantsPanel}</div>
+      ) : (
+        <div className="flex flex-wrap items-start gap-4">
+          {askEnabled ? (
+            <section
+              aria-labelledby="chat"
+              className="flex min-w-0 flex-[999_1_520px] flex-col rounded-xl border border-border bg-card"
+            >
+              <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+                <h2 id="chat" className="m-0 text-[15px] font-semibold">
+                  Ask your data
+                </h2>
+                <span className="text-xs text-[#9a9a9a]">Reads as {viewer?.name ?? 'you'}</span>
+              </div>
+              <div className="flex flex-col gap-4 p-5">
+                {control}
+                {permission !== undefined && status === 'ready' && messages.length === 0 && (
+                  <div className="flex flex-col gap-2.5">
+                    <p className="m-0 text-[#bcbcbc]">
+                      Ask about your sleep, places or screen time. Answers say what they read, and
+                      point out patterns, never diagnoses. Each question is answered on its own, so
+                      say which days you mean.
                     </p>
-                  ),
+                    <div className="flex flex-wrap gap-2">
+                      {examples.map((text) => (
+                        <button
+                          key={text}
+                          type="button"
+                          className={buttonClass}
+                          onClick={() => void ask(text)}
+                        >
+                          {text}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
-                {asking && (
-                  <p role="status" className="m-0 text-[#9a9a9a]">
-                    Reading your data…
+                <div role="log" aria-label="Conversation" className="flex flex-col gap-4">
+                  {messages.map((message) =>
+                    message.role === 'you' ? (
+                      <div
+                        key={message.id}
+                        className="max-w-[80%] self-end rounded-xl bg-[#242424] px-3.5 py-2.5"
+                      >
+                        {message.text}
+                      </div>
+                    ) : message.role === 'agent' ? (
+                      <Answer key={message.id} answer={message.answer} />
+                    ) : (
+                      <p key={message.id} role="alert" className="m-0 text-[#f08484]">
+                        {message.text}
+                      </p>
+                    ),
+                  )}
+                  {asking && (
+                    <p role="status" className="m-0 text-[#9a9a9a]">
+                      Reading your data…
+                    </p>
+                  )}
+                </div>
+                {source.synthetic && messages.length > 0 && (
+                  <p className="m-0 text-xs text-[#9a9a9a]">
+                    Preview: every question gets the same sample answer.
+                  </p>
+                )}
+                {permission !== undefined && status === 'ready' && (
+                  <form
+                    className="flex gap-2 border-t border-border pt-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void ask(question);
+                    }}
+                  >
+                    <label className="flex min-w-0 flex-1">
+                      <span className="sr-only">Message</span>
+                      <input
+                        className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#454545] bg-[#080808] px-3.5 text-[#ededed]"
+                        placeholder="Ask about your sleep, places or screen time"
+                        maxLength={500}
+                        value={question}
+                        onChange={(event) => setQuestion(event.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      className={primaryClass}
+                      disabled={!question.trim() || asking}
+                    >
+                      Send
+                    </button>
+                  </form>
+                )}
+                {status === 'ready' && provider && (
+                  <p className="m-0 text-xs text-[#9a9a9a]">
+                    To answer, myself.md sends your question and the data it needs, including daily
+                    values, dates and what others share with you, to {provider}
+                    {provider === 'Anthropic' ? ', which makes the Claude AI models' : ''}.{' '}
+                    <a className="underline" href="/privacy">
+                      Privacy policy
+                    </a>
                   </p>
                 )}
               </div>
-              {source.synthetic && messages.length > 0 && (
-                <p className="m-0 text-xs text-[#9a9a9a]">
-                  Preview: every question gets the same sample answer.
-                </p>
-              )}
-              {permission !== undefined && status === 'ready' && (
-                <form
-                  className="flex gap-2 border-t border-border pt-3"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void ask(question);
-                  }}
-                >
-                  <label className="flex min-w-0 flex-1">
-                    <span className="sr-only">Message</span>
-                    <input
-                      className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#454545] bg-[#080808] px-3.5 text-[#ededed]"
-                      placeholder="Ask about your sleep, places or screen time"
-                      maxLength={500}
-                      value={question}
-                      onChange={(event) => setQuestion(event.target.value)}
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    className={primaryClass}
-                    disabled={!question.trim() || asking}
-                  >
-                    Send
-                  </button>
-                </form>
-              )}
-              {status === 'ready' && provider && (
-                <p className="m-0 text-xs text-[#9a9a9a]">
-                  To answer, myself.md sends your question and the data it needs, including daily
-                  values, dates and what others share with you, to {provider}
-                  {provider === 'Anthropic' ? ', which makes the Claude AI models' : ''}.{' '}
-                  <a className="underline" href="/privacy">
-                    Privacy policy
-                  </a>
-                </p>
-              )}
-            </div>
-          </section>
-        ) : (
-          <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-4">{weeklyPanel(true)}</div>
-        )}
-        <div className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
-          {askEnabled && weeklyPanel(false)}
-          <Panel id="assistants" title="Your own assistants">
-            <p className="m-0 text-[#bcbcbc]">
-              Connect ChatGPT, Claude or Cursor with this address. They read the same things your
-              agent can, including what others share with you. They can stop or reduce what you
-              share, but never share more, and never change a child’s sharing. ChatGPT added from
-              its app directory can’t change your sharing.
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <code className="rounded-md border border-border bg-[#080808] px-2.5 py-1.5 font-mono break-all">
-                {mcpUrl}
-              </code>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => {
-                  void navigator.clipboard?.writeText(mcpUrl);
-                  setCopied(true);
-                }}
-              >
-                {copied ? 'Copied' : 'Copy address'}
-              </button>
-            </div>
-            {assistants === null ? (
-              <p className="m-0 text-xs text-[#9a9a9a]">
-                The assistants you’ve connected couldn’t be listed. Reload the page to try again.
-              </p>
-            ) : assistants?.length ? (
-              <>
-                <ul aria-label="Connected assistants" className="m-0 flex list-none flex-col p-0">
-                  {assistants.map((assistant) => (
-                    <li
-                      key={assistant.client_id}
-                      className="flex min-h-9 items-center justify-between border-t border-border first:border-0"
-                    >
-                      <span>{assistant.name}</span>
-                      <span className="flex items-center gap-3 text-xs text-[#9a9a9a]">
-                        Last connected {ago(assistant.last_used, source.now)}
-                        <button
-                          type="button"
-                          className="min-h-9 cursor-pointer border-0 bg-transparent p-0 text-xs text-[#ededed] underline"
-                          onClick={() => {
-                            setDisconnected('');
-                            setLeaving(assistant);
-                          }}
-                        >
-                          Disconnect<span className="sr-only"> {assistant.name}</span>
-                        </button>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="m-0 text-xs text-[#9a9a9a]">
-                  Each assistant chooses the name shown here. Their reads of someone else’s data
-                  show in that person’s “Who looked at my data”.
-                </p>
-              </>
-            ) : (
-              assistants && <p className="m-0 text-[#9a9a9a]">No assistants connected yet.</p>
-            )}
-            {disconnected && (
-              <p role="status" className="m-0 text-xs text-[#bcbcbc]">
-                {disconnected}
-              </p>
-            )}
-          </Panel>
+            </section>
+          ) : (
+            features.insights && (
+              <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-4">
+                {weeklyPanel(true)}
+              </div>
+            )
+          )}
+          <div className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
+            {askEnabled && features.insights && weeklyPanel(false)}
+            {assistantsPanel}
+          </div>
         </div>
-      </div>
+      )}
       {leaving && (
         <Confirm
           title={`Disconnect ${leaving.name}?`}

@@ -15,8 +15,10 @@ import { AccessPage } from './access.js';
 import { AcrossPage } from './across.js';
 import { AgentsPage } from './agents.js';
 import { CloudLink, PageHeader } from './ui.js';
+import { claudeOff, featuresOf } from './features.js';
 
 /** @typedef {import('./source.js').Viewer} Viewer */
+/** @typedef {import('./features.js').ClaudeFeatures} ClaudeFeatures */
 /** @typedef {{id:string,label:string,path:string,description:string}} CloudPage */
 
 /** The side menu, grouped as in the web canvas. Paths stay under /cloud. */
@@ -105,6 +107,13 @@ const invite = {
   description: 'Accept what someone wants to share with you.',
 };
 
+/** With in-app Claude off (owner, 2026-12-24), the Agents page is only the assistants people connect
+ * over MCP. @param {CloudPage} page @param {ClaudeFeatures} features */
+function labelOf(page, features) {
+  if (page.id !== 'agents' || features.ask || features.insights) return page.label;
+  return 'Assistants';
+}
+
 /** @param {string} pathname */
 function pageFor(pathname) {
   const path = pathname.replace(/\/+$/, '') || '/cloud';
@@ -127,8 +136,8 @@ function StrandsMark() {
   );
 }
 
-/** @param {{active:string|null,viewer:Viewer|null,open:boolean,onToggle:()=>void,onNavigate:()=>void,onSignOut:(()=>void)|null}} props */
-function CloudNav({ active, viewer, open, onToggle, onNavigate, onSignOut }) {
+/** @param {{active:string|null,viewer:Viewer|null,features:ClaudeFeatures,open:boolean,onToggle:()=>void,onNavigate:()=>void,onSignOut:(()=>void)|null}} props */
+function CloudNav({ active, viewer, features, open, onToggle, onNavigate, onSignOut }) {
   return (
     <nav
       aria-label="myself.md"
@@ -173,7 +182,7 @@ function CloudNav({ active, viewer, open, onToggle, onNavigate, onSignOut }) {
                     : 'text-[#bcbcbc] hover:bg-[#1d1d1d] hover:text-[#fafafa]'
                 }`}
               >
-                {page.label}
+                {labelOf(page, features)}
               </CloudLink>
             ))}
           </div>
@@ -208,6 +217,8 @@ function CloudNav({ active, viewer, open, onToggle, onNavigate, onSignOut }) {
 
 /** sessionStorage key: this tab shows the synthetic preview instead of the signed-in account. */
 const previewKey = 'myselfmd-cloud-preview';
+/** sessionStorage key: the preview shows weekly insights, as when the server turns them on. */
+const previewInsightsKey = 'myselfmd-cloud-preview-insights';
 
 /** @param {{error:string,onPreview:()=>void}} props */
 function CloudSignIn({ error, onPreview }) {
@@ -305,7 +316,11 @@ export function CloudApp({ pathname }) {
   }, [mode]);
   const source = useMemo(
     () =>
-      mode === 'preview' ? createSyntheticSource() : mode === 'live' ? createLiveSource() : null,
+      mode === 'preview'
+        ? createSyntheticSource({ insights: sessionStorage.getItem(previewInsightsKey) === '1' })
+        : mode === 'live'
+          ? createLiveSource()
+          : null,
     [mode],
   );
   if (mode === 'checking')
@@ -345,8 +360,25 @@ export function CloudApp({ pathname }) {
 /** @param {{source:import('./source.js').CloudSource,pathname:string,onSignOut:(()=>void)|null,onLeavePreview:(()=>void)|null}} props */
 function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
   const [viewer, setViewer] = useState(/** @type {Viewer|null} */ (null));
+  const [features, setFeatures] = useState(/** @type {ClaudeFeatures|null} */ (null));
   const [menuOpen, setMenuOpen] = useState(false);
   const page = pageFor(pathname);
+  useEffect(() => {
+    let active = true;
+    source
+      .agentPermission()
+      .then((permission) => {
+        if (active) setFeatures(featuresOf(permission));
+        return undefined;
+      })
+      .catch(() => {
+        if (active) setFeatures(claudeOff);
+      });
+    return () => {
+      active = false;
+    };
+  }, [source]);
+  const shown = features ?? claudeOff;
   useEffect(() => {
     let active = true;
     const read = () =>
@@ -363,13 +395,14 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
     };
   }, [source]);
   useEffect(() => {
-    document.title = page ? `${page.label} · myself.md` : 'Not found · myself.md';
-  }, [page]);
+    document.title = page ? `${labelOf(page, shown)} · myself.md` : 'Not found · myself.md';
+  }, [page, shown]);
   return (
     <div className="dashboard-layout cloud-app flex min-h-svh flex-col text-[#ededed] md:flex-row">
       <CloudNav
         active={page?.id ?? null}
         viewer={viewer}
+        features={shown}
         open={menuOpen}
         onToggle={() => setMenuOpen((open) => !open)}
         onNavigate={() => setMenuOpen(false)}
@@ -396,14 +429,14 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
             )}
           </p>
         )}
-        {!viewer ? (
+        {!viewer || !features ? (
           <p role="status" className="m-0 text-[#aaaaaa]">
             Loading…
           </p>
         ) : page?.path === '/cloud' ? (
-          <MePage source={source} viewer={viewer} />
+          <MePage source={source} viewer={viewer} insights={features.insights} />
         ) : page?.path === '/cloud/apps' ? (
-          <AppsPage source={source} />
+          <AppsPage source={source} insights={features.insights} />
         ) : page?.path === '/cloud/sharing' ? (
           <SharingPage key={location.search} source={source} />
         ) : page?.path === '/cloud/sharing/new' ? (
@@ -412,15 +445,16 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
             source={source}
             family={viewer.family}
             today={source.today}
+            insights={features.insights}
           />
         ) : page?.path === '/cloud/shared' ? (
           <SharedPage key={location.search} source={source} today={source.today} />
         ) : page?.path === '/cloud/compare' ? (
           <ComparePage key={location.search} source={source} today={source.today} />
         ) : page?.path === '/cloud/family' ? (
-          <FamilyPage source={source} />
+          <FamilyPage source={source} insights={features.insights} />
         ) : page?.path === '/cloud/agents' ? (
-          <AgentsPage source={source} viewer={viewer} />
+          <AgentsPage source={source} viewer={viewer} features={features} />
         ) : page?.path === '/cloud/across' ? (
           <AcrossPage source={source} today={source.today} />
         ) : page?.path === '/cloud/access' ? (

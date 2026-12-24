@@ -57,8 +57,9 @@ function average(series) {
   return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null;
 }
 
-/** @param {{source:CloudSource,viewer:import('./source.js').Viewer}} props */
-export function MePage({ source, viewer }) {
+/** `insights`: weekly insights are on (the server's flag; off for now, owner 2026-12-24).
+ * @param {{source:CloudSource,viewer:import('./source.js').Viewer,insights:boolean}} props */
+export function MePage({ source, viewer, insights: insightsOn }) {
   const [range, setRange] = useState(/** @type {RangeId} */ ('30d'));
   const [data, setData] = useState(/** @type {MeData|null} */ (null));
   const [error, setError] = useState('');
@@ -95,7 +96,9 @@ export function MePage({ source, viewer }) {
       source.shares(),
       source.sharedWithMe(),
       // Insights are extra: if they fail, the rest of Me still shows.
-      source.insights({ limit: 2 }).catch(() => ({ insights: [], note: '' })),
+      insightsOn
+        ? source.insights({ limit: 2 }).catch(() => ({ insights: [], note: '' }))
+        : { insights: [], note: '' },
     ])
       .then(([series, cloud, shares, sharedWithMe, insights]) => {
         if (active)
@@ -114,7 +117,7 @@ export function MePage({ source, viewer }) {
     return () => {
       active = false;
     };
-  }, [source, viewer, range]);
+  }, [source, viewer, range, insightsOn]);
   const selected = ranges.find((item) => item.id === range) ?? ranges[1];
   return (
     <>
@@ -202,33 +205,35 @@ export function MePage({ source, viewer }) {
             })}
           </Panel>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] gap-4">
-            <Panel
-              id="insights"
-              title="This week's insights"
-              action={<CloudLink href="/cloud/agents">All insights</CloudLink>}
-            >
-              {data.insights.insights.length ? (
-                data.insights.insights.map((insight, index) => (
-                  <article
-                    key={insight.id}
-                    className={`flex flex-col gap-1.5 ${index < data.insights.insights.length - 1 ? 'border-b border-border pb-3.5' : ''}`}
-                  >
-                    <div className="flex flex-wrap gap-1.5">
-                      {insight.apps.map((app) => (
-                        <AppPill key={app} app={app} />
-                      ))}
-                    </div>
-                    <p className="m-0 text-sm text-pretty">{insight.text}</p>
-                    <span className="text-xs text-[#9a9a9a]">{insight.basis}</span>
-                  </article>
-                ))
-              ) : (
-                <p className="m-0 text-[#bcbcbc]">No insights yet. They arrive every Monday.</p>
-              )}
-              {data.insights.insights.length ? (
-                <p className="m-0 text-xs text-[#9a9a9a]">{data.insights.note}</p>
-              ) : null}
-            </Panel>
+            {insightsOn && (
+              <Panel
+                id="insights"
+                title="This week's insights"
+                action={<CloudLink href="/cloud/agents">All insights</CloudLink>}
+              >
+                {data.insights.insights.length ? (
+                  data.insights.insights.map((insight, index) => (
+                    <article
+                      key={insight.id}
+                      className={`flex flex-col gap-1.5 ${index < data.insights.insights.length - 1 ? 'border-b border-border pb-3.5' : ''}`}
+                    >
+                      <div className="flex flex-wrap gap-1.5">
+                        {insight.apps.map((app) => (
+                          <AppPill key={app} app={app} />
+                        ))}
+                      </div>
+                      <p className="m-0 text-sm text-pretty">{insight.text}</p>
+                      <span className="text-xs text-[#9a9a9a]">{insight.basis}</span>
+                    </article>
+                  ))
+                ) : (
+                  <p className="m-0 text-[#bcbcbc]">No insights yet. They arrive every Monday.</p>
+                )}
+                {data.insights.insights.length ? (
+                  <p className="m-0 text-xs text-[#9a9a9a]">{data.insights.note}</p>
+                ) : null}
+              </Panel>
+            )}
             <Panel
               id="uploads"
               title="Uploading from"

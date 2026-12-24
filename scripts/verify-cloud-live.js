@@ -125,6 +125,7 @@ async function askOnce(page) {
 /** A stubbed permission read. @param {string} status @param {string} title @param {string} version */
 const read = (status, title, version) => ({
   allowed: false,
+  insights_enabled: true,
   status,
   provider: null,
   version,
@@ -137,12 +138,13 @@ const read = (status, title, version) => ({
  * between the read and "Turn on" (409). Served here, in the route's shapes; the POST never reaches
  * the server. @param {import('playwright').Page} page @param {number} width */
 async function stubbedPermission(page, width) {
+  const label = 'Agents and insights';
   const path = `${origin}/api/cloud/agent/permission`;
   await page.route(path, (route) =>
     route.fulfill({ json: read('not_in_region', 'Turn on insights?', 'v1') }),
   );
   await visit(page, width, 'Me', '/cloud');
-  await visit(page, width, 'Agents and insights', '/cloud/agents');
+  await visit(page, width, label, '/cloud/agents');
   await page
     .getByText('aren’t available yet for accounts whose data is stored in the EU')
     .waitFor();
@@ -169,7 +171,7 @@ async function stubbedPermission(page, width) {
   });
   // Through the menu, not a reload: one sign-in per width.
   await visit(page, width, 'Me', '/cloud');
-  await visit(page, width, 'Agents and insights', '/cloud/agents');
+  await visit(page, width, label, '/cloud/agents');
   await page
     .getByRole('group', { name: 'Turn on insights?' })
     .getByRole('button', { name: 'Turn on', exact: true })
@@ -303,12 +305,27 @@ async function check(browser, width) {
   await page.getByRole('button', { name: 'Reviewer sign-in' }).click();
   await page.locator('#username').fill('reviewer');
   await page.locator('#password').fill(password);
+  // The menu and the Agents page follow the server's in-app Claude flag, read once per load.
+  const firstPermission = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/cloud/agent/permission' &&
+      response.request().method() === 'GET',
+    { timeout: 30000 },
+  );
   await page.getByRole('button', { name: 'Sign in as reviewer' }).click();
   await page.waitForURL(`${origin}/cloud`, { timeout: 30000 });
+  const flags = /** @type {{ask_enabled?:boolean,insights_enabled?:boolean}} */ (
+    await (await firstPermission).json()
+  );
+  const insightsOn = flags.insights_enabled === true;
+  const claudeOn = insightsOn || flags.ask_enabled === true;
+  const agentsLabel = claudeOn ? 'Agents and insights' : 'Assistants';
+  console.log(`In-app Claude on staging at ${width}px: ${claudeOn ? 'on' : 'off'}.`);
   assert.equal(await page.getByText('Preview with synthetic data').count(), 0, 'live, not preview');
   // One page at a time, through the side menu.
   await pages.reduce(
-    (previous, [label, path]) => previous.then(() => visit(page, width, label, path)),
+    (previous, [label, path]) =>
+      previous.then(() => visit(page, width, path === '/cloud/agents' ? agentsLabel : label, path)),
     Promise.resolve(),
   );
   // Placeholders the server doesn't compute yet say so instead of looking empty.
@@ -325,7 +342,15 @@ async function check(browser, width) {
   );
   await deleteDialog(page, width);
   if (process.env.CLOUD_LIVE_EXPORT === '1' && width === 1440) await exportOnce(page);
-  if (process.env.CLOUD_LIVE_ASK === '1' && width === 1440) {
+  if (!claudeOn) {
+    // Deferred (owner, 2026-12-24): only the assistants, nothing about insights or a model. The
+    // flag is read once per load, so the stubbed permission answers wait for the flag to be on.
+    await visit(page, width, agentsLabel, '/cloud/agents');
+    await page.getByRole('heading', { level: 1, name: 'Assistants' }).waitFor();
+    assert.equal(await page.getByText(/Anthropic|insight/i).count(), 0, 'no insights on Agents');
+    await visit(page, width, 'Me', '/cloud');
+    assert.equal(await page.getByText(/insight/i).count(), 0, 'no insights on Me');
+  } else if (process.env.CLOUD_LIVE_ASK === '1' && width === 1440) {
     await visit(page, width, 'Agents and insights', '/cloud/agents');
     const wasOff = await askOnce(page);
     await stubbedPermission(page, width);
@@ -345,9 +370,11 @@ async function check(browser, width) {
     await stubbedPermission(page, width);
   }
   assert.deepEqual(problems, [], `no failed calls or console errors at ${width}px`);
-  // Me, Agents and Apps read the live agent routes, not a stand-in.
+  // Me, Agents and Apps read the live agent routes, not a stand-in. Insights only while they're on.
+  if (!insightsOn)
+    assert.ok(!answered.has('/api/cloud/insights'), 'insights are not read while off');
   [
-    '/api/cloud/insights',
+    ...(insightsOn ? ['/api/cloud/insights'] : []),
     '/api/cloud/assistants',
     '/api/cloud/agent/use',
     '/api/cloud/agent/permission',
