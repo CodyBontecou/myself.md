@@ -1,5 +1,6 @@
 // myself.md Cloud accounts: an opaque account id per signed-in person and the region that
 // holds their data. The directory (D1) stores only this routing; data stays in CloudStore.
+import { purchaseCountsSql } from './beta.js';
 import { sharingAccountDeleted } from './sharing-account.js';
 import { includedQuotaBytes } from '../../core/cloud-apps.js';
 import { syntheticLoginAllowed, syntheticTester } from './test-purchases.js';
@@ -93,7 +94,7 @@ export async function planOf(env, accountId, now) {
   const { results } = await env.DIRECTORY.withSession('first-primary')
     .prepare(
       `SELECT app, MAX(CASE WHEN expires_at IS NULL THEN ${forever} ELSE expires_at END) until
-       FROM cloud_purchases WHERE account_id=? AND revoked=0 GROUP BY app ORDER BY until DESC, app`,
+       FROM cloud_purchases p WHERE account_id=? AND revoked=0 AND ${purchaseCountsSql('p')} GROUP BY app ORDER BY until DESC, app`,
     )
     .bind(accountId)
     .all();

@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 /** Loaded by URL, so the script's type check stays out of the Worker's types. @param {string} path */
 const workerModule = (path) => import(new URL(path, import.meta.url).href);
-const { betaUntil } = await workerModule('../worker/cloud/beta.js');
+const { betaUntil, purchaseCountsSql } = await workerModule('../worker/cloud/beta.js');
 
 const sqlite = new DatabaseSync(':memory:');
 sqlite.exec(readFileSync(new URL('../worker/directory.sql', import.meta.url), 'utf8'));
@@ -84,10 +84,42 @@ const off = await Promise.all(
   ),
 );
 assert.deepEqual(off, [null, null, null], 'off without a valid last day');
+// A stored beta plan counts only while its account is on the list (connected phones included);
+// a store purchase always counts.
+sqlite.exec(`INSERT INTO cloud_purchases(store,reference,account_id,app,product_id,kind,expires_at,verified_at) VALUES
+  ('beta','acct-owner:health_md','acct-owner','health_md',NULL,'beta',${end},0),
+  ('beta','acct-member:health_md','acct-member','health_md',NULL,'beta',${end},0),
+  ('app_store','t1','acct-member','whereday','x','lifetime',NULL,0)`);
+const counting = () =>
+  Object.fromEntries(
+    /** @type {Array<{reference:string, counts:number}>} */ (
+      /** @type {unknown} */ (
+        sqlite
+          .prepare(
+            `SELECT reference, ${purchaseCountsSql('p')} counts FROM cloud_purchases p ORDER BY reference`,
+          )
+          .all()
+      )
+    ).map((row) => [row.reference, Number(row.counts)]),
+  );
+assert.deepEqual(counting(), { 'acct-member:health_md': 1, 'acct-owner:health_md': 1, t1: 1 });
 // Leaving the family takes the member off; deleting the organizer's row takes everyone off.
 sqlite.exec("DELETE FROM family_members WHERE account_id='acct-member'");
 assert.equal(await betaUntil(on, { accountId: 'acct-member' }, now), null, 'left the family');
+assert.deepEqual(
+  counting(),
+  { 'acct-member:health_md': 0, 'acct-owner:health_md': 1, t1: 1 },
+  "leaving ends the member's stored beta plan, not their store purchase",
+);
+sqlite.exec(
+  "INSERT INTO family_members(account_id, family_id, role, consent_age_reached, joined) VALUES('acct-member','fam-owner','member',1,0)",
+);
 sqlite.exec("DELETE FROM beta_accounts WHERE account_id='acct-owner'");
 assert.equal(await betaUntil(on, { accountId: 'acct-owner' }, now), null, 'taken off the list');
+assert.deepEqual(
+  counting(),
+  { 'acct-member:health_md': 0, 'acct-owner:health_md': 0, t1: 1 },
+  "taking the organizer off ends the family's stored beta plans",
+);
 
 console.log('beta allowlist: listed accounts, family members, the last day and settings pass');
