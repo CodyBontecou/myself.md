@@ -350,6 +350,29 @@ export async function cloudSharingRequest(request, env, caller) {
   const ownStore = (account) => storeIn(env, account.accountId, account.region);
 
   try {
+    // A child's assistant reads nothing until the child reaches the age of digital consent
+    // (sharing-api.md, MCP; the parental notice). Not their family, their name or who shares
+    // with them, and it changes nothing. Reads (`/read`, `/series`) apply the same rule in the
+    // owner's store, so they skip this round trip; contacts answer an empty list, as before; the
+    // consent notice is the same public text for everyone.
+    if (
+      !isPerson &&
+      me &&
+      path !== '/api/cloud/read' &&
+      path !== '/api/cloud/series' &&
+      path !== '/api/cloud/contacts' &&
+      path !== '/api/cloud/family/consent-notice' &&
+      (await readDirectory(env.DIRECTORY, me.accountId, [])).get(me.accountId)
+        ?.consentAgeReached === false
+    )
+      return json(
+        {
+          error: 'not_allowed',
+          message:
+            'Assistants can’t use a child’s myself.md until they reach the age of digital consent.',
+        },
+        403,
+      );
     // -------------------------------------------------------------- profile
     if (path === '/api/cloud/profile') {
       if (method === 'GET') {
