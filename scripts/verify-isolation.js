@@ -18,6 +18,7 @@ import { credentialCases } from './isolation/credentials.js';
 import { euModelCases } from './isolation/eu-model.js';
 import { exportCases } from './isolation/exports.js';
 import { familyCases } from './isolation/family.js';
+import { familyToolCases } from './isolation/family-tools.js';
 import { insightCases, insightPeople } from './isolation/insights.js';
 import { lateUseCases } from './isolation/late-use.js';
 import { localTarget } from './isolation/local.js';
@@ -78,6 +79,7 @@ async function runArea(area) {
     } else {
       const children = await addChildren(cast);
       refusalCases(cast, children);
+      familyToolCases(cast, children);
       familyCases(cast, children);
       insightPeople(cast, children);
       permissionCases(cast, children);

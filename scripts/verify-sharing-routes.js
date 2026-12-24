@@ -502,6 +502,28 @@ await readRecords('parent_b', jordanForRiley, agent);
   // A child's assistant reads nothing, not even its own person's data.
   const childRead = await toolsFor('child_d', agent)('myselfmd_get_sharing');
   assert.equal(childRead.isError, true);
+  // Nor the family, the child's own name, who shares with them, or their view (isolation finding 9).
+  const childTool = toolsFor('child_d', agent);
+  const childFamily = await childTool('myselfmd_get_family');
+  assert.equal(childFamily.isError, true);
+  assert.ok(!JSON.stringify(childFamily).includes('parent_a'), 'no member ids');
+  for (const [method, path, body] of [
+    ['GET', '/api/cloud/family', undefined],
+    ['GET', '/api/cloud/profile', undefined],
+    ['GET', '/api/cloud/shared-with-me', undefined],
+    ['PUT', `/api/cloud/shared-with-me/${'A'.repeat(22)}/hidden`, { hidden: true }],
+  ]) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- ordered checks
+    const answer = await call('child_d', String(method), String(path), body, agent);
+    assert.equal(answer.status, 403, `${method} ${path}`);
+    assert.equal(answer.body.error, 'not_allowed');
+  }
+  // The child on the web still sees their family; the notice stays readable.
+  assert.ok((await call('child_d', 'GET', '/api/cloud/family')).body.family.members.length > 1);
+  assert.equal(
+    (await call('child_d', 'GET', '/api/cloud/family/consent-notice', undefined, agent)).status,
+    200,
+  );
   // Bad input is refused before any route runs.
   await assert.rejects(
     rileyAgent('myselfmd_daily_series', {
