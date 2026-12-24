@@ -5,6 +5,17 @@ import { healthDay, records } from './world.js';
 
 const intent = { what: { type: 'some', categories: ['sleep'], metric_ids: [] } };
 
+/** The files that name this person, other than the two that hold what the sharing and family pages
+ * show (docs/cloud/data-inventory.md). @param {Map<string, string>} files
+ * @param {import('./world.js').Person} person */
+export const filesNaming = (files, person) =>
+  [...files].flatMap(([name, content]) =>
+    content.includes(person.subject) &&
+    !['account/sharing.json', 'account/family.json'].includes(name)
+      ? [name]
+      : [],
+  );
+
 /** @param {any} job */
 const link = (job) => String(job.parts[0].url);
 
@@ -20,10 +31,14 @@ export function exportCases({ test, world, people, connections }) {
     assert.equal(share.status, 200, share.text);
     // Nothing is allowed here: any of ana's data in ben's zip is a leak.
     world.allow(ben, ana, []);
-    const { status, text } = await ben.download(link(await ben.export()));
+    const { status, text, files } = await ben.download(link(await ben.export()));
     assert.equal(status, 200);
     assert.ok(world.canaries(text).some((found) => found.owner === 'ben' && found.tag === 'sleep'));
-    assert.ok(!text.includes(ana.subject), 'nor their name');
+    assert.deepEqual(
+      filesNaming(files, ana),
+      [],
+      'nor their name outside the sharing and family files',
+    );
     await ana.stopAll();
   });
 

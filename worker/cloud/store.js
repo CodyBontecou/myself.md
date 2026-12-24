@@ -1187,10 +1187,13 @@ export class CloudStore extends DurableObject {
   }
 
   /** Export everything (docs/cloud/storage-api.md): starts a job the alarm runs in steps, or
-   * returns the export already running. @param {string} accountId @param {number} now
-   * @param {Record<string, unknown>} [account] account/ files (account-export.js) */
-  async exportData(accountId, now, account = {}) {
-    const jobId = startExport(this.sql, `job_${randomId()}`, accountId, now, account);
+   * returns the export already running; null while the other kind of caller's export runs
+   * (export.js startExport). @param {string} accountId @param {number} now
+   * @param {Record<string, unknown>} [account] account/ files (account-export.js)
+   * @param {boolean} [personal] the person on the web, not an assistant */
+  async exportData(accountId, now, account = {}, personal = false) {
+    const jobId = startExport(this.sql, `job_${randomId()}`, accountId, now, account, personal);
+    if (!jobId) return null;
     await this.ctx.storage.setAlarm(now);
     return this.job(jobId);
   }
