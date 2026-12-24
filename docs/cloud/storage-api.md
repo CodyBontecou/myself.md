@@ -118,8 +118,10 @@ The job's steps then remove the data, a bounded part per step (whole files up to
 samples, or up to 8 redactions), each step committing its part and the job's totals together.
 The request runs steps for about 5 s; the store's alarm runs the rest (10 s per alarm). A failed
 step leaves the job `retrying` (the data stays hidden) and is tried again after 30 s, doubling up
-to an hour, without end; posting the same selection again ("try again now") runs it at once. A
-store that stops mid-step resumes from its alarm. Each step does what one delete did before:
+to an hour, without end, and holds up no other job; posting the same selection again ("try again
+now") runs it at once. Before each step the job is marked started, due again later, with the
+alarm set for then: a store reset mid-step (CPU or memory limit) counts as a failed attempt
+(`durable_object_reset`), and that job's steps are halved after each. Each step does what one delete did before:
 
 1. An artifact all of whose records go (and stored bytes with no records, for all/app/dates
    selections on their day) is deleted: revisions, blob, records.
@@ -141,11 +143,14 @@ store that stops mid-step resumes from its alarm. Each step does what one delete
 
 A delete is point-in-time: an upload committed after its acceptance is stored normally.
 
-**Queue.** Jobs run one at a time, in order. The same selection while its job is unfinished
-returns that job. With three unfinished, another is `429 {"error":"delete_queue_full"}`, except
-`all` (which ends the queued ones as `completed` with `reason: "replaced_by_all"`) and "disconnect
-and delete" (the devices are cut off whatever the queue). Account deletion ends every job: the
-store is wiped after any step in flight.
+**Queue.** Jobs run one at a time, oldest due first. The same selection while its job is
+unfinished returns that job, which now also takes what arrived since it was first accepted
+(its acceptance point moves up and is hidden again). With three unfinished, another is
+`429 {"error":"delete_queue_full"}`, except `all` (which takes over every unfinished one: they
+show `running` with `reason: "replaced_by_all"` and complete when it does) and "disconnect and
+delete" (the devices are cut off whatever the queue). A finished job's selection is not kept
+(the `jobs` row keeps its counts). Account deletion ends every job: no step starts once it
+begins, and the store is wiped after any step in flight.
 
 Response: **200** once completed (below); **202** while the job is `queued`, `running` or
 `retrying`, with `job_id`, `status`, `accepted_at`, `notes` and `disconnected_connections` (for a

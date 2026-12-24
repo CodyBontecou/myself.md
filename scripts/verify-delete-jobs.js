@@ -113,8 +113,8 @@ for (const date of all)
   assert.ok(visibleDates().has(all[3]), 'the redacted file shows again');
 }
 {
-  // The queue: three waiting deletes, a fourth refused; disconnect-and-delete and `all` are
-  // never refused, and `all` replaces the queued ones.
+  // The queue: three waiting deletes, a fourth refused; `all` is never refused and takes over
+  // every unfinished one, which reads as unfinished until it completes.
   const [a, b, c, d] = days(40, 4);
   for (const date of [a, b, c, d])
     // oxlint-disable-next-line no-await-in-loop -- sequential uploads
@@ -126,22 +126,95 @@ for (const date of all)
   await assert.rejects(accept({ type: 'dates', start: d, end: d }), /Three deletes/);
   const everything = await accept({ type: 'all' });
   assert.notEqual(everything.status, 'completed');
-  for (const job of jobs.slice(1)) {
+  for (const job of jobs) {
     const replaced = store.job(job.job_id);
-    assert.equal(replaced.status, 'completed');
+    assert.equal(replaced.status, 'running', 'not deleted yet');
     assert.equal(replaced.reason, 'replaced_by_all');
   }
   assert.deepEqual([...visibleDates()], [], 'everything hidden at once');
   await drain();
   assert.equal(store.job(everything.job_id).status, 'completed');
+  for (const job of jobs) assert.equal(store.job(job.job_id).status, 'completed');
   assert.equal(sql.exec('SELECT COUNT(*) n FROM blobs').one().n, 0);
+}
+{
+  // Asking again takes what arrived since: `all` accepted, a new day sent, `all` again: the same
+  // job, and once it completes the new day is gone too.
+  const [early, late] = days(50, 2);
+  await send(String(early));
+  const first = await accept({ type: 'all' });
+  await send(String(late));
+  assert.ok(visibleDates().has(late), 'sent after acceptance: new data');
+  const again = await accept({ type: 'all' });
+  assert.equal(again.job_id, first.job_id);
+  assert.ok(!visibleDates().has(late), 'asked again: hidden too');
+  await drain();
+  assert.equal(sql.exec('SELECT COUNT(*) n FROM blobs').one().n, 0, 'both days gone');
+}
+{
+  // A job waiting to retry holds up no other; a store reset mid-step (no catch runs) is found
+  // at the next step, counted, resumed with half-size steps; a finished job leaves no row.
+  const [stuck, other] = days(70, 2);
+  await send(String(stuck));
+  await send(String(other));
+  // Its steps keep failing (a file that can't be redacted, say).
+  const step = store.deleteJobStep.bind(store);
+  /** @type {string} */
+  let failing = '';
+  store.deleteJobStep = (/** @type {string} */ id) =>
+    id === failing ? Promise.reject(new Error('synthetic')) : step(id);
+  const waiting = await accept({ type: 'dates', start: stuck, end: stuck });
+  failing = waiting.job_id;
+  await store.runDeleteJobs(Date.now() + 1000);
+  assert.equal(store.job(waiting.job_id).status, 'retrying');
+  sql.exec('UPDATE delete_jobs SET next_try=0 WHERE job_id=?', waiting.job_id);
+  const next = await store.deleteData(
+    { type: 'dates', start: other, end: other },
+    account,
+    Date.now(),
+  );
+  assert.equal(next.status, 'completed', 'ran past the failing job');
+  assert.equal(store.job(waiting.job_id).status, 'retrying');
+  assert.equal(
+    sql.exec('SELECT COUNT(*) n FROM delete_jobs WHERE job_id=?', next.job_id).one().n,
+    0,
+  );
+  failing = '';
+  // The reset: a step marked started that never ended.
+  sql.exec(
+    'UPDATE delete_jobs SET status=?, in_step=1, attempts=0, next_try=0 WHERE job_id=?',
+    'running',
+    waiting.job_id,
+  );
+  /** @type {string[]} */
+  const logged = [];
+  const error = console.error;
+  console.error = (...line) => logged.push(line.join(' '));
+  try {
+    await store.stepStarting(waiting.job_id);
+  } finally {
+    console.error = error;
+  }
+  const marked = sql.exec('SELECT * FROM delete_jobs WHERE job_id=?', waiting.job_id).one();
+  assert.equal(marked.attempts, 1);
+  assert.equal(marked.shrink, 1, 'steps halve');
+  assert.ok(Number(marked.next_try) > Date.now(), 'due again later, in case this step dies too');
+  assert.ok(Number(await store.ctx.storage.getAlarm()) <= Number(marked.next_try), 'alarm set');
+  assert.match(logged.join('\n'), /durable_object_reset/);
+  sql.exec('UPDATE delete_jobs SET in_step=0, next_try=0 WHERE job_id=?', waiting.job_id);
+  await drain();
+  assert.equal(store.job(waiting.job_id).status, 'completed');
+  assert.equal(sql.exec('SELECT COUNT(*) n FROM delete_jobs').one().n, 0, 'no record kept');
 }
 {
   // Account deletion while a delete waits: no job, row or file comes back.
   const [day] = days(60, 1);
   await send(String(day));
   await accept({ type: 'dates', start: day, end: day });
+  // A request still accepting while the account goes: destroyAccount waits for it.
+  const late = store.deleteData({ type: 'all' }, account, Date.now());
   await store.destroyAccount(account, 'us', Date.now());
+  await late;
   assert.equal(sql.exec('SELECT COUNT(*) n FROM delete_jobs').one().n, 0);
   // A step run now (a request still in flight) finds no job and writes nothing.
   await store.runDeleteJobs(Date.now() + 1000);

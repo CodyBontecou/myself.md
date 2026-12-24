@@ -14,6 +14,12 @@ export const deleteJobsMigration = `CREATE TABLE delete_jobs(
      notes TEXT NOT NULL DEFAULT '[]', disconnected INTEGER);
    CREATE INDEX delete_jobs_status ON delete_jobs(status, accepted);`;
 
+/** Second step (appended after it): a step's start mark (`in_step`, still set after a store
+ * reset), halvings of the step size (`shrink`), and the `all` job that took a job over. */
+export const deleteJobsStepMigration = `ALTER TABLE delete_jobs ADD COLUMN in_step INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE delete_jobs ADD COLUMN shrink INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE delete_jobs ADD COLUMN replaced_by TEXT;`;
+
 /** Statuses whose selection is hidden. */
 export const activeStatuses = ['queued', 'running', 'retrying'];
 const active = `j.status IN ('queued','running','retrying')`;
