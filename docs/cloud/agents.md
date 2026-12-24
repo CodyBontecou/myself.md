@@ -125,7 +125,15 @@ question stands alone: nothing earlier is sent along.
 last_used}]}` from the sign-in database: the OAuth clients the person allowed, without myself.md's
   own apps. `last_used` is when it last connected or renewed its access (tokens last 5 minutes), not
   each read. An assistant picks its own name, so the page must not present it as verified.
-  Disconnecting one isn't built. A child sees their list on the web, and their assistant gets none.
+  A child sees their list on the web, and their assistant gets none.
+- `DELETE /api/cloud/assistants/:client_id` (id URL-encoded) disconnects one and returns the list that
+  is left. It deletes the consent and every token the assistant could renew with, so it must ask
+  again to connect. **The access token it already holds works until it expires, at most 5 minutes
+  later**, because tokens are checked without the database: pages say "within 5 minutes". Copies it
+  already read stay with its provider. Only the person on the web: an assistant gets 403
+  `handoff_required` with `manage_url`. Anything not in the person's own list, myself.md's own
+  sign-in and the apps that upload included, answers 404. A child may disconnect their own, since it
+  only takes access away.
 - `GET /api/cloud/agent/use` (`myselfmd_agent_use`) returns `{month, questions_used,
 questions_included, status, ask_enabled, provider}`. Months are UTC. `status` is `"ready"`, `"needs_permission"`, `"not_in_region"`
   (data stored in the EU) or `"not_available"` (a child, no account, or no model). `provider` is `"Anthropic"` when Claude words the

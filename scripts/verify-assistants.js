@@ -180,4 +180,57 @@ assert.deepEqual(
   ),
   ['client-one'],
 );
-console.log('assistants verified: own list, last use, names, children, monthly use');
+
+// Disconnecting: the person only, on the web, and only what their list shows.
+/** @param {string} account @param {string} id @param {string} [client] */
+const drop = (account, id, client) =>
+  call(account, `assistants/${encodeURIComponent(id)}`, client, 'DELETE');
+/** @param {string} table @param {string} account */
+const left = (table, account) =>
+  identity
+    .prepare(`SELECT clientId FROM ${table} WHERE userId=? ORDER BY clientId`)
+    .all(`user-${account}`)
+    .map((row) => String(row.clientId));
+const [refresh] = identity
+  .prepare("SELECT id FROM oauthRefreshToken WHERE userId='user-parent_a'")
+  .all();
+await create('oauthAccessToken', {
+  token: 'access-parent_a',
+  clientId: 'client-one',
+  userId: 'user-parent_a',
+  refreshId: refresh?.id,
+  scopes: ['myselfmd'],
+  expiresAt: day(30),
+  createdAt: day(9),
+});
+const refused = await drop('parent_a', 'client-one', 'client-one');
+assert.deepEqual([refused.status, refused.body.error], [403, 'handoff_required']);
+assert.match(refused.body.manage_url, /\/cloud\/agents$/);
+for (const [account, id] of [
+  ['parent_a', 'client-unknown'],
+  ['parent_b', 'client-one'], // renewed once, but never listed for them
+  ['parent_a', 'healthmd-phone'], // an app that uploads
+  ['parent_a', 'client-off'],
+  ['parent_a', 'myselfmd-dashboard'],
+  ['nobody', 'client-one'],
+]) {
+  // oxlint-disable-next-line eslint/no-await-in-loop -- in turn
+  const answer = await drop(String(account), String(id));
+  assert.deepEqual([answer.status, answer.body], [404, { error: 'not_found' }], id);
+}
+assert.equal((await call('parent_a', 'assistants/%', undefined, 'DELETE')).status, 404);
+assert.equal((await call('parent_a', 'assistants/client-one')).status, 405);
+assert.equal((await call('parent_a', 'assistants')).body.assistants.length, 2, 'nothing changed');
+
+const after = await drop('parent_a', 'client-one');
+assert.deepEqual(after, { status: 200, body: { assistants: [mine.assistants[1]] } });
+assert.deepEqual((await call('parent_a', 'assistants')).body, after.body);
+assert.deepEqual(left('oauthConsent', 'parent_a'), ['client-off', 'client-two', 'healthmd-phone']);
+assert.deepEqual(left('oauthRefreshToken', 'parent_a'), []);
+assert.deepEqual(left('oauthAccessToken', 'parent_a'), []);
+assert.equal((await drop('parent_a', 'client-one')).status, 404, 'already gone');
+// Others who allowed the same assistant keep it.
+assert.deepEqual(left('oauthConsent', 'child_d'), ['client-one']);
+assert.deepEqual(left('oauthRefreshToken', 'parent_b'), ['client-one']);
+assert.equal((await drop('child_d', 'client-one')).status, 200, 'a child, their own');
+console.log('assistants verified: own list, last use, names, children, monthly use, disconnecting');
