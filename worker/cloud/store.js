@@ -216,6 +216,8 @@ export class CloudStore extends DurableObject {
         : ctx.storage.sql;
     /** @type {ownerIndex.ArtifactReader|undefined} */
     this.artifactReader = undefined;
+    /** @type {Promise<void>|undefined} the delete running now (deleteData) */
+    this.deleting = undefined;
     ctx.blockConcurrencyWhile(async () => {
       this.migrate();
       if (seriesBackfillPending(this.sql)) await this.scheduleWork();
@@ -878,6 +880,63 @@ export class CloudStore extends DurableObject {
    * @param {DeleteRequest} selection @param {string} accountId @param {number} now
    */
   async deleteData(selection, accountId, now) {
+    // One delete at a time per store (isolation finding 11): a redaction awaits R2, and a second
+    // delete committing meanwhile would give the planned file a new id.
+    const run = (this.deleting ?? Promise.resolve()).then(() =>
+      this.deleteUntilGone(selection, accountId, now),
+    );
+    this.deleting = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  /** Delete rounds until nothing planned has gone missing underneath (an upload that replaced a
+   * planned file while it was being redacted): then the selection is planned again, at most a few
+   * times. One job records the totals.
+   * @param {DeleteRequest} selection @param {string} accountId @param {number} now */
+  async deleteUntilGone(selection, accountId, now) {
+    const total = { removed_records: 0, deleted_artifacts: 0, redacted_artifacts: 0 };
+    for (let round = 0; ; round += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each round plans from the last one's result
+      const done = await this.deleteRound(selection, accountId, now);
+      total.removed_records += done.removed_records;
+      total.deleted_artifacts += done.deleted_artifacts;
+      total.redacted_artifacts += done.redacted_artifacts;
+      if (!done.missed) break;
+      if (round >= 3) throw new Error('The data changed during the delete; try again.');
+    }
+    return this.ctx.storage.transactionSync(() => {
+      deleteInsightsOfMissingRecords(this.sql, accountId, selection.type === 'all');
+      this.bumpRevision();
+      const connected = this.sql
+        .exec('SELECT 1 FROM connections WHERE disconnected_at IS NULL LIMIT 1')
+        .toArray().length;
+      const result = {
+        ...total,
+        notes: [
+          ...(connected ? ['may_resend'] : []),
+          ...(selection.type === 'dates' || (selection.type === 'app' && selection.start)
+            ? ['undated_kept']
+            : []),
+        ],
+      };
+      const jobId = `job_${randomId()}`;
+      this.sql.exec(
+        "INSERT INTO jobs(id,kind,status,created,updated,detail) VALUES(?,'delete','completed',?,?,?)",
+        jobId,
+        now,
+        now,
+        JSON.stringify(result),
+      );
+      return { job_id: jobId, status: /** @type {const} */ ('completed'), ...result };
+    });
+  }
+
+  /** One planned pass of a delete. `missed` counts planned files that were gone at commit.
+   * @param {DeleteRequest} selection @param {string} accountId @param {number} now */
+  async deleteRound(selection, accountId, now) {
     // A delete reads every file's records from its series runs, so files indexed before the
     // series index are converted first (their `records` rows are the only other copy).
     while (seriesBackfillPending(this.sql))
@@ -897,11 +956,16 @@ export class CloudStore extends DurableObject {
       const affected = this.partitionsOf([...plan.whole, ...redacted.keys()]);
       let removedRecords = 0;
       let deletedArtifacts = 0;
+      let redactedArtifacts = 0;
+      let missed = 0;
       for (const artifactId of plan.whole) {
         const blob = this.sql
           .exec('SELECT r2_key FROM blobs WHERE sha256=?', artifactId)
           .toArray()[0];
-        if (!blob) continue;
+        if (!blob) {
+          missed += 1;
+          continue;
+        }
         removedRecords += indexedCount(this.sql, artifactId);
         dropSeries(this.sql, artifactId);
         this.sql.exec('DELETE FROM artifact_metrics WHERE artifact_id=?', artifactId);
@@ -920,8 +984,10 @@ export class CloudStore extends DurableObject {
           this.sql.exec('SELECT 1 FROM blobs WHERE sha256=?', next.sha256).toArray().length
         ) {
           this.queueGarbage(next.r2Key, now);
+          missed += 1;
           continue;
         }
+        redactedArtifacts += 1;
         this.sql.exec(
           'INSERT INTO blobs(sha256,byte_count,r2_key,created,index_state,record_count) VALUES(?,?,?,?,?,?)',
           next.sha256,
@@ -957,31 +1023,12 @@ export class CloudStore extends DurableObject {
           owner_date,
         );
       }
-      deleteInsightsOfMissingRecords(this.sql, accountId, selection.type === 'all');
-      this.bumpRevision();
-      const connected = this.sql
-        .exec('SELECT 1 FROM connections WHERE disconnected_at IS NULL LIMIT 1')
-        .toArray().length;
-      const result = {
+      return {
         removed_records: removedRecords,
         deleted_artifacts: deletedArtifacts,
-        redacted_artifacts: redacted.size,
-        notes: [
-          ...(connected ? ['may_resend'] : []),
-          ...(selection.type === 'dates' || (selection.type === 'app' && selection.start)
-            ? ['undated_kept']
-            : []),
-        ],
+        redacted_artifacts: redactedArtifacts,
+        missed,
       };
-      const jobId = `job_${randomId()}`;
-      this.sql.exec(
-        "INSERT INTO jobs(id,kind,status,created,updated,detail) VALUES(?,'delete','completed',?,?,?)",
-        jobId,
-        now,
-        now,
-        JSON.stringify(result),
-      );
-      return { job_id: jobId, status: 'completed', ...result };
     });
     this.reader().forget([...plan.whole, ...redacted.keys()]);
     await this.catalogChanged(accountId);
