@@ -168,6 +168,9 @@ const migrations = [
   `CREATE TABLE export_account(job_id TEXT NOT NULL, seq INTEGER NOT NULL, chunk TEXT NOT NULL, PRIMARY KEY(job_id, seq));`,
 ];
 
+/** Files redacted at once in a delete (deleteRound). */
+const redactConcurrency = 8;
+
 /** @typedef {{selection?:string, waited_ms?:number, rounds?:number, whole?:number, partial?:number,
  *   backfill_ms?:number, plan_ms?:number, redact_ms?:number, commit_ms?:number, after_ms?:number}} DeleteTiming */
 
@@ -994,13 +997,22 @@ export class CloudStore extends DurableObject {
     lap('plan_ms');
     /** @type {Map<string,{sha256:string,bytes:Uint8Array,r2Key:string,survivors:string[],times:Map<string,{start_time:string|null,end_time:string|null}>,samples:Map<number,{id:string,idx:number}[]>}>} */
     const redacted = new Map();
-    for (const artifact of plan.partial) {
-      // Sequential on purpose: each redaction holds one decrypted artifact in memory.
-      // oxlint-disable-next-line no-await-in-loop
-      const result = await this.redact(artifact, accountId);
-      if (result) redacted.set(artifact.artifactId, result);
-      else plan.whole.push(artifact.artifactId);
-    }
+    // A few files at once: each waits on an R2 read and write (~420 ms a file on staging, one
+    // after another), while each holds one decrypted file in memory, so the number is capped.
+    let taken = 0;
+    const worker = async () => {
+      while (taken < plan.partial.length) {
+        const artifact = /** @type {{artifactId:string, runs:number[]}} */ (plan.partial[taken]);
+        taken += 1;
+        // oxlint-disable-next-line no-await-in-loop -- each worker takes the next file
+        const result = await this.redact(artifact, accountId);
+        if (result) redacted.set(artifact.artifactId, result);
+        else plan.whole.push(artifact.artifactId);
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(redactConcurrency, plan.partial.length) }, worker),
+    );
     lap('redact_ms');
     const detail = this.ctx.storage.transactionSync(() => {
       const affected = this.partitionsOf([...plan.whole, ...redacted.keys()]);
