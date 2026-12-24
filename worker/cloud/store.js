@@ -192,7 +192,13 @@ function deleteFailure(error) {
     return 'changed_during_delete';
   if (error.message === 'A series run does not resolve in its file.') return 'run_unresolved';
   if (error.message === 'Artifact is not stored.') return 'file_not_stored';
-  return error.name;
+  // Platform errors (SQLite, R2, limits) say what failed in words; long hex (ids, hashes), dates
+  // and numbers are cut so no record, file or value reaches the log.
+  const words = error.message
+    .replaceAll(/[0-9a-f]{12,}/gi, '…')
+    .replaceAll(/\d[\d:.TZ-]{2,}/g, '#')
+    .slice(0, 120);
+  return `${error.name}: ${words}`;
 }
 
 /** How many records a file has in the series index. @param {SqlStorage} sql @param {string} artifactId */
