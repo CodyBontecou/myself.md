@@ -164,6 +164,8 @@ const migrations = [
        AND json_extract(detail, '$.person_only') IS NULL;`,
   // The person's pre-Cloud hosted exports copied into legacy/ so far (export.js).
   `ALTER TABLE export_state ADD COLUMN legacy_done INTEGER NOT NULL DEFAULT 0;`,
+  // The account files of a running export, in chunks under the row size limit (export.js).
+  `CREATE TABLE export_account(job_id TEXT NOT NULL, seq INTEGER NOT NULL, chunk TEXT NOT NULL, PRIMARY KEY(job_id, seq));`,
 ];
 
 /** How many records a file has in the series index. @param {SqlStorage} sql @param {string} artifactId */
@@ -1317,7 +1319,7 @@ export class CloudStore extends DurableObject {
       dataKey: (/** @type {string} */ accountId) => this.dataKey(accountId),
       meta: (/** @type {string} */ key) => this.meta(key),
       legacyFile: (/** @type {string} */ subject, /** @type {string} */ id) =>
-        /** @type {Promise<Uint8Array|null>} */ (
+        /** @type {Promise<any>} */ (
           /** @type {any} */ (this.env.ACCOUNTS.getByName(digest(subject))).personalExportFile(
             subject,
             id,

@@ -46,6 +46,12 @@ const iso = (value) =>
     ? null
     : new Date(Number(value)).toISOString();
 
+/** One zip path segment from a phone-supplied value. @param {unknown} value */
+const segment = (value) => {
+  const encoded = encodeURIComponent(String(value));
+  return encoded === '' || encoded === '.' || encoded === '..' ? `_${encoded}` : encoded;
+};
+
 /** @augments {DurableObject<Env>} */
 export class Account extends DurableObject {
   /** @param {DurableObjectState} ctx @param {Env} env */
@@ -642,7 +648,11 @@ export class Account extends DurableObject {
       schema: file.schema,
       bytes: file.bytes,
       created_at: iso(file.created),
-      path: `legacy/exports/${file.deviceId}/${file.profileId}/${file.day}.${file.format}`,
+      // Every segment comes from the phone: encoded, never "." or "..", and the export id keeps
+      // several exports of one day (writeMode new_file) apart.
+      path: `legacy/exports/${segment(file.deviceId)}/${segment(file.profileId)}/${segment(
+        `${file.day}-${file.id}.${file.format}`,
+      )}`,
     }));
     return {
       files: {
@@ -742,12 +752,22 @@ export class Account extends DurableObject {
   /** One hosted export file's bytes, decrypted and checked, for the zip's legacy/ folder.
    * @param {string} subject @param {string} id */
   async personalExportFile(subject, id) {
-    if (this.ctx.storage.kv.get('deletion')) return null;
-    const row = this.cloud.row(subject, id);
-    const plain = await this.cloud.bytes(row);
+    if (this.ctx.storage.kv.get('deletion')) return { status: 'gone' };
+    /** @type {import('../server/cloud-store.js').Row} */
+    let row;
+    /** @type {Uint8Array} */
+    let plain;
+    try {
+      row = this.cloud.row(subject, id);
+      plain = await this.cloud.bytes(row);
+    } catch (error) {
+      // Deleted or replaced since the export started (a replace-mode upload of the same day).
+      if (error instanceof PairingError && error.status === 404) return { status: 'gone' };
+      throw error;
+    }
     if (row.content_hash && this.cloud.digest(plain) !== row.content_hash)
-      throw new Error('Encrypted export integrity check failed.');
-    return new Uint8Array(plain);
+      return { status: 'damaged' };
+    return { status: 'ok', bytes: new Uint8Array(plain) };
   }
   /** @param {string} table @param {number} offset */
   exportBatch(table, offset) {

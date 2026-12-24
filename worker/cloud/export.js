@@ -26,7 +26,7 @@ const stepInputBytes = 48 * 1024 * 1024;
  *   bucket: () => R2Bucket,
  *   dataKey: (accountId:string) => Promise<import('node:crypto').webcrypto.CryptoKey>,
  *   meta: (key:string) => string|null,
- *   legacyFile: (subject:string, id:string) => Promise<Uint8Array|null>,
+ *   legacyFile: (subject:string, id:string) => Promise<{status:'ok', bytes:Uint8Array}|{status:'gone'|'damaged'}>,
  * }} ExportHost
  * A person's export may carry `legacy` in its account files: their pre-Cloud hosted exports
  * (MyselfAccount personalExport), copied into legacy/ after the stored artifacts.
@@ -89,14 +89,34 @@ export function startExport(sql, jobId, accountId, now, account = {}, personal =
     now,
     JSON.stringify({ files: 0, bytes: 0, parts: [], ...(personal ? { person_only: true } : {}) }),
   );
-  sql.exec(
-    'INSERT INTO export_state(job_id, account_id, account_files) VALUES(?, ?, ?)',
-    jobId,
-    accountId,
-    JSON.stringify(account),
-  );
+  sql.exec('INSERT INTO export_state(job_id, account_id) VALUES(?, ?)', jobId, accountId);
+  // In chunks: a row holds at most about 2 MB, and account files of a busy account can be more.
+  const text = JSON.stringify(account);
+  for (let seq = 0; seq * accountChunk < text.length; seq += 1)
+    sql.exec(
+      'INSERT INTO export_account(job_id, seq, chunk) VALUES(?, ?, ?)',
+      jobId,
+      seq,
+      text.slice(seq * accountChunk, (seq + 1) * accountChunk),
+    );
   return jobId;
 }
+
+/** The account files collected at start (startExport). @param {SqlStorage} sql @param {string} jobId
+ * @returns {Record<string, any>} */
+function storedAccount(sql, jobId) {
+  const chunks = sql
+    .exec('SELECT chunk FROM export_account WHERE job_id=? ORDER BY seq', jobId)
+    .toArray()
+    .map((row) => String(row.chunk));
+  if (chunks.length) return JSON.parse(chunks.join(''));
+  // An export started before the chunked table kept its files in export_state.account_files.
+  const old = sql.exec('SELECT account_files FROM export_state WHERE job_id=?', jobId).toArray()[0];
+  return JSON.parse(String(old?.account_files ?? '{}'));
+}
+
+/** Characters per export_account row, well under the row limit. */
+const accountChunk = 512 * 1024;
 
 /** Where a stored artifact goes in the zip. @param {SqlStorage} sql @param {string} sha256 */
 function entryName(sql, sha256) {
@@ -239,7 +259,7 @@ export async function exportStep(host, now, jobId) {
   if (!state) return false;
   const accountId = String(state.account_id);
   const job = sql.exec('SELECT detail FROM jobs WHERE id=?', jobId).toArray()[0];
-  /** @type {{files:number, bytes:number, parts:{part:number, bytes:number, files:number}[], person_only?:boolean}} */
+  /** @type {{files:number, bytes:number, parts:{part:number, bytes:number, files:number}[], person_only?:boolean, legacy_missing?:{id:string, path:string}[]}} */
   const detail = JSON.parse(String(job?.detail ?? '{}'));
   const bucket = host.bucket();
   let part = Number(state.part);
@@ -371,7 +391,7 @@ export async function exportStep(host, now, jobId) {
       if (pendingBytes >= r2PartBytes) await flush(false);
     }
     /** @type {{subject:string, exports:{id:string, path:string, created_at:string|null}[]}|undefined} */
-    const legacy = JSON.parse(String(state.account_files ?? '{}')).legacy;
+    const legacy = detail.person_only ? storedAccount(sql, jobId).legacy : undefined;
     let legacyDone = Number(state.legacy_done ?? 0);
     if (!more && detail.person_only && legacy)
       while (legacyDone < legacy.exports.length) {
@@ -390,9 +410,18 @@ export async function exportStep(host, now, jobId) {
         // oxlint-disable-next-line no-await-in-loop -- a new zip part when this one is full
         if (partOffset > zipPartLimit || entriesInPart >= zipPartEntryLimit) await finishPart();
         // oxlint-disable-next-line no-await-in-loop -- one file at a time bounds memory
-        const plain = await host.legacyFile(legacy.subject, file.id);
+        const got = await host.legacyFile(legacy.subject, file.id);
         legacyDone += 1;
-        if (!plain) continue; // deleted since the export started
+        if (got.status === 'gone') continue; // deleted or replaced since the export started
+        if (got.status !== 'ok') {
+          // Listed in account/legacy-missing.json, not a reason to fail the whole download.
+          detail.legacy_missing = [
+            ...(detail.legacy_missing ?? []),
+            { id: file.id, path: file.path },
+          ];
+          continue;
+        }
+        const plain = got.bytes;
         inputBytes += plain.length;
         // oxlint-disable-next-line no-await-in-loop -- entries are written in order
         await addEntry(file.path, plain, new Date(file.created_at ?? now));
@@ -413,9 +442,14 @@ export async function exportStep(host, now, jobId) {
       /** @type {Record<string, unknown>} */
       // account/ only in a person's export (startExport).
       const account = detail.person_only
-        ? { ...JSON.parse(String(state.account_files ?? '{}')), ...storeAccountFiles(sql) }
+        ? { ...storedAccount(sql, jobId), ...storeAccountFiles(sql) }
         : {};
       delete account.legacy;
+      if (detail.legacy_missing?.length)
+        account['legacy-missing.json'] = {
+          note: 'These hosted exports failed their integrity check and are not in legacy/.',
+          files: detail.legacy_missing,
+        };
       const accountNames = Object.keys(account)
         .filter((name) => account[name] !== null && account[name] !== undefined)
         .map((name) => `account/${name}`);
@@ -431,6 +465,7 @@ export async function exportStep(host, now, jobId) {
       await finishPart();
       sql.exec('DELETE FROM export_entries WHERE job_id=?', jobId);
       sql.exec('DELETE FROM export_state WHERE job_id=?', jobId);
+      sql.exec('DELETE FROM export_account WHERE job_id=?', jobId);
       setJob(
         sql,
         jobId,
@@ -462,6 +497,7 @@ export async function exportStep(host, now, jobId) {
         .catch(() => {});
     sql.exec('DELETE FROM export_entries WHERE job_id=?', jobId);
     sql.exec('DELETE FROM export_state WHERE job_id=?', jobId);
+    sql.exec('DELETE FROM export_account WHERE job_id=?', jobId);
     setJob(sql, jobId, 'failed', { ...detail, error: 'export_failed' }, now);
     console.error('export failed', error instanceof Error ? error.name : 'unknown');
     return false;
