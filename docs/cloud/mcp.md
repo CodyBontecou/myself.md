@@ -41,15 +41,15 @@ Nothing here gives anyone more access. The last four share less (owner decision,
 person's own shares only, never a ward's, and never for a child's assistant. The store compares a
 narrower share with the one stored at that moment, so an old request can't widen it.
 
-| Tool                                          | Route                                      | Notes                                                |
-| --------------------------------------------- | ------------------------------------------ | ---------------------------------------------------- |
-| `myselfmd_set_shared_hidden {person, hidden}` | `PUT /api/cloud/shared-with-me/:id/hidden` | Changes only the person's own view.                  |
-| `myselfmd_turn_off_agent {}`                  | `POST /api/cloud/agent/permission`         | Off only. Turning it on is the person's, on the web. |
-| `export_cloud_data {}`                        | `POST /api/cloud/export`                   | The person's own data.                               |
-| `myselfmd_stop_share {share_id}` | `DELETE /api/cloud/shares/:id` | An unknown id answers the list unchanged. |
-| `myselfmd_narrow_share {audience, what, sensitive, from, until, detail, bulk_download}` | `PUT /api/cloud/shares` | The whole new choice, every field required. Wider in any field: `handoff_required`. |
-| `myselfmd_withdraw_invite {invite_id}` | `DELETE /api/cloud/shares/invites/:id` | Sharing invites only. |
-| `myselfmd_stop_all_sharing {confirm}` | `POST /api/cloud/shares/stop-all` | `confirm: "stop"`. Withdraws open invites too. |
+| Tool                                                                                    | Route                                      | Notes                                                                               |
+| --------------------------------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `myselfmd_set_shared_hidden {person, hidden}`                                           | `PUT /api/cloud/shared-with-me/:id/hidden` | Changes only the person's own view.                                                 |
+| `myselfmd_turn_off_agent {}`                                                            | `POST /api/cloud/agent/permission`         | Off only. Turning it on is the person's, on the web.                                |
+| `export_cloud_data {}`                                                                  | `POST /api/cloud/export`                   | The person's own data.                                                              |
+| `myselfmd_stop_share {share_id}`                                                        | `DELETE /api/cloud/shares/:id`             | An unknown id answers the list unchanged.                                           |
+| `myselfmd_narrow_share {audience, what, sensitive, from, until, detail, bulk_download}` | `PUT /api/cloud/shares`                    | The whole new choice, every field required. Wider in any field: `handoff_required`. |
+| `myselfmd_withdraw_invite {invite_id}`                                                  | `DELETE /api/cloud/shares/invites/:id`     | Sharing invites only.                                                               |
+| `myselfmd_stop_all_sharing {confirm}`                                                   | `POST /api/cloud/shares/stop-all`          | `confirm: "stop"`. Withdraws open invites too.                                      |
 
 ## Left to the website
 
@@ -57,7 +57,7 @@ These answer an assistant with 403 `handoff_required` and a `manage_url` to give
 
 | Action                                                                                          | Page             |
 | ----------------------------------------------------------------------------------------------- | ---------------- |
-| Create or widen a share; invite links; the sharing name; a ward's sharing                | `/cloud/sharing` |
+| Create or widen a share; invite links; the sharing name; a ward's sharing                       | `/cloud/sharing` |
 | Start or leave a family, invites, remove a member, guardian consent, card check, a child's data | `/cloud/family`  |
 | Disconnect a device, delete data, delete the account                                            | `/cloud/apps`    |
 | Turn weekly insights on, disconnect an assistant                                                | `/cloud/agents`  |

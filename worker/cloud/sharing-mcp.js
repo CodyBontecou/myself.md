@@ -143,9 +143,7 @@ const agentQuery = z
       .describe('Page size and the cursor; omit for the first page.'),
   })
   .strict();
-const listed = z
-  .string()
-  .regex(/^[A-Za-z0-9_-]{1,40}$/);
+const listed = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 /** A share's whole new choice. Every field is required: one left out must not read as a default. */
 const narrowed = z
   .object({
@@ -177,9 +175,7 @@ const narrowed = z
     sensitive: z
       .array(z.enum([...sensitiveClasses]))
       .describe('Sensitive classes that stay shared; [] for none.'),
-    from: z
-      .union([day, z.null()])
-      .describe('First day shared, YYYY-MM-DD; null for all history.'),
+    from: z.union([day, z.null()]).describe('First day shared, YYYY-MM-DD; null for all history.'),
     until: z.union([instant, z.null()]).describe('When the share ends; null for no end.'),
     detail: z.enum(['summary', 'full']).describe('"summary", or "full" for every sample.'),
     bulk_download: z.boolean().describe('Whether they may download whole files.'),
