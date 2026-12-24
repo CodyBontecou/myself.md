@@ -20,7 +20,7 @@ import {
 } from '../../core/cloud-ingest.js';
 import { indexArtifact, recordIdentity } from '../../core/agent-data-records.js';
 import { accountOf, bucketFor, planOf, quotaFor, storeIn } from './accounts.js';
-import { betaUntil } from './beta.js';
+import { betaUntil, purchaseCountsSql } from './beta.js';
 import { storeSweep } from './store-sweep.js';
 import { encryptArtifact, sha256Hex, unwrapDataKey } from './crypto.js';
 import { digest as subjectKey } from '../tickets.js';
@@ -146,8 +146,8 @@ async function credentialRoute(env, hash, now) {
   const row = await env.DIRECTORY.withSession('first-primary')
     .prepare(
       `SELECT c.account_id, c.app, a.region, a.created,
-         EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1)) plan_active,
-         EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.app=c.app AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1)) app_active,
+         EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1) AND ${purchaseCountsSql('p')}) plan_active,
+         EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=c.account_id AND p.app=c.app AND p.revoked=0 AND (p.expires_at IS NULL OR p.expires_at>?1) AND ${purchaseCountsSql('p')}) app_active,
          EXISTS(SELECT 1 FROM minor_ages y WHERE y.account_id=c.account_id) child_age_known,
          EXISTS(SELECT 1 FROM consent_gates g WHERE g.account_id=c.account_id) gated
        FROM cloud_credentials c JOIN cloud_accounts a ON a.account_id=c.account_id WHERE c.hash=?2`,
