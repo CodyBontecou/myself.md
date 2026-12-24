@@ -530,6 +530,13 @@ export async function cloudSharingRequest(request, env, caller) {
       const account = await ensureMe();
       const target = await actingFor(env, account, url.searchParams.get('owner'));
       if (!target) return notFound();
+      // An assistant changes only its own person's sharing, never a ward's.
+      if (!isPerson && target.accountId !== account.accountId)
+        return handoff(
+          env,
+          '/cloud/sharing',
+          'An assistant can change only its own person’s sharing.',
+        );
       const store = ownStore(target);
       const owner = target.accountId;
       /** @param {Record<string, unknown>} action */
