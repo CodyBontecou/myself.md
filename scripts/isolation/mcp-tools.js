@@ -13,6 +13,26 @@ const leftOut = /** @type {Array<[string, Record<string, unknown>]>} */ ([
   ['myselfmd_turn_off_agent', {}],
 ]);
 
+/** Besides `get` and `list` tools, the ones that change nothing. The `request` and `setup` ones only
+ * link to a page where the person decides. Check what a tool does before adding it. */
+const readsOnly = new Set([
+  'diagnose_phone_export',
+  'myselfmd_access_log',
+  'myselfmd_agent_permission',
+  'myselfmd_agent_use',
+  'myselfmd_daily_series',
+  'myselfmd_read_shared_data',
+  'myselfmd_shared_with_me',
+  'preview_phone_profile_import',
+  'read_public_blog',
+  'request_account_deletion',
+  'request_account_link',
+  'request_phone_debug_access',
+  'request_phone_profile_agent_access',
+  'request_phone_profile_permissions',
+  'setup_watch',
+]);
+
 /** @param {import('./cast.js').Cast} cast */
 export function mcpToolCases({ test, world, people }) {
   const { ana, ben, eve } = people;
@@ -50,6 +70,20 @@ export function mcpToolCases({ test, world, people }) {
       await fails(ana, name, input, 'chatgpt');
     }
     assert.deepEqual(await ana.ok('/api/cloud/agent/permission'), before);
+  });
+
+  test('tools: one that changes or exports something never says it only reads', async () => {
+    // An assistant's app may run tools marked read-only without asking the person.
+    const lists = await Promise.all(both.map(async (on) => (await ana.outside(on)).listTools()));
+    const marked = lists
+      .flatMap(({ tools }) => tools)
+      .filter((tool) => tool.annotations?.readOnlyHint !== false)
+      .map((tool) => tool.name);
+    assert.ok(marked.includes('myselfmd_read_shared_data'));
+    assert.deepEqual(
+      marked.filter((name) => !/^(?:myselfmd_)?(?:get|list)_/.test(name) && !readsOnly.has(name)),
+      [],
+    );
   });
 
   test('tools: a misspelled or extra filter is refused, never ignored', async () => {

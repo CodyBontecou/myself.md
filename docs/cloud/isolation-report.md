@@ -3,13 +3,14 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 24 December 2026: for families outside the EU, every isolation condition for the family beta
-is met.** Every case passes on staging (138 of 138, build 0110487, with "Ask your data" off) and no
-finding is open. EU families have to wait until family and sharing details are stored only in the EU.
+**Status, 24 December 2026: one finding is open (13), so the family beta has to wait.** A person with about
+a year of heavy data can't delete it in one go. Every other isolation condition is met for families
+outside the EU: every case passes on staging (138 of 138, build 0110487, with "Ask your data" off).
+EU families also wait until family and sharing details are stored only in the EU.
 
 | Needed before the beta                             | Status                                                                                |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| No open finding                                    | **Pass**: all eleven are fixed                                                        |
+| No open finding                                    | **Not met:** finding 13 is open, the other twelve are fixed                           |
 | Guardian consent cases                             | **Pass**, with the store-held upload gate (#116) in place                             |
 | Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production needs the owner steps in `identity-eu-plan.md` |
 | Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")                   |
@@ -71,6 +72,8 @@ It exits 0 only if every case passes and every account it made could be deleted.
 | 9   | Medium   | sharing           | A child's assistant can read the child's whole family              | fixed (#156)     |
 | 10  | High     | ingest            | An assistant can export sign-in, purchase and children's details   | fixed (#172)     |
 | 11  | Medium   | ingest            | Of two deletes at once, one can leave its data and say it's done   | fixed (#180)     |
+| 12  | Medium   | ingest            | Nobody can delete an export they made before Cloud                 | fixed (#192)     |
+| 13  | High     | ingest            | A year of heavy data can't be deleted in one request               | **open**         |
 
 As found, before the fixes:
 
@@ -115,6 +118,16 @@ As found, before the fixes:
     meanwhile, those files had new ids, so the first skipped them and still answered "completed".
     Deletes now run one at a time, and plan again if a file changed. The case runs five deletes at
     once over 54 days: 10 of 10 local runs failed before the fix, and 10 of 10 passed with it.
+
+12. The handler for Cloud's download links took every address under `/api/cloud/exports/`, so the
+    phone's `DELETE /api/cloud/exports/:id` always answered 404. Nobody else could see the files, and
+    production doesn't have the bug. Found by calling every route in `api-routes.md` as every kind of
+    caller it isn't for, which is now a case.
+
+13. Found by ingest's timing on staging, with 365 days of 10,000 samples: deleting one metric answered
+    503 after 20 s, and deleting the whole year answered 503 after 34 s. Deleting 31 days at a time
+    worked. Deleting a whole account takes another path, which works in steps, but it hasn't been
+    measured with this much data. Ingest is moving deletes into a job that works in steps.
 
 One failure has no known cause: on build 598d2fb, one of the five deletes in that case didn't answer
 "completed". Everything it chose was gone, and the case hasn't failed since. The Worker now logs why a
