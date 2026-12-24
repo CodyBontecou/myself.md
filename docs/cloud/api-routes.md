@@ -15,7 +15,7 @@ The public site's routes (`server/public-discovery.js`, its own OpenAPI) and the
 
 Callers: **app** = an app's upload credential (or, for `POST /v1/connections`, its sign-in token);
 **person** = the web app (a `myselfmd-dashboard` token); **agent** = an assistant's MCP token
-(reads only); **link** = a signed, expiring URL; **ops** / **stripe** / **test** = a shared
+(reads only, unless the row says otherwise); **link** = a signed, expiring URL; **ops** / **stripe** / **test** = a shared
 secret, Stripe's signature, or local test runs only; **before Cloud** = the hosted service that
 Cloud replaces.
 
@@ -37,9 +37,9 @@ Cloud replaces.
 | POST   | /api/cloud/export                                    | person, agent            | cloud/storage-api.md  |
 | GET    | /api/cloud/jobs/:id                                  | person, agent            | cloud/storage-api.md  |
 | GET    | /api/cloud/exports/:region/:account/:job/part-:n.zip | link                     | cloud/storage-api.md  |
-| GET    | /api/cloud/assistants                                | person                   | cloud/agents.md       |
+| GET    | /api/cloud/assistants                                | person, agent            | cloud/agents.md       |
 | DELETE | /api/cloud/assistants/:client_id                     | person                   | cloud/agents.md       |
-| GET    | /api/cloud/agent/use                                 | person                   | cloud/agents.md       |
+| GET    | /api/cloud/agent/use                                 | person, agent            | cloud/agents.md       |
 | GET    | /api/cloud/agent/permission                          | person                   | cloud/agents.md       |
 | POST   | /api/cloud/agent/permission                          | person, agent (off only) | cloud/agents.md       |
 | POST   | /api/cloud/agent/ask                                 | person                   | cloud/agents.md       |
