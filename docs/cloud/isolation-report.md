@@ -3,17 +3,19 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 24 December 2026: the family beta may start for families outside the EU once the build the
-production runbook ships passes this whole suite on staging.** That run is the only gate left (owner
-decisions, 24 December 2026). No finding is open. The last build tested, 4d755a3, passed all 156 cases
-(one, about a share that expires, after its timing was corrected; nothing was hidden early or
-readable late). It is from before the switch that turns weekly insights off, so the build that ships
-needs its own run. EU families wait until family and sharing details are stored only in the EU.
+**Status, 24 December 2026: the isolation gate for the family beta is passed, for families outside the
+EU.** The build the production runbook ships, b71c642, passed the whole suite on staging: 143 of 143
+cases (Worker version 4ee14fb9-d7b7-4494-9afb-5daaa97b4ee7). No finding is open. The result counts for
+that build only: a change to the Worker, the dashboard or the settings needs a new run. EU families wait
+until family and sharing details are stored only in the EU.
+
+The build before it, 4d755a3, had 156 cases. This one has fewer because the in-app agent is off, so the
+cases for its answers and insights don't apply; six cases for the beta list are new.
 
 | Needed before the beta                             | Status                                                                                |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| The whole suite passes on the build that ships     | **To do:** when the runbook's build is fixed and on staging                           |
-| No open finding                                    | **Pass:** all thirteen are fixed                                                      |
+| The whole suite passes on the build that ships     | **Pass:** b71c642, 143 of 143                                                         |
+| No open finding                                    | **Pass:** all fourteen are fixed                                                      |
 | Guardian consent cases                             | **Pass**, with the store-held upload gate (#116) in place                             |
 | Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production needs the owner steps in `identity-eu-plan.md` |
 | Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")                   |
@@ -33,6 +35,13 @@ it off, five cases (`scripts/isolation/no-model.js`) check that:
 
 An insight stored before the switch can't be opened either (in-process, `verify-insights.js`). It does
 stay in the person's own "export everything", which holds all we keep about them. Production has none.
+
+**The beta list** (#220, `scripts/isolation/beta.js`): an account the owner lists, and the members of the
+family it organizes, get a free plan until 31 January 2027. Six cases check that nobody else gets it, that
+nothing in a request puts someone on the list, that leaving the family or coming off the list ends the
+plan at once, and that a child who needs a guardian's consent is still refused. The list doesn't look at
+where people live: a member in the EU gets the plan too. Until the EU move, keeping EU families out is up
+to whoever adds accounts to the list.
 
 **Two owner rules of 24 December 2026 are in 4d755a3 and pass on staging:**
 
@@ -114,6 +123,7 @@ own count of requests per address.
 | 11  | Medium   | ingest            | Of two deletes at once, one can leave its data and say it's done   | fixed (#180)     |
 | 12  | Medium   | ingest            | Nobody can delete an export they made before Cloud                 | fixed (#192)     |
 | 13  | High     | ingest            | A year of heavy data can't be deleted in one request               | fixed (#201)     |
+| 14  | Medium   | ingest            | Leaving the family or the beta list doesn't end the beta plan      | fixed (#220)     |
 
 As found, before the fixes:
 
@@ -185,6 +195,11 @@ As found, before the fixes:
     it was merged. Eight cases cover this (`scripts/isolation/delete-jobs.js`). They hold a job half
     way, which only a local Worker allows, so they run locally and in CI, not on staging. On staging, the
     other deletion cases follow each delete until it has finished.
+
+14. Found while #220 was in review, so it was never on staging or in production. New connections were
+    refused, but the plan stayed active and a phone already connected could upload until the beta's last
+    day, because the plan was read from the stored purchase alone. A beta plan now counts only while the
+    account is on the list. This gave nobody access to someone else's data.
 
 One failure has no known cause: on build 598d2fb, one of the five deletes in that case didn't answer
 "completed". Everything it chose was gone, and the case hasn't failed since. The Worker now logs why a
