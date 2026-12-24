@@ -2,7 +2,16 @@ import QRCode from 'qrcode';
 import { useEffect, useMemo, useState } from 'react';
 import { DeleteData, appIds, deleteNoteText } from './apps.js';
 import { Confirm, buttonClass, dangerClass, primaryClass } from './dialog.js';
-import { CloudLink, PageHeader, Panel, PrimaryLink, navigate, shortDay, takeFlash } from './ui.js';
+import {
+  CloudLink,
+  PageHeader,
+  Panel,
+  PrimaryLink,
+  formatBytes,
+  navigate,
+  shortDay,
+  takeFlash,
+} from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./synthetic-family.js').FamilyState} FamilyState */
@@ -461,6 +470,9 @@ export function FamilyPage({ source }) {
               <th scope="col" className="px-4 py-3 font-medium">
                 Who controls their data
               </th>
+              <th scope="col" className="px-4 py-3 text-right font-medium">
+                Storage
+              </th>
               <th scope="col" className="px-4 py-3">
                 <span className="sr-only">Actions</span>
               </th>
@@ -486,6 +498,17 @@ export function FamilyPage({ source }) {
                     : member.you
                       ? 'You'
                       : nameOf(member)}
+                </td>
+                <td className="px-4 py-3 text-right font-mono text-xs whitespace-nowrap">
+                  {/* Only your own and your child's (under the consent age); others stay private. */}
+                  {member.storage_bytes === null ? (
+                    <span className="text-[#9a9a9a]">
+                      <span aria-hidden="true">—</span>
+                      <span className="sr-only">Not shown</span>
+                    </span>
+                  ) : (
+                    formatBytes(member.storage_bytes)
+                  )}
                 </td>
                 <td className="px-4 py-3 text-right">
                   {canRemove(member) && (

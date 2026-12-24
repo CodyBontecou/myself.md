@@ -46,7 +46,8 @@ export function createSyntheticFamily({ now }) {
         role: /** @type {const} */ ('organizer'),
         guardian: null,
         under_consent_age: false,
-        storage_bytes: null,
+        // Your own, the same figure as Apps and storage.
+        storage_bytes: 1.2e9,
         guardian_consent: null,
       }),
       ...[
@@ -68,7 +69,8 @@ export function createSyntheticFamily({ now }) {
         role: /** @type {const} */ ('member'),
         guardian: jordan,
         under_consent_age: true,
-        storage_bytes: null,
+        // Shown to Jordan as Ava's guardian while she is under the age of digital consent.
+        storage_bytes: 86e6,
         // Collection was verified with a signed form; sharing Ava's data has no consent yet.
         guardian_consent: {
           required: true,
@@ -120,7 +122,7 @@ export function createSyntheticFamily({ now }) {
             role: /** @type {const} */ ('organizer'),
             guardian: null,
             under_consent_age: false,
-            storage_bytes: null,
+            storage_bytes: 1.2e9,
             guardian_consent: null,
           }),
         ],

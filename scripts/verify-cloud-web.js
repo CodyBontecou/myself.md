@@ -276,7 +276,19 @@ async function verifyFamily(page, width) {
     .filter({ has: page.getByRole('rowheader', { name: 'Ava' }) })
     .getByRole('cell')
     .allTextContents();
-  assert.deepEqual(ava.slice(0, 2), ['Child', 'You, as guardian']);
+  assert.deepEqual(ava.slice(0, 3), ['Child', 'You, as guardian', '86 MB']);
+  // Storage: yours and your child's; other adults' stays private.
+  /** @param {string} name */
+  const storage = async (name) =>
+    (
+      await members
+        .getByRole('row')
+        .filter({ has: page.getByRole('rowheader', { name }) })
+        .getByRole('cell')
+        .allTextContents()
+    )[2];
+  assert.equal(await storage('Jordan (you)'), '1.2 GB');
+  assert.equal(await storage('Riley'), '—Not shown');
   assert.ok((await overflow(page)) <= 0, `/cloud/family overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/family-${width}.png`, fullPage: true });
 
