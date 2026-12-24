@@ -238,6 +238,25 @@ Rules the pages keep, whatever the source:
   doesn't call `POST /api/cloud/read` to list individual records; those stay available through
   "Export all my data" and MCP (`myselfmd_read_shared_data`).
 
+### Family beta: Health.md first
+
+The family beta starts with Health.md; Whereday and screentime.md join about a week later (owner,
+2026-12-24). `dashboard/cloud/destinations.js` lists which apps can send to myself.md yet; flip an
+app when its destination ships. Until then, for a person with nothing stored from an app and no
+device connected:
+
+- Me shows "Not connected" and "Whereday joins soon" for its strand, without an empty chart.
+- Across apps offers only measures from apps with something stored ("· no data yet" on the
+  others), so it opens on sleep against steps. No pair says "Only 0 nights"; it says no nights have
+  both numbers.
+- Apps and storage says the app can send to myself.md soon and that there's nothing to set up yet,
+  instead of telling people to add a destination they can't find.
+- Shared with me says "nothing uploaded in the last 14 days" under an empty measure.
+- The Family plan no longer promises agent use, since in-app Claude is deferred.
+
+The preview shows this family with the sessionStorage key `myselfmd-cloud-preview-health-only`;
+`npm run verify:cloud-web` checks it at both widths.
+
 ### Agents and insights backend
 
 `/cloud/agents` is built against a stub (`dashboard/cloud/synthetic-agents.js`): the preview shows

@@ -393,7 +393,7 @@ export function FamilyPage({ source, insights }) {
     <Panel id="plan" title="Family plan">
       <p className="m-0 text-[#bcbcbc]">
         Everyone who bought one of the apps already has myself.md included. A Family plan adds
-        [FAMILY STORAGE] and agent use for up to 6 people.
+        [FAMILY STORAGE] for up to 6 people.
       </p>
       <div className="flex justify-between border-t border-border py-2">
         <span className="text-[#aaaaaa]">Price</span>

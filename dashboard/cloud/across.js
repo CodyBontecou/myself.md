@@ -214,9 +214,56 @@ function Scatter({ pairs, compare, against, label }) {
   );
 }
 
-/** @param {{source:CloudSource,today:string}} props */
+/** Reads which apps have stored anything (or have a device connected), so measures from an app
+ * with nothing yet aren't offered. In the family beta, Health.md starts alone (owner, 2026-12-24).
+ * @param {{source:CloudSource,today:string}} props */
 export function AcrossPage({ source, today }) {
-  const usable = usableMetrics(source);
+  const [stored, setStored] = useState(/** @type {Set<string>|null} */ (null));
+  useEffect(() => {
+    let active = true;
+    source
+      .apps()
+      .then((overview) => {
+        if (active)
+          setStored(
+            new Set([
+              ...overview.apps.map((entry) => entry.app),
+              ...overview.pending_connections.map((item) => item.app),
+            ]),
+          );
+        return undefined;
+      })
+      // Unknown: offer everything, as before.
+      .catch(() => {
+        if (active) setStored(new Set(metrics.map((item) => item.app)));
+      });
+    return () => {
+      active = false;
+    };
+  }, [source]);
+  if (!stored)
+    return (
+      <>
+        <PageHeader
+          title="Across apps"
+          description="Line up your health, places and screen time on one timeline. Pick two things to compare; each night or day becomes one point."
+        />
+        <p role="status" className="m-0 text-[#aaaaaa]">
+          Loading…
+        </p>
+      </>
+    );
+  return <AcrossView source={source} today={today} stored={stored} />;
+}
+
+/** @param {{source:CloudSource,today:string,stored:Set<string>}} props */
+function AcrossView({ source, today, stored }) {
+  /** @param {(typeof metrics)[number]} item */
+  const empty = (item) => !stored.has(item.app);
+  /** @param {(typeof metrics)[number]} item */
+  const note = (item) =>
+    notYet(source, item) ? ' · not available yet' : empty(item) ? ' · no data yet' : '';
+  const usable = usableMetrics(source).filter((item) => !empty(item));
   const late = 'screentime.late_phone_minutes';
   const [compareId, setCompareId] = useState(
     /** @type {string} */ (usable[0]?.metric ?? metrics[0].metric),
@@ -314,10 +361,10 @@ export function AcrossPage({ source, today }) {
               <option
                 key={item.metric}
                 value={item.metric}
-                disabled={item.metric === againstId || notYet(source, item)}
+                disabled={item.metric === againstId || note(item) !== ''}
               >
                 {nameOf(item)}
-                {notYet(source, item) ? ' · not available yet' : ''}
+                {note(item)}
               </option>
             ))}
           </select>
@@ -333,10 +380,10 @@ export function AcrossPage({ source, today }) {
               <option
                 key={item.metric}
                 value={item.metric}
-                disabled={item.metric === compareId || notYet(source, item)}
+                disabled={item.metric === compareId || note(item) !== ''}
               >
                 {nameOf(item)}
-                {notYet(source, item) ? ' · not available yet' : ''}
+                {note(item)}
               </option>
             ))}
           </select>
@@ -423,8 +470,10 @@ export function AcrossPage({ source, today }) {
               ) : null}
               {enough ? null : (
                 <p className="m-0 text-[#bcbcbc]">
-                  Only {pairs.length} {pairs.length === 1 ? per : `${per}s`} have data from both
-                  apps in this range. Pick a longer range or other measures.
+                  {pairs.length === 0
+                    ? `No ${per}s have both numbers in this range.`
+                    : `Only ${pairs.length} ${pairs.length === 1 ? `${per} has` : `${per}s have`} both numbers in this range.`}{' '}
+                  Pick a longer range or other measures.
                 </p>
               )}
             </section>

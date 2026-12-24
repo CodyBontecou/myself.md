@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { addDays, fillDays, metrics, notYet, strandMetrics } from './source.js';
+import { comingSoon } from './destinations.js';
 import {
   AppPill,
   Avatar,
@@ -172,6 +173,12 @@ export function MePage({ source, viewer, insights: insightsOn }) {
               const color = apps[series.app].color;
               const mean = average(series);
               const { bars, unit } = bucket(series.days);
+              // Nothing stored and no device connected: in the family beta, Whereday and
+              // screentime.md start like this (owner, 2026-12-24).
+              const unplugged =
+                mean === null &&
+                !data.cloud.apps.some((entry) => entry.app === series.app) &&
+                !data.cloud.pending_connections.some((item) => item.app === series.app);
               return (
                 <div key={series.metric} className="flex flex-wrap items-center gap-x-6 gap-y-4">
                   <div className="flex flex-[0_0_200px] flex-col gap-0.5">
@@ -183,23 +190,31 @@ export function MePage({ source, viewer, insights: insightsOn }) {
                     <span className="font-mono text-xl font-medium">
                       {series.unavailable
                         ? 'Not yet'
-                        : mean === null
-                          ? 'No data'
-                          : formatMinutes(mean)}
+                        : unplugged
+                          ? 'Not connected'
+                          : mean === null
+                            ? 'No data'
+                            : formatMinutes(mean)}
                     </span>
                     <span className="text-xs text-[#9a9a9a]">
                       {series.unavailable
                         ? 'this daily number isn’t available yet'
-                        : mean === null
-                          ? 'nothing uploaded in this range'
-                          : `average a ${series.per}`}
+                        : unplugged
+                          ? comingSoon(series.app)
+                            ? `${apps[series.app].name} joins soon`
+                            : 'connect it in Apps and storage'
+                          : mean === null
+                            ? 'nothing uploaded in this range'
+                            : `average a ${series.per}`}
                     </span>
                   </div>
-                  <Bars
-                    values={bars}
-                    color={color}
-                    label={`${series.label} ${unit === 'day' ? `each ${series.per}` : `averaged by ${unit}`}, ${selected.heading.toLowerCase()}. Gaps are days with no data.`}
-                  />
+                  {!unplugged && (
+                    <Bars
+                      values={bars}
+                      color={color}
+                      label={`${series.label} ${unit === 'day' ? `each ${series.per}` : `averaged by ${unit}`}, ${selected.heading.toLowerCase()}. Gaps are days with no data.`}
+                    />
+                  )}
                 </div>
               );
             })}
