@@ -107,6 +107,7 @@ Cloud MCP access starts off. The phone's **Allow stored cloud data in MCP connec
 Phone OAuth management endpoints:
 
 - `POST /api/cloud/credential`: `{deviceId, profile}`; return a scoped upload credential.
+- `POST /api/cloud/credential/renew`: `{deviceId, profileId, token, expiresAt}`; renew an upload credential's authorization.
 - `POST /api/cloud/access`: `{deviceId, profile}`; read cloud grant state.
 - `PUT /api/cloud/access`: `{deviceId, profile, shared}`; replace the grant and its selection.
 - `GET /api/cloud/exports`: list completed account exports.

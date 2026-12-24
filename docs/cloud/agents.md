@@ -179,7 +179,7 @@ through the same step.
   their meaning changes, and keep `core/privacy.js` in step.
 - `GET /api/cloud/agent/permission` (`myselfmd_agent_permission`) returns `{allowed, status,
 ask_enabled, provider, version, text: {title, body[], agree, decline}, agreed_at, turned_off_at}`.
-- `POST` the same path with `{allow: true, provider, version}`, copied from the read, turns it on. 409
+- `POST /api/cloud/agent/permission` with `{allow: true, provider, version}`, copied from the read, turns it on. 409
   `changed` when they are no longer current. Only the person on the website can: an assistant gets
   403 `handoff_required`; a child 403 `not_available`; an EU account 403 `not_in_region`.
 - `POST {allow: false}` (`myselfmd_turn_off_agent`) turns it off. An assistant may do this for the
