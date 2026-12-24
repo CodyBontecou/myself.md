@@ -5,7 +5,8 @@ against staging.
 
 **Status, 24 December 2026: one finding is open (13), so the family beta has to wait.** A person with about
 a year of heavy data can't delete it in one go. Every other isolation condition is met for families
-outside the EU: every case passes on staging (138 of 138, build 0110487, with "Ask your data" off).
+outside the EU: every case passes on staging (140 cases, build 099620a, with "Ask your data" off). One
+of them, the routes case, first failed on a wrong expectation of its own and passed alone, corrected.
 EU families also wait until family and sharing details are stored only in the EU.
 
 | Needed before the beta                             | Status                                                                                |
