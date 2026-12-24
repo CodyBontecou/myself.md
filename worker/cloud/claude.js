@@ -4,7 +4,7 @@ import Anthropic from '@anthropic-ai/sdk';
 
 const model = 'claude-opus-5-6';
 
-/** @param {string} apiKey @returns {import('./model.js').Model} */
+/** @param {string} apiKey @returns {import('./model.js').Provider} */
 export function claudeModel(apiKey) {
   // The SDK's own logging is off: it can print the request.
   const client = new Anthropic({ apiKey, timeout: 60_000, maxRetries: 1, logLevel: 'off' });

@@ -10,10 +10,14 @@ import { storeIn } from './accounts.js';
  * `input` is JSON text the caller built. `schema` is the JSON Schema `output` must match; callers
  * still validate it. `output` is null when the model gave no usable answer; its tokens are billed
  * all the same.
- * @typedef {{system:string, input:string, schema:Record<string, unknown>, maxOutputTokens:number}} ModelRequest
+ * @typedef {{system:string, input:string, schema:Record<string, unknown>, maxOutputTokens:number}} ProviderRequest
+ * What callers send: `about` is everyone else whose data `input` holds. Each must have agreed too,
+ * and it never reaches the provider.
+ * @typedef {ProviderRequest & {about:readonly import('./sharing-routes.js').Account[]}} ModelRequest
  * @typedef {{output:unknown, usage:{model:string, input_tokens:number, output_tokens:number}}} ModelAnswer
  * `provider` is the company the data goes to, as people are told; null for the stand-in.
  * @typedef {{provider:string|null, paidBy:'myself.md'|'person', ask:(request:ModelRequest)=>Promise<ModelAnswer>}} Model
+ * @typedef {Omit<Model, 'ask'> & {ask:(request:ProviderRequest)=>Promise<ModelAnswer>}} Provider
  */
 
 /**
@@ -49,22 +53,26 @@ export async function permitted(env, { accountId, region }, provider) {
 }
 
 /** The model that answers for this account, or null when there is none. It sends nothing without the
- * person's permission, checked before every request, so turning it off stops a run half way too.
+ * permission of the person and of everyone in `about` (owner decision, 24 December 2026), checked
+ * before every request, so turning it off stops a run half way too.
  * @param {Env} env @param {import('./sharing-routes.js').Account} me @returns {Promise<Model|null>} */
 export async function modelFor(env, me) {
   const model = await providerFor(env, me);
   return (
     model && {
       ...model,
-      ask: async (request) => {
-        if (!(await permitted(env, me, model.provider))) throw new Error('No permission.');
+      ask: async ({ about, ...request }) => {
+        const agreed = await Promise.all(
+          [me, ...about].map((one) => permitted(env, one, model.provider)),
+        );
+        if (!agreed.every(Boolean)) throw new Error('No permission.');
         return model.ask(request);
       },
     }
   );
 }
 
-/** @param {Env} env @param {{region:Region}} me @returns {Promise<Model|null>} */
+/** @param {Env} env @param {{region:Region}} me @returns {Promise<Provider|null>} */
 async function providerFor(env, me) {
   // Synthetic accounts only until the isolation tests pass with the real model. Turning it on for
   // people is a change here, not a setting.
@@ -102,7 +110,7 @@ function standInOutput({ patterns, topics, people = [], question = '', facts = [
 
 /** Answers without a model: the first patterns, or every fact, in their fixed words. It says nothing about the
  * quality or cost of a real one. Exported for the tests, which swap its `ask`.
- * @public @type {Model} */
+ * @public @type {Provider} */
 export const standInModel = {
   provider: null,
   paidBy: 'myself.md',

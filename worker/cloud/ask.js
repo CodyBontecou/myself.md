@@ -159,9 +159,11 @@ export async function cloudAskRequest(request, env, caller) {
  * @param {string} question @param {AskReport} report @returns {Promise<Answer|null>}
  */
 async function answerQuestion(env, { accountId: account, region }, model, question, report) {
-  /** @param {string} system @param {unknown} input @param {Record<string, unknown>} schema */
-  const ask = async (system, input, schema) => {
+  /** @param {string} system @param {unknown} input @param {Record<string, unknown>} schema
+   * @param {import('./model.js').ModelRequest['about']} about whose data is in `input` */
+  const ask = async (system, input, schema, about) => {
     const { output, usage } = await model.ask({
+      about,
       system,
       input: JSON.stringify(input),
       schema,
@@ -174,7 +176,7 @@ async function answerQuestion(env, { accountId: account, region }, model, questi
   };
 
   // Names stay here: the model sees {{person:n}} in the question and in the facts.
-  const others = await peopleSharing(env, { accountId: account, region });
+  const others = await peopleSharing(env, { accountId: account, region }, model.provider);
   const related = await relatedNames(env, account);
   // Everyone this person knows here, after those who share: family, and people they share with or hid.
   const listed = new Set(others.map(({ owner }) => owner));
@@ -193,7 +195,7 @@ async function answerQuestion(env, { accountId: account, region }, model, questi
       ]
     : [];
   const chosen = plan.parse(
-    await ask(planSystem, { question: asked, topics: askTopics, people: offered }, planSchema),
+    await ask(planSystem, { question: asked, topics: askTopics, people: offered }, planSchema, []),
   );
   if (notes.length && !chosen.people.some((who) => who === 'you' || offered.includes(who))) {
     report.outcome = 'left_out';
@@ -264,7 +266,14 @@ async function answerQuestion(env, { accountId: account, region }, model, questi
 
   const facts = found.map(({ fact }) => fact);
   const worded = answer.safeParse(
-    await ask(answerSystem, { question: asked, facts }, answerSchema),
+    await ask(
+      answerSystem,
+      { question: asked, facts },
+      answerSchema,
+      others
+        .filter((other) => found.some(({ owner }) => owner === other.owner))
+        .map((other) => ({ accountId: other.owner, region: other.region })),
+    ),
   );
   const fits =
     worded.success && answerAllowed([...worded.data.paragraphs, ...worded.data.items], facts);

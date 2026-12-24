@@ -117,9 +117,11 @@ async function write(env, { accountId: account, region }, now, model, report) {
   const start = shiftDate(end, 1 - patternDays);
   // One day more, for nights filed under the day they end.
   const range = /** @type {const} */ ([start, shiftDate(end, 1)]);
-  const others = (await peopleSharing(env, { accountId: account, region })).filter(
-    ({ used }) => used,
-  );
+  const usable = async () =>
+    (await peopleSharing(env, { accountId: account, region }, model.provider)).filter(
+      ({ used }) => used,
+    );
+  const others = await usable();
   const weeks = Array.from({ length: patternDays / 7 }, (_, index) => shiftDate(start, index * 7));
   const reads = await Promise.all([
     readRange(own, viewer, account, ownMetricIds, ...range),
@@ -161,10 +163,17 @@ async function write(env, { accountId: account, region }, now, model, report) {
   const told = (await visibleInsights(env, viewer, region, 10)).filter((insight) =>
     insight.others.every((owner) => others.some((other) => other.owner === owner)),
   );
+  const citedOwners = new Set([
+    ...patterns.flatMap(({ inputs }) => inputs.map(({ owner }) => owner)),
+    ...told.flatMap((insight) => insight.others),
+  ]);
   /** @type {z.infer<typeof answer>['findings']} */
   let findings;
   try {
     const { output, usage } = await model.ask({
+      about: others
+        .filter(({ owner }) => citedOwners.has(owner))
+        .map((other) => ({ accountId: other.owner, region: other.region })),
       system,
       input: JSON.stringify({
         patterns: [...byId].map(([id, { kind, facts, plain }]) => ({ id, kind, facts, plain })),
@@ -182,6 +191,8 @@ async function write(env, { accountId: account, region }, now, model, report) {
     return 'model_failed';
   }
 
+  // Someone may have turned theirs off while the model wrote: nothing about them is stored.
+  const still = new Set([account, ...(await usable()).map(({ owner }) => owner)]);
   /** @type {unknown[]} */
   const kept = [];
   for (const { pattern: id, text } of findings) {
@@ -189,7 +200,7 @@ async function write(env, { accountId: account, region }, now, model, report) {
     // Each pattern once.
     byId.delete(id);
     if (!pattern || wordingProblem(text, pattern)) report.refused += 1;
-    else if (kept.length < maxFindings)
+    else if (kept.length < maxFindings && pattern.inputs.every(({ owner }) => still.has(owner)))
       kept.push({ text, apps: pattern.apps, basis: pattern.basis, inputs: pattern.inputs });
   }
   // Checks every citation again: a share may have stopped since it was read.

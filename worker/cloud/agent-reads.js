@@ -1,7 +1,7 @@
 // What myself.md's own agents (the weekly job and "Ask your data") may look at, and how they read
 // it: always through the Read API as the viewer they are given (docs/cloud/agents.md).
 import { sorted } from '../../core/collections.js';
-import { regionsTaken } from './model.js';
+import { permitted, regionsTaken } from './model.js';
 import { sharedOwners } from './sharing-routes.js';
 import { readDirectory, refusalThrown, SharingError } from './sharing-store.js';
 
@@ -13,12 +13,14 @@ const maxPages = 20;
 
 /**
  * People who share with this account, except those it hid. `used` says whose data its agents may
- * read, those first: not children under the age of digital consent (the notice their guardian
- * agreed to names no model provider), nor anyone whose data is in a region the model may not get.
+ * read, those first: only people who turned on their own agent for this provider and haven't turned
+ * it off, not children under the age of digital consent (the notice their guardian agreed to names
+ * no model provider), nor anyone whose data is in a region the model may not get.
  * The others are listed so their names can be kept from the model too.
  * @param {Env} env @param {import('./sharing-routes.js').Account} me
+ * @param {string|null} provider the company the data would go to
  */
-export async function peopleSharing(env, { accountId: account, region }) {
+export async function peopleSharing(env, { accountId: account, region }, provider) {
   const owners = (await sharedOwners(env, account)).filter((owner) => !owner.hidden);
   if (!owners.length) return [];
   const directory = await readDirectory(
@@ -27,9 +29,21 @@ export async function peopleSharing(env, { accountId: account, region }) {
     owners.map(({ owner }) => owner),
   );
   const taken = regionsTaken(region);
+  const agreed = new Set(
+    (
+      await Promise.all(
+        owners.map(async ({ owner, region: where }) =>
+          directory.get(owner)?.consentAgeReached === true &&
+          taken.includes(where) &&
+          (await permitted(env, { accountId: owner, region: where }, provider))
+            ? owner
+            : null,
+        ),
+      )
+    ).filter((owner) => owner !== null),
+  );
   /** @param {(typeof owners)[number]} one */
-  const allowed = ({ owner, region: where }) =>
-    directory.get(owner)?.consentAgeReached === true && taken.includes(where);
+  const allowed = ({ owner }) => agreed.has(owner);
   const inOrder = sorted(owners, (a, b) => (a.owner < b.owner ? -1 : 1));
   const may = inOrder.filter(allowed);
   return [...may, ...inOrder.filter((one) => !allowed(one))].map(

@@ -120,8 +120,8 @@ export function permissionCases({ test, world, people, asks }, { kid }) {
     assert.deepEqual([status, agreed], ['needs_permission', null]);
   });
 
-  test('permission: the two who ask in the next cases agree', async () => {
-    await Promise.all([agree(ben), agree(eve)]);
+  test('permission: the two who ask in the next cases agree, and ana, who shares', async () => {
+    await Promise.all([agree(ben), agree(eve), agree(ana)]);
     await ana.stopAll();
   });
 }
