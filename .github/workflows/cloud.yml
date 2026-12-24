@@ -38,6 +38,8 @@ jobs:
         run: npm run verify:export-chunks
       - name: Deletes (budget, retries, failure cleanup)
         run: npm run verify:delete-store
+      - name: 'Deletes as jobs: hidden at acceptance, resumed, queued (Node store, synthetic data)'
+        run: npm run verify:delete-jobs
       - name: API routes, inventory and docs agree
         run: npm run verify:api-routes
       - name: Staging isolation

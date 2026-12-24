@@ -20,6 +20,7 @@ import { euModelCases } from './isolation/eu-model.js';
 import { exportCases } from './isolation/exports.js';
 import { familyCases } from './isolation/family.js';
 import { familyToolCases } from './isolation/family-tools.js';
+import { deleteJobCases } from './isolation/delete-jobs.js';
 import { insightCases, insightPeople } from './isolation/insights.js';
 import { lateUseCases } from './isolation/late-use.js';
 import { localTarget } from './isolation/local.js';
@@ -82,6 +83,7 @@ async function runArea(area) {
         disconnectCases(cast, target.oauth);
       }
       shareCases(cast);
+      deleteJobCases(cast);
       if (!target.local) signInEuCases(cast);
       mcpToolCases(cast);
       exportCases(cast);

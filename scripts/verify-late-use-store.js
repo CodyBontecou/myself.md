@@ -23,6 +23,15 @@ const sql = {
 };
 db.exec(`CREATE TABLE revisions(connection_id TEXT, artifact_kind TEXT, owner_date TEXT,
   sha256 TEXT, authoritative INTEGER)`);
+// What the reader's delete filter (delete-jobs.js fileHidden) names; no delete is waiting here.
+const { deleteJobsMigration, deleteJobsStepMigration } = await workerModule(
+  '../worker/cloud/delete-jobs.js',
+);
+db.exec(deleteJobsMigration);
+db.exec(deleteJobsStepMigration);
+db.exec(`CREATE TABLE blobs(sha256 TEXT PRIMARY KEY, first_seq INTEGER);
+  CREATE TABLE series(artifact_id TEXT, owner_date TEXT, app TEXT, metric_ids TEXT);
+  CREATE TABLE connections(id TEXT PRIMARY KEY, app TEXT)`);
 lateUseSchema(sql);
 
 /** @type {Map<string, Uint8Array>} */

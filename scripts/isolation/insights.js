@@ -338,9 +338,19 @@ export function insightCases({ test, world, people }, { kid }) {
     );
     assert.ok(cited);
     const date = day(cited);
-    await ana.ok('/api/cloud/delete', {
-      body: { selection: { type: 'dates', start_date: date, end_date: date }, confirm: 'delete' },
-    });
+    const { hold } = world.target;
+    const device = ana.canary('device', '2026-01-01');
+    await hold?.(device, 0);
+    try {
+      const job = await ana.ok('/api/cloud/delete', {
+        body: { selection: { type: 'dates', start_date: date, end_date: date }, confirm: 'delete' },
+      });
+      await aboutAna(false, 'when deleting a Sunday is accepted');
+      await hold?.(device, null);
+      await ana.removed(job);
+    } finally {
+      await hold?.(device, null);
+    }
     await aboutAna(false, 'after deleting a Sunday');
   });
 

@@ -438,7 +438,28 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
       assert.equal(disconnect.status, 400, "a guardian can't disconnect the child's devices");
       assert.deepEqual(await devices(), before);
       assert.ok((await tot.sees(null)).length > 0, 'a refusal deletes nothing');
-      await ana.ok(path, { body: { selection: { type: 'all' }, confirm: 'delete' } });
+      const { hold } = world.target;
+      const phone = tot.canary('device', '2026-01-01');
+      await hold?.(phone, 0);
+      try {
+        const job = await ana.ok(path, { body: { selection: { type: 'all' }, confirm: 'delete' } });
+        assert.deepEqual(await tot.sees(null), [], 'nothing is left to read');
+        await hold?.(phone, null);
+        // The guardian asked, so the guardian can see when it is done; nobody else can.
+        const jobs = path.replace(/delete$/, 'jobs');
+        await ana.removed(job, jobs);
+        for (const other of [ben, eve]) {
+          // oxlint-disable-next-line no-await-in-loop -- one reader at a time
+          const theirs = `/api/cloud/family/children/${await other.handleOf(tot)}/jobs/${job.job_id}`;
+          for (const guess of [`${jobs}/${job.job_id}`, theirs])
+            // oxlint-disable-next-line no-await-in-loop
+            assert.ok([403, 404].includes((await other.call(guess)).status), other.name);
+        }
+        const exported = await tot.export();
+        assert.equal((await ana.call(`${jobs}/${exported.job_id}`)).status, 404, 'an export');
+      } finally {
+        await hold?.(phone, null);
+      }
       assert.deepEqual(await tot.sees(null), [], 'nothing is left');
     });
   }

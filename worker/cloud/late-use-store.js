@@ -8,6 +8,7 @@
 // Reading goes through sharing's Read API (readAs): `lateUseDays` is store-internal and must not
 // become a Worker-callable method, so no page or tool reads it past the viewer's grants.
 import { addDays, lateDayOf, lateUse } from '../../core/late-phone-use.js';
+import { fileHidden } from './delete-jobs.js';
 
 /** @typedef {import('./sharing-schema.js').SqlLike} SqlLike */
 
@@ -47,12 +48,14 @@ export function lateUsePending(sql) {
   return sql.exec('SELECT 1 FROM late_use_dirty LIMIT 1').toArray().length > 0;
 }
 
-/** The stored file a connection's day reads from: its authoritative revision, or null.
+/** The stored file a connection's day reads from: its authoritative revision, or null. A file an
+ * unfinished delete selects counts as gone (the delete queued its evenings when accepted).
  * @param {SqlLike} sql @param {string} connectionId @param {string} date */
 function authoritative(sql, connectionId, date) {
   const row = sql
     .exec(
-      'SELECT sha256 FROM revisions WHERE connection_id=? AND artifact_kind=? AND owner_date=? AND authoritative=1 LIMIT 1',
+      `SELECT sha256 FROM revisions WHERE connection_id=? AND artifact_kind=? AND owner_date=?
+       AND authoritative=1 AND NOT ${fileHidden('revisions.sha256')} LIMIT 1`,
       connectionId,
       kind,
       date,

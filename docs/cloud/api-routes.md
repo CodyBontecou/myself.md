@@ -74,6 +74,7 @@ Cloud replaces.
 | POST   | /api/cloud/family/consents/card-check/complete       | person                   | cloud/sharing-api.md  |
 | POST   | /api/cloud/family/consents/withdraw                  | person                   | cloud/sharing-api.md  |
 | POST   | /api/cloud/family/children/:handle/delete            | person                   | cloud/sharing-api.md  |
+| GET    | /api/cloud/family/children/:handle/jobs/:id          | person                   | cloud/sharing-api.md  |
 | POST   | /api/cloud/stripe/webhook                            | stripe                   | cloud/sharing-api.md  |
 | GET    | /api/cloud/status                                    | before Cloud             | cloud-service.md      |
 | GET    | /api/cloud/purchase-account                          | before Cloud             | cloud-service.md      |

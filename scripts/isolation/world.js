@@ -337,6 +337,26 @@ export function createWorld(target) {
         accepted: await other.call(`/api/cloud/invites/${token}/accept`, { body: {} }),
       };
     }
+    /** Ask for a delete and wait until it is done; a large one goes on after its request (202).
+     * @param {object} body @param {string} [path] @returns {Promise<any>} the completed job */
+    async remove(body, path = '/api/cloud/delete') {
+      return this.removed(await this.ok(path, { body }));
+    }
+    /** Wait until an accepted delete is done. @param {any} job @param {string} [jobs] where its
+     * job is read @returns {Promise<any>} */
+    async removed(job, jobs = '/api/cloud/jobs') {
+      const begin = performance.now();
+      let now = job;
+      while (now.status !== 'completed') {
+        assert.ok(['queued', 'running', 'retrying'].includes(now.status), JSON.stringify(now));
+        assert.ok(performance.now() - begin < 180_000, `not deleted: ${JSON.stringify(now)}`);
+        // oxlint-disable-next-line no-await-in-loop -- polling
+        await new Promise((done) => setTimeout(done, 300));
+        // oxlint-disable-next-line no-await-in-loop
+        now = await this.ok(`${jobs}/${job.job_id}`);
+      }
+      return now;
+    }
     async stopAll() {
       return this.ok('/api/cloud/shares/stop-all', { body: { confirm: 'stop' } });
     }
