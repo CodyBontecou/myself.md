@@ -219,6 +219,8 @@ function CloudNav({ active, viewer, features, open, onToggle, onNavigate, onSign
 const previewKey = 'myselfmd-cloud-preview';
 /** sessionStorage key: the preview shows weekly insights, as when the server turns them on. */
 const previewInsightsKey = 'myselfmd-cloud-preview-insights';
+/** sessionStorage key: the preview family has only Health.md data, as in the family beta's first week. */
+const previewHealthOnlyKey = 'myselfmd-cloud-preview-health-only';
 
 /** @param {{error:string,onPreview:()=>void}} props */
 function CloudSignIn({ error, onPreview }) {
@@ -317,7 +319,10 @@ export function CloudApp({ pathname }) {
   const source = useMemo(
     () =>
       mode === 'preview'
-        ? createSyntheticSource({ insights: sessionStorage.getItem(previewInsightsKey) === '1' })
+        ? createSyntheticSource({
+            insights: sessionStorage.getItem(previewInsightsKey) === '1',
+            healthOnly: sessionStorage.getItem(previewHealthOnlyKey) === '1',
+          })
         : mode === 'live'
           ? createLiveSource()
           : null,

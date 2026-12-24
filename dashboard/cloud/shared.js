@@ -250,7 +250,9 @@ export function SharedPage({ source, today }) {
                           {mean === null ? 'No data' : formatValue(mean, metric.unit)}
                         </span>
                         <span className="-mt-2 text-xs text-[#9a9a9a]">
-                          average a {metric.per}, last {days} days
+                          {mean === null
+                            ? `nothing uploaded in the last ${days} days`
+                            : `average a ${metric.per}, last ${days} days`}
                         </span>
                         <div className="flex">
                           <Bars

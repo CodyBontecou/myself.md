@@ -641,6 +641,45 @@ async function verifyInsightsOn(page, width) {
   assert.equal(await weekly.locator('article').count(), 4);
 }
 
+/** The family beta's first week (owner, 2026-12-24): everyone has Health.md data only. Whereday and
+ * screentime.md say they're coming, nothing offers a measure with no data, and nothing overflows.
+ * @param {import('playwright').Page} page @param {number} width */
+async function verifyHealthOnly(page, width) {
+  await page.evaluate(
+    "sessionStorage.removeItem('myselfmd-cloud-preview-insights'); sessionStorage.setItem('myselfmd-cloud-preview-health-only', '1')",
+  );
+  await page.goto(`${origin}/cloud`);
+  await page.getByRole('heading', { name: 'Your last 30 days' }).waitFor();
+  assert.equal(await page.getByText('Not connected', { exact: true }).count(), 2);
+  await page.getByText('Whereday joins soon').waitFor();
+  await page.getByText('screentime.md joins soon').waitFor();
+  await page.getByRole('img', { name: /^Sleep each night/ }).waitFor();
+  assert.equal(await page.getByRole('img', { name: /^Screen time/ }).count(), 0);
+  assert.ok((await overflow(page)) <= 0, `/cloud overflows at ${width}px (Health.md only)`);
+  await page.screenshot({ path: `.local/cloud-web/me-health-only-${width}.png`, fullPage: true });
+  await page.goto(`${origin}/cloud/across`);
+  await page.getByRole('img', { name: /^Sleep and steps over 90 days/ }).waitFor();
+  const against = page.getByRole('combobox', { name: 'Against' });
+  assert.equal(
+    await against
+      .locator('option', { hasText: 'Away from home (Whereday) · no data yet' })
+      .getAttribute('disabled'),
+    '',
+  );
+  assert.ok((await overflow(page)) <= 0, `/cloud/across overflows at ${width}px (Health.md only)`);
+  await page.goto(`${origin}/cloud/apps`);
+  await page.getByRole('heading', { level: 2, name: 'Health.md' }).waitFor();
+  await page
+    .getByText('Not connected. Whereday can send to myself.md soon; there’s nothing to set up yet.')
+    .waitFor();
+  assert.equal(await page.getByText('add myself.md as a destination').count(), 0);
+  await page.goto(`${origin}/cloud/shared`);
+  await page.getByText('nothing uploaded in the last 14 days').first().waitFor();
+  await page.goto(`${origin}/cloud/family`);
+  await page.getByRole('heading', { name: 'Family plan' }).waitFor();
+  assert.equal(await page.getByText('agent use', { exact: false }).count(), 0);
+}
+
 /** Across apps: two of your own measures over time, each day as a point, and the comparison.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifyAcross(page, width) {
@@ -787,6 +826,7 @@ async function verifyWidth(browser, width) {
   await verifySharingName(page, width);
   // Last: it turns the preview's insights flag on for the rest of this page's tab.
   await verifyInsightsOn(page, width);
+  await verifyHealthOnly(page, width);
   assert.deepEqual(problems, [], `no console errors at ${width}px`);
   await page.close();
 }

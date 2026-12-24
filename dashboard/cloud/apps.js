@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Confirm, buttonClass, dangerClass } from './dialog.js';
+import { comingSoon } from './destinations.js';
 import {
   Dot,
   PageHeader,
@@ -513,8 +514,9 @@ export function AppsPage({ source, insights }) {
                   ))
                 ) : (
                   <p className="m-0 border-t border-border pt-3 text-[#bcbcbc]">
-                    Not connected. In {apps[app].name}, add myself.md as a destination in an
-                    automation.
+                    {comingSoon(app)
+                      ? `Not connected. ${apps[app].name} can send to myself.md soon; there’s nothing to set up yet.`
+                      : `Not connected. In ${apps[app].name}, add myself.md as a destination in an automation.`}
                   </p>
                 )}
                 {connections.length > 0 && (

@@ -237,8 +237,11 @@ const people = /** @type {const} */ ({
 });
 
 /** Synthetic stand-in for the Read API and app API. `insights` turns weekly insights on, as the
- * server's flag does; they are off by default (owner, 2026-12-24).
- * @param {{today?:string,insights?:boolean}} [options] @returns {CloudSource} */
+ * server's flag does; they are off by default (owner, 2026-12-24). `healthOnly` is the family beta
+ * before Whereday and screentime.md join (owner, 2026-12-24): only Health.md has stored anything,
+ * for everyone, so the other apps' cards are missing (the route lists stored apps only) and their
+ * measures have no days.
+ * @param {{today?:string,insights?:boolean,healthOnly?:boolean}} [options] @returns {CloudSource} */
 export function createSyntheticSource(options = {}) {
   const today = options.today ?? '2026-12-21';
   const historyStart = '2025-03-01';
@@ -329,6 +332,10 @@ export function createSyntheticSource(options = {}) {
     pending_connections: [],
     manage_url: '/cloud/apps',
   };
+  if (options.healthOnly) {
+    overview.apps = overview.apps.filter((entry) => entry.app === 'health_md');
+    overview.plan.used_bytes = overview.apps[0]?.used_bytes ?? 0;
+  }
   /** @type {Map<string, CloudJob>} */
   const jobs = new Map();
   /** @param {string} kind */
@@ -427,6 +434,7 @@ export function createSyntheticSource(options = {}) {
         unit: null,
         series: owners.map((owner) => {
           if (owner !== null && !sharesWithViewer(owner, info.category)) return { owner, days: [] };
+          if (options.healthOnly && info.app !== 'health_md') return { owner, days: [] };
           const seed = owner ?? 'me';
           const first = owner === null ? historyStart : '2025-06-01';
           /** @type {{date:string,value:number,provisional?:boolean}[]} */
