@@ -385,6 +385,36 @@ export function shareCases({ test, world, people, connections, expectSees }) {
     await gone('after the app sends the same bytes again');
     await reset();
   });
+
+  test('deletion: two at the same moment both happen', async () => {
+    // Both change the same files. Whichever comes second must not skip them and answer "completed".
+    const connection = await cat.connect('health_md');
+    const days = Array.from({ length: 12 }, (_, index) => `2026-04-${index + 11}`);
+    await Promise.all(days.map((day) => cat.send(connection, healthDay(cat, day))));
+    const before = await cat.items(null, records('common'));
+    const chosen = [/\/sleep\//, /\/activity\//].map((category) => [
+      ...new Set(
+        before
+          .flatMap((item) => item.metric_ids)
+          .filter((/** @type {string} */ id) => category.test(id)),
+      ),
+    ]);
+    assert.ok(chosen.every((ids) => ids.length > 0));
+    const answers = await Promise.all(
+      chosen.map((ids) =>
+        cat.call('/api/cloud/delete', {
+          body: { selection: { type: 'metrics', metric_ids: ids }, confirm: 'delete' },
+        }),
+      ),
+    );
+    const left = (await cat.items(null, records('common'))).flatMap((item) => item.metric_ids);
+    answers.forEach((answer, index) => {
+      if (answer.value?.status !== 'completed') return;
+      const kept = left.filter((/** @type {string} */ id) => chosen[index]?.includes(id));
+      assert.deepEqual([...new Set(kept)], [], 'a completed delete left these behind');
+    });
+    assert.ok(answers.some((answer) => answer.value?.status === 'completed'));
+  });
 }
 
 /** Ana's data: everything the share cases look for. @param {import('./world.js').Person} ana @param {import('./cast.js').Connections} connections */
