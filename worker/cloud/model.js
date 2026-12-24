@@ -35,10 +35,10 @@ export function regionsTaken(region) {
   return routes[region]?.takes ?? [];
 }
 
-/** Ask your data is for a later release (owner decision, 24 December 2026): off unless this is set.
- * @param {Env} env */
-export const askEnabled = (env) =>
-  /** @type {{ASK_DATA_ENABLED?:string}} */ (env).ASK_DATA_ENABLED === '1';
+/** Everything that uses a model, weekly insights and Ask your data, is for a later release (owner
+ * decision, 24 December 2026): off unless this is set. @param {Env} env */
+export const agentEnabled = (env) =>
+  /** @type {{IN_APP_AGENT_ENABLED?:string}} */ (env).IN_APP_AGENT_ENABLED === '1';
 
 /** Whether this person agreed to send data to this provider, in today's words, and hasn't taken it
  * back. @param {Env} env @param {import('./sharing-routes.js').Account} me @param {string|null} provider */
@@ -48,7 +48,7 @@ export async function permitted(env, { accountId, region }, provider) {
     given !== null &&
     given.ended === null &&
     given.provider === (provider ?? '') &&
-    given.version === permissionVersion(askEnabled(env))
+    given.version === permissionVersion(agentEnabled(env))
   );
 }
 
@@ -76,7 +76,7 @@ export async function modelFor(env, me) {
 async function providerFor(env, me) {
   // Synthetic accounts only until the isolation tests pass with the real model. Turning it on for
   // people is a change here, not a setting.
-  if (isMyself(env) || !routes[me.region]) return null;
+  if (!agentEnabled(env) || isMyself(env) || !routes[me.region]) return null;
   const { ANTHROPIC_API_KEY: key, MODEL_STAND_IN: standIn } =
     /** @type {{ANTHROPIC_API_KEY?:string, MODEL_STAND_IN?:string}} */ (env);
   // Before the key, so staging can hold a key without using it.

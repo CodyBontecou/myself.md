@@ -1,8 +1,7 @@
 # A model for EU accounts: proposal
 
-> **Paused** (owner, 24 December 2026) with Ask your data. Weekly insights still need one of these
-> routes before they can be offered to accounts whose data is stored in the EU; until then the EU
-> block stays and those accounts get none.
+> **Decided and deferred** (owner, 24 December 2026): Amazon Bedrock in an EU region, in the later
+> release that brings weekly insights and Ask your data. Until then no data goes to any model.
 
 From the agents workstream, 23 December 2026. **For the owner to decide.** Nothing here is built, no
 cloud account exists, and nothing has been tried. Until the owner picks a route, data stored in the

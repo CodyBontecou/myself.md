@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { existingAccount } from './accounts.js';
 import { queueInsightRun } from './insights-schedule.js';
 import { visibleInsight, visibleInsights } from './insights.js';
+import { agentEnabled } from './model.js';
 import { people, viewerOf } from './sharing-routes.js';
 import { syntheticLoginAllowed } from './test-purchases.js';
 
@@ -60,6 +61,10 @@ async function oneInsight(request, env, caller, id) {
  */
 export async function cloudInsightsRequest(request, env, caller) {
   const url = new URL(request.url);
+  if (!/^\/api\/cloud\/insights(?:\/|$)/.test(url.pathname)) return null;
+  // Deferred: earlier findings don't show either.
+  if (!agentEnabled(env))
+    return json({ error: 'not_available', message: 'Weekly insights aren’t available yet.' }, 403);
   // The synthetic staging Worker only, never myself.md: queue a run for the caller's own account.
   if (url.pathname === '/api/cloud/insights/run' && syntheticLoginAllowed(env)) {
     if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405);
@@ -108,6 +113,7 @@ const readOnly = (title) => ({
  * @param {string} subject @param {string|null} client the OAuth client
  */
 export function registerCloudInsightTools(env, mcp, subject, client) {
+  if (!agentEnabled(env)) return;
   /** @param {string} path */
   const get = async (path) => {
     const response = await cloudInsightsRequest(

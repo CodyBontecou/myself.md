@@ -145,14 +145,19 @@ const month = new Date().toISOString().slice(0, 7);
 storeOf('parent_a').takeAsk('parent_a', month, 100);
 storeOf('parent_a').takeAsk('parent_a', '2020-01', 100);
 const hidden = (await call('parent_a', 'agent/use')).body;
-assert.deepEqual([hidden.ask_enabled, hidden.questions_included], [false, 0], 'not offered yet');
+assert.deepEqual(
+  [hidden.ask_enabled, hidden.insights_enabled, hidden.questions_included],
+  [false, false, 0],
+  'not offered yet',
+);
 await assert.rejects(tool('parent_a', 'myselfmd_agent_use'), 'no tool for it either');
-/** @type {any} */ (env).ASK_DATA_ENABLED = '1';
+/** @type {any} */ (env).IN_APP_AGENT_ENABLED = '1';
 const use = (await call('parent_a', 'agent/use')).body;
 assert.deepEqual(use, {
   month,
   status: 'not_available',
   ask_enabled: true,
+  insights_enabled: true,
   questions_used: 1,
   questions_included: 100,
   provider: null,
@@ -171,6 +176,7 @@ assert.deepEqual((await call('friend_e', 'agent/use')).body, {
   month,
   status: 'not_in_region',
   ask_enabled: true,
+  insights_enabled: true,
   questions_used: 0,
   questions_included: 0,
   provider: null,

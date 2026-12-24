@@ -38,7 +38,7 @@ else
 export const workerModule = (path) => import(new URL(path, import.meta.url).href);
 const { CloudStore } = await workerModule('../worker/cloud/store.js');
 const { cloudAppRequest } = await workerModule('../worker/cloud/routes.js');
-const { askEnabled } = await workerModule('../worker/cloud/model.js');
+const { agentEnabled } = await workerModule('../worker/cloud/model.js');
 const { refusalThrown } = await workerModule('../worker/cloud/sharing-store.js');
 
 // ---------------------------------------------------------------- runtime stand-ins
@@ -323,6 +323,6 @@ export const turnOnAgent = (account, provider = '') =>
   storeOf(account).giveAgentPermission(
     account,
     provider,
-    permissionVersion(askEnabled(env)),
+    permissionVersion(agentEnabled(env)),
     Date.now(),
   );

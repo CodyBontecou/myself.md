@@ -100,7 +100,7 @@ Object.assign(config.vars, {
   SYNTHETIC_LOGIN_ENABLED: '1',
   SYNTHETIC_PASSWORD: randomBytes(24).toString('hex'),
   MODEL_STAND_IN: '1',
-  ASK_DATA_ENABLED: '1',
+  IN_APP_AGENT_ENABLED: '1',
 });
 const importSecret = randomBytes(32).toString('hex');
 const legacyKey = Buffer.from('a'.repeat(64), 'hex');
