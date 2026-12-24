@@ -90,4 +90,13 @@ assert.equal((await call('parent_a', { allow: false })).status, 200, 'off twice 
 assert.equal(storeOf('parent_a').agentPermission('parent_a').ended, endedAt);
 const again = (await call('parent_a', agree)).body;
 assert.deepEqual([again.allowed, again.turned_off_at], [true, null]);
+
+// Agreeing to insights alone doesn't cover questions: offering them later asks again.
+assert.deepEqual([again.ask_enabled, again.text.title], [false, 'Turn on weekly insights?']);
+assert.doesNotMatch(JSON.stringify(again.text), /question|Ask your data/i);
+/** @type {any} */ (env).ASK_DATA_ENABLED = '1';
+const wider = (await call('parent_a')).body;
+assert.deepEqual([wider.ask_enabled, wider.status], [true, 'needs_permission']);
+assert.match(wider.text.title, /Ask your data/);
+assert.equal((await call('parent_a', agree)).status, 409, 'not with the words shown before');
 console.log('agent permission verified: who may give it, for whom, to what, and its end');

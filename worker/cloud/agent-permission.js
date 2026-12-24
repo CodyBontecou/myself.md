@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { permissionText, permissionVersion } from '../../core/agent-permission.js';
 import { existingAccount, storeIn } from './accounts.js';
 import { agentsAllowed } from './insights.js';
-import { modelFor, permitted, regionsTaken } from './model.js';
+import { askEnabled, modelFor, permitted, regionsTaken } from './model.js';
 import { viewerOf } from './sharing-routes.js';
 
 const path = '/api/cloud/agent/permission';
@@ -51,8 +51,9 @@ async function shown(env, me) {
     allowed: status === 'ready',
     status,
     provider,
-    version: permissionVersion,
-    text: permissionText(provider),
+    ask_enabled: askEnabled(env),
+    version: permissionVersion(askEnabled(env)),
+    text: permissionText(provider, askEnabled(env)),
     agreed_at: iso(given?.agreed),
     turned_off_at: iso(given?.ended),
   };
@@ -89,9 +90,10 @@ export async function cloudAgentPermissionRequest(request, env, caller) {
   const { status, provider } = await agentStatus(env, me);
   if (status === 'not_in_region' || status === 'not_available')
     return refuse(403, status, 'Your agent isn’t available for your account.');
-  if (choice.provider !== provider || choice.version !== permissionVersion)
+  const version = permissionVersion(askEnabled(env));
+  if (choice.provider !== provider || choice.version !== version)
     return refuse(409, 'changed', 'This text has changed. Read it again before you turn it on.');
-  await store.giveAgentPermission(me.accountId, provider ?? '', permissionVersion, Date.now());
+  await store.giveAgentPermission(me.accountId, provider ?? '', version, Date.now());
   return json(await shown(env, me));
 }
 
@@ -134,15 +136,16 @@ export function registerCloudAgentPermissionTools(env, mcp, subject, client) {
         };
       },
     );
+  const uses = askEnabled(env) ? 'weekly insights and Ask your data' : 'weekly insights';
   tool(
     'myselfmd_agent_permission',
-    'See if insights and Ask your data are on',
-    'Whether the person allowed myself.md to send data to an AI company for their weekly insights and “Ask your data”, which company, the text they agree to, and when. Only the person can turn it on, on the myself.md website at /cloud/agents.',
+    `See if ${uses} are on`,
+    `Whether the person allowed myself.md to send data to an AI company for their ${uses}, which company, the text they agree to, and when. Only the person can turn it on, on the myself.md website at /cloud/agents.`,
     null,
   );
   tool(
     'myselfmd_turn_off_agent',
-    'Turn off insights and Ask your data',
+    `Turn off ${uses}`,
     'Take back the person’s permission: nothing more is sent to the AI company for them, and no new weekly insights are written. Insights they already have stay. Ask the person first: only they can turn it on again, on the website. Your own access over MCP doesn’t change.',
     { allow: false },
   );

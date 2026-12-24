@@ -1,3 +1,7 @@
+## myself.md Cloud: Ask your data deferred — 24 December 2026 (cloud branch)
+
+Ask your data is off by default (`ASK_DATA_ENABLED`), so `myselfmd_agent_use`, which counts its questions, isn't registered. `myselfmd_agent_permission` and `myselfmd_turn_off_agent` stay for weekly insights, and both the route and the tool return `ask_enabled`. People bring their own assistant over MCP instead. Verified with synthetic data by `npm run verify:insights`.
+
 ## myself.md Cloud insights: list — 23 December 2026 (cloud branch)
 
 | Capability                | MCP                      | Notes                                                                                                          |

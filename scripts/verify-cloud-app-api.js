@@ -69,6 +69,7 @@ Object.assign(config.vars, {
   SYNTHETIC_LOGIN_ENABLED: '1',
   SYNTHETIC_PASSWORD: randomBytes(24).toString('hex'),
   MODEL_STAND_IN: '1',
+  ASK_DATA_ENABLED: '1',
 });
 // Production has no insights queue yet; the staging one runs here, in local workerd.
 config.queues = JSON.parse(
