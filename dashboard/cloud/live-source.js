@@ -147,6 +147,10 @@ export function createLiveSource() {
       /** @type {{assistants:import('./synthetic-agents.js').Assistant[]}} */ (
         await call('/api/cloud/assistants')
       ).assistants,
+    disconnectAssistant: async (clientId) =>
+      /** @type {{assistants:import('./synthetic-agents.js').Assistant[]}} */ (
+        await call(`/api/cloud/assistants/${encodeURIComponent(clientId)}`, 'DELETE')
+      ).assistants,
     agentUse: () => call('/api/cloud/agent/use'),
     agentPermission: () => call('/api/cloud/agent/permission'),
     setAgentPermission: (choice) => call('/api/cloud/agent/permission', 'POST', choice),

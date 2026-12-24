@@ -222,7 +222,14 @@ weekly insights from `GET /api/cloud/insights`, sends asks to `POST /api/cloud/a
 connected assistants from `GET /api/cloud/assistants`. Shapes not yet built
 are the page's proposal; the backend may change them, and the page follows.
 
-1. **Ask your data (built, [agents.md](agents.md)):** the page caps a question at 500 characters
+**Ask your data is postponed** (owner, 2026-12-24). It shows only when `GET
+/api/cloud/agent/permission` gives `ask_enabled: true`; false or missing hides the question box, its
+examples and the conversation. With no chat, the permission, its off switch and the EU and
+"not available" lines move into Weekly insights and speak of weekly insights only. Apps and
+storage hides "Agent use this month", and Across apps hides "Ask about this", both from `GET
+/api/cloud/agent/use`. The chat code stays for later.
+
+1. **Ask your data (built, postponed; [agents.md](agents.md)):** the page caps a question at 500 characters
    and says each one stands alone (no follow-up context). A refusal (`{error, message}`: 400,
    403, 404, 429, 503) shows its `message` in the conversation. `POST /api/cloud/agent/ask {question}` for the signed-in viewer, reading
    only through the per-viewer Read API (own data plus what is shared with them), so every read of
@@ -241,7 +248,10 @@ people}], note}`, made every Monday. `basis` names the counts and, when it uses 
 3. **Connected assistants (built):** `GET /api/cloud/assistants` returns the viewer's OAuth MCP
    clients `{assistants: [{client_id, name, last_used}]}`. The page lists each with "Last connected
    …" (`last_used` is the last connection or renewal, not each read) and says each assistant chose
-   its own name. Revoking one is a later addition (a human-only action).
+   its own name. "Disconnect" on each row confirms first and sends `DELETE
+/api/cloud/assistants/:client_id` (person only, children included; [agents.md](agents.md)). The
+   dialog says the assistant loses access within 5 minutes (its access token runs out) and that what it already read stays with it. A 404 means it was already disconnected,
+   so the page reloads the list instead of showing an error.
 4. **Privacy lines** (owner decision; full text in `core/privacy.js`, "Insights and Ask your
    data"): when `GET /api/cloud/agent/use` gives `provider: "Anthropic"`, the page says under the
    question box that the question and the data it needs, including what others share, go to
