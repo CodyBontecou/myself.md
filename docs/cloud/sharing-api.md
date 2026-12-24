@@ -328,7 +328,10 @@ name. A token for the web client arriving over MCP is still treated as an agent.
 There are no tools for creating, changing or stopping shares, for invites, or for family
 changes. These are owner-only by contract: the tools return `manage_url` and the person acts on
 the page. An agent of a child under the age of digital consent reads nothing, including its own
-person's sharing. Errors come back as `isError` with the route's status and message.
+person's sharing. Every sharing and family route answers it `403 not_allowed`: the family, the
+child's name, who shares with them, their access log and hiding. The exceptions are `contacts`,
+which answers an empty list, the consent notice, which is public text, and reads, which come back
+empty from the owner's store. Errors come back as `isError` with the route's status and message.
 
 ## Build order
 
