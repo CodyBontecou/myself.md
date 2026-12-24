@@ -131,12 +131,12 @@ Same routes as the guardian's own sharing, with `?owner=`. Verified in Chrome at
 
 ## myself.md Cloud Apps and storage: disconnect and delete one app — 24 December 2026 (cloud branch)
 
-| Capability (API; `/cloud/apps` once the web page offers it) | MCP / handoff                              | Notes                                                                                                                                                                                                        |
-| ----------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Disconnect an app's devices and delete its data, in one go  | Handoff: `manage_url` (`/cloud/apps`)      | `POST /api/cloud/delete` with an app selection and `"disconnect": true`: the app's devices are disconnected first, then its data deleted. Person only, like every delete; agents get `403 handoff_required`. |
-| See the result                                              | `GET /api/cloud/jobs/:id` (agent can read) | Adds `disconnected_connections`. `may_resend` now looks only at the deleted app's own devices.                                                                                                               |
+| Web capability (`/cloud/apps`, delete dialog)              | MCP / handoff                              | Notes                                                                                                                                                                                                        |
+| ---------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Disconnect an app's devices and delete its data, in one go | Handoff: `manage_url` (`/cloud/apps`)      | `POST /api/cloud/delete` with an app selection and `"disconnect": true`: the app's devices are disconnected first, then its data deleted. Person only, like every delete; agents get `403 handoff_required`. |
+| See the result                                             | `GET /api/cloud/jobs/:id` (agent can read) | Adds `disconnected_connections`. `may_resend` now looks only at the deleted app's own devices.                                                                                                               |
 
-Verified by `npm run verify:delete-store` (real CloudStore: devices disconnected, their next upload refused, the other app's data kept, the notes) and `npm run verify:cloud-app-api` (local workerd: the route, `disconnect` refused with a non-app selection, notes per app).
+Web: the delete dialog's "Also disconnect this app's devices" box (one app with a connected device; not on Family), verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`. Verified by `npm run verify:delete-store` (real CloudStore: devices disconnected, their next upload refused, the other app's data kept, the notes) and `npm run verify:cloud-app-api` (local workerd: the route, `disconnect` refused with a non-app selection, notes per app).
 
 ## myself.md Cloud Apps and storage: delete — 22 December 2026 (cloud branch)
 
