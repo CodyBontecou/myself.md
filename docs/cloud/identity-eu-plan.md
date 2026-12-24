@@ -101,7 +101,21 @@ statements, `verification` included) and +140 ms per token refresh (it reads the
 Tests: `npm run verify:identity-split` runs every sign-in suite (Apple, GitHub and Google web and
 native sign-in, account linking, reviewer and synthetic sign-in, consent, refresh, sign-out, account
 deletion) with the people in a second database. At the end it checks that the Worker's global
-database held no person's details. CI runs it, and the one-database suites, in the cloud workflow.
+database held no person's details, and that a deleted account left no user, session or sign-in
+account row in either database. CI runs it, and the one-database suites, in the cloud workflow.
+
+Every sign-in endpoint the Worker passes to Better Auth (`worker/identity.js`) has a split test:
+
+| Endpoint                                                                   | Covered by                                                          |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `/sign-in/social`, `/callback/{apple,github,google}`                       | verify-identity, verify-account-linking, verify-native-oauth-return |
+| `/sign-in/email` (reviewer, synthetic testers)                             | verify-identity                                                     |
+| `/native/sign-in` (Apple ID tokens from the phone)                         | verify-identity, verify-native-sign-in                              |
+| `/oauth2/authorize`, `/oauth2/token`, `/oauth2/register`, `/oauth2/revoke` | verify-identity, verify-identity-split                              |
+| `/oauth2/consent` (through `/consent`), `/oauth2/userinfo`                 | verify-identity, verify-native-oauth-return                         |
+| `/oauth2/end-session` (sign-out page)                                      | verify-identity                                                     |
+| `/get-session`, `/oauth2/continue`, `/sign-out`                            | verify-identity-split                                               |
+| account deletion (`DELETE /api/account`, `delete_account`)                 | verify-identity                                                     |
 
 ## Moving existing data
 

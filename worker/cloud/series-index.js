@@ -40,8 +40,33 @@ const runKey = (app, record) =>
     record.owner_date,
   ]);
 
-/** @param {string|null} a @param {string|null} b @param {1|-1} sign */
-const pick = (a, b, sign) => (a === null ? b : b === null ? a : a < b === sign < 0 ? a : b);
+/** Later migration: a run of one with no minting file names its record (`record_id`), so reads go
+ * from a run to its id without scanning `record_lookup`; and `first_start`/`last_end` bound every
+ * start and end time of a run by instant. Existing runs are rebuilt by the backfill. */
+export const seriesBoundsMigration = `ALTER TABLE series ADD COLUMN record_id TEXT;
+   DELETE FROM record_lookup;
+   DELETE FROM series;
+   INSERT OR REPLACE INTO meta(key, value)
+     SELECT 'series_backfill', '' WHERE EXISTS (SELECT 1 FROM records);`;
+
+/** The earlier (`sign` -1) or later (1) time by instant, keeping the original string. On a tie the
+ * one already held stays. Times that don't parse compare as strings, as before.
+ * @param {string|null} a @param {string|null} b @param {1|-1} sign */
+function pick(a, b, sign) {
+  if (a === null) return b;
+  if (b === null) return a;
+  const [ta, tb] = [Date.parse(a), Date.parse(b)];
+  const later = Number.isNaN(ta) || Number.isNaN(tb) ? b > a : tb > ta;
+  const earlier = Number.isNaN(ta) || Number.isNaN(tb) ? b < a : tb < ta;
+  return (sign < 0 ? earlier : later) ? b : a;
+}
+
+/** A run's bounds widened by one sample: earliest and latest of every non-null start and end.
+ * @param {{first:string|null, last:string|null}} bounds @param {{start_time:string|null, end_time:string|null}} sample */
+const widen = (bounds, sample) => ({
+  first: pick(pick(bounds.first, sample.start_time, -1), sample.end_time, -1),
+  last: pick(pick(bounds.last, sample.start_time, 1), sample.end_time, 1),
+});
 
 /**
  * Index one staged batch of a new file (idempotent: samples already looked up are skipped). A run
@@ -112,8 +137,7 @@ export function stageSeries(sql, artifactId, app, records, minting = artifactId)
       run.base + run.count === at.idx
     ) {
       run.count += 1;
-      run.first = pick(run.first, record.start_time, -1);
-      run.last = pick(run.last, record.end_time, 1);
+      ({ first: run.first, last: run.last } = widen(run, record));
       run.bytes += record.byte_length;
       run.samples.push({ id: record.record_id, idx: at.idx });
       continue;
@@ -125,8 +149,7 @@ export function stageSeries(sql, artifactId, app, records, minting = artifactId)
       pointer: at ? at.pointer : JSON.stringify(record.locator),
       base: at ? at.idx : null,
       count: 1,
-      first: record.start_time,
-      last: record.end_time,
+      ...widen({ first: null, last: null }, record),
       bytes: record.byte_length,
       record,
       samples: [{ id: record.record_id, idx: at ? at.idx : 0 }],
@@ -140,8 +163,8 @@ export function stageSeries(sql, artifactId, app, records, minting = artifactId)
       item.id = Number(
         sql
           .exec(
-            `INSERT INTO series(artifact_id,minting_artifact_id,app,metric_ids,source_id,schema,schema_version,detail_level,capture_status,owner_date,pointer,idx_base,count,first_start,last_end,byte_length)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING series_id`,
+            `INSERT INTO series(artifact_id,minting_artifact_id,app,metric_ids,source_id,schema,schema_version,detail_level,capture_status,owner_date,pointer,idx_base,count,first_start,last_end,byte_length,record_id)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING series_id`,
             artifactId,
             minting,
             app,
@@ -158,6 +181,7 @@ export function stageSeries(sql, artifactId, app, records, minting = artifactId)
             item.first,
             item.last,
             item.bytes,
+            minting === null ? record.record_id : null,
           )
           .one().series_id,
       );
@@ -187,10 +211,12 @@ export function dropSeries(sql, artifactId) {
 /**
  * A redaction: the surviving samples move to the redacted file, every other sample's lookup row
  * goes, and each run splits around the removed indices. New runs keep the minting file and
- * pointer, so the survivors' ids still recompute. Runs of one keep their row.
+ * pointer, so the survivors' ids still recompute. Runs of one keep their row and its `record_id`.
+ * Each piece's bounds come from its own samples' times (`times`, by record id).
  * @param {SqlLike} sql @param {string} artifactId @param {string} redactedId @param {readonly string[]} survivors
+ * @param {ReadonlyMap<string, {start_time:string|null, end_time:string|null}>} times
  */
-export function redactSeries(sql, artifactId, redactedId, survivors) {
+export function redactSeries(sql, artifactId, redactedId, survivors, times) {
   const keep = new Set(survivors);
   const runs = sql.exec('SELECT * FROM series WHERE artifact_id=?', artifactId).toArray();
   for (const row of runs) {
@@ -212,11 +238,15 @@ export function redactSeries(sql, artifactId, redactedId, survivors) {
     }
     for (const piece of pieces) {
       const share = piece.length / Math.max(samples.length, 1);
+      const bounds = piece.reduce(
+        (held, sample) => widen(held, times.get(sample.id) ?? { start_time: null, end_time: null }),
+        /** @type {{first:string|null, last:string|null}} */ ({ first: null, last: null }),
+      );
       const created = Number(
         sql
           .exec(
-            `INSERT INTO series(artifact_id,minting_artifact_id,app,metric_ids,source_id,schema,schema_version,detail_level,capture_status,owner_date,pointer,idx_base,count,first_start,last_end,byte_length)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING series_id`,
+            `INSERT INTO series(artifact_id,minting_artifact_id,app,metric_ids,source_id,schema,schema_version,detail_level,capture_status,owner_date,pointer,idx_base,count,first_start,last_end,byte_length,record_id)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING series_id`,
             redactedId,
             row.minting_artifact_id,
             row.app,
@@ -230,11 +260,11 @@ export function redactSeries(sql, artifactId, redactedId, survivors) {
             row.pointer,
             row.idx_base === null ? null : (piece[0]?.idx ?? 0),
             piece.length,
-            // A piece's own times and size need its samples; until reads measure whether that's
-            // worth an R2 read, the run's bounds and a share of its bytes stand in.
-            row.first_start,
-            row.last_end,
+            bounds.first,
+            bounds.last,
+            // A piece's own size needs its bytes; a share of the run's stands in.
             Math.round(Number(row.byte_length) * share),
+            row.minting_artifact_id === null ? (piece[0]?.id ?? null) : null,
           )
           .one().series_id,
       );
