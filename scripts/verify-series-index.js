@@ -185,12 +185,24 @@ drop(timed);
 const redacted = 'c'.repeat(64);
 const removed = new Set([...all.slice(10, 20), all[40]].map((r) => r?.record_id));
 const survivors = [...all, scalar].map((r) => r.record_id).filter((id) => !removed.has(id));
+// The redaction knows each run's samples (it expanded the file), so lookup rows change by id;
+// the result must equal the fallback path's (checked below, and on runs of one further down).
+/** @type {Map<number, {id:string, idx:number}[]>} */
+const known = new Map();
+for (const row of /** @type {any[]} */ (
+  db.prepare('SELECT record_id, series_id, idx FROM record_lookup ORDER BY series_id, idx').all()
+))
+  known.set(Number(row.series_id), [
+    ...(known.get(Number(row.series_id)) ?? []),
+    { id: String(row.record_id), idx: Number(row.idx) },
+  ]);
 redactSeries(
   sql,
   file,
   redacted,
   survivors,
   new Map([...all, scalar].map((record) => [record.record_id, record])),
+  known,
 );
 assert.deepEqual(
   runs()
