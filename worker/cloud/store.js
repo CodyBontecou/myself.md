@@ -167,6 +167,10 @@ const migrations = [
   `ALTER TABLE export_state ADD COLUMN legacy_done INTEGER NOT NULL DEFAULT 0;`,
   // The account files of a running export, in chunks under the row size limit (export.js).
   `CREATE TABLE export_account(job_id TEXT NOT NULL, seq INTEGER NOT NULL, chunk TEXT NOT NULL, PRIMARY KEY(job_id, seq));`,
+  // R2 copies a delete is writing (redactions), recorded before each write. The commit takes
+  // its own; whatever is left once no delete runs (a failure, a write that failed but stored, a
+  // store that stopped mid-round) becomes garbage (releasePendingWrites).
+  `CREATE TABLE pending_writes(r2_key TEXT PRIMARY KEY, started INTEGER NOT NULL);`,
 ];
 
 /** Files redacted at once in a delete (deleteRound): at most 8, and at most 8 MiB of stored
@@ -246,6 +250,8 @@ export class CloudStore extends DurableObject {
     this.artifactReader = undefined;
     /** @type {Promise<void>|undefined} the delete running now (deleteData) */
     this.deleting = undefined;
+    /** Whether a delete is running in this instance (its pending_writes are live). */
+    this.deleteRunning = false;
     ctx.blockConcurrencyWhile(async () => {
       this.migrate();
       if (seriesBackfillPending(this.sql)) await this.scheduleWork();
@@ -693,6 +699,19 @@ export class CloudStore extends DurableObject {
     this.sql.exec('INSERT OR IGNORE INTO object_garbage(r2_key,queued) VALUES(?,?)', key, now);
   }
 
+  /** Queue as garbage every copy a delete recorded and no commit took. Only while no delete is
+   * writing: deleteData calls it before and after its own work, the alarm when none runs.
+   * @param {number} now */
+  releasePendingWrites(now) {
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        'INSERT OR IGNORE INTO object_garbage(r2_key,queued) SELECT r2_key, ? FROM pending_writes',
+        now,
+      );
+      this.sql.exec('DELETE FROM pending_writes');
+    });
+  }
+
   /** Which of these artifacts the calling connection already stores. Answers only for the
    * credential's own partitions. Null when the credential isn't valid.
    * @param {string} credentialHash @param {{artifact_kind:string,owner_date:string,sha256:string}[]} items @param {number} now */
@@ -916,7 +935,10 @@ export class CloudStore extends DurableObject {
       // why it failed. Counts and times only: no ids, dates, metrics or values.
       /** @type {DeleteTiming} */
       const timing = { selection: selection.type, waited_ms: Date.now() - queued };
+      this.deleteRunning = true;
       try {
+        // Copies a stopped store left behind (deletes run one at a time, so none is live).
+        this.releasePendingWrites(now);
         const done = await this.deleteUntilGone(selection, accountId, now, timing);
         console.log('cloud delete', JSON.stringify(timing));
         return done;
@@ -926,6 +948,19 @@ export class CloudStore extends DurableObject {
           JSON.stringify({ ...timing, error: deleteFailure(error) }),
         );
         throw error;
+      } finally {
+        // Copies no commit took (a failed round, a missed file) go to the alarm.
+        this.deleteRunning = false;
+        // Never changes the delete's answer: the next delete or alarm releases leftovers anyway.
+        try {
+          this.releasePendingWrites(now);
+          await this.scheduleWork();
+        } catch (error) {
+          console.error(
+            'cloud delete cleanup failed',
+            JSON.stringify({ error: deleteFailure(error) }),
+          );
+        }
       }
     });
     this.deleting = run.then(
@@ -1011,13 +1046,9 @@ export class CloudStore extends DurableObject {
     for (const { item, result } of pool.results)
       if (result) redacted.set(item.artifactId, result);
       else plan.whole.push(item.artifactId);
-    if (pool.failed) {
-      // Every started redaction has stopped. The copies already written belong to no file: queue
-      // them for the alarm (each attempt has its own key, so a retry's copy is never one of these).
-      for (const next of redacted.values()) this.queueGarbage(next.r2Key, now);
-      await this.scheduleWork();
-      throw pool.error;
-    }
+    // Every started redaction has stopped. The copies written belong to no file: deleteData
+    // queues them (pending_writes). Each attempt has its own key, so a retry's copy never is one.
+    if (pool.failed) throw pool.error;
     lap('redact_ms');
     const detail = this.ctx.storage.transactionSync(() => {
       const affected = this.partitionsOf([...plan.whole, ...redacted.keys()]);
@@ -1066,6 +1097,7 @@ export class CloudStore extends DurableObject {
         );
         removedRecords += indexedCount(this.sql, artifactId) - next.survivors.length;
         redactSeries(this.sql, artifactId, next.sha256, next.survivors, next.times, next.samples);
+        this.sql.exec('DELETE FROM pending_writes WHERE r2_key=?', next.r2Key);
         this.sql.exec('DELETE FROM artifact_metrics WHERE artifact_id=?', artifactId);
         this.sql.exec(
           `INSERT OR IGNORE INTO artifact_metrics(artifact_id,metric_id,source_id,detail_level,app,first_date,last_date,records)
@@ -1104,7 +1136,7 @@ export class CloudStore extends DurableObject {
     lap('commit_ms');
     this.reader().forget([...plan.whole, ...redacted.keys()]);
     await this.catalogChanged(accountId);
-    await this.scheduleWork();
+    // The alarm for the old copies is set by deleteData once the delete ends (never failing it).
     lap('after_ms');
     return detail;
   }
@@ -1254,6 +1286,7 @@ export class CloudStore extends DurableObject {
     const r2Key = `acct/${accountId}/${ownerDate}/${sha256}.${randomId()}`;
     const key = await this.dataKey(accountId);
     const sealed = await encryptArtifact(key, accountId, sha256, bytes);
+    this.sql.exec('INSERT INTO pending_writes(r2_key,started) VALUES(?,?)', r2Key, Date.now());
     await withRetries(() =>
       this.bucket().put(r2Key, sealed, {
         httpMetadata: { contentType: 'application/octet-stream' },
@@ -1320,6 +1353,8 @@ export class CloudStore extends DurableObject {
   async scheduleWork() {
     if (
       !this.sql.exec('SELECT 1 FROM object_garbage LIMIT 1').toArray().length &&
+      (this.deleteRunning ||
+        !this.sql.exec('SELECT 1 FROM pending_writes LIMIT 1').toArray().length) &&
       !lateUsePending(this.sql) &&
       !seriesBackfillPending(this.sql)
     )
@@ -1422,6 +1457,7 @@ export class CloudStore extends DurableObject {
     for (const jobId of runningExports(this.sql))
       // oxlint-disable-next-line no-await-in-loop -- at most two, one after the other
       await exportStep(host, now, jobId);
+    if (!this.deleteRunning) this.releasePendingWrites(now);
     await this.collectGarbage();
     if (lateUsePending(this.sql))
       await refreshLateUse(this.sql, (artifactId) => this.reader().bytes(artifactId));
