@@ -255,4 +255,70 @@ r2.get = async (/** @type {string} */ key) => {
     assert.ok(!queued.has(file.key), 'a committed copy is not one queued earlier');
   }
 }
-console.log('delete store: budget, retries and failure cleanup pass');
+
+const pending = () => sql.exec('SELECT r2_key FROM pending_writes').toArray().length;
+assert.equal(pending(), 0, 'nothing pending after the deletes above');
+const stepsMetric = 'healthmd.health_data#/activity/steps';
+{
+  // A write that stores the object but reports an error on every try: the delete fails, and the
+  // copy it stored is queued (it was recorded before the write).
+  const third = days(60, 3);
+  await uploadDays(third);
+  /** @type {string[]} */
+  const stored = [];
+  r2.put = async (/** @type {string} */ key, /** @type {any} */ value) => {
+    await realPut(key, value);
+    stored.push(key);
+    throw new Error('synthetic R2 failure after storing');
+  };
+  await assert.rejects(
+    store.deleteData({ type: 'metrics', metricIds: [sleepMetric] }, account, Date.now()),
+    /after storing/,
+  );
+  assert.ok(stored.length >= 1);
+  const queued = garbage();
+  for (const key of stored) assert.ok(queued.has(key), 'a copy stored by a failed write is queued');
+  assert.equal(pending(), 0);
+  r2.put = async (/** @type {string} */ key, /** @type {any} */ value) => realPut(key, value);
+}
+{
+  // The commit transaction throws after every copy is written: the copies are queued.
+  const fourth = days(70, 3);
+  await uploadDays(fourth);
+  /** @type {string[]} */
+  const stored = [];
+  let failCommit = false;
+  r2.put = async (/** @type {string} */ key, /** @type {any} */ value) => {
+    stored.push(key);
+    failCommit = true;
+    return realPut(key, value);
+  };
+  const transactionSync = store.ctx.storage.transactionSync;
+  store.ctx.storage.transactionSync = (/** @type {() => unknown} */ action) => {
+    if (failCommit) {
+      failCommit = false;
+      throw new Error('synthetic commit failure');
+    }
+    return transactionSync(action);
+  };
+  await assert.rejects(
+    store.deleteData({ type: 'metrics', metricIds: [stepsMetric] }, account, Date.now()),
+    /synthetic commit failure/,
+  );
+  store.ctx.storage.transactionSync = transactionSync;
+  assert.ok(stored.length >= 1);
+  const queued = garbage();
+  for (const key of stored) assert.ok(queued.has(key), 'a copy no commit took is queued');
+  assert.equal(pending(), 0);
+}
+{
+  // A store that stopped mid-round leaves a recorded copy: the alarm queues and removes it when no
+  // delete runs (a new delete would too).
+  const key = 'acct/stranger_g/2000-01-01/left-behind.copy';
+  await realPut(key, new Uint8Array([1, 2, 3]));
+  sql.exec('INSERT INTO pending_writes(r2_key,started) VALUES(?,?)', key, Date.now());
+  await store.alarm();
+  assert.equal(pending(), 0);
+  assert.equal(r2.objects.has(key), false, 'the alarm removed the left-behind copy');
+}
+console.log('delete store: budget, retries, failure cleanup and pending copies pass');
