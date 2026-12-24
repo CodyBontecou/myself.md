@@ -863,18 +863,21 @@ try {
   await mcp.close();
 
   // ------------------------------------------------------------ export (storage-api.md)
-  // Person and agent may export; one export at a time; signed, short-lived download links; the
-  // zip holds every stored artifact byte-for-byte plus manifest.json.
+  // Person and agent may export; one export of each kind at a time; signed, short-lived download
+  // links; the zip holds every stored artifact byte-for-byte plus manifest.json.
   const exportStart = await bearer('/api/cloud/export', agentToken, 'POST');
   assert.equal(exportStart.status, 202, JSON.stringify(exportStart.value));
   assert.equal(exportStart.value.kind, 'export');
-  // One export at a time, and the person's never stands in for an assistant's (or back): while
-  // the assistant's runs, the person gets 409, not the assistant's job without account/.
+  // Asking again gives the assistant its own running export. The person's export runs beside it,
+  // never as the assistant's job without account/, and the assistant can't hold it back.
+  const againStart = await bearer('/api/cloud/export', agentToken, 'POST');
+  const againNow = (await bearer(`/api/cloud/jobs/${exportStart.value.job_id}`, web)).value;
+  if (againStart.value.job_id !== exportStart.value.job_id)
+    assert.notEqual(againNow.status, 'running', 'one assistant export at a time');
   const secondStart = await bearer('/api/cloud/export', web, 'POST');
-  const firstNow = (await bearer(`/api/cloud/jobs/${exportStart.value.job_id}`, web)).value;
-  if (secondStart.status === 202)
-    assert.notEqual(firstNow.status, 'running', 'one export at a time');
-  else assert.equal(secondStart.value.error, 'export_running');
+  assert.equal(secondStart.status, 202, JSON.stringify(secondStart.value));
+  assert.notEqual(secondStart.value.job_id, exportStart.value.job_id);
+  assert.equal(secondStart.value.person_only, true);
   let exported = exportStart.value;
   for (let attempt = 0; attempt < 80 && exported.status === 'running'; attempt++) {
     // oxlint-disable-next-line no-await-in-loop -- polling the store's alarm

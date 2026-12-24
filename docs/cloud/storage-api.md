@@ -183,9 +183,9 @@ with `202` and the job. The store's alarm writes it in steps (about 15 s or 48 M
   export on the web (the dashboard client). That job is marked `person_only`, and an assistant
   never sees it: `GET /api/cloud/jobs/:id` and MCP `get_cloud_job` answer 404 / not found, and it
   is never returned as "the running export". An assistant's export (HTTPS or MCP
-  `export_cloud_data`) has the uploads, insights and manifest only. While one kind of export runs,
-  starting the other answers `409 {"error":"export_running"}` (MCP: an error); try again when it
-  has finished. Assistants get account details only through their own scoped tools (isolation
+  `export_cloud_data`) has the uploads, insights and manifest only. The person's export and an
+  assistant's run side by side (one of each at a time), so an assistant can't keep the person
+  from getting theirs. Exports finished before this rule existed are expired by a store migration. Assistants get account details only through their own scoped tools (isolation
   finding 10).
 
 - `manifest.json` (`schema: "myselfmd.cloud_export"`): connections (device, automation, schedule,
