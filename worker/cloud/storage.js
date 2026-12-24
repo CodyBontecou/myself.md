@@ -193,36 +193,53 @@ export async function cloudStorageRequest(request, env, caller, collect = noAcco
     return json(await accounts.deleteAccount(caller.subject), 202);
   }
   if (pathname === '/api/cloud/export') {
-    // The owner's own data, read-only: the person and their agents may both export.
+    // The owner's own data, read-only: the person and their agents may both export. Only the
+    // person's export has account/ (sign-in, purchases, family; data-inventory.md), and an
+    // assistant never sees it (startExport, readJob).
     if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405);
     const account = await existingAccount(env, caller.subject);
     if (!account) return json({ error: 'Nothing is stored.' }, 404);
-    const store =
-      /** @type {{exportData:(a:string,n:number,f:Record<string,unknown>)=>Promise<Record<string,unknown>>}} */ (
-        /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
-      );
-    const files = await collect(env, caller, account);
-    const started = await store.exportData(account.accountId, Date.now(), files);
+    const personal = isPerson(caller);
+    const store = exportingStore(env, account);
+    const files = personal ? await collect(env, caller, account) : {};
+    const started = await store.exportData(account.accountId, Date.now(), files, personal);
+    if (!started) return json(exportBusy, 409);
     return json(await jobView(env, account, started, Date.now()), 202);
   }
   const job = /^\/api\/cloud\/jobs\/(job_[A-Za-z0-9_-]{1,40})$/.exec(pathname);
   if (job) {
     if (request.method !== 'GET') return json({ error: 'Use GET.' }, 405);
-    const found = await readJob(env, caller.subject, /** @type {string} */ (job[1]));
+    const found = await readJob(env, caller, /** @type {string} */ (job[1]));
     return found ? json(found) : json({ error: 'Job not found.' }, 404);
   }
   return null;
 }
 
-/** @param {Env} env @param {string} subject @param {string} jobId */
-async function readJob(env, subject, jobId) {
-  const account = await existingAccount(env, subject);
+/** The person on the web, not an assistant. @param {Caller} caller */
+const isPerson = (caller) => Boolean(caller.client && personClients.has(caller.client));
+
+const exportBusy = {
+  error: 'export_running',
+  message: 'Another export is running for this account. Try again when it has finished.',
+};
+
+/** @param {Env} env @param {{accountId:string, region:'us'|'eu'}} account */
+const exportingStore = (env, account) =>
+  /** @type {{exportData:(a:string,n:number,f:Record<string,unknown>,p:boolean)=>Promise<Record<string,unknown>|null>}} */ (
+    /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
+  );
+
+/** A job, or null when there is none or it is the person's own export and the caller is an
+ * assistant. @param {Env} env @param {Caller} caller @param {string} jobId */
+async function readJob(env, caller, jobId) {
+  const account = await existingAccount(env, caller.subject);
   if (!account) return null;
   const store = /** @type {{job:(id:string)=>Promise<Record<string,unknown>|null>}} */ (
     /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
   );
   const found = await store.job(jobId);
-  return found ? jobView(env, account, found, Date.now()) : null;
+  if (!found || (found.person_only && !isPerson(caller))) return null;
+  return jobView(env, account, found, Date.now());
 }
 
 const linkMs = 15 * 60_000;
@@ -410,16 +427,15 @@ export function registerCloudAppTools(env, mcp, subject, client = null) {
           ],
           isError: true,
         };
-      const store =
-        /** @type {{exportData:(a:string,n:number)=>Promise<Record<string,unknown>>}} */ (
-          /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
-        );
-      const job = await jobView(
-        env,
-        account,
-        await store.exportData(account.accountId, Date.now()),
+      const started = await exportingStore(env, account).exportData(
+        account.accountId,
         Date.now(),
+        {},
+        // Over MCP it is always an assistant's export, without account/.
+        false,
       );
+      if (!started) return { content: [{ type: 'text', text: exportBusy.message }], isError: true };
+      const job = await jobView(env, account, started, Date.now());
       return { content: [{ type: 'text', text: JSON.stringify(job) }], structuredContent: job };
     },
   );
@@ -440,7 +456,7 @@ export function registerCloudAppTools(env, mcp, subject, client = null) {
     },
     async ({ job_id }) => {
       if (await childAssistant(env, subject, client)) return refused();
-      const job = await readJob(env, subject, job_id);
+      const job = await readJob(env, { subject, client }, job_id);
       if (!job) return { content: [{ type: 'text', text: 'Job not found.' }], isError: true };
       return { content: [{ type: 'text', text: JSON.stringify(job) }], structuredContent: job };
     },
