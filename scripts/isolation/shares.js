@@ -405,15 +405,18 @@ export function shareCases({ test, world, people, connections, expectSees }) {
     );
     assert.ok(chosen.every((ids) => ids.length > 0));
     const answers = await Promise.all(
-      chosen.map((ids) =>
-        cat.call('/api/cloud/delete', {
+      chosen.map(async (ids) => {
+        const begin = performance.now();
+        const { status, value, text } = await cat.call('/api/cloud/delete', {
           body: { selection: { type: 'metrics', metric_ids: ids }, confirm: 'delete' },
-        }),
-      ),
+        });
+        if (value?.status === 'completed') return 'completed';
+        return `${status} after ${Math.round(performance.now() - begin)} ms: ${text.slice(0, 200)}`;
+      }),
     );
     const left = new Set(await metricsLeft());
     assert.deepEqual(
-      [answers.map((answer) => answer.value?.status), chosen.flat().filter((id) => left.has(id))],
+      [answers, chosen.flat().filter((id) => left.has(id))],
       [chosen.map(() => 'completed'), []],
       'all complete, and nothing they chose is left',
     );
