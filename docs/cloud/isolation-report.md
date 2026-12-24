@@ -79,8 +79,9 @@ sends two empty POSTs that must be refused for want of a sign-in. The only trace
 own count of requests per address.
 
 - Over HTTPS: health, sign-in and MCP discovery on this origin only, every read route closed to someone
-  not signed in and in the Cloud error shape, the pages up, each app able to start a sign-in, and no
-  answer naming a `workers.dev` address.
+  not signed in and in the Cloud error shape, the pages up, only the live apps able to start a
+  sign-in, and no answer naming a `workers.dev` address. Only Health.md (`healthmd-phone`) is live at
+  first; when Whereday and screentime.md join, add them to the default of `--apps` in the script.
 - From Cloudflare, with `wrangler` (it needs the operator's login): every test switch is off, and
   variables, databases, buckets and stores are those in `wrangler.jsonc`. This is the only way to see that
   the store sweep and test purchases are off: from outside, the first answers 404 either way and the

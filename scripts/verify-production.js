@@ -6,6 +6,8 @@
 //   node scripts/verify-production.js                       myself.md, against wrangler.jsonc
 //   node scripts/verify-production.js --base <url> --config wrangler.staging.jsonc
 //                                                           staging, to try the check itself
+//   --apps <ids>      the app clients that must be able to sign in, separated by commas, instead of
+//                     the ones that are live now; the other apps must be refused
 //   --skip-settings   only the HTTPS part, on a computer without access to the Cloudflare account
 //
 // The settings are read with `wrangler versions view`. Names are printed, never values.
@@ -15,17 +17,20 @@ import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
-import { cloudAppClients } from '../server/cloud-app-clients.js';
+import { cloudAppClientIds, cloudAppClients } from '../server/cloud-app-clients.js';
 import { routes } from './isolation/routes.js';
 
 const { values: options } = parseArgs({
   options: {
     base: { type: 'string', default: 'https://myself.md' },
     config: { type: 'string', default: 'wrangler.jsonc' },
+    // Health.md goes first (owner, 2026-12-24). Add the others when they join.
+    apps: { type: 'string', default: 'healthmd-phone' },
     'skip-settings': { type: 'boolean', default: false },
   },
 });
 const origin = new URL(options.base).origin;
+const liveApps = options.apps.split(',').map((id) => id.trim());
 const issuer = `${origin}/auth/realms/myselfmd`;
 const config = JSON.parse(
   readFileSync(resolve(options.config), 'utf8')
@@ -154,7 +159,9 @@ async function httpChecks() {
         assert.match(headers.get('content-type') ?? '', /^text\/html/, path);
       }
     }),
-    check('each app can start a sign-in', async () => {
+    check('only the apps that are live can start a sign-in', async () => {
+      for (const id of liveApps)
+        assert.ok(cloudAppClientIds.has(id), `${id} is not one of our apps`);
       const clients = cloudAppClients.map(({ clientId, redirectUri }) => ({
         client: clientId,
         redirect: redirectUri,
@@ -178,6 +185,11 @@ async function httpChecks() {
           `${new URL(issuer).pathname}/protocol/openid-connect/auth?${query}`,
         );
         const to = new URL(answer.headers.get('location') ?? '', origin);
+        if (!liveApps.includes(client)) {
+          const refused = answer.status === 400 || to.searchParams.has('error');
+          assert.ok(refused, `${client} is not live yet, but can start a sign-in`);
+          continue;
+        }
         assert.ok(answer.status >= 300 && answer.status < 400, `${client}: ${answer.status}`);
         assert.equal(to.origin, origin, `${client} goes to our own sign-in page`);
         assert.equal(to.searchParams.get('error'), null, `${client}: refused`);
