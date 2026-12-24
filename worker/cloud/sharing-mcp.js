@@ -12,6 +12,81 @@ const handle = z
     'A person id from myselfmd_shared_with_me or myselfmd_get_family (ids differ per viewer).',
   );
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** Everything, or a stated part. Left out means everything the person may read.
+ * @template {z.ZodObject} Part @param {Part} part */
+const allOr = (part) =>
+  z
+    .discriminatedUnion('type', [z.object({ type: z.literal('all_available') }).strict(), part])
+    .default({ type: 'all_available' });
+const idText = z.string().min(1).max(512);
+const instant = z.string().max(40).describe('RFC 3339 with an offset, e.g. 2026-12-01T00:00:00Z.');
+// The Agent Data v1 query (docs/cloud/read-api.md), spelled out so an assistant can write one, with
+// defaults for what is the same in most queries. Unknown fields are refused, never ignored: a
+// misspelled filter would otherwise read more than was meant.
+const agentQuery = z
+  .object({
+    schema: z.literal('healthmd.agent_data_query').default('healthmd.agent_data_query'),
+    schema_version: z.literal(1).default(1),
+    operation: z.discriminatedUnion('type', [
+      z
+        .object({ type: z.literal('catalog') })
+        .strict()
+        .describe('Which metrics there are, with their ids, counts and dates. Start here.'),
+      z
+        .object({
+          type: z.literal('records'),
+          metrics: allOr(
+            z.object({ type: z.literal('explicit'), metric_ids: z.array(idText).min(1) }).strict(),
+          ).describe('Metric ids exactly as the catalog gives them.'),
+          sources: allOr(
+            z.object({ type: z.literal('explicit'), source_ids: z.array(idText).min(1) }).strict(),
+          ),
+          dates: allOr(
+            z.object({ type: z.literal('exact'), start_date: day, end_date: day }).strict(),
+          ).describe('The owner’s own calendar days, both included.'),
+          times: allOr(
+            z
+              .object({
+                type: z.literal('exact'),
+                start_inclusive: instant,
+                end_exclusive: instant,
+              })
+              .strict(),
+          ),
+          detail_level: z.enum(['common', 'lossless']).default('common'),
+        })
+        .strict()
+        .describe('The records themselves, with their values.'),
+      z
+        .object({ type: z.literal('record_read'), record_id: idText })
+        .strict()
+        .describe('One large record, in base64url chunks.'),
+      z
+        .object({ type: z.literal('artifacts') })
+        .strict()
+        .describe('The uploaded files, where bulk download is allowed.'),
+      z
+        .object({ type: z.literal('artifact_read'), artifact_id: idText })
+        .strict()
+        .describe('One uploaded file, in base64url chunks.'),
+    ]),
+    page: z
+      .object({
+        max_items: z.number().int().min(1).max(1000).default(100),
+        max_bytes: z.number().int().min(1).max(1_048_576).default(100_000),
+        cursor: z
+          .string()
+          .max(4096)
+          .nullable()
+          .default(null)
+          .describe(
+            'next_cursor from the last answer, with everything else in the query the same.',
+          ),
+      })
+      .strict()
+      .prefault({}),
+  })
+  .strict();
 const readOnly = {
   readOnlyHint: true,
   destructiveHint: false,
@@ -92,15 +167,13 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
     {
       title: 'Read myself.md Cloud data (yours or shared with you)',
       description:
-        'Run an Agent Data v1 query (schema "healthmd.agent_data_query") against your own myself.md Cloud data, or, with `person`, against what that person shares with you. Operations: catalog, records, record_read, artifacts, artifact_read. You see exactly what the share allows (categories, dates, detail); anything else reads as absent. Each read appears in the owner\'s "Who looked at my data".',
+        'Run an Agent Data v1 query (schema "healthmd.agent_data_query") against your own myself.md Cloud data, or, with `person`, against what that person shares with you. Start with operation catalog to learn the metric ids, then records with those ids and dates. Follow next_cursor until it is null. A record with read_with "healthmd_data_record_read" is too large to include: read it with operation record_read, its record_id and the same person. For one number per day, myselfmd_daily_series is shorter. You see exactly what the share allows (categories, dates, detail); anything else reads as absent. Each read appears in the owner\'s "Who looked at my data".',
       inputSchema: z
         .object({
           person: handle.optional().describe('Whose data; omit for your own.'),
-          query: z
-            .record(z.string(), z.unknown())
-            .describe(
-              'The Agent Data v1 query object, including schema, operation and its fields.',
-            ),
+          query: agentQuery.describe(
+            'An Agent Data v1 query, e.g. {"operation":{"type":"catalog"}}. Only operation is required.',
+          ),
         })
         .strict(),
       annotations: Object.assign({ title: 'Read myself.md Cloud data' }, readOnly),
@@ -113,7 +186,7 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
     {
       title: 'Compare a daily metric across people',
       description:
-        'Daily values of one metric (for example a metric id from the catalog) for you and up to five people who share it with you, from start to end (inclusive, YYYY-MM-DD). Days without data are absent, never zero. Same data as the Compare page. screentime.late_phone_minutes (phone minutes from 23:00 to 04:00, per evening) is derived: a day marked provisional may still change while the next morning’s screen time arrives.',
+        'Daily values of one metric (its id from operation catalog of myselfmd_read_shared_data) for you and up to five people who share it with you, from start to end (inclusive, YYYY-MM-DD). Days without data are absent, never zero. Same data as the Compare page. screentime.late_phone_minutes (phone minutes from 23:00 to 04:00, per evening) is derived: a day marked provisional may still change while the next morning’s screen time arrives.',
       inputSchema: z
         .object({
           metric: z.string().min(1).max(200),
@@ -169,6 +242,17 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
   );
 
   mcp.registerTool(
+    'myselfmd_list_contacts',
+    {
+      title: 'See who you can share myself.md data with',
+      description: `List the people the owner can choose when sharing on the website: their family, people they share with and people who share with them, with each person's chosen name (null until they choose one), whether they are family and who shares with whom. Sharing itself needs the person on the web: ${manage}/new. Empty for the assistant of a child under the age of digital consent.`,
+      inputSchema: z.object({}).strict(),
+      annotations: Object.assign({ title: 'See who you can share myself.md data with' }, readOnly),
+    },
+    () => route('GET', '/api/cloud/contacts'),
+  );
+
+  mcp.registerTool(
     'myselfmd_get_family',
     {
       title: 'See your myself.md family',
@@ -195,17 +279,24 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
     {
       title: 'See who looked at your myself.md data',
       description:
-        'Read "Who looked at my data": each read of your myself.md Cloud data by a person or assistant, with when, the categories, dates and counts (never values). Filter by a person id; page with `before` from next_before.',
+        'Read "Who looked at my data": each read of your myself.md Cloud data by a person or assistant, with when, the categories, dates and counts (never values). Filter by a person id, or to assistants only; page with `before` from next_before.',
       inputSchema: z
         .object({
           person: handle.optional(),
+          assistants_only: z
+            .boolean()
+            .optional()
+            .describe('Only reads by assistants, not by people themselves.'),
           limit: z.number().int().min(1).max(200).optional(),
           before: z.number().int().positive().optional(),
         })
         .strict(),
       annotations: Object.assign({ title: 'See who looked at your myself.md data' }, readOnly),
     },
-    ({ person, limit, before }) =>
-      route('GET', `/api/cloud/access-log${query({ viewer: person, limit, before })}`),
+    ({ person, assistants_only: only, limit, before }) =>
+      route(
+        'GET',
+        `/api/cloud/access-log${query({ viewer: person, assistants_only: only ? 1 : null, limit, before })}`,
+      ),
   );
 }

@@ -1,3 +1,13 @@
+## myself.md Cloud over MCP: reads made complete — 24 December 2026 (cloud branch)
+
+| Web capability                           | MCP                                     | Notes                                                                                                                                                           |
+| ---------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| New share: who you can choose            | `myselfmd_list_contacts`                | Same `GET /api/cloud/contacts` body. Empty for the assistant of a child under the age; a ward's contacts stay with the guardian on the web. Sharing hands off.  |
+| Who looked: "assistants only"            | `myselfmd_access_log {assistants_only}` | Same filter and body as the page.                                                                                                                               |
+| Every read (own, shared with me, family) | `myselfmd_read_shared_data`             | The query is now typed and described, with defaults: `{"operation":{"type":"catalog"}}` is a whole query. Unknown fields are refused. Same route, same answers. |
+
+Verified with synthetic data by `npm run verify:sharing`, which compares each tool's body with the page's.
+
 ## myself.md Cloud: disconnect an assistant — 24 December 2026 (cloud branch)
 
 | Web capability (`/cloud/agents`) | MCP / handoff                         | Notes                                                                                                                                           |
@@ -85,7 +95,7 @@ Verified in local workerd by `npm run verify:cloud-app-api`:
 | -------------------------------------------- | ------------------------------------------------ | ----------------------------------------------- |
 | Read the log, filter by person or assistants | `myselfmd_access_log {person?, limit?, before?}` | Same route and body; the caller's own log only. |
 
-The page's "assistants only" filter is `assistants_only=1` on the route; the MCP tool has no such argument yet, so an agent filters the returned `client.kind` itself. Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
+The page's "assistants only" filter is `assistants_only=1` on the route and `assistants_only` on the tool. Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
 
 ## myself.md Cloud web app: guardian card check — 22 December 2026 (cloud branch)
 

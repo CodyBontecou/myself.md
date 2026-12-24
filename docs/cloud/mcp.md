@@ -1,0 +1,50 @@
+# myself.md Cloud over MCP
+
+Owner: the agents workstream. People bring their own assistant (Claude, ChatGPT and others) by
+connecting it at `/mcp` and signing in with OAuth, scope `myselfmd`. This page lists every Cloud
+tool, the route behind it and what is left to the website. Tools call the same routes as the
+pages, as an **agent**, so checks, handles and the access log are one code path.
+
+**Who may call them:** the person's own assistant. An assistant of a child below the age of digital
+consent reads no data: lists are empty, or the call is refused. Everything another person shares is
+read through `readAs` in the owner's store and appears in their "Who looked at my data".
+
+## Read
+
+| Tool                                                               | Route                             | Notes                                                                                                               |
+| ------------------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `myselfmd_read_shared_data {person?, query}`                       | `POST /api/cloud/read`            | Own data, or a person's. Start with `{"operation":{"type":"catalog"}}`, then `records`. Unknown fields are refused. |
+| `myselfmd_daily_series {metric, start, end, people}`               | `GET /api/cloud/series`           | One number a day, up to 6 people.                                                                                   |
+| `myselfmd_shared_with_me {}`                                       | `GET /api/cloud/shared-with-me`   | Who shares with the person, what and until when.                                                                    |
+| `myselfmd_list_contacts {}`                                        | `GET /api/cloud/contacts`         | Whom they can share with. No `owner`: a ward's contacts are for the guardian on the web.                            |
+| `myselfmd_get_sharing {owner?}`                                    | `GET /api/cloud/shares`           | What the person shares. `owner`: a ward's, for the guardian's assistant.                                            |
+| `myselfmd_get_family {}`                                           | `GET /api/cloud/family`           | Members, roles, guardians, open invites, consent notice.                                                            |
+| `myselfmd_access_log {person?, assistants_only?, limit?, before?}` | `GET /api/cloud/access-log`       | The person's own log only. Counts and dates, never values.                                                          |
+| `myselfmd_list_insights {limit?}`                                  | `GET /api/cloud/insights`         | Every citation is checked again on every view.                                                                      |
+| `myselfmd_agent_permission {}`                                     | `GET /api/cloud/agent/permission` | Whether weekly insights are on, and the words the person agrees to.                                                 |
+| `myselfmd_list_assistants {}`                                      | `GET /api/cloud/assistants`       | Assistants the person connected.                                                                                    |
+| `get_cloud_apps {}`                                                | `GET /api/cloud/apps`             | Apps, devices, storage, plan.                                                                                       |
+| `get_cloud_job {job_id}`                                           | `GET /api/cloud/jobs/:id`         | An export or delete, with download links.                                                                           |
+
+## Change
+
+Only what takes nothing from the person and gives nobody access.
+
+| Tool                                          | Route                                      | Notes                                                |
+| --------------------------------------------- | ------------------------------------------ | ---------------------------------------------------- |
+| `myselfmd_set_shared_hidden {person, hidden}` | `PUT /api/cloud/shared-with-me/:id/hidden` | Changes only the person's own view.                  |
+| `myselfmd_turn_off_agent {}`                  | `POST /api/cloud/agent/permission`         | Off only. Turning it on is the person's, on the web. |
+| `export_cloud_data {}`                        | `POST /api/cloud/export`                   | The person's own data.                               |
+
+## Left to the website
+
+These answer an assistant with 403 `handoff_required` and a `manage_url` to give the person.
+
+| Action                                                                                          | Page             |
+| ----------------------------------------------------------------------------------------------- | ---------------- |
+| Create, change or stop a share; invite links; the sharing name; a ward's sharing                | `/cloud/sharing` |
+| Start or leave a family, invites, remove a member, guardian consent, card check, a child's data | `/cloud/family`  |
+| Disconnect a device, delete data, delete the account                                            | `/cloud/apps`    |
+| Turn weekly insights on, disconnect an assistant                                                | `/cloud/agents`  |
+
+Accepting an invite is on the invite's own page.
