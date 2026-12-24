@@ -264,4 +264,26 @@ assert.deepEqual(left('oauthRefreshToken', 'parent_b'), ['client-one']);
 assert.equal((await drop('child_d', 'client-one')).status, 200, 'a child, their own');
 assert.equal((await drop('parent_b', 'client-one')).status, 200, 'without a consent');
 assert.deepEqual(left('oauthRefreshToken', 'parent_b'), []);
+
+// A renewal in flight writes its new token just after the first delete: it is caught, not hidden.
+const slip = (/** @type {string} */ id) =>
+  create('oauthRefreshToken', {
+    token: id,
+    clientId: 'client-two',
+    userId: 'user-parent_b',
+    scopes: ['myselfmd'],
+    expiresAt: day(30),
+    createdAt: day(21),
+  });
+await slip('renewing');
+identity.exec(`CREATE TABLE slipped(n INTEGER);
+  CREATE TRIGGER slip AFTER DELETE ON oauthRefreshToken
+  WHEN OLD.clientId='client-two' AND (SELECT COUNT(*) FROM slipped)=0 BEGIN
+    INSERT INTO slipped VALUES(1);
+    INSERT INTO oauthRefreshToken(id,token,clientId,userId,scopes,expiresAt,createdAt)
+    VALUES('slipped','slipped','client-two','user-parent_b',OLD.scopes,OLD.expiresAt,OLD.createdAt);
+  END;`);
+assert.deepEqual(await drop('parent_b', 'client-two'), { status: 200, body: { assistants: [] } });
+assert.equal(identity.prepare('SELECT COUNT(*) n FROM slipped').get()?.n, 1, 'it did slip through');
+assert.deepEqual(left('oauthRefreshToken', 'parent_b'), []);
 console.log('assistants verified: own list, last use, names, children, monthly use, disconnecting');
