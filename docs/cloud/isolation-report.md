@@ -4,7 +4,7 @@ Owner: the isolation workstream. The family beta (real data) starts only when ev
 against staging.
 
 **Status, 24 December 2026: for families outside the EU, every isolation condition for the family beta
-is met.** Every case passes on staging (137 of 137, build afb8b41, with "Ask your data" off) and no
+is met.** Every case passes on staging (138 of 138, build 0110487, with "Ask your data" off) and no
 finding is open. EU families have to wait until family and sharing details are stored only in the EU.
 
 | Needed before the beta                             | Status                                                                                |
