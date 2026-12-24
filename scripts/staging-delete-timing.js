@@ -46,7 +46,12 @@ function day(date) {
       date,
       raw_capture_status: 'complete',
       activity: { steps: 1000, exercise_minutes: 10 },
-      deleteTimingProbe: { values: Array.from({ length: samples }, (_, index) => index % 97) },
+      // The run id makes the bytes new: a day deleted by an earlier run stays deleted (tombstoned)
+      // and the same bytes sent again would be accepted without being stored.
+      deleteTimingProbe: {
+        run,
+        values: Array.from({ length: samples }, (_, index) => index % 97),
+      },
     }),
   );
 }
@@ -177,4 +182,5 @@ writeFileSync(join('.perf', `delete-timing-${run}.json`), `${JSON.stringify(resu
 console.log(JSON.stringify(result, null, 2));
 if (!deleteLines.length) console.error(`no delete lines in the tail: ${tailErrors.slice(0, 300)}`);
 assert.equal(metric.result, 'completed');
+assert.equal(metric.redacted, days, 'every uploaded day was stored and redacted');
 assert.equal(cleanup.result, 'completed');
