@@ -146,9 +146,9 @@ child on the web still sees and exports their own data.
 
 ## `POST /api/cloud/export` — Built
 
-What the download includes from each table, and what stays out and why: data-inventory.md (being
-built: today the zip has `data/`, `insights/` and `manifest.json`; the `account/` and `legacy/`
-folders it lists come next).
+What the download includes from each table, and what stays out and why: data-inventory.md.
+`account/` is built for everything Cloud holds (below). The `legacy/` folder and the
+pre-Cloud account files (devices, history, experiments, legacy purchases) come next.
 
 Person **and agent** (the owner's own data). Starts an export, or returns the one already running,
 with `202` and the job. The store's alarm writes it in steps (about 15 s or 48 MB per step):
@@ -160,9 +160,29 @@ with `202` and the job. The store's alarm writes it in steps (about 15 s or 48 M
   findings written from this account's own data, with text, basis and cited record ids. A finding
   that cites anyone else's records is left out, because bulk download is a separate permission in
   sharing. So is one whose cited records are gone.
+- `account/*.json`: the person's account records, one file per area, with no token, token hash,
+  password hash or another person's account id:
+  - `account.json`: account id, region, created.
+  - `sign-in.json`: name, email, picture, linked sign-in providers, and sign-ins (started,
+    expires, IP address, browser), read from the EU sign-in database. Only when hosted sign-in is
+    on.
+  - `authorized-apps.json`: apps and assistants the person allowed, their scopes and how many of
+    their sign-ins are active.
+  - `purchases.json`: the purchases that give Cloud access.
+  - `analytics.json`: the analytics choice, linked anonymous ids and their events (when analytics
+    is configured).
+  - `sharing.json`, `family.json`: as the person's sharing and family pages show them
+    (sharing's `sharingExport`).
+  - `assistants.json`: the in-web assistant permission, questions per month, weekly findings runs.
+  - `jobs.json`: earlier deletes and exports, and how many deleted uploads are kept deleted.
+
+  The Worker collects these when the export starts (`account-export.js`); the store keeps them
+  with the running export and writes them in its last step. They are a snapshot of that moment.
+
 - `manifest.json` (`schema: "myselfmd.cloud_export"`): connections (device, automation, schedule,
   dates; no credentials), every revision with its file, completeness and whether it is readable,
-  the insight files with their counts (`insights: [{file, count}]`), and coverage.
+  the insight files with their counts (`insights: [{file, count}]`), the account files
+  (`account: [file]`), and coverage.
 - Kept in the account's own region bucket under `acct/<account>/exports/<job>/`, so EU stays in
   the EU and account deletion removes it. Expires after 7 days (`status: "expired"`).
 

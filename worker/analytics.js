@@ -324,9 +324,45 @@ export function createAnalytics(env) {
       ],
     };
   }
+  /** "Download all my data" (docs/cloud/data-inventory.md): the person's choice, the anonymous ids
+   * linked to them and the events of both. @param {string} subject */
+  async function exportData(subject) {
+    const key = actor(subject);
+    const [choice, aliases, events] = await db.batch([
+      db.prepare('SELECT enabled, updated FROM analytics_preferences WHERE actor=?').bind(key),
+      db.prepare('SELECT anonymous, updated FROM analytics_aliases WHERE actor=?').bind(key),
+      db
+        .prepare(
+          `SELECT anonymous, name, at, surface, step FROM analytics_events
+           WHERE actor=? OR anonymous IN (SELECT anonymous FROM analytics_aliases WHERE actor=?)
+           ORDER BY at`,
+        )
+        .bind(key, key),
+    ]);
+    const decided = /** @type {{enabled:number, updated:number}|undefined} */ (choice?.results[0]);
+    return {
+      preference: decided
+        ? {
+            enabled: decided.enabled === 1,
+            updated_at: new Date(Number(decided.updated)).toISOString(),
+          }
+        : null,
+      anonymous_ids: /** @type {{anonymous:string}[]} */ (aliases?.results ?? []).map(
+        (row) => row.anonymous,
+      ),
+      events: /** @type {Record<string, any>[]} */ (events?.results ?? []).map((row) => ({
+        name: row.name,
+        at: new Date(Number(row.at)).toISOString(),
+        surface: row.surface,
+        step: row.step ?? null,
+        anonymous_id: row.anonymous,
+      })),
+    };
+  }
   return {
     canRead,
     preferences,
+    exportData,
     ingest: (/** @type {string} */ subject, /** @type {unknown} */ input) => ingest(subject, input),
     anonymous: (/** @type {unknown} */ input) => ingest(null, input),
     report,
