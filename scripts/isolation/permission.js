@@ -1,9 +1,10 @@
 // The one-time permission before myself.md's own agent works for someone (docs/cloud/agents.md):
-// given by the person on the web, for their account only. Without it nothing is read or answered.
+// given by the person on the web, for their account only. Without it nothing is read or answered,
+// and what they share is left out of everyone else's (owner decision, 24 December 2026).
 // Runs before anyone has agreed, while ben and kid are in ana's family (`insightPeople`).
 import assert from 'node:assert/strict';
-import { agentReads } from './ask.js';
-import { about, list, scheduledReads } from './insights.js';
+import { agentReads, ask, labelsOf } from './ask.js';
+import { about, list, runFor, scheduledReads } from './insights.js';
 
 /** @typedef {import('./world.js').Person} Person */
 
@@ -19,7 +20,7 @@ async function agree(person) {
 const statusOf = async (person) => (await person.ok(path)).status;
 
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
-export function permissionCases({ test, world, people, asks }, { kid }) {
+export function permissionCases({ test, world, people, asks, expectSees }, { kid }) {
   const { ana, ben, cat, eve } = people;
   const sleep = {
     audience: { type: 'family' },
@@ -100,8 +101,12 @@ export function permissionCases({ test, world, people, asks }, { kid }) {
     const answer = await eve.call('/api/cloud/agent/ask', { body: { question } });
     assert.equal(answer.value?.error, refusal, answer.text.slice(0, 200));
     if (!asks) return;
-    await ben.ok('/api/cloud/agent/ask', { body: { question } });
-    assert.ok((await agentReads(ana, ben)).length > 0, "ben's own answer reads what ana shares");
+    const labels = labelsOf(await ask(ben, question));
+    assert.ok(
+      labels.some((label) => label.startsWith('sleep')),
+      "ben's own answer uses his data",
+    );
+    assert.deepEqual(await agentReads(ana, ben), [], "and not ana's: she hasn't agreed");
   });
 
   test('permission: taken back, it stops the next answer and run at once', async () => {
@@ -120,8 +125,70 @@ export function permissionCases({ test, world, people, asks }, { kid }) {
     assert.deepEqual([status, agreed], ['needs_permission', null]);
   });
 
-  test('permission: the two who ask in the next cases agree', async () => {
-    await Promise.all([agree(ben), agree(eve)]);
+  /** What ana shares reaches ben's agent or doesn't; his own data always does, so nothing found
+   * can't pass for nothing used. @param {boolean} used @param {string} when */
+  const anasDataIs = async (used, when) => {
+    const before = (await scheduledReads(ana, ben)).length;
+    const known = new Set((await list(ben)).map((insight) => insight.id));
+    /** @param {boolean} quiet @returns {Promise<any[]>} */
+    const newFrom = async (quiet) =>
+      (await runFor(ben, { quiet })).filter((insight) => !known.has(insight.id));
+    let fresh = await newFrom(false);
+    // A real model may leave the finding about ana out of a run.
+    if (used && !about(fresh, ana).length) fresh = await newFrom(true);
+    if (used && !about(fresh, ana).length) fresh = await newFrom(true);
+    assert.equal((await scheduledReads(ana, ben)).length > before, used, `${when}: read for a run`);
+    assert.equal(about(fresh, ana).length > 0, used, `${when}: a new finding about ana`);
+    if (!used) assert.ok(!JSON.stringify(fresh).includes(ana.subject), `${when}: her name`);
+    if (!asks) return;
+    const read = (await agentReads(ana, ben)).length;
+    const labels = labelsOf(await ask(ben, question));
+    assert.ok(
+      labels.some((label) => label.startsWith('sleep')),
+      `${when}: his own nights`,
+    );
+    assert.equal(
+      labels.some((label) => label.includes(ana.subject)),
+      used,
+      `${when}: her nights in an answer`,
+    );
+    assert.equal((await agentReads(ana, ben)).length > read, used, `${when}: read for an answer`);
+  };
+
+  test('permission: a relative who has not agreed is left out, and still shares', async () => {
+    await agree(ben);
+    assert.equal(await statusOf(ana), 'needs_permission');
+    await anasDataIs(false, 'before ana agrees');
+    // The page, his own assistant and MCP use no model of ours.
+    await expectSees(ben, ana, ['sleep@20260315', 'sleep@20260316']);
+  });
+
+  test("permission: a relative's yes counts until they turn it off, by either way", async () => {
+    for (const off of [
+      () => ana.tool('myselfmd_turn_off_agent'),
+      () => ana.ok(path, { body: { allow: false } }),
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one state after the other
+      await agree(ana);
+      // oxlint-disable-next-line no-await-in-loop
+      await anasDataIs(true, 'ana agreed');
+      // oxlint-disable-next-line no-await-in-loop
+      await off();
+      // oxlint-disable-next-line no-await-in-loop
+      assert.equal(await statusOf(ana), 'needs_permission');
+      // oxlint-disable-next-line no-await-in-loop
+      await anasDataIs(false, 'ana turned it off');
+    }
+  });
+
+  test('permission: a relative who agreed but does not share is left out', async () => {
+    await agree(ana);
     await ana.stopAll();
+    world.allow(ben, ana, []);
+    await anasDataIs(false, 'agreed, not shared');
+  });
+
+  test('permission: everyone the next cases need agrees', async () => {
+    await Promise.all([agree(ben), agree(eve), agree(ana)]);
   });
 }
