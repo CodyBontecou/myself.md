@@ -4,9 +4,12 @@
 // has, deletes that metric (so every file is redacted and nothing else of the account is touched),
 // then deletes this run's days. `wrangler tail` records the store's `cloud delete` line (counts
 // and phase times only). Results go to .perf/ and stdout; no values or credentials are printed.
-//   DAYS=54 SAMPLES=10 [MONTH=1] node scripts/staging-delete-timing.js
+//   DAYS=54 SAMPLES=10 [MONTH=1] [FINAL=app] node scripts/staging-delete-timing.js
+// TESTER=tester-N FINAL=all|app|account: a synthetic tester instead (it must start empty), and only
+// that one delete, which wipes it: `all`, Health.md with its devices disconnected, or the whole
+// account, timed until its last R2 object is gone. Tester runs end by deleting the account.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -21,8 +24,17 @@ const staging = JSON.parse(
 );
 const origin = String(staging.vars.PUBLIC_URL);
 const issuer = String(staging.vars.OAUTH_ISSUER);
-const password = JSON.parse(readFileSync('.local/staging/reviewer.json', 'utf8')).password;
-const target = { origin, issuer, password };
+const tester = process.env.TESTER;
+assert.ok(!tester || /^tester-([1-9]|1[0-2])$/.test(tester), 'TESTER is tester-1 … tester-12');
+const password = tester
+  ? String(JSON.parse(readFileSync('.local/staging/secrets.json', 'utf8')).SYNTHETIC_PASSWORD)
+  : JSON.parse(readFileSync('.local/staging/reviewer.json', 'utf8')).password;
+const target = { origin, issuer, password, ...(tester ? { username: tester } : {}) };
+const final = process.env.FINAL ?? 'dates';
+assert.ok(
+  tester ? ['all', 'app', 'account'].includes(final) : ['dates', 'app'].includes(final),
+  'all and account only on a tester',
+);
 const days = Number(process.env.DAYS ?? 54);
 const samples = Number(process.env.SAMPLES ?? 10);
 const run = Date.now().toString(36);
@@ -72,6 +84,27 @@ tail.stderr.on('data', (chunk) => (tailErrors += String(chunk)));
 // ---------------------------------------------------------------- workload
 
 await sleep(8000); // tail connects
+const dashboard = {
+  client: 'myselfmd-dashboard',
+  redirect: `${origin}/dashboard/callback`,
+  scope: 'openid profile email myselfmd offline_access',
+};
+/** @param {string} token @param {string} path @param {string} [method] @param {unknown} [body] */
+const call = async (token, path, method = 'GET', body = undefined) => {
+  const response = await fetch(`${origin}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: response.status, value: /** @type {any} */ (await response.json()) };
+};
+if (tester) {
+  const before = await call(await signIn(target, dashboard), '/api/cloud/apps');
+  assert.equal(before.value.account, null, `${tester} starts with no account`);
+}
 const phone = await signIn(target, {
   client: 'healthmd-phone',
   redirect: 'healthmd://myself-md/oauth',
@@ -142,11 +175,7 @@ for (const date of dates) {
 }
 const uploadMs = Date.now() - uploadStart;
 
-const web = await signIn(target, {
-  client: 'myselfmd-dashboard',
-  redirect: `${origin}/dashboard/callback`,
-  scope: 'openid profile email myselfmd offline_access',
-});
+const web = await signIn(target, dashboard);
 /** @param {unknown} selection @param {Record<string, unknown>} [extra] */
 const remove = async (selection, extra = {}) => {
   const start = Date.now();
@@ -183,34 +212,133 @@ const remove = async (selection, extra = {}) => {
 // MONTH=1: first delete this run's first 31 days by date (whole files, no redaction), then the
 // metric over the rest.
 const monthDates = process.env.MONTH === '1' ? sorted(dates).slice(0, 31) : [];
-const month = monthDates.length
-  ? await remove({
-      type: 'dates',
-      start_date: monthDates[0],
-      end_date: monthDates.at(-1),
-    })
-  : null;
-const metric = await remove({ type: 'metrics', metric_ids: [probe] });
-// FINAL=app: the last delete (which also cleans up) is Health.md's data in 1998; otherwise the
-// year by date. Both remove the whole 1998 run and nothing else of the shared reviewer account
-// (no `all`, no disconnecting its other devices: those need an account of their own).
-const final = process.env.FINAL ?? 'dates';
-const year = { start_date: '1998-01-01', end_date: '1998-12-31' };
-const cleanup = await remove(
-  final === 'app' ? { type: 'app', app: 'health_md', ...year } : { type: 'dates', ...year },
+const month =
+  monthDates.length && !tester
+    ? await remove({
+        type: 'dates',
+        start_date: monthDates[0],
+        end_date: monthDates.at(-1),
+      })
+    : null;
+const metric = tester ? null : await remove({ type: 'metrics', metric_ids: [probe] });
+// The R2 bucket, read directly (wrangler can get but not list): is this key still stored?
+const buckets = Object.fromEntries(
+  staging.r2_buckets.map((/** @type {any} */ bucket) => [bucket.binding, bucket]),
 );
-await fetch(`${origin}/v1/connection`, {
-  method: 'DELETE',
-  headers: { Authorization: `Bearer ${credential}` },
-});
+/** @param {'us'|'eu'} region @param {string} key */
+const stored = (region, key) => {
+  const bucket = buckets[region === 'eu' ? 'CLOUD_EU' : 'CLOUD_US'];
+  try {
+    execFileSync(
+      resolve('node_modules/.bin/wrangler'),
+      [
+        'r2',
+        'object',
+        'get',
+        `${bucket.bucket_name}/${key}`,
+        '--remote',
+        '--pipe',
+        ...(bucket.jurisdiction ? ['--jurisdiction', bucket.jurisdiction] : []),
+        '--config',
+        config,
+      ],
+      { stdio: ['ignore', 'ignore', 'ignore'] },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** @type {any} */
+let cleanup;
+/** @type {any} */
+let leftover = null;
+if (final === 'account') {
+  // The account id (for its R2 keys) from an export link, as the tester check does.
+  /** @type {any} */
+  let job = (await call(web, '/api/cloud/export', 'POST')).value;
+  for (let attempt = 0; attempt < 600 && job.status !== 'completed'; attempt += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- polling the export job
+    await sleep(3000);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    job = (await call(web, `/api/cloud/jobs/${job.job_id}`)).value;
+  }
+  assert.equal(job.status, 'completed', JSON.stringify(job.status));
+  const [, region, accountId] =
+    /\/api\/cloud\/exports\/(us|eu)\/([A-Za-z0-9_-]+)\//.exec(job.parts[0].url) ?? [];
+  const keys = dates.map((date) => `acct/${accountId}/${date}/${sha(day(date))}`);
+  // The purge lists and removes keys in order, 1,000 a page: the export part sorts last.
+  const last = `acct/${accountId}/exports/${job.job_id}/part-${job.parts.length}.zip`;
+  assert.ok(stored(/** @type {'us'|'eu'} */ (region), last), 'the export part is stored');
+  assert.ok(stored(/** @type {'us'|'eu'} */ (region), String(keys[0])), 'a day is stored');
+  const start = Date.now();
+  const deleted = await call(web, '/api/cloud/account/delete', 'POST', {
+    confirm: 'delete my account',
+  });
+  const answered = Date.now() - start;
+  let polls = 0;
+  while (stored(/** @type {'us'|'eu'} */ (region), last) && polls < 600) {
+    polls += 1;
+    // oxlint-disable-next-line no-await-in-loop -- polling the bucket
+    await sleep(2000);
+  }
+  const goneMs = Date.now() - start;
+  // Every 20th day's file, the first and the last.
+  const sample = keys.filter((_, index) => index % 20 === 0 || index === keys.length - 1);
+  leftover = sample.filter((key) => stored(/** @type {'us'|'eu'} */ (region), key)).length;
+  cleanup = {
+    status: deleted.status,
+    state: deleted.value.state,
+    answer_ms: answered,
+    r2_gone_ms: goneMs,
+    sampled_keys: sample.length,
+    sampled_left: leftover,
+  };
+} else {
+  const year = { start_date: '1998-01-01', end_date: '1998-12-31' };
+  cleanup = await remove(
+    final === 'all'
+      ? { type: 'all' }
+      : final === 'app'
+        ? { type: 'app', app: 'health_md', ...(tester ? {} : year) }
+        : { type: 'dates', ...year },
+    final === 'app' && tester ? { disconnect: true } : {},
+  );
+  const after = (await call(web, '/api/cloud/apps')).value;
+  leftover = {
+    artifacts: (after.apps ?? []).reduce(
+      (/** @type {number} */ sum, /** @type {any} */ app) => sum + Number(app.artifacts ?? 0),
+      0,
+    ),
+    used_bytes: after.plan?.used_bytes ?? null,
+    delete_jobs: (after.delete_jobs ?? []).length,
+  };
+}
+if (final !== 'account')
+  await fetch(`${origin}/v1/connection`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${credential}` },
+  });
+// A tester leaves no account behind (the isolation suite signs it in again).
+if (tester && final !== 'account') {
+  const gone = await call(web, '/api/cloud/account/delete', 'POST', {
+    confirm: 'delete my account',
+  });
+  assert.equal(gone.status, 202, JSON.stringify(gone.value));
+}
 await sleep(15000); // late tail events
 tail.kill();
 // The store's line: ["cloud delete", "<json>"] (or "cloud delete failed") in the event's logs.
 const deleteLines = [
-  ...tailOutput.matchAll(/"cloud delete( failed)?",\s*"((?:[^"\\]|\\.)*)"/g),
+  ...tailOutput.matchAll(/"cloud delete( failed| retrying)?",\s*"((?:[^"\\]|\\.)*)"/g),
 ].map((match) =>
-  Object.assign({ failed: Boolean(match[1]) }, JSON.parse(JSON.parse(`"${match[2]}"`))),
+  Object.assign(
+    { failed: match[1] === ' failed', retrying: match[1] === ' retrying' },
+    JSON.parse(JSON.parse(`"${match[2]}"`)),
+  ),
 );
+// Platform resets show in the tail as an exception on the store's event, not a log line.
+const resets = (tailOutput.match(/exceeded its (CPU time|memory) limit|was reset/g) ?? []).length;
 
 const result = {
   run,
@@ -222,17 +350,23 @@ const result = {
   metric_delete: metric,
   final,
   cleanup_delete: cleanup,
+  tester: tester ?? null,
+  left_after: leftover,
   store: deleteLines,
+  platform_resets: resets,
 };
 mkdirSync('.perf', { recursive: true });
 writeFileSync(join('.perf', `delete-timing-${run}.json`), `${JSON.stringify(result, null, 2)}\n`);
 console.log(JSON.stringify(result, null, 2));
 if (!deleteLines.length) console.error(`no delete lines in the tail: ${tailErrors.slice(0, 300)}`);
-assert.equal(metric.result, 'completed');
+if (metric) {
+  assert.equal(metric.result, 'completed');
+  assert.equal(
+    metric.redacted,
+    days - (month?.deleted ?? 0),
+    'every uploaded day still stored was redacted',
+  );
+}
 if (month) assert.equal(month.result, 'completed');
-assert.equal(
-  metric.redacted,
-  days - (month?.deleted ?? 0),
-  'every uploaded day still stored was redacted',
-);
-assert.equal(cleanup.result, 'completed');
+if (final === 'account') assert.equal(cleanup.sampled_left, 0, 'no sampled file left');
+else assert.equal(cleanup.result, 'completed');
