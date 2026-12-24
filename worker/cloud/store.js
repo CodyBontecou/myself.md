@@ -1216,13 +1216,19 @@ export class CloudStore extends DurableObject {
           .toArray()[0];
         if (!job) break;
         const jobId = String(job.job_id);
+        // The acceptance point this step plans with: a re-post meanwhile moves it up.
+        const plannedSeq = Number(
+          this.sql.exec('SELECT accepted_seq FROM delete_jobs WHERE job_id=?', jobId).one()
+            .accepted_seq,
+        );
         // oxlint-disable-next-line no-await-in-loop -- steps run in order
         await this.stepStarting(jobId);
         try {
           // oxlint-disable-next-line no-await-in-loop -- steps run in order
           const done = await this.deleteJobStep(jobId);
           this.sql.exec('UPDATE delete_jobs SET in_step=0, next_try=0 WHERE job_id=?', jobId);
-          if (done) this.finishDeleteJob(jobId);
+          // Done only for what it planned: asked again since, it runs another step.
+          if (done) this.finishDeleteJob(jobId, plannedSeq);
         } catch (error) {
           this.sql.exec('UPDATE delete_jobs SET in_step=0 WHERE job_id=?', jobId);
           this.retryDeleteJob(jobId, error);
@@ -1313,9 +1319,17 @@ export class CloudStore extends DurableObject {
     }
   }
 
-  /** A finished job: completed with its totals and notes. @param {string} jobId */
-  finishDeleteJob(jobId) {
-    this.ctx.storage.transactionSync(() => this.endDeleteJob(jobId, 'completed', Date.now()));
+  /** A finished job: completed with its totals and notes, unless it was asked again (its
+   * acceptance point moved past `plannedSeq`) while its last step ran.
+   * @param {string} jobId @param {number} [plannedSeq] */
+  finishDeleteJob(jobId, plannedSeq) {
+    this.ctx.storage.transactionSync(() => {
+      const row = this.sql
+        .exec('SELECT accepted_seq FROM delete_jobs WHERE job_id=?', jobId)
+        .toArray()[0];
+      if (row && plannedSeq !== undefined && Number(row.accepted_seq) !== plannedSeq) return;
+      this.endDeleteJob(jobId, 'completed', Date.now());
+    });
   }
 
   /** Close a job and its `jobs` row (inside a transaction).
@@ -1854,6 +1868,23 @@ export class CloudStore extends DurableObject {
     // A delete step in flight finishes first, so nothing it writes lands after the wipe (its
     // jobs go with every other table below; the purge alarm runs no delete steps).
     this.closing = true;
+    try {
+      await this.wipeStore(accountId, region);
+    } catch (error) {
+      // The account is still there: its deletes run again.
+      this.closing = false;
+      throw error;
+    }
+    // Empty tables again, as a fresh store has: a call already on its way here (a relative's
+    // account deletion ending a share, say) finds nothing rather than failing on a missing table.
+    this.migrate();
+    this.ctx.storage.kv.put('purge', { accountId, region, since: now });
+    await this.ctx.storage.setAlarm(now);
+    return { status: 'running' };
+  }
+
+  /** destroyAccount's wipe, once no delete step runs. @param {string} accountId @param {string} region */
+  async wipeStore(accountId, region) {
     for (let seen; seen !== this.deleting;)
       // oxlint-disable-next-line no-await-in-loop -- until no new run was chained meanwhile
       await (seen = this.deleting);
@@ -1879,12 +1910,6 @@ export class CloudStore extends DurableObject {
     );
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
-    // Empty tables again, as a fresh store has: a call already on its way here (a relative's
-    // account deletion ending a share, say) finds nothing rather than failing on a missing table.
-    this.migrate();
-    this.ctx.storage.kv.put('purge', { accountId, region, since: now });
-    await this.ctx.storage.setAlarm(now);
-    return { status: 'running' };
   }
 
   /** One step of removing a deleted account's R2 objects; empties the object when done.

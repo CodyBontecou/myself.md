@@ -207,6 +207,45 @@ for (const date of all)
   assert.equal(sql.exec('SELECT COUNT(*) n FROM delete_jobs').one().n, 0, 'no record kept');
 }
 {
+  // Asked again while the last step ends: that step's "done" covers only what it planned, so
+  // the job runs on and what arrived in between goes too.
+  const [before, between] = days(80, 2);
+  await send(String(before));
+  const step = store.deleteJobStep.bind(store);
+  let asked = false;
+  store.deleteJobStep = async (/** @type {string} */ id) => {
+    const done = await step(id);
+    if (!asked) {
+      asked = true;
+      await send(String(between));
+      store.acceptDelete({ type: 'all' }, account, Date.now(), null);
+    }
+    return done;
+  };
+  const answer = await store.deleteData({ type: 'all' }, account, Date.now());
+  store.deleteJobStep = step;
+  await drain();
+  assert.equal(store.job(answer.job_id).status, 'completed');
+  assert.equal(sql.exec('SELECT COUNT(*) n FROM blobs').one().n, 0, 'the day sent between is gone');
+}
+{
+  // Account deletion that fails leaves the account, and its deletes, working.
+  const [day] = days(90, 1);
+  await send(String(day));
+  const deleteAll = store.ctx.storage.deleteAll;
+  store.ctx.storage.deleteAll = () => Promise.reject(new Error('synthetic'));
+  await assert.rejects(store.destroyAccount(account, 'us', Date.now()));
+  store.ctx.storage.deleteAll = deleteAll;
+  const after = await store.deleteData(
+    { type: 'dates', start: day, end: day },
+    account,
+    Date.now(),
+  );
+  assert.equal(after.status, 'completed');
+  assert.notEqual(after.reason, 'account_deleted');
+  assert.ok(!visibleDates().has(day));
+}
+{
   // Account deletion while a delete waits: no job, row or file comes back.
   const [day] = days(60, 1);
   await send(String(day));
