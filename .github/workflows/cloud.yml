@@ -50,6 +50,8 @@ jobs:
         run: npm run verify:cloud-app-api
       - name: Isolation between accounts, families and assistants (local workerd, synthetic data)
         run: node scripts/verify-isolation.js
+      - name: Hosted service and MCP review metadata (local workerd, fixture data)
+        run: npm run verify:worker
       - name: Every table has a download decision (docs/cloud/data-inventory.md)
         run: npm run verify:data-inventory
       - name: Sign-in flows, one database (local workerd, fixture data)
