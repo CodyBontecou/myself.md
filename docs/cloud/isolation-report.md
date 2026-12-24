@@ -4,7 +4,8 @@ Owner: the isolation workstream. The family beta (real data) starts only when ev
 against staging.
 
 **Status, 24 December 2026: for families outside the EU, every isolation condition for the family beta
-is met.** Every case passes on staging (129 of 129, build 94ea515) and no finding is open. EU families
+is met.** Every case passes on staging (120 of 120, build 5713ae6, with "Ask your data"
+off) and no finding is open. EU families
 have to wait until family and sharing details are stored only in the EU.
 
 | Needed before the beta                             | Status                                                                                |
@@ -39,7 +40,8 @@ Claude can't be kept in the EU. An EU route may come later. Until then, someone 
 - Add `--claude` on a build with the real model. It costs about 25 questions and up to 11 weekly
   runs. A run fails if the model that answers isn't the one it was started for.
 - `npm run verify:isolation` starts a local Worker with the production entry point and takes about
-  a minute. It signs its own tokens, so it is for writing cases and checking fixes.
+  a minute. It signs its own tokens, so it is for writing cases and checking fixes. It has "Ask your
+  data" on; `--ask-off` runs it like staging. The suite asks the server which cases apply.
 - On staging, the consent cases pay with Stripe test cards. They read the test-mode key from ingest's
   staging secrets while running, with the owner's permission; it is never printed or stored.
 - Add `--only <text>` for the cases whose name contains the text (some build on earlier ones).
