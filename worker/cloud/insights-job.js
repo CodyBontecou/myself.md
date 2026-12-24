@@ -16,10 +16,10 @@ import { shiftDate } from '../../core/daily-names.js';
 import { planOf, regionOf, storeIn } from './accounts.js';
 import { peopleSharing, readRange } from './agent-reads.js';
 import { agentsAllowed, scheduledViewer, storeInsights, visibleInsights } from './insights.js';
-import { modelFor, permitted, regionsTaken } from './model.js';
+import { agentEnabled, modelFor, permitted, regionsTaken } from './model.js';
 
 /** @typedef {import('../../core/insight-patterns.js').Pattern} Pattern */
-/** Counts only, for the log. @typedef {{outcome:'done'|'no_account'|'child'|'no_plan'|'no_region'|'no_model'|'no_permission'|'no_patterns'|'model_failed'|'running'|'already_ran', people:number, records:number, patterns:number, refused:number, stored:number, model:string|null, input_tokens:number, output_tokens:number, ms:number}} RunReport */
+/** Counts only, for the log. @typedef {{outcome:'done'|'off'|'no_account'|'child'|'no_plan'|'no_region'|'no_model'|'no_permission'|'no_patterns'|'model_failed'|'running'|'already_ran', people:number, records:number, patterns:number, refused:number, stored:number, model:string|null, input_tokens:number, output_tokens:number, ms:number}} RunReport */
 
 const maxPatterns = 12;
 const maxPerMeasure = 3;
@@ -83,6 +83,7 @@ export async function runWeeklyInsights(env, account, now, week) {
 
 /** @param {Env} env @param {string} account @param {number} now @param {string} week @param {RunReport} report @returns {Promise<RunReport['outcome']>} */
 async function run(env, account, now, week, report) {
+  if (!agentEnabled(env)) return 'off';
   const region = await regionOf(env, account);
   if (!region) return 'no_account';
   // Decided before anything is read.

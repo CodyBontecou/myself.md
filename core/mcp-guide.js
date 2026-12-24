@@ -23,7 +23,6 @@ Read this page as HTML, [Markdown](/docs/mcp-workflows.md), or GET /v1/docs/mcp-
 | See one day as Place, Attention and Body, or cross-strand patterns | review_strands_day, review_strands_patterns | Observed strands with coverage, unknowns and non-causal caveats |
 | Try a phone-down-by cutoff for several nights | save_strands_experiment, list_strands_experiments, review_strands_experiment, cancel_strands_experiment | Saved rule shared with the phone and night-by-night kept/slipped/unknown progress |
 | Read myself.md Cloud data, yours or shared with you | myselfmd_read_shared_data, myselfmd_daily_series | Every page read; missing days reported as unknown |
-| Read weekly insights and what they were made from | myselfmd_list_insights, myselfmd_get_insight | The insight and its sources |
 | Read fresh native records or scalar summaries | query_phone_data, then get_phone_request | status complete and an inspected result.page |
 | Write files using a saved profile, including All Time history | export_phone_data | Completed phone delivery receipt; inspect partial and source failures |
 
@@ -186,7 +185,7 @@ await call('myselfmd_read_shared_data', {
 });
 \`\`\`
 
-myselfmd_daily_series compares one number per day for up to six people. A missing day is unknown, never zero, and anything not shared reads as absent. Reading someone else's data appears in their "Who looked at my data"; myselfmd_access_log shows the owner's own. myselfmd_stop_share, myselfmd_narrow_share, myselfmd_withdraw_invite and myselfmd_stop_all_sharing share less of the owner's own data; ask the owner first, because you can't undo it. Sharing more, changing family, deleting data and turning insights on are done by the person at [myself.md/cloud](/cloud). An assistant of a child below the age of digital consent reads nothing.
+myselfmd_daily_series compares one number per day for up to six people. A missing day is unknown, never zero, and anything not shared reads as absent. Reading someone else's data appears in their "Who looked at my data"; myselfmd_access_log shows the owner's own. myselfmd_stop_share, myselfmd_narrow_share, myselfmd_withdraw_invite and myselfmd_stop_all_sharing share less of the owner's own data; ask the owner first, because you can't undo it. Sharing more, changing family and deleting data are done by the person at [myself.md/cloud](/cloud). An assistant of a child below the age of digital consent reads nothing.
 
 ## Resolve blockers and report the result
 

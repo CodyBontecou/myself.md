@@ -8,6 +8,12 @@ const key = 'synthetic-key';
 const us = { accountId: 'parent_a', region: 'us' };
 const eu = { accountId: 'friend_e', region: 'eu' };
 const staging = { ...env, PUBLIC_URL: 'https://staging.test', ANTHROPIC_API_KEY: key };
+// Off unless the flag is set, whatever else is (owner decision, 24 December 2026).
+assert.equal(await modelFor(staging, us), null);
+assert.equal(await modelFor({ ...staging, MODEL_STAND_IN: '1' }, us), null);
+// The permission check reads the same flag.
+/** @type {any} */ (env).IN_APP_AGENT_ENABLED = '1';
+Object.assign(staging, { IN_APP_AGENT_ENABLED: '1' });
 
 for (const place of [
   { PUBLIC_URL: 'https://myself.md' },
@@ -15,7 +21,11 @@ for (const place of [
 ])
   // oxlint-disable-next-line eslint/no-await-in-loop -- two quick checks
   assert.equal(await modelFor({ ...staging, ...place, MODEL_STAND_IN: '1' }, us), null);
-assert.equal(await modelFor({ PUBLIC_URL: 'https://staging.test' }, us), null, 'no key, no model');
+assert.equal(
+  await modelFor({ ...staging, ANTHROPIC_API_KEY: undefined }, us),
+  null,
+  'no key, no model',
+);
 
 // Data stored in the EU goes to no model, whatever is configured.
 assert.equal(await modelFor(staging, eu), null);

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { permissionText, permissionVersion } from '../../core/agent-permission.js';
 import { existingAccount, storeIn } from './accounts.js';
 import { agentsAllowed } from './insights.js';
-import { askEnabled, modelFor, permitted, regionsTaken } from './model.js';
+import { agentEnabled, modelFor, permitted, regionsTaken } from './model.js';
 import { viewerOf } from './sharing-routes.js';
 
 const path = '/api/cloud/agent/permission';
@@ -51,9 +51,10 @@ async function shown(env, me) {
     allowed: status === 'ready',
     status,
     provider,
-    ask_enabled: askEnabled(env),
-    version: permissionVersion(askEnabled(env)),
-    text: permissionText(provider, askEnabled(env)),
+    ask_enabled: agentEnabled(env),
+    insights_enabled: agentEnabled(env),
+    version: permissionVersion(agentEnabled(env)),
+    text: permissionText(provider, agentEnabled(env)),
     agreed_at: iso(given?.agreed),
     turned_off_at: iso(given?.ended),
   };
@@ -90,7 +91,7 @@ export async function cloudAgentPermissionRequest(request, env, caller) {
   const { status, provider } = await agentStatus(env, me);
   if (status === 'not_in_region' || status === 'not_available')
     return refuse(403, status, 'Your agent isn’t available for your account.');
-  const version = permissionVersion(askEnabled(env));
+  const version = permissionVersion(agentEnabled(env));
   if (choice.provider !== provider || choice.version !== version)
     return refuse(409, 'changed', 'This text has changed. Read it again before you turn it on.');
   await store.giveAgentPermission(me.accountId, provider ?? '', version, Date.now());
@@ -137,7 +138,9 @@ export function registerCloudAgentPermissionTools(env, mcp, subject, client) {
         };
       },
     );
-  const uses = askEnabled(env) ? 'weekly insights and Ask your data' : 'weekly insights';
+  // Nothing to allow or turn off until something uses a model.
+  if (!agentEnabled(env)) return;
+  const uses = 'weekly insights and Ask your data';
   tool(
     'myselfmd_agent_permission',
     `See if ${uses} are on`,

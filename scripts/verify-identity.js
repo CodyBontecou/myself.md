@@ -1568,7 +1568,18 @@ try {
     const restrictedTools = await restrictedClient.listTools();
     assert.deepEqual(
       new Set(restrictedTools.tools.map((tool) => tool.name)),
-      new Set(chatgptToolNames),
+      // All but the ones for the deferred insights (docs/cloud/agents.md), off as on myself.md.
+      new Set(
+        chatgptToolNames.filter(
+          (name) =>
+            ![
+              'myselfmd_list_insights',
+              'myselfmd_get_insight',
+              'myselfmd_agent_permission',
+              'myselfmd_agent_use',
+            ].includes(name),
+        ),
+      ),
     );
     for (const name of [
       'get_phone_debug_logs',

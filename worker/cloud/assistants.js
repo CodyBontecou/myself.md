@@ -9,7 +9,7 @@ import { existingAccount, storeIn } from './accounts.js';
 import { agentStatus } from './agent-permission.js';
 import { monthlyAsks } from './ask.js';
 import { agentsAllowed } from './insights.js';
-import { askEnabled, regionsTaken } from './model.js';
+import { agentEnabled, regionsTaken } from './model.js';
 import { viewerOf } from './sharing-routes.js';
 
 /** @param {unknown} body @param {number} [status] */
@@ -147,12 +147,13 @@ export async function cloudAssistantsRequest(request, env, caller) {
     return json({ assistants: listed ? await assistantsOf(env, caller.subject) : [] });
   }
   const month = new Date().toISOString().slice(0, 7);
-  const served = askEnabled(env) && allowed && regionsTaken(me.region).length > 0;
+  const served = agentEnabled(env) && allowed && regionsTaken(me.region).length > 0;
   const { status, provider } = await agentStatus(env, me);
   return json({
     month,
     status,
-    ask_enabled: askEnabled(env),
+    ask_enabled: agentEnabled(env),
+    insights_enabled: agentEnabled(env),
     questions_used: served
       ? await storeIn(env, me.accountId, me.region).asksUsed(me.accountId, month)
       : 0,
@@ -204,7 +205,7 @@ export function registerCloudAssistantTools(env, mcp, subject, client) {
     'List the assistants you allowed to read your myself.md data over MCP, with when each last connected or renewed its access. Each assistant chose its own name. Only the person can disconnect one, on the myself.md website at /cloud/agents.',
   );
   // Questions are all it counts, so there is nothing to see until they are offered.
-  if (!askEnabled(env)) return;
+  if (!agentEnabled(env)) return;
   read(
     'myselfmd_agent_use',
     '/api/cloud/agent/use',

@@ -311,29 +311,31 @@ Every web capability maps to an MCP operation or a documented handoff. Share cha
 family membership and account actions are human-only by contract (an agent credential may only
 `read`), so MCP links to the web page for those instead of performing them.
 
-| Web capability                  | MCP                                                                                        | Status          |
-| ------------------------------- | ------------------------------------------------------------------------------------------ | --------------- |
-| Me: series by range             | `myselfmd_daily_series` (`people: ["me"]`) (sharing)                                       | Built (sharing) |
-| Me, Apps: uploads and storage   | `get_cloud_apps` (ingest)                                                                  | Built           |
-| Me: sharing summary             | `myselfmd_get_sharing`, `myselfmd_shared_with_me` (sharing)                                | Built (sharing) |
-| Shared with me                  | `myselfmd_shared_with_me`, `myselfmd_read_shared_data` (sharing)                           | Built (sharing) |
-| Compare                         | `myselfmd_daily_series` with up to 6 `people` (sharing)                                    | Built (sharing) |
-| Hide someone from my view       | `myselfmd_set_shared_hidden {person, hidden}` (sharing)                                    | Built (sharing) |
-| Accept a share invite           | Handoff: the person opens the link and accepts while signed in                             | By contract     |
-| Me, Agents: insights            | `myselfmd_list_insights` (agents backend)                                                  | Built (agents)  |
-| Agents: ask your data           | None by design: an MCP client is the agent, reading the same tools                         | By design       |
-| Agents: connected assistants    | `myselfmd_list_assistants` (agents backend)                                                | Built (agents)  |
-| Apps and storage: agent use     | `myselfmd_agent_use` (agents backend)                                                      | Built (agents)  |
-| Sharing grid, contacts          | `myselfmd_get_sharing` (read-only, `manage_url`) (sharing)                                 | Built (sharing) |
-| Create, change or stop a share  | Handoff: `manage_url` `/cloud/sharing`                                                     | By contract     |
-| Create or withdraw invite links | Handoff: `manage_url` `/cloud/sharing/new`                                                 | By contract     |
-| Family                          | `myselfmd_get_family` (read-only, `manage_url`) (sharing)                                  | Built (sharing) |
-| Who looked at my data           | `myselfmd_access_log` (sharing)                                                            | Built (sharing) |
-| Export all my data              | `export_cloud_data`, `get_cloud_job` (ingest)                                              | Built (ingest)  |
-| Disconnect a device             | Handoff: `403 handoff_required` with `manage_url` (ingest)                                 | Built           |
-| Delete data, delete account     | Handoff: link to `/cloud/apps`; owner signs in                                             | By contract     |
-| Leave family, invites, guardian | Handoff: `manage_url` `/cloud/family`                                                      | By contract     |
-| A ward's sharing (guardian)     | `myselfmd_get_sharing {owner}` (read); changes hand off to `/cloud/sharing?owner=<handle>` | Built (sharing) |
+| Web capability                   | MCP                                                                                        | Status          |
+| -------------------------------- | ------------------------------------------------------------------------------------------ | --------------- |
+| Me: series by range              | `myselfmd_daily_series` (`people: ["me"]`) (sharing)                                       | Built (sharing) |
+| Me, Apps: uploads and storage    | `get_cloud_apps` (ingest)                                                                  | Built           |
+| Me: sharing summary              | `myselfmd_get_sharing`, `myselfmd_shared_with_me` (sharing)                                | Built (sharing) |
+| Shared with me                   | `myselfmd_shared_with_me`, `myselfmd_read_shared_data` (sharing)                           | Built (sharing) |
+| Compare                          | `myselfmd_daily_series` with up to 6 `people` (sharing)                                    | Built (sharing) |
+| Hide someone from my view        | `myselfmd_set_shared_hidden {person, hidden}` (sharing)                                    | Built (sharing) |
+| Accept a share invite            | Handoff: the person opens the link and accepts while signed in                             | By contract     |
+| Me, Agents: insights             | `myselfmd_list_insights`, off with the page ([agents.md](agents.md))                       | Deferred        |
+| Agents: ask your data            | None by design: an MCP client is the agent, reading the same tools                         | Deferred        |
+| Agents: connected assistants     | `myselfmd_list_assistants` (agents backend)                                                | Built (agents)  |
+| Apps and storage: agent use      | `myselfmd_agent_use`, off with the page                                                    | Deferred        |
+| Sharing grid, contacts           | `myselfmd_get_sharing` (read-only, `manage_url`) (sharing)                                 | Built (sharing) |
+| Stop or narrow a share, stop all | `myselfmd_stop_share`, `myselfmd_narrow_share`, `myselfmd_stop_all_sharing`                | Built           |
+| Create or widen a share          | Handoff: `manage_url` `/cloud/sharing`                                                     | By contract     |
+| Withdraw a sharing invite        | `myselfmd_withdraw_invite`                                                                 | Built           |
+| Create invite links              | Handoff: `manage_url` `/cloud/sharing/new`                                                 | By contract     |
+| Family                           | `myselfmd_get_family` (read-only, `manage_url`) (sharing)                                  | Built (sharing) |
+| Who looked at my data            | `myselfmd_access_log` (sharing)                                                            | Built (sharing) |
+| Export all my data               | `export_cloud_data`, `get_cloud_job` (ingest)                                              | Built (ingest)  |
+| Disconnect a device              | Handoff: `403 handoff_required` with `manage_url` (ingest)                                 | Built           |
+| Delete data, delete account      | Handoff: link to `/cloud/apps`; owner signs in                                             | By contract     |
+| Leave family, invites, guardian  | Handoff: `manage_url` `/cloud/family`                                                      | By contract     |
+| A ward's sharing (guardian)      | `myselfmd_get_sharing {owner}` (read); changes hand off to `/cloud/sharing?owner=<handle>` | Built (sharing) |
 
 The sharing tools are listed with their routes in [sharing-api.md](sharing-api.md#mcp). They call
 the same routes as these pages, so validation, grants and the access log are the same on both.
