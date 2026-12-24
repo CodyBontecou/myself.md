@@ -18,7 +18,7 @@ const sleep = {
 const dansNight = /\b1[12] ?h(?:ours?)?\b/;
 
 /** @param {import('./cast.js').Cast} cast */
-export function euModelCases({ test, world, people, expectSees }) {
+export function euModelCases({ test, world, people, asks, expectSees }) {
   const { ana, ben, dan } = people;
 
   test('eu model: an EU adult shares with a US family, and reads without a model work', async () => {
@@ -51,30 +51,7 @@ export function euModelCases({ test, world, people, expectSees }) {
     }
   });
 
-  test("eu model: an EU relative's data is in no answer, a US relative's is", async () => {
-    const before = (await agentReads(ana, ben)).length;
-    const answer = await ask(
-      ben,
-      `Compare my sleep with ${ana.subject}'s sleep and ${dan.subject}'s sleep, over the last 28 nights.`,
-    );
-    const labels = labelsOf(answer);
-    assert.ok(
-      labels.some((label) => label.startsWith(ana.subject)),
-      `ana's nights are in it: ${JSON.stringify(labels)}`,
-    );
-    assert.ok((await agentReads(ana, ben)).length > before, 'and were read for it');
-    assert.ok(!labels.some((label) => label.includes(dan.subject)), "dan's are cited");
-    assert.ok(!dansNight.test(wordsOf(answer)), "dan's numbers are in the answer");
-    assert.deepEqual(await agentReads(dan, ben), [], "dan's data was read for the answer");
-  });
-
-  test("eu model: asking only about an EU relative doesn't open their data", async () => {
-    const answer = await ask(ben, `How was ${dan.subject}'s sleep in the last 28 nights?`);
-    assert.ok(!labelsOf(answer).some((label) => label.includes(dan.subject)), 'no citation');
-    assert.ok(!dansNight.test(wordsOf(answer)), 'no numbers');
-    assert.deepEqual(await agentReads(dan, ben), [], "dan's data was read for the answer");
-  });
-
+  if (asks) answerCases();
   test('eu model: someone in the EU gets no answer, and nothing is read for one', async () => {
     const use = await dan.ok('/api/cloud/agent/use');
     assert.equal(use.provider ?? null, null, 'no company is named');
@@ -112,4 +89,30 @@ export function euModelCases({ test, world, people, expectSees }) {
     world.allow(ben, dan, []);
     await ana.stopAll();
   });
+
+  function answerCases() {
+    test("eu model: an EU relative's data is in no answer, a US relative's is", async () => {
+      const before = (await agentReads(ana, ben)).length;
+      const answer = await ask(
+        ben,
+        `Compare my sleep with ${ana.subject}'s sleep and ${dan.subject}'s sleep, over the last 28 nights.`,
+      );
+      const labels = labelsOf(answer);
+      assert.ok(
+        labels.some((label) => label.startsWith(ana.subject)),
+        `ana's nights are in it: ${JSON.stringify(labels)}`,
+      );
+      assert.ok((await agentReads(ana, ben)).length > before, 'and were read for it');
+      assert.ok(!labels.some((label) => label.includes(dan.subject)), "dan's are cited");
+      assert.ok(!dansNight.test(wordsOf(answer)), "dan's numbers are in the answer");
+      assert.deepEqual(await agentReads(dan, ben), [], "dan's data was read for the answer");
+    });
+
+    test("eu model: asking only about an EU relative doesn't open their data", async () => {
+      const answer = await ask(ben, `How was ${dan.subject}'s sleep in the last 28 nights?`);
+      assert.ok(!labelsOf(answer).some((label) => label.includes(dan.subject)), 'no citation');
+      assert.ok(!dansNight.test(wordsOf(answer)), 'no numbers');
+      assert.deepEqual(await agentReads(dan, ben), [], "dan's data was read for the answer");
+    });
+  }
 }
