@@ -13,6 +13,30 @@ documented. `npm run verify:api-routes` (in CI) keeps this table, the code and t
 The public site's routes (`server/public-discovery.js`, its own OpenAPI) and the hosted QA Worker
 (`worker/cloud-qa.js`) are outside this list.
 
+## Errors
+
+Every error answer (status 400 or above) under `/api/cloud/` has one shape:
+
+```json
+{ "error": "not_found", "message": "Not found.", "retry_after": 30 }
+```
+
+- `error` is a code (`^[a-z][a-z0-9_]*$`) a client can branch on. `message` is an English
+  sentence for a person. `retry_after` (seconds) is there when the answer has a `Retry-After`
+  header, mostly 429 and 503.
+- Other fields a route adds stay, e.g. `manage_url` with `handoff_required`.
+- Common codes: `invalid_request` (400), `unauthorized` (401), `forbidden` and `handoff_required`
+  (403), `not_found` (404), `method_not_allowed` (405), `conflict` (409), `gone` (410),
+  `payload_too_large` (413), `unsupported_media_type` (415), `rate_limited`, `delete_queue_full` and
+  `quota_exceeded` (429), `unavailable` (503). A route's own document names its other codes.
+- The Worker applies the shape at the boundary (`worker/cloud/error-shape.js`), so a route that
+  answers a bare sentence still reaches the client as code plus message.
+- The `before Cloud` rows keep the hosted service's shape, which shipped phone apps read. `/v1/`
+  routes already answer `{"error": code, "message": text}` ([app-api.md](app-api.md)).
+
+`npm run verify:error-shape` checks the shaping and the paths it leaves alone;
+`npm run verify:cloud-app-api` checks real answers from the routes in local workerd.
+
 Callers: **app** = an app's upload credential (or, for `POST /v1/connections`, its sign-in token);
 **person** = the web app (a `myselfmd-dashboard` token); **agent** = an assistant's MCP token
 (reads only, unless the row says otherwise); **link** = a signed, expiring URL; **ops** / **stripe** / **test** = a shared
