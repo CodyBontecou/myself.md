@@ -391,8 +391,8 @@ export function shareCases({ test, world, people, connections, expectSees }) {
     // Both change the same files. Whichever comes second must not skip them and answer "completed".
     // One round can miss the moment, so there are several, each with days of its own.
     const connection = await cat.connect('health_md');
-    for (const month of ['01', '02', '03', '04', '05', '06']) {
-      const days = Array.from({ length: 12 }, (_, index) => `2025-${month}-${index + 11}`);
+    for (const month of ['04', '06', '07', '08', '09', '10']) {
+      const days = Array.from({ length: 12 }, (_, index) => `2026-${month}-${index + 11}`);
       // oxlint-disable-next-line no-await-in-loop -- rounds, one after the other
       await Promise.all(days.map((day) => cat.send(connection, healthDay(cat, day))));
       // oxlint-disable-next-line no-await-in-loop
