@@ -35,7 +35,7 @@ import { fakeStripe } from './fake-stripe.js';
  * `enroll` assigns them an account, `forget` drops a deleted account's sign-in,
  * and `pay` tries to pay a guardian's card check with a test card. `hold` (local only) stops the
  * deletes of the store with this device name after that many more steps; 'fail' makes the delete
- * that is next fail at every step, and no other; null lets them go on.
+ * that is next fail at every step, and no other; 'after' stops a step once its work is saved; null lets them go on.
  * @typedef {{
  *   origin: string,
  *   local: boolean,
@@ -45,7 +45,7 @@ import { fakeStripe } from './fake-stripe.js';
  *   forget(person: string): void,
  *   oauth: OAuth | null,
  *   pay(checkout: string, card: 'good' | 'declined'): Promise<void>,
- *   hold: ((device: string, steps: number | 'fail' | null) => Promise<void>) | null,
+ *   hold: ((device: string, steps: number | 'fail' | 'after' | null) => Promise<void>) | null,
  *   close(): Promise<void>,
  * }} Target
  */
@@ -130,6 +130,11 @@ export class CloudStore extends Store {
     const name = devices.map((row) => String(row.device_name)).find((device) => held.has(device));
     if (name === undefined) return super.deleteJobStep(...input);
     const left = held.get(name);
+    if (left === 'after') {
+      const done = await super.deleteJobStep(...input);
+      while (held.get(name) === 'after') await new Promise((next) => setTimeout(next, 50));
+      return done;
+    }
     if (left === 'fail') held.set(name, 'fail ' + input[0]);
     if (held.get(name) === 'fail ' + input[0]) throw new Error('A step that always fails.');
     if (typeof held.get(name) === 'string') return super.deleteJobStep(...input);

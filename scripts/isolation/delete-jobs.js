@@ -64,6 +64,7 @@ export function deleteJobCases({ test, world, people }) {
       phone,
       stop: (steps = 0) => hold(device, steps),
       fail: () => hold(device, 'fail'),
+      after: () => hold(device, 'after'),
       go: () => hold(device, null),
     };
   };
@@ -278,6 +279,29 @@ export function deleteJobCases({ test, world, people }) {
       assert.deepEqual(await person.sees(null), [], 'until everything is deleted once more');
       await go();
       await finished(person, again);
+      assert.deepEqual(await person.sees(null), [], 'nothing is left');
+    } finally {
+      await go();
+    }
+  });
+
+  test('delete job: asking again as the last step ends also deletes what arrived', async () => {
+    const { person, phone, after, go } = await someone('mia');
+    await after();
+    try {
+      const everything = { body: wrapped({ type: 'all' }) };
+      const one = person.call('/api/cloud/delete', everything);
+      await wait(1000);
+      assert.deepEqual(await person.sees(null), [], 'the last step has done its work');
+      await person.send(phone, healthDay(person, '2026-04-05'));
+      const two = person.call('/api/cloud/delete', everything);
+      await wait(1000);
+      await go();
+      for (const { status, value, text } of await Promise.all([one, two])) {
+        assert.ok([200, 202].includes(status), text);
+        // oxlint-disable-next-line no-await-in-loop
+        await person.removed(value);
+      }
       assert.deepEqual(await person.sees(null), [], 'nothing is left');
     } finally {
       await go();
