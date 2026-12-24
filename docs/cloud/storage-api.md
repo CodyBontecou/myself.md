@@ -190,6 +190,9 @@ with `202` and the job. The store's alarm writes it in steps (about 15 s or 48 M
     `legacy/exports/<device>/<profile>/<day>.<format>`, after the stored artifacts and in steps
     like them. No hashes, receipts, claim tickets or owner keys.
 
+    Tests seed this account through `POST /v1/test/legacy-account`, which exists only in local
+    runs (`ALLOW_HTTP_DEV=1`, `CLOUD_TEST_ROUTES=1`, and the migration secret).
+
   The Worker collects these when the export starts (`account-export.js`); the store keeps them
   with the running export and writes them in its last step. They are a snapshot of that moment.
 

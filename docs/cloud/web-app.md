@@ -62,7 +62,7 @@ Gaps in the live source, for the owning sessions:
 | `contacts(owner?)`                                      | `GET /api/cloud/contacts` (sharing)                                                                      |
 | `saveShare(audience, intent)`                           | `PUT /api/cloud/shares` (sharing)                                                                        |
 | `revokeShare(id)`, `stopAllSharing()`                   | `DELETE /api/cloud/shares/:id`, `POST /api/cloud/shares/stop-all` (sharing)                              |
-| `createShareInvite(intent)`, `withdrawInvite(id)`       | `POST`/`DELETE /api/cloud/shares/invites` (sharing)                                                      |
+| `createShareInvite(intent)`, `withdrawInvite(id)`       | `POST /api/cloud/shares/invites`, `DELETE /api/cloud/shares/invites/:id` (sharing)                       |
 | `sharedWithMe()`, `setHidden(handle, hidden)`           | `GET /api/cloud/shared-with-me`, `PUT …/:handle/hidden` (sharing)                                        |
 | `invitePreview(token)`, `acceptInvite(token, body)`     | `GET /api/cloud/invites/:token`, `POST …/accept` (share or family; sharing)                              |
 | `family()`, `createFamily(name)`                        | `GET`/`POST /api/cloud/family` (sharing)                                                                 |
