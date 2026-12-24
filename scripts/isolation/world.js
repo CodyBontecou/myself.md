@@ -342,8 +342,9 @@ export function createWorld(target) {
     async remove(body, path = '/api/cloud/delete') {
       return this.removed(await this.ok(path, { body }));
     }
-    /** Wait until an accepted delete is done. @param {any} job @returns {Promise<any>} */
-    async removed(job) {
+    /** Wait until an accepted delete is done. @param {any} job @param {string} [jobs] where its
+     * job is read @returns {Promise<any>} */
+    async removed(job, jobs = '/api/cloud/jobs') {
       const begin = performance.now();
       let now = job;
       while (now.status !== 'completed') {
@@ -352,7 +353,7 @@ export function createWorld(target) {
         // oxlint-disable-next-line no-await-in-loop -- polling
         await new Promise((done) => setTimeout(done, 300));
         // oxlint-disable-next-line no-await-in-loop
-        now = await this.ok(`/api/cloud/jobs/${job.job_id}`);
+        now = await this.ok(`${jobs}/${job.job_id}`);
       }
       return now;
     }

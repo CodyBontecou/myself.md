@@ -445,8 +445,18 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
         const job = await ana.ok(path, { body: { selection: { type: 'all' }, confirm: 'delete' } });
         assert.deepEqual(await tot.sees(null), [], 'nothing is left to read');
         await hold?.(phone, null);
-        // The guardian asked, so the guardian can see when it is done.
-        await ana.removed(job);
+        // The guardian asked, so the guardian can see when it is done; nobody else can.
+        const jobs = path.replace(/delete$/, 'jobs');
+        await ana.removed(job, jobs);
+        for (const other of [ben, eve]) {
+          // oxlint-disable-next-line no-await-in-loop -- one reader at a time
+          const theirs = `/api/cloud/family/children/${await other.handleOf(tot)}/jobs/${job.job_id}`;
+          for (const guess of [`${jobs}/${job.job_id}`, theirs])
+            // oxlint-disable-next-line no-await-in-loop
+            assert.ok([403, 404].includes((await other.call(guess)).status), other.name);
+        }
+        const exported = await tot.export();
+        assert.equal((await ana.call(`${jobs}/${exported.job_id}`)).status, 404, 'an export');
       } finally {
         await hold?.(phone, null);
       }
