@@ -96,6 +96,7 @@ const connection = /** @type {any} */ (await connected.json());
 assert.equal(connected.status, 201, JSON.stringify(connection));
 const credential = String(connection.upload_credential);
 
+let transient = 0;
 const uploadStart = Date.now();
 for (const date of dates) {
   const bytes = day(date);
@@ -117,17 +118,26 @@ for (const date of dates) {
   const body = new Uint8Array(line.length + bytes.length);
   body.set(line);
   body.set(bytes, line.length);
-  // oxlint-disable-next-line no-await-in-loop -- sequential, like an app's run
-  const response = await fetch(`${origin}/v1/ingest`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${credential}`,
-      'Content-Type': 'application/x-healthmd-agent-data-ingest',
-    },
-    body,
-  });
-  // oxlint-disable-next-line no-await-in-loop -- as above
-  const answer = /** @type {any} */ (await response.json());
+  // A `transient` rejection is retried, as the apps do (up to 5 tries, a few seconds apart).
+  /** @type {any} */
+  let answer;
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential, like an app's run
+    const response = await fetch(`${origin}/v1/ingest`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${credential}`,
+        'Content-Type': 'application/x-healthmd-agent-data-ingest',
+      },
+      body,
+    });
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    answer = await response.json();
+    if (answer.rejection?.code !== 'transient') break;
+    transient += 1;
+    // oxlint-disable-next-line no-await-in-loop -- backing off
+    await sleep(attempt * 2000);
+  }
   assert.equal(answer.outcome, 'accepted', `${date}: ${JSON.stringify(answer)}`);
 }
 const uploadMs = Date.now() - uploadStart;
@@ -184,6 +194,7 @@ const result = {
   days,
   samples,
   upload_ms: uploadMs,
+  transient_retries: transient,
   month_delete: month,
   metric_delete: metric,
   cleanup_delete: cleanup,
