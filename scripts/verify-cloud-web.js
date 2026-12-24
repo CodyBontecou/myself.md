@@ -554,7 +554,9 @@ async function verifyAgents(page, width) {
   assert.equal(await weekly.locator('article').count(), 4);
   await weekly.getByText('Patterns in your data, not medical advice.').waitFor();
   await weekly
-    .getByText('Written with Claude by Anthropic, from your data and what others share with you.')
+    .getByText(
+      'Written with Claude by Anthropic, from your data and what others share with you, if they’ve turned on insights too.',
+    )
     .waitFor();
   assert.equal(await page.getByRole('region', { name: 'Ask your data' }).count(), 0);
   assert.equal(await page.getByRole('textbox', { name: 'Message' }).count(), 0);
