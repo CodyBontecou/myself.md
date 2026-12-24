@@ -795,18 +795,41 @@ export async function citedVisible(store, viewerInput, input) {
  * @returns {Promise<Array<{app:string, metric_ids:string[], records:number, first_date:string|null, last_date:string|null}>|null>}
  */
 export async function citedSources(store, viewerInput, input) {
-  const records = await citedRecords(store, viewerInput, input, true);
-  if (records === null) return null;
-  return [...new Set(records.map((record) => record.app))].map((app) => {
-    const cited = records.filter((record) => record.app === app);
-    const dates = sorted(
-      cited.flatMap((record) => record.owner_date ?? []),
-      (a, b) => (a < b ? -1 : 1),
+  const cited = await citedRecords(store, viewerInput, input, true);
+  if (cited === null) return null;
+  const { host, viewer, covering, isOwner, records } = cited;
+  // Someone else learns which metrics and days there are, as from a catalog: it is logged as one.
+  if (!isOwner) {
+    const dates = sorted(records.flatMap((record) => record.owner_date ?? []));
+    logAccess(
+      host.sql,
+      {
+        viewer: viewer.account,
+        principal: viewer.principal,
+        clientKind: viewer.client.kind,
+        clientName: viewer.client.name,
+        operation: 'catalog',
+        categories: [
+          ...new Set(
+            records.flatMap((record) => record.metric_ids.map((m) => metricCategory(m) ?? 'other')),
+          ),
+        ],
+        firstDate: dates[0] ?? null,
+        lastDate: dates.at(-1) ?? null,
+        records: records.length,
+        artifacts: 0,
+        shareIds: covering.map((share) => share.shareId),
+      },
+      Date.now(),
     );
+  }
+  return [...new Set(records.map((record) => record.app))].map((app) => {
+    const ofApp = records.filter((record) => record.app === app);
+    const dates = sorted(ofApp.flatMap((record) => record.owner_date ?? []));
     return {
       app,
-      metric_ids: [...new Set(cited.flatMap((record) => record.metric_ids))],
-      records: cited.length,
+      metric_ids: sorted([...new Set(ofApp.flatMap((record) => record.metric_ids))]),
+      records: ofApp.length,
       first_date: dates[0] ?? null,
       last_date: dates.at(-1) ?? null,
     };
@@ -817,7 +840,7 @@ export async function citedSources(store, viewerInput, input) {
  * @param {unknown} store @param {unknown} viewerInput @param {{owner:string, recordIds:readonly string[]}} input
  * @param {boolean} located false when only the answer matters: the owner's own then aren't opened,
  *   and the list is empty
- * @returns {Promise<IndexedRecord[]|null>} */
+ */
 async function citedRecords(store, viewerInput, input, located) {
   const host = /** @type {SharingHost & OwnerIndex & {env:{DIRECTORY:any}}} */ (store);
   const viewer = parseViewer(viewerInput);
@@ -839,7 +862,8 @@ async function citedRecords(store, viewerInput, input, located) {
   if (host.existingIds(ids).size !== ids.length) return null;
   /** @type {IndexedRecord[]} */
   const records = [];
-  if (isOwner && !located) return records;
+  const found = { host, viewer, covering, isOwner, records };
+  if (isOwner && !located) return found;
   for (const id of ids) {
     // oxlint-disable-next-line no-await-in-loop -- at most maxCited, usually a few files
     const record = await host.locateRecord(id);
@@ -854,7 +878,7 @@ async function citedRecords(store, viewerInput, input, located) {
       return null;
     records.push(record);
   }
-  return records;
+  return found;
 }
 
 // ---------------------------------------------------------------- derived: late phone use

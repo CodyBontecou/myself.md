@@ -54,9 +54,11 @@ export function runningExport(sql) {
   return row ? String(row.id) : null;
 }
 
-/** Start an export, or return the one already running.
- * @param {SqlStorage} sql @param {string} jobId @param {string} accountId @param {number} now */
-export function startExport(sql, jobId, accountId, now) {
+/** Start an export, or return the one already running. `account` holds the files the Worker
+ * collected for account/ (account-export.js); they wait in export_state until the last step.
+ * @param {SqlStorage} sql @param {string} jobId @param {string} accountId @param {number} now
+ * @param {Record<string, unknown>} [account] */
+export function startExport(sql, jobId, accountId, now, account = {}) {
   const running = runningExport(sql);
   if (running) return running;
   sql.exec(
@@ -66,7 +68,12 @@ export function startExport(sql, jobId, accountId, now) {
     now,
     JSON.stringify({ files: 0, bytes: 0, parts: [] }),
   );
-  sql.exec('INSERT INTO export_state(job_id, account_id) VALUES(?, ?)', jobId, accountId);
+  sql.exec(
+    'INSERT INTO export_state(job_id, account_id, account_files) VALUES(?, ?, ?)',
+    jobId,
+    accountId,
+    JSON.stringify(account),
+  );
   return jobId;
 }
 
@@ -84,9 +91,60 @@ function entryName(sql, sha256) {
   return `${row.app}/${row.artifact_kind}/${row.owner_date}/${sha256}.${extension}`;
 }
 
+/** @param {unknown} value a stored time in ms */
+const iso = (value) => (value === null ? null : new Date(Number(value)).toISOString());
+
+/** The account files the store holds itself: assistants and jobs (data-inventory.md).
+ * @param {SqlStorage} sql */
+function storeAccountFiles(sql) {
+  /** @param {string} query */
+  const rows = (query) => sql.exec(query).toArray();
+  return {
+    'assistants.json': {
+      permission: rows('SELECT provider, version, agreed, ended FROM agent_permission').map(
+        (row) => ({
+          provider: row.provider,
+          version: row.version,
+          agreed_at: iso(row.agreed),
+          ended_at: iso(row.ended),
+        }),
+      ),
+      questions_per_month: rows('SELECT month, asks FROM agent_use ORDER BY month').map((row) => ({
+        month: row.month,
+        questions: Number(row.asks),
+      })),
+      weekly_findings_runs: rows(
+        'SELECT week, started, finished FROM insight_runs ORDER BY week',
+      ).map((row) => ({
+        week: row.week,
+        started_at: iso(row.started),
+        finished_at: iso(row.finished),
+      })),
+    },
+    'jobs.json': {
+      jobs: rows('SELECT id, kind, status, created, updated, detail FROM jobs ORDER BY created')
+        .filter((row) => !(row.kind === 'export' && row.status === 'running'))
+        .map((row) => {
+          /** @type {Record<string, unknown>} */
+          const detail = JSON.parse(String(row.detail ?? '{}'));
+          delete detail.parts;
+          return Object.assign(detail, {
+            job_id: row.id,
+            kind: row.kind,
+            status: row.status,
+            created_at: iso(row.created),
+            updated_at: iso(row.updated),
+          });
+        }),
+      deleted_uploads_kept_deleted: Number(rows('SELECT COUNT(*) n FROM deleted_blobs')[0]?.n ?? 0),
+    },
+  };
+}
+
 /** manifest.json: connections, every revision, insight files, coverage; never values or credentials.
- * @param {SqlStorage} sql @param {string} region @param {{file:string, count:number}[]} insights @param {number} now */
-function manifest(sql, region, insights, now) {
+ * @param {SqlStorage} sql @param {string} region @param {{file:string, count:number}[]} insights
+ * @param {string[]} account @param {number} now */
+function manifest(sql, region, insights, account, now) {
   const connections = sql
     .exec(
       `SELECT id, app, device_name, platform, profile_name, schedule, created, last_upload_at, disconnected_at
@@ -140,10 +198,12 @@ function manifest(sql, region, insights, now) {
       'Each file is an artifact as its app uploaded it, named by its id. Every stored revision is included; "readable" marks the ones the read API serves.',
       'An artifact changed by a delete on myself.md has the deleted values replaced with null, and its id is not the SHA-256 of its bytes.',
       'insights/ holds one file per week of the findings written from your own data. Findings that use data someone shares with you are not included.',
+      'account/ holds your account records: sign-in, apps you allowed, purchases, sharing, family, assistants and jobs. Secrets such as tokens are not included; docs/cloud/data-inventory.md lists what each file holds.',
     ],
     connections,
     revisions,
     insights,
+    account,
     coverage: ownerIndex.coverage(sql),
   };
 }
@@ -300,8 +360,21 @@ export async function exportStep(host, now) {
         await addEntry(file, new TextEncoder().encode(text), new Date(now));
       }
       const listed = weeks.map(({ file, insights }) => ({ file, count: insights.length }));
+      /** @type {Record<string, unknown>} */
+      const account = {
+        ...JSON.parse(String(state.account_files ?? '{}')),
+        ...storeAccountFiles(sql),
+      };
+      const accountNames = Object.keys(account)
+        .filter((name) => account[name] !== null && account[name] !== undefined)
+        .map((name) => `account/${name}`);
+      for (const name of accountNames) {
+        const text = `${JSON.stringify(account[name.slice('account/'.length)], null, 2)}\n`;
+        // oxlint-disable-next-line no-await-in-loop -- entries are written in order
+        await addEntry(name, new TextEncoder().encode(text), new Date(now));
+      }
       const body = new TextEncoder().encode(
-        `${JSON.stringify(manifest(sql, host.meta('region') ?? 'us', listed, now), null, 2)}\n`,
+        `${JSON.stringify(manifest(sql, host.meta('region') ?? 'us', listed, accountNames, now), null, 2)}\n`,
       );
       await addEntry('manifest.json', body, new Date(now));
       await finishPart();

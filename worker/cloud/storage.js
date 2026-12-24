@@ -11,7 +11,7 @@ import { digest } from '../tickets.js';
 /** Clients whose tokens act for the person at the web page; every other OAuth client is an agent. */
 const personClients = new Set(['myselfmd-dashboard']);
 
-/** @typedef {{subject:string, client:string|null}} Caller */
+/** @typedef {{subject:string, client:string|null, country?:string|null}} Caller */
 
 const childAssistantMessage =
   'Not available to the assistant of a child under the age of digital consent (docs/cloud/read-api.md).';
@@ -86,6 +86,9 @@ async function appsOverview(env, subject, now = Date.now()) {
   };
 }
 
+/** Without a collector the export has only the store's own account files. */
+const noAccountFiles = async () => ({});
+
 /** @param {unknown} body @param {number} status */
 function json(body, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -93,8 +96,11 @@ function json(body, status = 200) {
 
 /** Route `/api/cloud/apps`, `/api/cloud/connections/:id/disconnect`, `/api/cloud/delete` and
  * `/api/cloud/jobs/:id` for a verified caller.
- * Returns null for other paths. @param {Request} request @param {Env} env @param {Caller} caller */
-export async function cloudStorageRequest(request, env, caller) {
+ * Returns null for other paths. `collect` gathers the export's account/ files (index.js passes
+ * account-export.js; it imports sharing, which imports this file).
+ * @param {Request} request @param {Env} env @param {Caller} caller
+ * @param {(env:Env, caller:Caller, account:{accountId:string, region:string}) => Promise<Record<string, unknown>>} [collect] */
+export async function cloudStorageRequest(request, env, caller, collect = noAccountFiles) {
   const { pathname } = new URL(request.url);
   if (
     (pathname === '/api/cloud/apps' ||
@@ -191,10 +197,12 @@ export async function cloudStorageRequest(request, env, caller) {
     if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405);
     const account = await existingAccount(env, caller.subject);
     if (!account) return json({ error: 'Nothing is stored.' }, 404);
-    const store = /** @type {{exportData:(a:string,n:number)=>Promise<Record<string,unknown>>}} */ (
-      /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
-    );
-    const started = await store.exportData(account.accountId, Date.now());
+    const store =
+      /** @type {{exportData:(a:string,n:number,f:Record<string,unknown>)=>Promise<Record<string,unknown>>}} */ (
+        /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
+      );
+    const files = await collect(env, caller, account);
+    const started = await store.exportData(account.accountId, Date.now(), files);
     return json(await jobView(env, account, started, Date.now()), 202);
   }
   const job = /^\/api\/cloud\/jobs\/(job_[A-Za-z0-9_-]{1,40})$/.exec(pathname);
