@@ -168,6 +168,23 @@ const migrations = [
   `CREATE TABLE export_account(job_id TEXT NOT NULL, seq INTEGER NOT NULL, chunk TEXT NOT NULL, PRIMARY KEY(job_id, seq));`,
 ];
 
+/** @typedef {{selection?:string, waited_ms?:number, rounds?:number, whole?:number, partial?:number,
+ *   backfill_ms?:number, plan_ms?:number, redact_ms?:number, commit_ms?:number, after_ms?:number}} DeleteTiming */
+
+/** @returns {DeleteTiming} */
+const deleteTiming = () => ({});
+
+/** A delete failure as a short code for the log: our own reasons by name, else the error class.
+ * Never the message of an error we didn't write. @param {unknown} error */
+function deleteFailure(error) {
+  if (!(error instanceof Error)) return 'unknown';
+  if (error.message === 'The data changed during the delete; try again.')
+    return 'changed_during_delete';
+  if (error.message === 'A series run does not resolve in its file.') return 'run_unresolved';
+  if (error.message === 'Artifact is not stored.') return 'file_not_stored';
+  return error.name;
+}
+
 /** How many records a file has in the series index. @param {SqlStorage} sql @param {string} artifactId */
 function indexedCount(sql, artifactId) {
   return Number(
@@ -887,9 +904,24 @@ export class CloudStore extends DurableObject {
   async deleteData(selection, accountId, now) {
     // One delete at a time per store (isolation finding 11): a redaction awaits R2, and a second
     // delete committing meanwhile would give the planned file a new id.
-    const run = (this.deleting ?? Promise.resolve()).then(() =>
-      this.deleteUntilGone(selection, accountId, now),
-    );
+    const queued = Date.now();
+    const run = (this.deleting ?? Promise.resolve()).then(async () => {
+      // One log line per delete: its kind, sizes and where the time went (measure-first), or
+      // why it failed. Counts and times only: no ids, dates, metrics or values.
+      /** @type {DeleteTiming} */
+      const timing = { selection: selection.type, waited_ms: Date.now() - queued };
+      try {
+        const done = await this.deleteUntilGone(selection, accountId, now, timing);
+        console.log('cloud delete', JSON.stringify(timing));
+        return done;
+      } catch (error) {
+        console.error(
+          'cloud delete failed',
+          JSON.stringify({ ...timing, error: deleteFailure(error) }),
+        );
+        throw error;
+      }
+    });
     this.deleting = run.then(
       () => undefined,
       () => undefined,
@@ -900,12 +932,14 @@ export class CloudStore extends DurableObject {
   /** Delete rounds until nothing planned has gone missing underneath (an upload that replaced a
    * planned file while it was being redacted): then the selection is planned again, at most a few
    * times. One job records the totals.
-   * @param {DeleteRequest} selection @param {string} accountId @param {number} now */
-  async deleteUntilGone(selection, accountId, now) {
+   * @param {DeleteRequest} selection @param {string} accountId @param {number} now
+   * @param {DeleteTiming} [timing] */
+  async deleteUntilGone(selection, accountId, now, timing = deleteTiming()) {
     const total = { removed_records: 0, deleted_artifacts: 0, redacted_artifacts: 0 };
     for (let round = 0; ; round += 1) {
+      timing.rounds = round + 1;
       // oxlint-disable-next-line no-await-in-loop -- each round plans from the last one's result
-      const done = await this.deleteRound(selection, accountId, now);
+      const done = await this.deleteRound(selection, accountId, now, timing);
       total.removed_records += done.removed_records;
       total.deleted_artifacts += done.deleted_artifacts;
       total.redacted_artifacts += done.redacted_artifacts;
@@ -938,14 +972,26 @@ export class CloudStore extends DurableObject {
   }
 
   /** One planned pass of a delete. `missed` counts planned files that were gone at commit.
-   * @param {DeleteRequest} selection @param {string} accountId @param {number} now */
-  async deleteRound(selection, accountId, now) {
+   * @param {DeleteRequest} selection @param {string} accountId @param {number} now
+   * @param {DeleteTiming} [timing] times added up over rounds (deleteData logs them) */
+  async deleteRound(selection, accountId, now, timing = deleteTiming()) {
+    let mark = Date.now();
+    /** @param {'backfill_ms'|'plan_ms'|'redact_ms'|'commit_ms'|'after_ms'} phase */
+    const lap = (phase) => {
+      const at = Date.now();
+      timing[phase] = (timing[phase] ?? 0) + at - mark;
+      mark = at;
+    };
     // A delete reads every file's records from its series runs, so files indexed before the
     // series index are converted first (their `records` rows are the only other copy).
     while (seriesBackfillPending(this.sql))
       // oxlint-disable-next-line no-await-in-loop -- steps of ~2,000 records, in order
       await backfillSeries(this.sql, (text) => sha256Hex(new TextEncoder().encode(text)));
+    lap('backfill_ms');
     const plan = this.deletePlan(selection);
+    timing.whole = (timing.whole ?? 0) + plan.whole.length;
+    timing.partial = (timing.partial ?? 0) + plan.partial.length;
+    lap('plan_ms');
     /** @type {Map<string,{sha256:string,bytes:Uint8Array,r2Key:string,survivors:string[],times:Map<string,{start_time:string|null,end_time:string|null}>,samples:Map<number,{id:string,idx:number}[]>}>} */
     const redacted = new Map();
     for (const artifact of plan.partial) {
@@ -955,6 +1001,7 @@ export class CloudStore extends DurableObject {
       if (result) redacted.set(artifact.artifactId, result);
       else plan.whole.push(artifact.artifactId);
     }
+    lap('redact_ms');
     const detail = this.ctx.storage.transactionSync(() => {
       const affected = this.partitionsOf([...plan.whole, ...redacted.keys()]);
       let removedRecords = 0;
@@ -1037,9 +1084,11 @@ export class CloudStore extends DurableObject {
         missed,
       };
     });
+    lap('commit_ms');
     this.reader().forget([...plan.whole, ...redacted.keys()]);
     await this.catalogChanged(accountId);
     await this.scheduleWork();
+    lap('after_ms');
     return detail;
   }
 
