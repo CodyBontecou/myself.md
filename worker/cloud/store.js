@@ -30,7 +30,7 @@ import {
 } from './insights-schema.js';
 import { encryptArtifact, newWrappedDataKey, sha256Hex, unwrapDataKey } from './crypto.js';
 import { redactArtifact } from '../../core/artifact-redaction.js';
-import { expireExports, exportStep, runningExport, startExport } from './export.js';
+import { expireExports, exportStep, runningExports, startExport } from './export.js';
 import { lateUsePending, lateUseSchema, queueLateUse, refreshLateUse } from './late-use-store.js';
 import {
   backfillSeries,
@@ -154,6 +154,12 @@ const migrations = [
   seriesBoundsMigration,
   // Export: the account files the Worker collected when the export started (account-export.js).
   `ALTER TABLE export_state ADD COLUMN account_files TEXT;`,
+  // Exports finished between #169 (2026-12-24 06:04 UTC) and the fix that marks the person's
+  // (#172) may hold account/ without the mark, so an assistant could read them: expire them now.
+  // Their links stop working at once and the alarm removes the files (expireExports).
+  `UPDATE jobs SET detail = json_set(detail, '$.expires_at', '1970-01-01T00:00:00.000Z')
+     WHERE kind='export' AND status='completed' AND created >= 1798092240000
+       AND json_extract(detail, '$.person_only') IS NULL;`,
 ];
 
 /** Staging-only (COST_TRACE=1, docs/cloud/cost-per-user.md): counts the SQLite rows each request
@@ -1194,13 +1200,12 @@ export class CloudStore extends DurableObject {
   }
 
   /** Export everything (docs/cloud/storage-api.md): starts a job the alarm runs in steps, or
-   * returns the export already running; null while the other kind of caller's export runs
-   * (export.js startExport). @param {string} accountId @param {number} now
+   * returns the same kind's export already running (export.js startExport).
+   * @param {string} accountId @param {number} now
    * @param {Record<string, unknown>} [account] account/ files (account-export.js)
    * @param {boolean} [personal] the person on the web, not an assistant */
   async exportData(accountId, now, account = {}, personal = false) {
     const jobId = startExport(this.sql, `job_${randomId()}`, accountId, now, account, personal);
-    if (!jobId) return null;
     await this.ctx.storage.setAlarm(now);
     return this.job(jobId);
   }
@@ -1276,14 +1281,17 @@ export class CloudStore extends DurableObject {
       dataKey: (/** @type {string} */ accountId) => this.dataKey(accountId),
       meta: (/** @type {string} */ key) => this.meta(key),
     };
-    if (runningExport(this.sql)) await exportStep(host, now);
+    // The person's export and an assistant's may run side by side: a step of each.
+    for (const jobId of runningExports(this.sql))
+      // oxlint-disable-next-line no-await-in-loop -- at most two, one after the other
+      await exportStep(host, now, jobId);
     await this.collectGarbage();
     if (lateUsePending(this.sql))
       await refreshLateUse(this.sql, (artifactId) => this.reader().bytes(artifactId));
     if (seriesBackfillPending(this.sql))
       await backfillSeries(this.sql, (text) => sha256Hex(new TextEncoder().encode(text)));
     const nextExpiry = await expireExports(host, now);
-    if (runningExport(this.sql)) await this.ctx.storage.setAlarm(Date.now());
+    if (runningExports(this.sql).length) await this.ctx.storage.setAlarm(Date.now());
     else if (
       this.sql.exec('SELECT 1 FROM object_garbage LIMIT 1').toArray().length ||
       lateUsePending(this.sql) ||

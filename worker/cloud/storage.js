@@ -203,7 +203,6 @@ export async function cloudStorageRequest(request, env, caller, collect = noAcco
     const store = exportingStore(env, account);
     const files = personal ? await collect(env, caller, account) : {};
     const started = await store.exportData(account.accountId, Date.now(), files, personal);
-    if (!started) return json(exportBusy, 409);
     return json(await jobView(env, account, started, Date.now()), 202);
   }
   const job = /^\/api\/cloud\/jobs\/(job_[A-Za-z0-9_-]{1,40})$/.exec(pathname);
@@ -218,14 +217,9 @@ export async function cloudStorageRequest(request, env, caller, collect = noAcco
 /** The person on the web, not an assistant. @param {Caller} caller */
 const isPerson = (caller) => Boolean(caller.client && personClients.has(caller.client));
 
-const exportBusy = {
-  error: 'export_running',
-  message: 'Another export is running for this account. Try again when it has finished.',
-};
-
 /** @param {Env} env @param {{accountId:string, region:'us'|'eu'}} account */
 const exportingStore = (env, account) =>
-  /** @type {{exportData:(a:string,n:number,f:Record<string,unknown>,p:boolean)=>Promise<Record<string,unknown>|null>}} */ (
+  /** @type {{exportData:(a:string,n:number,f:Record<string,unknown>,p:boolean)=>Promise<Record<string,unknown>>}} */ (
     /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
   );
 
@@ -234,7 +228,7 @@ const exportingStore = (env, account) =>
 async function readJob(env, caller, jobId) {
   const account = await existingAccount(env, caller.subject);
   if (!account) return null;
-  const store = /** @type {{job:(id:string)=>Promise<Record<string,unknown>|null>}} */ (
+  const store = /** @type {{job:(id:string)=>Promise<Record<string,unknown>>}} */ (
     /** @type {unknown} */ (storeIn(env, account.accountId, account.region))
   );
   const found = await store.job(jobId);
@@ -434,7 +428,6 @@ export function registerCloudAppTools(env, mcp, subject, client = null) {
         // Over MCP it is always an assistant's export, without account/.
         false,
       );
-      if (!started) return { content: [{ type: 'text', text: exportBusy.message }], isError: true };
       const job = await jobView(env, account, started, Date.now());
       return { content: [{ type: 'text', text: JSON.stringify(job) }], structuredContent: job };
     },
