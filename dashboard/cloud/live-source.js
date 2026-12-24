@@ -9,12 +9,13 @@ import { inPageUnit, pendingMetric } from './source.js';
 /** @typedef {import('./source.js').FamilyState} FamilyState */
 
 /** A route error keeps its status; a machine code (`card_check_refused`) gives way to the message.
+ * Every /api/cloud/ error is `{error: code, message, retry_after?}` (api-routes.md#errors).
  * @param {unknown} reason */
 function readable(reason) {
   if (!(reason instanceof Error)) return reason;
   const response = /** @type {{response?:{message?:unknown,error?:unknown}}} */ (reason).response;
   const message = response?.message;
-  if (/^[a-z_]+$/.test(reason.message) && typeof message === 'string' && message.trim())
+  if (/^[a-z][a-z0-9_]*$/.test(reason.message) && typeof message === 'string' && message.trim())
     return Object.assign(new Error(message), { status: /** @type {any} */ (reason).status });
   if (reason.message === 'not_found')
     return Object.assign(new Error('Not found.'), { status: /** @type {any} */ (reason).status });
