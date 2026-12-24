@@ -51,7 +51,7 @@ export function shareCases({ test, world, people, connections, expectSees }) {
     const handle = await anaFor(ben);
     const [record] = await ana.items(null, records('common'));
     const [file] = await ana.items(null, { type: 'artifacts' });
-    for (const via of /** @type {const} */ (['web', 'assistant', 'mcp'])) {
+    for (const via of /** @type {const} */ (['web', 'assistant', 'mcp', 'chatgpt'])) {
       // oxlint-disable-next-line no-await-in-loop
       assert.deepEqual(await ben.sees(handle, via), []);
       for (const [operation, fake] of [
@@ -84,7 +84,7 @@ export function shareCases({ test, world, people, connections, expectSees }) {
 
   test("handles: another viewer's handle answers like an invented one", async () => {
     const handle = await anaFor(ben);
-    for (const via of /** @type {const} */ (['web', 'mcp']))
+    for (const via of /** @type {const} */ (['web', 'mcp', 'chatgpt']))
       for (const outsider of [eve, cat]) {
         // oxlint-disable-next-line no-await-in-loop
         const real = await outsider.query(handle, { type: 'catalog' }, { via });

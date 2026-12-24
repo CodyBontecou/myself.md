@@ -91,7 +91,7 @@ export async function createCast(world, test) {
       );
       const handle = await viewer.handleOf(owner);
       assert.ok(handle, `${viewer.name} knows ${owner.name}`);
-      const readers = /** @type {const} */ (['web', 'assistant', 'mcp']);
+      const readers = /** @type {const} */ (['web', 'assistant', 'mcp', 'chatgpt']);
       const seen = await Promise.all(readers.map((via) => viewer.sees(handle, via)));
       for (const [index, via] of readers.entries())
         assert.deepEqual(seen[index], sortedSet(expected), `${viewer.name} over ${via}`);

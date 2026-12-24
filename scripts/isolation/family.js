@@ -97,6 +97,7 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
     });
   test("children: a child's assistant can't read the child's own records", async () => {
     assert.deepEqual(await kid.sees(null, 'mcp'), []);
+    assert.deepEqual(await kid.sees(null, 'chatgpt'), []);
     assert.deepEqual(await kid.sees(null, 'assistant'), []);
     assert.ok((await kid.sees(null, 'web')).length > 0, 'the child still can');
   });
@@ -296,6 +297,7 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
   });
   test("children: removed from the family, their assistant still can't read", async () => {
     assert.deepEqual(await kid.sees(null, 'mcp'), []);
+    assert.deepEqual(await kid.sees(null, 'chatgpt'), []);
   });
   test('children: removed from the family, they cannot start sharing on their own', async () => {
     const made = await kid.call('/api/cloud/shares/invites', {
