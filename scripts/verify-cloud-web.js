@@ -528,9 +528,7 @@ async function verifyAgents(page, width) {
   // Disconnect one assistant: a confirmation that says what it means, then a shorter list.
   await assistants.getByRole('button', { name: 'Disconnect ChatGPT' }).click();
   const dialog = page.getByRole('dialog', { name: 'Disconnect ChatGPT?' });
-  await dialog
-    .getByText('can’t read anything new after the next 5 minutes', { exact: false })
-    .waitFor();
+  await dialog.getByText('loses access within 5 minutes', { exact: false }).waitFor();
   await dialog.getByRole('button', { name: 'Disconnect' }).click();
   await page.getByText('ChatGPT is disconnected.').waitFor();
   assert.equal(await assistants.getByRole('listitem').count(), 1);

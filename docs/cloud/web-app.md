@@ -250,8 +250,7 @@ people}], note}`, made every Monday. `basis` names the counts and, when it uses 
    …" (`last_used` is the last connection or renewal, not each read) and says each assistant chose
    its own name. "Disconnect" on each row confirms first and sends `DELETE
 /api/cloud/assistants/:client_id` (person only, children included; [agents.md](agents.md)). The
-   dialog says the assistant can't read anything new after the next 5 minutes (its access token
-   runs out) and that what it already read stays with it. A 404 means it was already disconnected,
+   dialog says the assistant loses access within 5 minutes (its access token runs out) and that what it already read stays with it. A 404 means it was already disconnected,
    so the page reloads the list instead of showing an error.
 4. **Privacy lines** (owner decision; full text in `core/privacy.js`, "Insights and Ask your
    data"): when `GET /api/cloud/agent/use` gives `provider: "Anthropic"`, the page says under the

@@ -468,7 +468,7 @@ export function AgentsPage({ source, viewer }) {
       {leaving && (
         <Confirm
           title={`Disconnect ${leaving.name}?`}
-          description={`${leaving.name} can’t read anything new after the next 5 minutes. What it already read stays with it. To use it again, connect it with the address above.`}
+          description={`${leaving.name} loses access within 5 minutes. What it already read stays with it. To use it again, connect it with the address above.`}
           confirmLabel="Disconnect"
           onClose={() => setLeaving(null)}
           onConfirm={async () => {
