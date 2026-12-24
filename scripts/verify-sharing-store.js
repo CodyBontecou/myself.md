@@ -179,10 +179,9 @@ assert.equal(
   ).shares.length,
   3,
 );
+// The person's own assistant never shares more (narrowing: "an assistant narrows" below).
 for (const action of [
-  { type: 'save', intent: intent({}) },
-  { type: 'stop_all' },
-  { type: 'revoke', shareId: 'x' },
+  { type: 'save', intent: intent({ detail: 'full' }) },
   { type: 'invite_create', intent: intent({}) },
 ])
   // oxlint-disable-next-line eslint/no-await-in-loop -- one store, ordered checks
@@ -447,4 +446,145 @@ assert.deepEqual(columns, [
   'share_ids',
 ]);
 
-console.log('sharing store: shares, guardians, hints, catalog changes and access log passed');
+// ---------------------------------------------------------------- an assistant narrows
+
+// Owner decision (24 December 2026): a person's own assistant may stop or narrow their shares and
+// withdraw their invites; never share more, never invite, never for a ward or a child.
+{
+  const e = store([sleep, steps, cycle]);
+  const toB = intent({ what: { type: 'some', categories: ['sleep', 'activity'], metricIds: [] } });
+  const toG = intent({ audience: { type: 'person', account: 'stranger_g' } });
+  await manageShares(e, person('friend_e'), { owner: 'friend_e', type: 'save', intent: toB });
+  let own = /** @type {any} */ (
+    await manageShares(e, person('friend_e'), { owner: 'friend_e', type: 'save', intent: toG })
+  );
+  const save = (/** @type {object} */ who, /** @type {Record<string, unknown>} */ change) =>
+    manageShares(e, who, { owner: 'friend_e', type: 'save', intent: intent(change) });
+  const narrowed = { what: { type: 'some', categories: ['sleep'], metricIds: [] } };
+  // Narrowing works; the same save again is still not wider.
+  own = await save(agent('friend_e'), narrowed);
+  assert.equal(
+    own.shares.find((/** @type {any} */ s) => s.grid.activity !== 'off'),
+    undefined,
+  );
+  own = await save(agent('friend_e'), narrowed);
+  // Anything wider, a new audience, or one field narrower and another wider: refused, unchanged.
+  for (const wider of [
+    { what: { type: 'some', categories: ['sleep', 'activity'], metricIds: [] } },
+    { detail: 'full' },
+    { what: { type: 'some', categories: ['sleep'], metricIds: [steps] } },
+    { sensitive: ['reproductive_health'] },
+    { from: '2026-01-01', detail: 'full' },
+    { audience: { type: 'person', account: 'parent_a' } },
+  ])
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one refusal at a time, same store
+    await refused(save(agent('friend_e'), wider), 403);
+  const unchanged = /** @type {any} */ (
+    await manageShares(e, agent('friend_e'), { owner: 'friend_e', type: 'list' })
+  );
+  assert.deepEqual(
+    unchanged.shares.map((/** @type {any} */ s) => s.revision),
+    own.shares.map((/** @type {any} */ s) => s.revision),
+  );
+  // No invite from an assistant; withdrawing the person's own invite is fine.
+  await refused(
+    manageShares(e, agent('friend_e'), {
+      owner: 'friend_e',
+      type: 'invite_create',
+      intent: intent({}),
+    }),
+    403,
+  );
+  const created = /** @type {any} */ (
+    await manageShares(e, person('friend_e'), {
+      owner: 'friend_e',
+      type: 'invite_create',
+      intent: intent({}),
+    })
+  );
+  own = await manageShares(e, agent('friend_e'), {
+    owner: 'friend_e',
+    type: 'invite_withdraw',
+    inviteId: created.invite.inviteId,
+  });
+  assert.equal(own.invites.filter((/** @type {any} */ i) => i.status === 'open').length, 0);
+  // Someone else's assistant can't, even with a share id of this store.
+  const gShare = own.shares.find((/** @type {any} */ s) => s.audience.account === 'stranger_g');
+  await refused(
+    manageShares(e, agent('stranger_g'), {
+      owner: 'friend_e',
+      type: 'revoke',
+      shareId: gShare.shareId,
+    }),
+    403,
+  );
+  own = await manageShares(e, agent('friend_e'), {
+    owner: 'friend_e',
+    type: 'revoke',
+    shareId: gShare.shareId,
+  });
+  assert.equal(own.shares.length, 1);
+  own = await manageShares(e, agent('friend_e'), { owner: 'friend_e', type: 'stop_all' });
+  assert.equal(own.shares.length, 0);
+  // Bringing a stopped share back is sharing more.
+  await refused(save(agent('friend_e'), narrowed), 403);
+
+  // The race: the person narrows on the web while the assistant's save, judged against the old
+  // share, waits on the directory. The assistant's save must not widen what the person left.
+  await manageShares(e, person('friend_e'), { owner: 'friend_e', type: 'save', intent: toB });
+  const real = env.DIRECTORY;
+  let interleaved = false;
+  const racing = store([sleep, steps, cycle]);
+  Object.assign(e, {
+    env: {
+      DIRECTORY: {
+        ...real,
+        batch: async (/** @type {any[]} */ statements) => {
+          const result = await real.batch(statements);
+          if (!interleaved) {
+            interleaved = true;
+            // The person's narrower save lands during the assistant's await.
+            await manageShares(
+              Object.assign(racing, { sql: e.sql, ctx: e.ctx }),
+              person('friend_e'),
+              {
+                owner: 'friend_e',
+                type: 'save',
+                intent: intent({ what: { type: 'some', categories: [], metricIds: [steps] } }),
+              },
+            );
+          }
+          return result;
+        },
+      },
+    },
+  });
+  // `page`, as the route sends it: the directory read is then one batch, where the hook waits.
+  await refused(
+    manageShares(e, agent('friend_e'), {
+      owner: 'friend_e',
+      type: 'save',
+      intent: intent(narrowed),
+      page: true,
+    }),
+    403,
+  );
+  Object.assign(e, { env });
+  assert.ok(interleaved, 'the web save ran during the assistant’s await');
+  const left = /** @type {any} */ (
+    await manageShares(e, person('friend_e'), { owner: 'friend_e', type: 'list' })
+  );
+  assert.equal(left.shares[0].grid.sleep, 'off', 'still what the person left');
+
+  // A child's own assistant can narrow nothing; a guardian's assistant can't narrow a ward's.
+  await refused(manageShares(child, agent('child_d'), { owner: 'child_d', type: 'stop_all' }), 403);
+  await refused(
+    manageShares(child, agent('parent_a'), { owner: 'child_d', type: 'stop_all' }),
+    403,
+  );
+  await refused(manageShares(teen, agent('parent_a'), { owner: 'teen_c', type: 'stop_all' }), 403);
+}
+
+console.log(
+  'sharing store: shares, guardians, hints, catalog changes, access log and assistants narrowing passed',
+);

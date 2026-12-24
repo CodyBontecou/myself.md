@@ -76,6 +76,8 @@ export function refusalThrown(result) {
 const accessLogDays = 365;
 const day = 86_400_000;
 const inviteDays = 7;
+/** What the owner's own agent may change: stopping and narrowing, never sharing more. */
+const agentNarrowActions = new Set(['save', 'revoke', 'stop_all', 'invite_withdraw']);
 /** Actions a person or agent may take on someone else's store: their own view of it. */
 const viewerActions = new Set(['viewer_summary', 'invite_view', 'invite_accept']);
 
@@ -455,10 +457,16 @@ export async function manageShares(store, actorInput, actionInput) {
   // a viewer's own view of someone's store needs no management right at all.
   // A guardian's agent may also list a ward's sharing (checked against the directory below), as
   // the guardian sees it on the web.
+  // The owner's own agent may also stop or narrow shares and withdraw invites (owner decision,
+  // 24 December 2026): never widen, never invite, never for a ward. Checked in `allowed` below.
   const ownRead =
     actor.account === owner && (action.type === 'list' || action.type === 'access_log');
+  const ownNarrowing = actor.account === owner && agentNarrowActions.has(String(action.type));
   const viewerOnly = viewerActions.has(String(action.type));
-  if (!viewerOnly && !((ownRead || action.type === 'list') && actor.principal === 'agent'))
+  if (
+    !viewerOnly &&
+    !((ownRead || ownNarrowing || action.type === 'list') && actor.principal === 'agent')
+  )
     if (!operationAllowed(actor.principal, 'manage'))
       throw new SharingError(403, 'Only a signed-in person can change sharing.');
   if (viewerOnly && actor.principal !== 'person' && actor.principal !== 'agent')
@@ -513,16 +521,26 @@ export async function manageShares(store, actorInput, actionInput) {
   /** @param {'share_widen'|'share_narrow'|'delete'} kind */
   const allowed = (kind) =>
     actor.principal === 'agent'
-      ? // An agent reads its own person's sharing, unless that person is under the consent age,
-        // and a ward's sharing for their guardian. It never changes anything.
+      ? // An agent reads and narrows its own person's sharing, unless that person is under the
+        // consent age, and lists a ward's sharing for their guardian. It never widens.
         kind === 'share_narrow' &&
-        (ownRead
-          ? directory.get(owner)?.consentAgeReached !== false
-          : action.type === 'list' &&
-            directory.get(owner)?.consentAgeReached === false &&
-            directory.get(owner)?.guardian === actor.account)
+        (ownNarrowing
+          ? directory.get(owner)?.consentAgeReached === true
+          : ownRead
+            ? directory.get(owner)?.consentAgeReached !== false
+            : action.type === 'list' &&
+              directory.get(owner)?.consentAgeReached === false &&
+              directory.get(owner)?.guardian === actor.account)
       : mayManage(actor.account, actor.principal, kind, owner, directory);
-  const denied = () => new SharingError(403, 'You cannot change this person’s sharing.');
+  const denied = () =>
+    new SharingError(
+      403,
+      actor.principal !== 'agent'
+        ? 'You cannot change this person’s sharing.'
+        : actor.account === owner && directory.get(owner)?.consentAgeReached === true
+          ? 'Sharing more needs you on the web.'
+          : 'An assistant can change only its own person’s sharing.',
+    );
   /** Below the consent age, nothing is shared until a guardian has recorded consent. */
   /** A child the law protects shares nothing until a guardian's consent to sharing is verified. */
   const consentRecorded = async () =>
@@ -545,6 +563,16 @@ export async function manageShares(store, actorInput, actionInput) {
         intentSelectsNothing(chosen) || intentNarrows(previous?.intent ?? null, chosen);
       if (!allowed(narrowing ? 'share_narrow' : 'share_widen')) throw denied();
       if (!narrowing && !(await consentRecorded())) throw needsConsent();
+      // Judge again against the share as stored now, in the same synchronous step as the write:
+      // the person may have changed it on the web during the awaits above, and an assistant's
+      // narrowing of the old share must never widen the new one.
+      const current = shareRows(host.sql);
+      const stored = current.find((r) => r.audienceKey === audienceKey(chosen.audience)) ?? null;
+      if (
+        actor.principal === 'agent' &&
+        !(intentSelectsNothing(chosen) || intentNarrows(stored?.intent ?? null, chosen))
+      )
+        throw denied();
       const ownerFamily = directory.get(owner)?.familyId ?? null;
       if (chosen.audience.type === 'family' && chosen.audience.familyId !== ownerFamily)
         throw new SharingError(400, 'You can only share with your own family.');
@@ -554,7 +582,7 @@ export async function manageShares(store, actorInput, actionInput) {
         if (!directory.has(chosen.audience.account))
           throw new SharingError(404, 'No myself.md account with that id.');
       }
-      await storeShare(host, owner, chosen, rows, nowMs);
+      await storeShare(host, owner, chosen, current, nowMs);
       return { ...sharingState(host, owner, directory, nowMs), page: pageRows };
     }
     case 'invite_create': {

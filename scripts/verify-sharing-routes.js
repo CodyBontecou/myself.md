@@ -124,16 +124,15 @@ for (const person of [rileyForSam, 'x'.repeat(22), 'parent_b']) {
   const response = await call('parent_a', 'PUT', '/api/cloud/shares', body);
   assert.equal(response.status, 400);
 }
-// Agents read the owner's sharing and are handed off for changes.
+// Agents read the owner's sharing and are handed off for anything that shares more (stopping and
+// narrowing: "an assistant narrows" below).
 assert.equal(
   (await call('parent_a', 'GET', '/api/cloud/shares', undefined, agent)).body.shares.length,
   1,
 );
 for (const [method, path, body] of [
   ['PUT', '/api/cloud/shares', { intent: { ...intent({}), audience: { type: 'family' } } }],
-  ['POST', '/api/cloud/shares/stop-all', { confirm: 'stop' }],
   ['POST', '/api/cloud/shares/invites', { intent: intent({}) }],
-  ['DELETE', `/api/cloud/shares/${shares.body.shares[0].share_id}`, undefined],
 ]) {
   // oxlint-disable-next-line eslint/no-await-in-loop -- ordered checks
   const refused = await call(
@@ -144,6 +143,7 @@ for (const [method, path, body] of [
     agent,
   );
   assert.equal(refused.status, 403);
+  assert.equal(refused.body.error, 'handoff_required');
   assert.equal(refused.body.manage_url, 'https://cloud.test/cloud/sharing');
 }
 // Family share; effective view names each person.
@@ -719,6 +719,68 @@ assert.deepEqual(leaks, [], 'no account id in any response');
     ['stranger_g', 'parent_b'].map((who) => call(who, 'POST', `/api/cloud/invites/${link}/accept`)),
   );
   assert.equal(answers.filter((a) => a.status === 200).length, 1, JSON.stringify(answers));
+}
+
+// ---------------------------------------------------------------- an assistant narrows
+
+// Owner decision (24 December 2026): a person's own assistant stops and narrows their shares and
+// withdraws their invites. Sharing more, inviting, and anyone else's sharing: the web.
+{
+  const family = (/** @type {string[]} */ categories) => ({
+    intent: {
+      ...intent({ what: { type: 'some', categories, metric_ids: [] } }),
+      audience: { type: 'family' },
+    },
+  });
+  const put = (/** @type {string} */ who, /** @type {object} */ body, client = agent) =>
+    call(who, 'PUT', '/api/cloud/shares', body, client);
+  const set = await put('teen_c', family(['sleep', 'activity']), 'myselfmd-dashboard');
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  const narrowed = await put('teen_c', family(['sleep']));
+  assert.equal(narrowed.status, 200, JSON.stringify(narrowed.body));
+  assert.deepEqual(narrowed.body.shares[0].intent.what.categories, ['sleep']);
+  const wider = await put('teen_c', family(['sleep', 'heart']));
+  assert.equal(wider.status, 403);
+  assert.equal(wider.body.error, 'handoff_required');
+  assert.equal(wider.body.message, 'Sharing more needs you on the web.');
+  // A guardian's assistant can't act for a ward.
+  const ward = (await call('parent_a', 'GET', '/api/cloud/family')).body.family.members.find(
+    (/** @type {any} */ m) => m.under_consent_age,
+  ).id;
+  const forWard = await call(
+    'parent_a',
+    'POST',
+    `/api/cloud/shares/stop-all?owner=${ward}`,
+    { confirm: 'stop' },
+    agent,
+  );
+  assert.equal(forWard.status, 403);
+  // A child's own assistant: refused before any sharing route (the child-assistant guard).
+  assert.equal(
+    (await call('child_d', 'POST', '/api/cloud/shares/stop-all', { confirm: 'stop' }, agent))
+      .status,
+    403,
+  );
+  // An assistant never creates an account.
+  assert.equal(
+    (await call('nobody_z', 'POST', '/api/cloud/shares/stop-all', { confirm: 'stop' }, agent))
+      .status,
+    404,
+  );
+  const share = narrowed.body.shares[0].share_id;
+  const stopped = await call('teen_c', 'DELETE', `/api/cloud/shares/${share}`, undefined, agent);
+  assert.equal(stopped.status, 200);
+  assert.equal(stopped.body.shares.length, 0);
+  // Bringing it back is sharing more.
+  assert.equal((await put('teen_c', family(['sleep']))).status, 403);
+  const all = await call(
+    'teen_c',
+    'POST',
+    '/api/cloud/shares/stop-all',
+    { confirm: 'stop' },
+    agent,
+  );
+  assert.equal(all.status, 200);
 }
 
 // ---------------------------------------------------------------- daily names

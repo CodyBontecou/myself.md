@@ -519,22 +519,36 @@ export async function cloudSharingRequest(request, env, caller) {
           ),
         );
       }
-      const blocked = personOnly('/cloud/sharing', 'Changing what you share needs you on the web.');
-      if (blocked) return blocked;
+      // Creating an invite shares more: the person's own. Stopping, narrowing and withdrawing are
+      // open to their own assistant too; the store refuses anything that widens (a handoff here).
+      if (path === '/api/cloud/shares/invites' && method === 'POST') {
+        const blocked = personOnly('/cloud/sharing', 'Inviting someone needs you on the web.');
+        if (blocked) return blocked;
+      }
+      // An assistant only changes an account that exists; it never creates one.
+      if (!isPerson && !me) return notFound();
       const account = await ensureMe();
       const target = await actingFor(env, account, url.searchParams.get('owner'));
       if (!target) return notFound();
       const store = ownStore(target);
       const owner = target.accountId;
       /** @param {Record<string, unknown>} action */
-      const manage = async (action) =>
-        json(
-          await sharesOut(
-            env,
-            account,
-            await manageIn(store, actor(account), { owner, page: true, ...action }),
-          ),
-        );
+      const manage = async (action) => {
+        try {
+          return json(
+            await sharesOut(
+              env,
+              account,
+              await manageIn(store, actor(account), { owner, page: true, ...action }),
+            ),
+          );
+        } catch (error) {
+          // An assistant asked for more than it may do: the person finishes it on the web.
+          if (!isPerson && error instanceof SharingError && error.status === 403)
+            return handoff(env, '/cloud/sharing', error.message);
+          throw error;
+        }
+      };
       if (path === '/api/cloud/shares' && method === 'PUT') {
         const input = /** @type {any} */ (await readJson(request));
         const audience = input?.intent?.audience;
