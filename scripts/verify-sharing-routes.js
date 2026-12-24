@@ -693,6 +693,11 @@ const stored = () =>
   assert.equal(followed.body.selection_type, 'all');
   assert.equal((await jobOf('parent_a', jordanWard, 'job_unknown')).status, 404);
   assert.equal((await jobOf('parent_b', jordanWard, held.job_id)).status, 404, 'per viewer');
+  assert.equal(
+    (await jobOf('parent_b', await wardFor('parent_b'), held.job_id)).status,
+    403,
+    'not their guardian',
+  );
   assert.equal((await jobOf('parent_a', teen.id, held.job_id)).status, 404, 'past the age');
   // Posting the same delete again runs that job (the same id) to its end.
   const done = await remove('parent_a', jordanWard);
