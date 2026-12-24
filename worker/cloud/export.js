@@ -110,7 +110,8 @@ export function startExport(sql, jobId, accountId, now, account = {}, personal =
   return jobId;
 }
 
-/** The account files collected at start (startExport). @param {SqlStorage} sql @param {string} jobId
+/** The account files collected at start (startExport). Exported for verify-export-chunks.js,
+ * which loads it dynamically. @public @param {SqlStorage} sql @param {string} jobId
  * @returns {Record<string, any>} */
 export function storedAccount(sql, jobId) {
   const chunks = sql
