@@ -2,7 +2,7 @@
 // stand-in for the model: what it reads, what leaves for the model, what is stored, and who is
 // left out. Synthetic accounts and fictional values only.
 import assert from 'node:assert/strict';
-import { shiftDate } from '../core/insight-patterns.js';
+import { shiftDate } from '../core/daily-names.js';
 import {
   connect,
   directoryDb,

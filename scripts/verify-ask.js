@@ -3,7 +3,7 @@
 // allowance. Synthetic accounts and fictional values only.
 import assert from 'node:assert/strict';
 import { answerAllowed, isUrgent } from '../core/ask-data.js';
-import { shiftDate } from '../core/insight-patterns.js';
+import { shiftDate } from '../core/daily-names.js';
 import {
   connect,
   directoryDb,

@@ -10,9 +10,9 @@ import {
   patternDays,
   screenMetricIds,
   sharedMetricIds,
-  shiftDate,
   wordingProblem,
 } from '../../core/insight-patterns.js';
+import { shiftDate } from '../../core/daily-names.js';
 import { planOf, regionOf, storeIn } from './accounts.js';
 import { peopleSharing, readRange } from './agent-reads.js';
 import { agentsAllowed, scheduledViewer, storeInsights, visibleInsights } from './insights.js';

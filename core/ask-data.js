@@ -10,8 +10,8 @@ import {
   ownMetricIds,
   refusedWords,
   screenMetricIds,
-  shiftDate,
 } from './insight-patterns.js';
+import { shiftDate } from './daily-names.js';
 
 /** @typedef {import('./insight-patterns.js').Series} Series */
 /** `who` is `you` or `{{person:n}}`. `daily` holds the latest days only.
