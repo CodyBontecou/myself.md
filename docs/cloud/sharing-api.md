@@ -173,9 +173,11 @@ One family per account. Roles: `organizer`, `member`. A member below the age of 
 has a `guardian`.
 
 - `GET /api/cloud/family` →
-  `{"family": null | {"id","name","members":[person + {"you","role","guardian": person|null, "under_consent_age", "guardian_consent", "storage_bytes": null}], "invites":[{"invite_id","role","created","expires"}]}, "you": {"role","under_consent_age","guardian": person|null}}`.
-  Open invites are listed for the organizer only. `storage_bytes` stays null until family plans
-  exist.
+  `{"family": null | {"id","name","members":[person + {"you","role","guardian": person|null, "under_consent_age", "guardian_consent", "storage_bytes": number|null}], "invites":[{"invite_id","role","created","expires"}]}, "you": {"role","under_consent_age","guardian": person|null}}`.
+  Open invites are listed for the organizer only. `storage_bytes` is the bytes the member stores
+  (what the quota counts): a number on your own row, and on your ward's row while they are under
+  the age of digital consent. It is null on every other row, never another adult's or a teen's past
+  that age. A store that doesn't answer shows null.
 - `POST /api/cloud/family` `{"name"}` creates a family with you as organizer (1–60 characters).
   409 if you're already in one.
 - `POST /api/cloud/family/invites` (organizer) with `{"role":"member"}` or

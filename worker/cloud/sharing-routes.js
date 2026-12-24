@@ -988,10 +988,11 @@ async function familySnapshot(env, me, writes = []) {
       db
         .prepare(
           `SELECT m.account_id, m.family_id, m.role, m.guardian, m.joined, m.consent_age_reached,
-             y.birth_month, y.country, p.name
+             y.birth_month, y.country, p.name, a.region
            FROM family_members m
            LEFT JOIN minor_ages y ON y.account_id=m.account_id
            LEFT JOIN cloud_profiles p ON p.account_id=m.account_id
+           LEFT JOIN cloud_accounts a ON a.account_id=m.account_id
            WHERE m.family_id=${family} ORDER BY m.joined`,
         )
         .bind(me.accountId),
@@ -1130,6 +1131,7 @@ async function familyStateOf(env, me, snapshot) {
   /** @param {unknown} account */
   const who = (account) =>
     account === null || account === undefined ? null : (named.get(String(account)) ?? null);
+  const storage = await storageOf(env, me, rows, ageReached);
   const name = nameRows[0];
   const organizer = mine.role === 'organizer';
   const invites = organizer
@@ -1165,8 +1167,7 @@ async function familyStateOf(env, me, snapshot) {
                     : {},
                 )
               : null,
-          // Storage per member arrives with family plans; never another member's data.
-          storage_bytes: null,
+          storage_bytes: storage.get(String(row.account_id)) ?? null,
         }),
       ),
       invites,
@@ -1177,6 +1178,41 @@ async function familyStateOf(env, me, snapshot) {
       guardian: who(mine.guardian),
     },
   };
+}
+
+/**
+ * Bytes stored, for the members whose use `me` may see: their own, and their wards' while under
+ * the age of digital consent. Never another adult's or a teen's past that age. Read from each
+ * store in parallel; a store that doesn't answer shows null.
+ * @param {Env} env @param {Account} me @param {Array<Record<string, unknown>>} rows
+ * @param {Map<string, boolean>} ageReached
+ * @returns {Promise<Map<string, number>>}
+ */
+async function storageOf(env, me, rows, ageReached) {
+  const seen = rows.flatMap((row) => {
+    const account = String(row.account_id);
+    if (account === me.accountId) return [{ accountId: account, region: me.region }];
+    if (row.guardian === me.accountId && ageReached.get(account) === false && row.region)
+      return [{ accountId: account, region: /** @type {'us'|'eu'} */ (String(row.region)) }];
+    return [];
+  });
+  const used = await Promise.all(
+    seen.map(async ({ accountId, region }) => {
+      try {
+        return Number(await /** @type {any} */ (storeIn(env, accountId, region)).usedBytes());
+      } catch {
+        console.error('family storage: a store did not answer');
+        return null;
+      }
+    }),
+  );
+  /** @type {Map<string, number>} */
+  const storage = new Map();
+  for (const [index, { accountId }] of seen.entries()) {
+    const bytes = used[index];
+    if (typeof bytes === 'number' && Number.isFinite(bytes)) storage.set(accountId, bytes);
+  }
+  return storage;
 }
 
 /** @param {Env} env @param {string} hash */

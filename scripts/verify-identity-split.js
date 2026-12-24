@@ -99,7 +99,10 @@ const session = await context.internalAdapter.createSession('u1', false, {
   ipAddress: ip,
   userAgent: 'Fixture Browser',
 });
-const cookie = `${context.authCookies.sessionToken.name}=${encodeURIComponent(`${session.token}.${createHmac('sha256', secret).update(session.token).digest('base64')}`)}`;
+/** @param {string} value a session token */
+const cookieFor = (value) =>
+  `${context.authCookies.sessionToken.name}=${encodeURIComponent(`${value}.${createHmac('sha256', secret).update(value).digest('base64')}`)}`;
+const cookie = cookieFor(session.token);
 
 /** @type {Record<string, Record<string, number>>} */
 const measured = {};
@@ -214,6 +217,67 @@ assert.equal(
   g.prepare('SELECT expiresAt FROM session WHERE id=?').get(later.id)?.expiresAt,
   p.prepare('SELECT expiresAt FROM session WHERE id=?').get(later.id)?.expiresAt,
 );
+
+// The other sign-in endpoints the Worker exposes read and end split sessions too.
+const laterCookie = cookieFor(later.token);
+const current = await auth.handler(
+  new Request(`${issuer}/get-session`, { headers: { ...headers, Cookie: laterCookie } }),
+);
+assert.equal(current.status, 200);
+const currentBody = /** @type {{user:{email:string,name:string}}} */ (await current.json());
+assert.deepEqual(
+  { email: currentBody.user.email, name: currentBody.user.name },
+  { email, name: 'Fixture Person' },
+  'get-session answers from the people database',
+);
+// select_account goes to /login, which continues with the signed query (/oauth2/continue).
+const selecting = await auth.handler(
+  new Request(
+    `${issuer}/oauth2/authorize?${new URLSearchParams({
+      client_id: 'myselfmd-dashboard',
+      response_type: 'code',
+      redirect_uri: redirect,
+      scope: 'openid profile email myselfmd offline_access',
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256',
+      state: 'fixture-select',
+      resource: `${origin}/mcp`,
+      prompt: 'select_account',
+    })}`,
+    { headers: { ...headers, Cookie: laterCookie, Accept: 'application/json' } },
+  ),
+);
+const selectURL = new URL(
+  selecting.headers.get('location') ??
+    /** @type {{url?:string}} */ (await selecting.clone().json()).url ??
+    '',
+  origin,
+);
+assert.equal(selectURL.pathname, '/login', 'select_account asks on the login page');
+const continued = await auth.handler(
+  new Request(`${issuer}/oauth2/continue`, {
+    method: 'POST',
+    headers: {
+      ...headers,
+      Cookie: laterCookie,
+      'Content-Type': 'application/json',
+      Origin: origin,
+    },
+    body: JSON.stringify({ selected: true, oauth_query: selectURL.search.slice(1) }),
+  }),
+);
+assert.equal(continued.status, 200, await continued.clone().text());
+const continuedTo = new URL(/** @type {{url:string}} */ (await continued.json()).url, origin);
+assert.ok(continuedTo.searchParams.get('code'), 'continue issues a code');
+const signedOut = await auth.handler(
+  new Request(`${issuer}/sign-out`, {
+    method: 'POST',
+    headers: { ...headers, Cookie: laterCookie, Origin: origin },
+  }),
+);
+assert.equal(signedOut.status, 200, await signedOut.clone().text());
+for (const db of [g, p])
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM session WHERE id=?').get(later.id)?.n, 0);
 
 // A join across the two databases is refused, not answered from the wrong one.
 await assert.rejects(
