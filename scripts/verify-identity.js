@@ -2547,6 +2547,7 @@ try {
   let cloudWritePartitions = 0;
   let identityPartitions = 0;
   let splitChecked = false;
+  let deletedChecked = 0;
   const ownerKey = accountTokenKey(deletionPurchaseAccount.appAccountToken);
   for (const entry of readdirSync(join(directory, 'state'), {
     recursive: true,
@@ -2576,6 +2577,22 @@ try {
           0,
           'only session stand-ins',
         );
+      }
+      // The deleted person is gone from every sign-in database (global stand-ins and people rows).
+      if (hasTable('user')) {
+        deletedChecked++;
+        for (const [table, column] of [
+          ['user', 'id'],
+          ['session', 'userId'],
+          ['account', 'userId'],
+        ])
+          assert.equal(
+            persisted
+              .prepare(`SELECT COUNT(*) n FROM "${table}" WHERE ${column}=?`)
+              .get('original-user-id')?.n,
+            0,
+            `${table} rows of a deleted account`,
+          );
       }
       // Split: verification lives in the people database, the one without signing keys.
       if (hasTable('verification') && (!identitySplit || !hasTable('jwks'))) {
@@ -2651,6 +2668,7 @@ try {
   assert.ok(cloudWritePartitions > 0);
   assert.ok(identityPartitions > 0);
   assert.equal(splitChecked, identitySplit);
+  assert.equal(deletedChecked, identitySplit ? 2 : 1, 'every sign-in database was checked');
   assert.ok(tombstoneFound, 'Account deletion preserves its Purchase ownership tombstone');
   const tombstone = new BillingStore(':memory:');
   try {
