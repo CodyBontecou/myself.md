@@ -389,30 +389,38 @@ export function shareCases({ test, world, people, connections, expectSees }) {
 
   test('deletion: two at the same moment both happen', async () => {
     // Both change the same files. Whichever comes second must not skip them and answer "completed".
+    // One round can miss the moment, so there are several, each with days of its own.
     const connection = await cat.connect('health_md');
-    const days = Array.from({ length: 12 }, (_, index) => `2026-04-${index + 11}`);
-    await Promise.all(days.map((day) => cat.send(connection, healthDay(cat, day))));
-    const before = await cat.items(null, records('common'));
-    /** @type {string[]} */
-    const metrics = [...new Set(before.flatMap((item) => item.metric_ids))];
-    const chosen = ['/sleep/', '/activity/'].map((part) =>
-      metrics.filter((id) => id.includes(part)),
-    );
-    assert.ok(chosen.every((ids) => ids.length > 0));
-    const answers = await Promise.all(
-      chosen.map((ids) =>
-        cat.call('/api/cloud/delete', {
-          body: { selection: { type: 'metrics', metric_ids: ids }, confirm: 'delete' },
-        }),
-      ),
-    );
-    const left = (await cat.items(null, records('common'))).flatMap((item) => item.metric_ids);
-    answers.forEach((answer, index) => {
-      if (answer.value?.status !== 'completed') return;
-      const kept = left.filter((/** @type {string} */ id) => chosen[index]?.includes(id));
-      assert.deepEqual([...new Set(kept)], [], 'a completed delete left these behind');
-    });
-    assert.ok(answers.some((answer) => answer.value?.status === 'completed'));
+    for (const month of ['01', '02', '03', '04', '05', '06']) {
+      const days = Array.from({ length: 12 }, (_, index) => `2025-${month}-${index + 11}`);
+      // oxlint-disable-next-line no-await-in-loop -- rounds, one after the other
+      await Promise.all(days.map((day) => cat.send(connection, healthDay(cat, day))));
+      // oxlint-disable-next-line no-await-in-loop
+      const before = await cat.items(null, records('common'));
+      /** @type {string[]} */
+      const metrics = [...new Set(before.flatMap((item) => item.metric_ids))];
+      const chosen = ['/sleep/', '/activity/'].map((part) =>
+        metrics.filter((id) => id.includes(part)),
+      );
+      assert.ok(chosen.every((ids) => ids.length > 0));
+      // oxlint-disable-next-line no-await-in-loop
+      const answers = await Promise.all(
+        chosen.map((ids) =>
+          cat.call('/api/cloud/delete', {
+            body: { selection: { type: 'metrics', metric_ids: ids }, confirm: 'delete' },
+          }),
+        ),
+      );
+      assert.ok(answers.some((answer) => answer.value?.status === 'completed'));
+      // oxlint-disable-next-line no-await-in-loop
+      const items = await cat.items(null, records('common'));
+      const left = new Set(items.flatMap((item) => item.metric_ids));
+      answers.forEach((answer, index) => {
+        if (answer.value?.status !== 'completed') return;
+        const kept = (chosen[index] ?? []).filter((id) => left.has(id));
+        assert.deepEqual(kept, [], 'a completed delete left these behind');
+      });
+    }
   });
 
   test('deletion: an upload at the same moment keeps nothing of what was deleted', async () => {
