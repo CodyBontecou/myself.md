@@ -1,0 +1,65 @@
+// "Download all my data": the account files the Worker collects when an export starts
+// (docs/cloud/data-inventory.md). Each is the person's own rows, never a secret: no tokens, token
+// hashes, password hashes or another person's account id. The store writes them into the zip
+// under account/ next to its own (assistants.json, jobs.json; export.js).
+import { createAnalytics } from '../analytics.js';
+import { peopleDatabase } from '../identity-people.js';
+import { sharingExport } from './sharing-export.js';
+import { authorizedApps, signInFile } from './sign-in-export.js';
+
+/** @param {unknown} value */
+const iso = (value) =>
+  value === null || value === undefined
+    ? null
+    : new Date(typeof value === 'number' ? value : String(value)).toISOString();
+
+/**
+ * Collected once, when the export starts.
+ * @param {Env} env @param {{subject:string, country?:string|null}} caller
+ * @param {{accountId:string, region:string}} account
+ * @returns {Promise<Record<string, unknown>>} file name under account/ → its JSON
+ */
+export async function accountFiles(env, caller, account) {
+  const userId = caller.subject.slice(caller.subject.indexOf('|') + 1);
+  const [directory, signIn, apps, purchases, analytics, sharing] = await Promise.all([
+    env.DIRECTORY.prepare(
+      'SELECT account_id, region, created FROM cloud_accounts WHERE account_id=?',
+    )
+      .bind(account.accountId)
+      .first(),
+    env.IDENTITY_ENABLED === '1' ? signInFile(peopleDatabase(env), userId) : null,
+    env.IDENTITY_ENABLED === '1' ? authorizedApps(env.IDENTITY, userId) : null,
+    env.DIRECTORY.prepare(
+      `SELECT store, reference, app, product_id, kind, expires_at, revoked, verified_at
+       FROM cloud_purchases WHERE account_id=? ORDER BY verified_at`,
+    )
+      .bind(account.accountId)
+      .all(),
+    env.ANALYTICS ? createAnalytics(env).exportData(caller.subject) : null,
+    sharingExport(env, caller),
+  ]);
+  return {
+    'account.json': {
+      account_id: account.accountId,
+      region: account.region,
+      created_at: iso(directory?.created),
+    },
+    'sign-in.json': signIn,
+    'authorized-apps.json': apps,
+    'purchases.json': {
+      cloud_purchases: purchases.results.map((row) => ({
+        store: row.store,
+        reference: row.reference,
+        app: row.app,
+        product_id: row.product_id,
+        kind: row.kind,
+        expires_at: iso(row.expires_at),
+        revoked: Boolean(row.revoked),
+        verified_at: iso(row.verified_at),
+      })),
+    },
+    ...(analytics ? { 'analytics.json': analytics } : {}),
+    'sharing.json': sharing.sharing,
+    'family.json': sharing.family,
+  };
+}

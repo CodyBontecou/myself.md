@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { buttonClass, primaryClass } from './dialog.js';
+import { Confirm, buttonClass, primaryClass } from './dialog.js';
 import { PageHeader, Panel, ago, apps } from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
@@ -97,6 +97,8 @@ export function AgentsPage({ source, viewer }) {
     /** @type {Assistant[]|null|undefined} */ (undefined),
   );
   const [copied, setCopied] = useState(false);
+  const [leaving, setLeaving] = useState(/** @type {Assistant|null} */ (null));
+  const [disconnected, setDisconnected] = useState('');
   // undefined while loading; null when it couldn't be read: the question box shows, and asking
   // gives the server's reason.
   const [permission, setPermission] = useState(
@@ -186,6 +188,105 @@ export function AgentsPage({ source, viewer }) {
       setAsking(false);
     }
   };
+  // Ask your data is postponed (owner, 2026-12-24): shown only when the server says it is on.
+  const askEnabled = permission?.ask_enabled === true;
+  const feature = askEnabled ? 'Insights and Ask your data' : 'Weekly insights';
+  const control = (
+    <>
+      {permission === undefined && (
+        <p role="status" className="m-0 text-[#aaaaaa]">
+          Loading…
+        </p>
+      )}
+      {status === 'not_in_region' && (
+        <p className="m-0 text-[#bcbcbc]">
+          {feature} aren’t available yet for accounts whose data is stored in the EU.
+        </p>
+      )}
+      {status === 'not_available' && (
+        <p className="m-0 text-[#bcbcbc]">{feature} aren’t available for your account.</p>
+      )}
+      {permission && status === 'needs_permission' && !declined && (
+        <Permission
+          permission={permission}
+          busy={changing}
+          notice={notice}
+          onAgree={() =>
+            void choose({
+              allow: true,
+              provider: permission.provider,
+              version: permission.version,
+            })
+          }
+          onDecline={() => {
+            setDeclined(true);
+            setNotice('');
+          }}
+        />
+      )}
+      {permission && status === 'needs_permission' && declined && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="m-0 text-[#bcbcbc]">{feature} are off. Nothing is sent.</p>
+          <button type="button" className={buttonClass} onClick={() => setDeclined(false)}>
+            Turn on…
+          </button>
+        </div>
+      )}
+      {permission?.allowed && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9a9a9a]">
+          <span>{feature} are on.</span>
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={changing}
+            onClick={() => void choose({ allow: false })}
+          >
+            Turn off
+          </button>
+        </div>
+      )}
+    </>
+  );
+  /** @param {boolean} withControl the on/off block, when there is no chat to hold it */
+  const weeklyPanel = (withControl) => (
+    <Panel
+      id="weekly"
+      title="Weekly insights"
+      action={<span className="text-xs text-[#9a9a9a]">Every Monday</span>}
+    >
+      {withControl && control}
+      {insights === null ? (
+        <p role="status" className="m-0 text-[#aaaaaa]">
+          Loading…
+        </p>
+      ) : insights.insights.length === 0 ? (
+        <p className="m-0 text-[#bcbcbc]">
+          No insights yet. They arrive every Monday, from your own data and what people share with
+          you.
+        </p>
+      ) : (
+        <>
+          {insights.insights.map((insight) => (
+            <article
+              key={insight.id}
+              className="flex flex-col gap-1 border-t border-border pt-2.5 first:border-0 first:pt-0"
+            >
+              <p className="m-0 text-pretty">{insight.text}</p>
+              <span className="text-xs text-[#9a9a9a]">
+                {insight.apps.map((app) => apps[app].name).join(' · ')} · {insight.basis}
+              </span>
+            </article>
+          ))}
+          {insights.note ? <p className="m-0 text-xs text-[#9a9a9a]">{insights.note}</p> : null}
+          {provider === 'Anthropic' ? (
+            <p className="m-0 text-xs text-[#9a9a9a]">
+              Written with Claude by Anthropic, from your data and what others share with you.
+            </p>
+          ) : null}
+        </>
+      )}
+    </Panel>
+  );
   return (
     <>
       <PageHeader
@@ -193,201 +294,112 @@ export function AgentsPage({ source, viewer }) {
         description="Your agents read your own data from all three apps, plus what people have shared with you. Nothing else."
       />
       <div className="flex flex-wrap items-start gap-4">
-        <section
-          aria-labelledby="chat"
-          className="flex min-w-0 flex-[999_1_520px] flex-col rounded-xl border border-border bg-card"
-        >
-          <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
-            <h2 id="chat" className="m-0 text-[15px] font-semibold">
-              Ask your data
-            </h2>
-            <span className="text-xs text-[#9a9a9a]">Reads as {viewer?.name ?? 'you'}</span>
-          </div>
-          <div className="flex flex-col gap-4 p-5">
-            {permission === undefined && (
-              <p role="status" className="m-0 text-[#aaaaaa]">
-                Loading…
-              </p>
-            )}
-            {status === 'not_in_region' && (
-              <p className="m-0 text-[#bcbcbc]">
-                Insights and Ask your data aren’t available yet for accounts whose data is stored in
-                the EU.
-              </p>
-            )}
-            {status === 'not_available' && (
-              <p className="m-0 text-[#bcbcbc]">
-                Insights and Ask your data aren’t available for your account.
-              </p>
-            )}
-            {permission && status === 'needs_permission' && !declined && (
-              <Permission
-                permission={permission}
-                busy={changing}
-                notice={notice}
-                onAgree={() =>
-                  void choose({
-                    allow: true,
-                    provider: permission.provider,
-                    version: permission.version,
-                  })
-                }
-                onDecline={() => {
-                  setDeclined(true);
-                  setNotice('');
-                }}
-              />
-            )}
-            {permission && status === 'needs_permission' && declined && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="m-0 text-[#bcbcbc]">
-                  Insights and Ask your data are off. Nothing is sent.
-                </p>
-                <button type="button" className={buttonClass} onClick={() => setDeclined(false)}>
-                  Turn on…
-                </button>
-              </div>
-            )}
-            {permission !== undefined && status === 'ready' && messages.length === 0 && (
-              <div className="flex flex-col gap-2.5">
-                <p className="m-0 text-[#bcbcbc]">
-                  Ask about your sleep, places or screen time. Answers say what they read, and point
-                  out patterns, never diagnoses. Each question is answered on its own, so say which
-                  days you mean.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {examples.map((text) => (
-                    <button
-                      key={text}
-                      type="button"
-                      className={buttonClass}
-                      onClick={() => void ask(text)}
-                    >
-                      {text}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div role="log" aria-label="Conversation" className="flex flex-col gap-4">
-              {messages.map((message) =>
-                message.role === 'you' ? (
-                  <div
-                    key={message.id}
-                    className="max-w-[80%] self-end rounded-xl bg-[#242424] px-3.5 py-2.5"
-                  >
-                    {message.text}
-                  </div>
-                ) : message.role === 'agent' ? (
-                  <Answer key={message.id} answer={message.answer} />
-                ) : (
-                  <p key={message.id} role="alert" className="m-0 text-[#f08484]">
-                    {message.text}
+        {askEnabled ? (
+          <section
+            aria-labelledby="chat"
+            className="flex min-w-0 flex-[999_1_520px] flex-col rounded-xl border border-border bg-card"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+              <h2 id="chat" className="m-0 text-[15px] font-semibold">
+                Ask your data
+              </h2>
+              <span className="text-xs text-[#9a9a9a]">Reads as {viewer?.name ?? 'you'}</span>
+            </div>
+            <div className="flex flex-col gap-4 p-5">
+              {control}
+              {permission !== undefined && status === 'ready' && messages.length === 0 && (
+                <div className="flex flex-col gap-2.5">
+                  <p className="m-0 text-[#bcbcbc]">
+                    Ask about your sleep, places or screen time. Answers say what they read, and
+                    point out patterns, never diagnoses. Each question is answered on its own, so
+                    say which days you mean.
                   </p>
-                ),
+                  <div className="flex flex-wrap gap-2">
+                    {examples.map((text) => (
+                      <button
+                        key={text}
+                        type="button"
+                        className={buttonClass}
+                        onClick={() => void ask(text)}
+                      >
+                        {text}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
-              {asking && (
-                <p role="status" className="m-0 text-[#9a9a9a]">
-                  Reading your data…
+              <div role="log" aria-label="Conversation" className="flex flex-col gap-4">
+                {messages.map((message) =>
+                  message.role === 'you' ? (
+                    <div
+                      key={message.id}
+                      className="max-w-[80%] self-end rounded-xl bg-[#242424] px-3.5 py-2.5"
+                    >
+                      {message.text}
+                    </div>
+                  ) : message.role === 'agent' ? (
+                    <Answer key={message.id} answer={message.answer} />
+                  ) : (
+                    <p key={message.id} role="alert" className="m-0 text-[#f08484]">
+                      {message.text}
+                    </p>
+                  ),
+                )}
+                {asking && (
+                  <p role="status" className="m-0 text-[#9a9a9a]">
+                    Reading your data…
+                  </p>
+                )}
+              </div>
+              {source.synthetic && messages.length > 0 && (
+                <p className="m-0 text-xs text-[#9a9a9a]">
+                  Preview: every question gets the same sample answer.
+                </p>
+              )}
+              {permission !== undefined && status === 'ready' && (
+                <form
+                  className="flex gap-2 border-t border-border pt-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void ask(question);
+                  }}
+                >
+                  <label className="flex min-w-0 flex-1">
+                    <span className="sr-only">Message</span>
+                    <input
+                      className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#454545] bg-[#080808] px-3.5 text-[#ededed]"
+                      placeholder="Ask about your sleep, places or screen time"
+                      maxLength={500}
+                      value={question}
+                      onChange={(event) => setQuestion(event.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className={primaryClass}
+                    disabled={!question.trim() || asking}
+                  >
+                    Send
+                  </button>
+                </form>
+              )}
+              {status === 'ready' && provider && (
+                <p className="m-0 text-xs text-[#9a9a9a]">
+                  To answer, myself.md sends your question and the data it needs, including daily
+                  values, dates and what others share with you, to {provider}
+                  {provider === 'Anthropic' ? ', which makes the Claude AI models' : ''}.{' '}
+                  <a className="underline" href="/privacy">
+                    Privacy policy
+                  </a>
                 </p>
               )}
             </div>
-            {source.synthetic && messages.length > 0 && (
-              <p className="m-0 text-xs text-[#9a9a9a]">
-                Preview: every question gets the same sample answer.
-              </p>
-            )}
-            {permission !== undefined && status === 'ready' && (
-              <form
-                className="flex gap-2 border-t border-border pt-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void ask(question);
-                }}
-              >
-                <label className="flex min-w-0 flex-1">
-                  <span className="sr-only">Message</span>
-                  <input
-                    className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#454545] bg-[#080808] px-3.5 text-[#ededed]"
-                    placeholder="Ask about your sleep, places or screen time"
-                    maxLength={500}
-                    value={question}
-                    onChange={(event) => setQuestion(event.target.value)}
-                  />
-                </label>
-                <button
-                  type="submit"
-                  className={primaryClass}
-                  disabled={!question.trim() || asking}
-                >
-                  Send
-                </button>
-              </form>
-            )}
-            {status === 'ready' && provider && (
-              <p className="m-0 text-xs text-[#9a9a9a]">
-                To answer, myself.md sends your question and the data it needs, including daily
-                values, dates and what others share with you, to {provider}
-                {provider === 'Anthropic' ? ', which makes the Claude AI models' : ''}.{' '}
-                <a className="underline" href="/privacy">
-                  Privacy policy
-                </a>
-              </p>
-            )}
-            {permission?.allowed && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9a9a9a]">
-                <span>Insights and Ask your data are on.</span>
-                <button
-                  type="button"
-                  className={buttonClass}
-                  disabled={changing}
-                  onClick={() => void choose({ allow: false })}
-                >
-                  Turn off
-                </button>
-              </div>
-            )}
-          </div>
-        </section>
+          </section>
+        ) : (
+          <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-4">{weeklyPanel(true)}</div>
+        )}
         <div className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
-          <Panel
-            id="weekly"
-            title="Weekly insights"
-            action={<span className="text-xs text-[#9a9a9a]">Every Monday</span>}
-          >
-            {insights === null ? (
-              <p role="status" className="m-0 text-[#aaaaaa]">
-                Loading…
-              </p>
-            ) : insights.insights.length === 0 ? (
-              <p className="m-0 text-[#bcbcbc]">
-                No insights yet. They arrive every Monday, from your own data and what people share
-                with you.
-              </p>
-            ) : (
-              <>
-                {insights.insights.map((insight) => (
-                  <article
-                    key={insight.id}
-                    className="flex flex-col gap-1 border-t border-border pt-2.5 first:border-0 first:pt-0"
-                  >
-                    <p className="m-0 text-pretty">{insight.text}</p>
-                    <span className="text-xs text-[#9a9a9a]">
-                      {insight.apps.map((app) => apps[app].name).join(' · ')} · {insight.basis}
-                    </span>
-                  </article>
-                ))}
-                {insights.note ? (
-                  <p className="m-0 text-xs text-[#9a9a9a]">{insights.note}</p>
-                ) : null}
-                {provider === 'Anthropic' ? (
-                  <p className="m-0 text-xs text-[#9a9a9a]">
-                    Written with Claude by Anthropic, from your data and what others share with you.
-                  </p>
-                ) : null}
-              </>
-            )}
-          </Panel>
+          {askEnabled && weeklyPanel(false)}
           <Panel id="assistants" title="Your own assistants">
             <p className="m-0 text-[#bcbcbc]">
               Connect ChatGPT, Claude or Cursor with this address. They read the same things your
@@ -421,8 +433,18 @@ export function AgentsPage({ source, viewer }) {
                       className="flex min-h-9 items-center justify-between border-t border-border first:border-0"
                     >
                       <span>{assistant.name}</span>
-                      <span className="text-xs text-[#9a9a9a]">
+                      <span className="flex items-center gap-3 text-xs text-[#9a9a9a]">
                         Last connected {ago(assistant.last_used, source.now)}
+                        <button
+                          type="button"
+                          className="min-h-9 cursor-pointer border-0 bg-transparent p-0 text-xs text-[#ededed] underline"
+                          onClick={() => {
+                            setDisconnected('');
+                            setLeaving(assistant);
+                          }}
+                        >
+                          Disconnect<span className="sr-only"> {assistant.name}</span>
+                        </button>
                       </span>
                     </li>
                   ))}
@@ -435,9 +457,32 @@ export function AgentsPage({ source, viewer }) {
             ) : (
               assistants && <p className="m-0 text-[#9a9a9a]">No assistants connected yet.</p>
             )}
+            {disconnected && (
+              <p role="status" className="m-0 text-xs text-[#bcbcbc]">
+                {disconnected}
+              </p>
+            )}
           </Panel>
         </div>
       </div>
+      {leaving && (
+        <Confirm
+          title={`Disconnect ${leaving.name}?`}
+          description={`${leaving.name} loses access within 5 minutes. What it already read stays with it. To use it again, connect it with the address above.`}
+          confirmLabel="Disconnect"
+          onClose={() => setLeaving(null)}
+          onConfirm={async () => {
+            try {
+              setAssistants(await source.disconnectAssistant(leaving.client_id));
+            } catch (reason) {
+              // Already disconnected (another tab): show the list as it is now.
+              if (/** @type {{status?:number}} */ (reason).status !== 404) throw reason;
+              setAssistants(await source.assistants());
+            }
+            setDisconnected(`${leaving.name} is disconnected.`);
+          }}
+        />
+      )}
     </>
   );
 }

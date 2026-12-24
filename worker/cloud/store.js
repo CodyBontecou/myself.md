@@ -152,6 +152,8 @@ const migrations = [
      SELECT 'series_backfill', '' WHERE EXISTS (SELECT 1 FROM records);`,
   // Runs of one name their record, and run bounds are by instant; runs are rebuilt by the backfill.
   seriesBoundsMigration,
+  // Export: the account files the Worker collected when the export started (account-export.js).
+  `ALTER TABLE export_state ADD COLUMN account_files TEXT;`,
 ];
 
 /** Staging-only (COST_TRACE=1, docs/cloud/cost-per-user.md): counts the SQLite rows each request
@@ -1192,9 +1194,10 @@ export class CloudStore extends DurableObject {
   }
 
   /** Export everything (docs/cloud/storage-api.md): starts a job the alarm runs in steps, or
-   * returns the export already running. @param {string} accountId @param {number} now */
-  async exportData(accountId, now) {
-    const jobId = startExport(this.sql, `job_${randomId()}`, accountId, now);
+   * returns the export already running. @param {string} accountId @param {number} now
+   * @param {Record<string, unknown>} [account] account/ files (account-export.js) */
+  async exportData(accountId, now, account = {}) {
+    const jobId = startExport(this.sql, `job_${randomId()}`, accountId, now, account);
     await this.ctx.storage.setAlarm(now);
     return this.job(jobId);
   }

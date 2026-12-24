@@ -3,14 +3,14 @@
 Owner: the isolation workstream. The family beta (real data) starts only when every case passes
 against staging.
 
-**Status, 24 December 2026: for families outside the EU, every isolation condition for the family beta
-is met.** Every case passes on staging (120 of 120, build 5713ae6, with "Ask your data"
-off) and no finding is open. EU families
-have to wait until family and sharing details are stored only in the EU.
+**Status, 24 December 2026: finding 10 is open on `cloud`, so the next build must not reach the beta
+until it is fixed.** It came in with #169 and was caught before staging had it. The build on staging
+(5713ae6) meets every isolation condition for families outside the EU: 120 of 120, with "Ask your
+data" off. EU families have to wait until family and sharing details are stored only in the EU.
 
 | Needed before the beta                             | Status                                                                                |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| No open finding                                    | **Pass**: all nine are fixed                                                          |
+| No open finding                                    | **Not met on `cloud`:** finding 10. Pass on staging's build                           |
 | Guardian consent cases                             | **Pass**, with the store-held upload gate (#116) in place                             |
 | Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production needs the owner steps in `identity-eu-plan.md` |
 | Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")                   |
@@ -70,6 +70,7 @@ It exits 0 only if every case passes and every account it made could be deleted.
 | 7   | Low      | sharing           | Relatives deleting their accounts at the same moment can get a 503 | fixed (#75, #76) |
 | 8   | Low      | ingest or sharing | A guardian who has just paid can get a 503                         | fixed (#90)      |
 | 9   | Medium   | sharing           | A child's assistant can read the child's whole family              | fixed (#156)     |
+| 10  | High     | ingest            | An assistant can export sign-in, purchase and children's details   | **open**         |
 
 As found, before the fixes:
 
@@ -102,6 +103,12 @@ As found, before the fixes:
    guards whom, and the child's own consent state. By contract it reads nothing. No case covered
    it before. The same assistant could also read the child's sharing name and hide people from their view.
    Now every sharing and family route refuses it.
+
+10. Since #169 the export holds `account/`: email, IP addresses, browser, purchases, and the birth
+    month and country of the person's children. `POST /api/cloud/export` gives it to an assistant too,
+    and an assistant can open an export the person started on the web. No other route gives an assistant
+    these details, apart from the email with its own scope. The MCP tool leaves `account/` out. Birth
+    month and purchases were seen in a file on a local Worker; the sign-in parts are from the code.
 
 ## Where EU data sits
 
