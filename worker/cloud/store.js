@@ -37,6 +37,7 @@ import {
   dropSeries,
   redactSeries,
   seriesBackfillPending,
+  seriesBoundsMigration,
   seriesCheck,
   seriesMigration,
   stageSeries,
@@ -149,6 +150,8 @@ const migrations = [
   // Backfill of files indexed before the series index (series-index.js backfillSeries).
   `INSERT OR REPLACE INTO meta(key, value)
      SELECT 'series_backfill', '' WHERE EXISTS (SELECT 1 FROM records);`,
+  // Runs of one name their record, and run bounds are by instant; runs are rebuilt by the backfill.
+  seriesBoundsMigration,
 ];
 
 /** Staging-only (COST_TRACE=1, docs/cloud/cost-per-user.md): counts the SQLite rows each request
@@ -884,7 +887,7 @@ export class CloudStore extends DurableObject {
    */
   async deleteData(selection, accountId, now) {
     const plan = this.deletePlan(selection);
-    /** @type {Map<string,{sha256:string,bytes:Uint8Array,r2Key:string,survivors:string[]}>} */
+    /** @type {Map<string,{sha256:string,bytes:Uint8Array,r2Key:string,survivors:string[],times:Map<string,{start_time:string|null,end_time:string|null}>}>} */
     const redacted = new Map();
     for (const artifact of plan.partial) {
       // Sequential on purpose: each redaction holds one decrypted artifact in memory.
@@ -940,7 +943,7 @@ export class CloudStore extends DurableObject {
           artifactId,
           JSON.stringify(next.survivors),
         );
-        redactSeries(this.sql, artifactId, next.sha256, next.survivors);
+        redactSeries(this.sql, artifactId, next.sha256, next.survivors, next.times);
         removedRecords += Number(
           this.sql.exec('SELECT COUNT(*) n FROM records WHERE artifact_id=?', artifactId).one().n,
         );
@@ -1077,9 +1080,17 @@ export class CloudStore extends DurableObject {
    * @param {{artifactId:string, removed:string[]}} artifact @param {string} accountId */
   async redact(artifact, accountId) {
     const rows = this.sql
-      .exec('SELECT record_id, locator FROM records WHERE artifact_id=?', artifact.artifactId)
+      .exec(
+        'SELECT record_id, locator, start_time, end_time FROM records WHERE artifact_id=?',
+        artifact.artifactId,
+      )
       .toArray()
-      .map((row) => ({ id: String(row.record_id), locator: JSON.parse(String(row.locator)) }));
+      .map((row) => ({
+        id: String(row.record_id),
+        locator: JSON.parse(String(row.locator)),
+        start_time: row.start_time === null ? null : String(row.start_time),
+        end_time: row.end_time === null ? null : String(row.end_time),
+      }));
     const gone = new Set(artifact.removed);
     const plain = await this.reader().bytes(artifact.artifactId);
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(plain);
@@ -1110,7 +1121,8 @@ export class CloudStore extends DurableObject {
     await this.bucket().put(r2Key, await encryptArtifact(key, accountId, sha256, bytes), {
       httpMetadata: { contentType: 'application/octet-stream' },
     });
-    return { sha256, bytes, r2Key, survivors };
+    const times = new Map(kept.map((row) => [row.id, row]));
+    return { sha256, bytes, r2Key, survivors, times };
   }
 
   /** @param {string} accountId */
