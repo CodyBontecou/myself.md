@@ -231,10 +231,22 @@ r2.get = async (/** @type {string} */ key) => {
     redactedWrites += 1;
     return redactedWrites >= 3;
   };
-  await assert.rejects(
-    store.deleteData({ type: 'metrics', metricIds: [sleepMetric] }, account, Date.now()),
-    /synthetic R2 failure/,
-  );
+  /** @type {string[]} */
+  const logged = [];
+  const consoleError = console.error;
+  console.error = (...parts) => logged.push(parts.join(' '));
+  try {
+    await assert.rejects(
+      store.deleteData({ type: 'metrics', metricIds: [sleepMetric] }, account, Date.now()),
+      /synthetic R2 failure/,
+    );
+  } finally {
+    console.error = consoleError;
+  }
+  // The log names a platform failure by a fixed reason, never by its message.
+  const failed = logged.find((line) => line.startsWith('cloud delete failed'));
+  assert.match(String(failed), /"error":"object_store_unavailable"/);
+  assert.doesNotMatch(String(failed), /synthetic/);
   assert.ok(written.length >= 1, 'some copies were written before the failure');
   const queued = garbage();
   const referenced = new Set(

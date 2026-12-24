@@ -48,6 +48,8 @@ function sqlOf(db) {
   return {
     /** @param {string} query @param {Array<string|number|null>} bindings */
     exec(query, ...bindings) {
+      // As in a Durable Object, which refuses more ("too many SQL variables").
+      if (bindings.length > 100) throw new Error('too many SQL variables');
       if (bindings.length === 0 && /;\s*\S/.test(query.trim().replace(/;$/, ''))) {
         db.exec(query);
         return { toArray: () => [], one: () => undefined };

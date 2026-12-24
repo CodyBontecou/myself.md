@@ -76,6 +76,13 @@ function setBlob(artifact) {
     'INSERT OR REPLACE INTO blobs SELECT ?, coalesce(SUM(count), 0) FROM series WHERE artifact_id=?',
   ).run(artifact, artifact);
 }
+/** The lookup row's id at `idx` of a run. @param {number} seriesId @param {number} idx */
+function lookupOfIdx(seriesId, idx) {
+  return String(
+    db.prepare('SELECT record_id FROM record_lookup WHERE series_id=? AND idx=?').get(seriesId, idx)
+      ?.record_id,
+  );
+}
 /** Drop a file as store.js does: its runs and its blob row. @param {string} artifact */
 function drop(artifact) {
   dropSeries(sql, artifact);
@@ -305,6 +312,61 @@ assert.deepEqual(
     .map((r) => r.record_id),
   keptOrphan,
 );
+
+// Dropping or redacting a whole file finds its lookup rows by recomputed id, never by scanning
+// record_lookup for its series_id (no index: one scan of everything stored per run). A run whose
+// rows don't recompute falls back to the scan (the tampered run above, dropped whole).
+/** @type {string[]} */
+const seen = [];
+/** @type {typeof sql} */
+const watched = {
+  exec: (query, ...bindings) => {
+    seen.push(query);
+    return sql.exec(query, ...bindings);
+  },
+};
+const scans = () =>
+  seen.filter((query) => /record_lookup WHERE series_id=\?( ORDER BY idx)?$/.test(query.trim()));
+const minted = runs().find((r) => r.artifact_id === old);
+// (Factor 0: go by id whatever is stored; this store is small, so by default it would scan.)
+redactSeries(
+  watched,
+  old,
+  '3'.repeat(64),
+  [lookupOfIdx(Number(minted?.series_id), 2)],
+  new Map(),
+  undefined,
+  0,
+);
+dropSeries(watched, fresh, 0);
+dropSeries(watched, '3'.repeat(64), 0);
+assert.deepEqual(scans(), [], 'no scan of record_lookup by series_id');
+// (The earlier redaction of `orphaned` left its blob row; it goes too.)
+db.prepare('DELETE FROM blobs WHERE sha256 IN (?,?,?)').run(old, fresh, orphaned);
+assert.equal(
+  db
+    .prepare(
+      'SELECT COUNT(*) n FROM record_lookup l JOIN series s USING(series_id) WHERE s.artifact_id IN (?,?,?)',
+    )
+    .get(old, fresh, '3'.repeat(64))?.n,
+  0,
+);
+assert.deepEqual((await seriesCheck(sql, hash)).problems, []);
+// The fallback, by id: a run that lost a row and holds one that doesn't recompute still leaves
+// no row behind that points at the dropped file.
+const tampered = '4'.repeat(64);
+stage(tampered, samples(tampered, '/t', [0, 1, 2, 3]));
+const tamperedRun = runs().find((r) => r.artifact_id === tampered)?.series_id;
+db.prepare('DELETE FROM record_lookup WHERE series_id=? AND idx=1').run(tamperedRun);
+db.prepare('INSERT INTO record_lookup VALUES(?, ?, 1)').run('9'.repeat(64), tamperedRun);
+dropSeries(sql, tampered, 0);
+db.prepare('DELETE FROM blobs WHERE sha256=?').run(tampered);
+assert.equal(
+  db.prepare('SELECT COUNT(*) n FROM record_lookup WHERE series_id=?').get(tamperedRun)?.n,
+  0,
+  'nothing left pointing at the dropped run',
+);
+assert.deepEqual((await seriesCheck(sql, hash)).problems, []);
 
 // The migration on a store that already has runs: they're dropped and rebuilt by the backfill.
 const before = new DatabaseSync(':memory:');
