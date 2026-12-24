@@ -131,7 +131,8 @@ assert.match(mine.assistants[1].name, /^Odd name x+$/);
 assert.equal(mine.assistants[1].name.length, 60);
 assert.deepEqual(
   (await call('parent_b', 'assistants')).body.assistants.map((/** @type {any} */ o) => o.client_id),
-  ['client-two'],
+  ['client-one', 'client-two'],
+  'one that can still renew is listed too, without a consent',
 );
 assert.deepEqual((await call('nobody', 'assistants')).body, { assistants: [] });
 assert.equal((await call('parent_a', 'assistants', undefined, 'DELETE')).status, 405);
@@ -225,7 +226,7 @@ for (const [identifier, value] of [
     updatedAt: day(9),
   });
 const codes = () =>
-  identity
+  people
     .prepare('SELECT identifier FROM verification ORDER BY identifier')
     .all()
     .map((row) => row.identifier);
@@ -235,7 +236,7 @@ assert.deepEqual([refused.status, refused.body.error], [403, 'handoff_required']
 assert.match(refused.body.manage_url, /\/cloud\/agents$/);
 for (const [account, id] of [
   ['parent_a', 'client-unknown'],
-  ['parent_b', 'client-one'], // renewed once, but never listed for them
+  ['parent_b', 'client-unknown'],
   ['parent_a', 'healthmd-phone'], // an app that uploads
   ['parent_a', 'client-off'],
   ['parent_a', 'myselfmd-dashboard'],
@@ -261,4 +262,6 @@ assert.deepEqual(codes(), ['code-other', 'code-riley', 'not-json'], 'no way back
 assert.deepEqual(left('oauthConsent', 'child_d'), ['client-one']);
 assert.deepEqual(left('oauthRefreshToken', 'parent_b'), ['client-one']);
 assert.equal((await drop('child_d', 'client-one')).status, 200, 'a child, their own');
+assert.equal((await drop('parent_b', 'client-one')).status, 200, 'without a consent');
+assert.deepEqual(left('oauthRefreshToken', 'parent_b'), []);
 console.log('assistants verified: own list, last use, names, children, monthly use, disconnecting');
