@@ -165,6 +165,42 @@ export function familyToolCases({ test, world, people }, { kid, tot }) {
     world.allow(kid, ana, []);
   });
 
+  for (const started of /** @type {const} */ (['over MCP', 'over HTTPS', 'by the person']))
+    test(`exports: an assistant gets no sign-in, purchase or child details (${started})`, async () => {
+      // Nothing else gives ana's assistant a birth month, an IP address or a purchase, so an
+      // export can't either: one it starts, or one ana started on the web.
+      const path = '/api/cloud/export';
+      const { job_id: id } =
+        started === 'over MCP'
+          ? await answered(ana, 'export_cloud_data')
+          : await ana.ok(path, {
+              method: 'POST',
+              as: started === 'over HTTPS' ? 'assistant' : 'web',
+            });
+      /** @type {import('./world.js').Answer|undefined} */
+      let job;
+      for (let tries = 0; tries < 60; tries += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- polling
+        job = await ana.call(`/api/cloud/jobs/${id}`, { as: 'assistant' });
+        if (job.value?.status !== 'running') break;
+        // oxlint-disable-next-line no-await-in-loop
+        await new Promise((done) => setTimeout(done, 500));
+      }
+      const url = job?.value?.parts?.[0]?.url;
+      if (!url) {
+        assert.equal(started, 'by the person', `its own export: ${job?.text.slice(0, 200)}`);
+        return;
+      }
+      const { status, text } = await ana.download(url);
+      assert.equal(status, 200);
+      assert.ok(world.canaries(text).length > 0, "it has ana's own data");
+      const found = ['birth_month', 'ip_address', 'provider_account_id'].filter((key) =>
+        text.includes(key),
+      );
+      if (text.includes(ana.purchase('health_md'))) found.push('a purchase reference');
+      assert.deepEqual(found, [], "in an assistant's export");
+    });
+
   test('family tools: an assistant changes nothing about a family', async () => {
     const before = await ana.ok(familyPath);
     const benHandle = await ana.handleOf(ben);

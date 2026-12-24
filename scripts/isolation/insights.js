@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { sleepDay } from './world.js';
 import { japaneseTeen, joinFamily } from './cast.js';
+import { filesNaming } from './exports.js';
 
 /** @typedef {import('./world.js').Person} Person */
 
@@ -159,12 +160,12 @@ export function insightCases({ test, world, people }, { kid }) {
     const insights = await list(ben);
     const shared = about(insights, ana);
     const own = insights.filter((insight) => insight.people.length === 0);
-    const { status, text } = await ben.download((await ben.export()).parts[0].url);
+    const { status, text, files } = await ben.download((await ben.export()).parts[0].url);
     assert.equal(status, 200);
     // A file can't be hidden again when the share ends.
     for (const { id } of own) assert.ok(text.includes(id), 'his own finding is there');
     for (const { id } of shared) assert.ok(!text.includes(id), 'a finding about ana is not');
-    assert.ok(!text.includes(ana.subject), 'nor her name');
+    assert.deepEqual(filesNaming(files, ana), [], 'nor her name');
     assert.ok(!text.includes('{{person'), 'nor a finding with a gap where a name goes');
   });
 

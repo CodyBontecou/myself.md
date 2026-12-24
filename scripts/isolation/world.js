@@ -290,13 +290,17 @@ export function createWorld(target) {
       throw new Error(`${this.name}'s export did not finish`);
     }
     /** Follow a download link without signing in, as anyone holding it could. @param {string} url
-     * @returns {Promise<{status:number, text:string}>} the text of every file in the zip */
+     * @returns {Promise<{status:number, text:string, files:Map<string, string>}>} the text of every file in the zip */
     async download(url) {
       const response = await fetch(url, { redirect: 'manual' });
       const bytes = Buffer.from(await response.arrayBuffer());
-      const text = response.ok ? unzip(bytes) : bytes.toString('utf8');
+      /** @type {Map<string, string>} */
+      const files = response.ok ? unzip(bytes) : new Map();
+      const text = response.ok
+        ? [...files].map(([name, content]) => `${name}\n${content}\n`).join('')
+        : bytes.toString('utf8');
       observe(this.name, 'an export download', text);
-      return { status: response.status, text };
+      return { status: response.status, text, files };
     }
 
     // ---------------------------------------------------------------- sharing
@@ -357,23 +361,26 @@ export function createWorld(target) {
 /** @typedef {ReturnType<typeof createWorld>} World */
 /** @typedef {ReturnType<World['person']>} Person */
 
-/** The names and contents of every file in a plain zip. @param {Buffer} zip */
+/** Every file in a plain zip, by name. @param {Buffer} zip */
 function unzip(zip) {
   const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
   assert.ok(end >= 0, 'not a zip');
   let at = zip.readUInt32LE(end + 16);
-  let text = '';
+  /** @type {Map<string, string>} */
+  const files = new Map();
   for (let left = zip.readUInt16LE(end + 10); left > 0; left -= 1) {
     const size = zip.readUInt32LE(at + 20);
     const name = zip.readUInt16LE(at + 28);
     const local = zip.readUInt32LE(at + 42);
     const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
     const data = zip.subarray(start, start + size);
-    text += `${zip.toString('utf8', at + 46, at + 46 + name)}\n`;
-    text += `${(zip.readUInt16LE(at + 10) === 8 ? inflateRawSync(data) : data).toString('utf8')}\n`;
+    files.set(
+      zip.toString('utf8', at + 46, at + 46 + name),
+      (zip.readUInt16LE(at + 10) === 8 ? inflateRawSync(data) : data).toString('utf8'),
+    );
     at += 46 + name + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
   }
-  return text;
+  return files;
 }
 
 /** @param {'common'|'lossless'} detail @param {Record<string, unknown>} [filter] */
