@@ -7,16 +7,16 @@ An agent acts for one person and sees what that person may see: their own data f
 apps, plus what others share with them. It reads only through `CloudStore.readAs`, never a store's
 tables, and it can't share, delete or change anything.
 
-| Part                                                         | State       |
-| ------------------------------------------------------------ | ----------- |
-| Stored insights, `GET /api/cloud/insights`, MCP list tool    | Built       |
-| Weekly run for one person, against a stand-in for the model  | Built       |
-| Its schedule; production has no queue yet (owner step)       | Built       |
-| Claude (`worker/cloud/claude.js`), staging only              | Built       |
-| Quality and cost with Claude                                 | Needs a key |
-| Ask your data (`POST /api/cloud/agent/ask`), stand-in model  | Built       |
-| Connected assistants (`GET /api/cloud/assistants`), MCP read | Built       |
-| Questions used this month (`GET /api/cloud/agent/use`), MCP  | Built       |
+| Part                                                         | State         |
+| ------------------------------------------------------------ | ------------- |
+| Stored insights, `GET /api/cloud/insights`, MCP list tool    | Built         |
+| Weekly run for one person, against a stand-in for the model  | Built         |
+| Its schedule; production has no queue yet (owner step)       | Built         |
+| Claude (`worker/cloud/claude.js`), staging only              | Built         |
+| Quality and cost with Claude                                 | Needs credit  |
+| Ask your data (`POST /api/cloud/agent/ask`), stand-in model  | Deferred, off |
+| Connected assistants (`GET /api/cloud/assistants`), MCP read | Built         |
+| Questions used this month (`GET /api/cloud/agent/use`), MCP  | Deferred, off |
 
 **Below the age of digital consent, agents and insights are off** (owner decision, 23 December
 2026). `agentsAllowed` (`worker/cloud/insights.js`) decides it before anything is read, stored or
@@ -76,6 +76,19 @@ account per message, at most 10 at once.
 
 ## Ask your data
 
+**Deferred to a later release, and off** (owner decision, 24 December 2026). People bring their own
+assistant over MCP instead. The code and its tests stay. `ASK_DATA_ENABLED=1` turns it on; no
+deployed Worker sets it, staging included. While it is off:
+
+- asking answers 403 `not_available` for everyone, before anything is read;
+- `ask_enabled` is false in `GET /api/cloud/agent/permission` and `GET /api/cloud/agent/use`, so the
+  page hides the question box, and `myselfmd_agent_use` isn't registered;
+- the permission text speaks about weekly insights only and has its own version, so nobody who
+  agreed to insights has agreed to questions: offering them asks everyone again.
+
+Before turning it on, put questions back into the "Weekly insights" section of `core/privacy.js`
+(the wording is in commit `65054f0`), and set the monthly number.
+
 `POST /api/cloud/agent/ask {question}` (`worker/cloud/ask.js`, numbers in `core/ask-data.js`), up to
 500 characters. Returns `{paragraphs, items, citations: [{app, label}], caveat}`. Read-only, and each
 question stands alone: nothing earlier is sent along.
@@ -114,7 +127,7 @@ last_used}]}` from the sign-in database: the OAuth clients the person allowed, w
   each read. An assistant picks its own name, so the page must not present it as verified.
   Disconnecting one isn't built. A child sees their list on the web, and their assistant gets none.
 - `GET /api/cloud/agent/use` (`myselfmd_agent_use`) returns `{month, questions_used,
-questions_included, status, provider}`. Months are UTC. `status` is `"ready"`, `"needs_permission"`, `"not_in_region"`
+questions_included, status, ask_enabled, provider}`. Months are UTC. `status` is `"ready"`, `"needs_permission"`, `"not_in_region"`
   (data stored in the EU) or `"not_available"` (a child, no account, or no model). `provider` is `"Anthropic"` when Claude words the
   answers and insights, null with the stand-in or no model. Below the age of digital consent both
   counts are 0 and `provider` is null.
@@ -155,7 +168,7 @@ through the same step.
 - **The words** are in `core/agent-permission.js`, sent with every read. Change the version when
   their meaning changes, and keep `core/privacy.js` in step.
 - `GET /api/cloud/agent/permission` (`myselfmd_agent_permission`) returns `{allowed, status,
-provider, version, text: {title, body[], agree, decline}, agreed_at, turned_off_at}`.
+ask_enabled, provider, version, text: {title, body[], agree, decline}, agreed_at, turned_off_at}`.
 - `POST` the same path with `{allow: true, provider, version}`, copied from the read, turns it on. 409
   `changed` when they are no longer current. Only the person on the website can: an assistant gets
   403 `handoff_required`; a child 403 `not_available`; an EU account 403 `not_in_region`.
@@ -179,7 +192,7 @@ uses it once `MODEL_STAND_IN` is removed from `wrangler.staging.jsonc` and deplo
 - The request carries no account id or other identifier. SDK logging is off.
 - Anthropic deletes API data within 30 days, keeps flagged content for up to 2 years, and doesn't
   train on it by default. Opus 5.6 can't be used with zero retention without Anthropic's approval.
-- `core/privacy.js`, "Insights and Ask your data", tells people all this. Keep it true when what is
+- `core/privacy.js`, "Weekly insights", tells people all this. Keep it true when what is
   sent, the provider or the retention changes.
 - A child's shared data is still never sent: their guardian's notice names no model provider.
 

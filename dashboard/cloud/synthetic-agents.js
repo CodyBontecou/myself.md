@@ -16,11 +16,11 @@ import { permissionText, permissionVersion } from '../../core/agent-permission.j
  * pricing is set, so pages don't show it as a limit. `provider` names who answers ("Anthropic"); null
  * means fixed words with nothing sent (staging's stand-in, and children).
  * `status` says whether it can be used (`needs_permission`, `not_in_region` for data stored in the EU).
- * @typedef {{month:string,questions_used:number,questions_included:number,status?:AgentStatus,provider?:string|null}} AgentUse */
+ * @typedef {{month:string,questions_used:number,questions_included:number,status?:AgentStatus,provider?:string|null,ask_enabled?:boolean}} AgentUse */
 /** @typedef {'ready'|'needs_permission'|'not_in_region'|'not_available'} AgentStatus */
 /** The one-time permission to send data to the model provider (GET /api/cloud/agent/permission,
  * docs/cloud/agents.md). `text` is shown as written: its version is stored with the answer.
- * @typedef {{allowed:boolean,status:AgentStatus,provider:string|null,version:string,text:{title:string,body:string[],agree:string,decline:string},agreed_at:string|null,turned_off_at:string|null}} AgentPermission */
+ * @typedef {{allowed:boolean,status:AgentStatus,provider:string|null,version:string,text:{title:string,body:string[],agree:string,decline:string},agreed_at:string|null,turned_off_at:string|null,ask_enabled?:boolean}} AgentPermission */
 /** Turn it on with what was shown, or off. @typedef {{allow:true,provider:string|null,version:string}|{allow:false}} PermissionChoice */
 
 /** @type {Omit<Insight,'created_at'>[]} */
@@ -79,8 +79,8 @@ export function createSyntheticAgents({ now }) {
     allowed: allowed(),
     status: allowed() ? 'ready' : 'needs_permission',
     provider,
-    version: permissionVersion,
-    text: permissionText(provider),
+    version: permissionVersion(true),
+    text: permissionText(provider, true),
     agreed_at: given.agreed === null ? null : new Date(given.agreed).toISOString(),
     turned_off_at: given.ended === null ? null : new Date(given.ended).toISOString(),
   });
@@ -144,7 +144,7 @@ export function createSyntheticAgents({ now }) {
         if (given.agreed !== null) given.ended = Date.now();
         return permission();
       }
-      if (choice.provider !== provider || choice.version !== permissionVersion)
+      if (choice.provider !== provider || choice.version !== permissionVersion(true))
         throw Object.assign(
           new Error('This text has changed. Read it again before you turn it on.'),
           { status: 409 },

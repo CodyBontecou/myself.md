@@ -94,6 +94,12 @@ async function ask(account, question, client = 'myselfmd-dashboard') {
 
 // ---------------------------------------------------------------- who may ask
 
+// Off unless the flag is set, whatever else is ready (owner decision, 24 December 2026).
+{
+  const off = await ask('parent_a', 'How is my sleep?');
+  assert.deepEqual([off.status, off.body.error], [403, 'not_available']);
+}
+/** @type {any} */ (env).ASK_DATA_ENABLED = '1';
 assert.equal((await ask('parent_a', 'How is my sleep?')).status, 503, 'no provider is connected');
 env.MODEL_STAND_IN = '1';
 const standIn = model.ask;
