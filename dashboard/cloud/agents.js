@@ -406,7 +406,7 @@ export function AgentsPage({ source, viewer }) {
               Connect ChatGPT, Claude or Cursor with this address. They read the same things your
               agent can, including what others share with you. They can stop or reduce what you
               share, but never share more, and never change a child’s sharing. ChatGPT added from
-              its app directory only reads.
+              its app directory can’t change your sharing.
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <code className="rounded-md border border-border bg-[#080808] px-2.5 py-1.5 font-mono break-all">
