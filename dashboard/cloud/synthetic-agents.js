@@ -20,7 +20,8 @@ import { permissionText, permissionVersion } from '../../core/agent-permission.j
 /** @typedef {'ready'|'needs_permission'|'not_in_region'|'not_available'} AgentStatus */
 /** The one-time permission to send data to the model provider (GET /api/cloud/agent/permission,
  * docs/cloud/agents.md). `text` is shown as written: its version is stored with the answer.
- * @typedef {{allowed:boolean,status:AgentStatus,provider:string|null,version:string,text:{title:string,body:string[],agree:string,decline:string},agreed_at:string|null,turned_off_at:string|null,ask_enabled?:boolean}} AgentPermission */
+ * `ask_enabled` is false while Ask your data is postponed (owner, 2026-12-24); missing means false.
+ * @typedef {{allowed:boolean,ask_enabled?:boolean,status:AgentStatus,provider:string|null,version:string,text:{title:string,body:string[],agree:string,decline:string},agreed_at:string|null,turned_off_at:string|null}} AgentPermission */
 /** Turn it on with what was shown, or off. @typedef {{allow:true,provider:string|null,version:string}|{allow:false}} PermissionChoice */
 
 /** @type {Omit<Insight,'created_at'>[]} */
@@ -68,6 +69,8 @@ export function createSyntheticAgents({ now }) {
     ),
   ).toISOString();
   const provider = 'Anthropic';
+  // Ask your data is postponed (owner, 2026-12-24), as on the server.
+  const ask = false;
   // Off until the person turns it on, as on the server.
   const given = {
     agreed: /** @type {number|null} */ (null),
@@ -77,10 +80,11 @@ export function createSyntheticAgents({ now }) {
   /** @returns {AgentPermission} */
   const permission = () => ({
     allowed: allowed(),
+    ask_enabled: ask,
     status: allowed() ? 'ready' : 'needs_permission',
     provider,
-    version: permissionVersion(true),
-    text: permissionText(provider, true),
+    version: permissionVersion(ask),
+    text: permissionText(provider, ask),
     agreed_at: given.agreed === null ? null : new Date(given.agreed).toISOString(),
     turned_off_at: given.ended === null ? null : new Date(given.ended).toISOString(),
   });
@@ -96,6 +100,8 @@ export function createSyntheticAgents({ now }) {
      * @param {{question:string}} input @returns {Promise<AgentAnswer>} */
     askAgent: async ({ question }) => {
       if (!question.trim()) throw new Error('Ask a question.');
+      if (!permission().ask_enabled)
+        throw Object.assign(new Error('Ask your data isn’t available yet.'), { status: 403 });
       if (!allowed())
         throw Object.assign(
           new Error('Turn on Ask your data first. Nothing is sent until you do.'),
@@ -134,6 +140,7 @@ export function createSyntheticAgents({ now }) {
       questions_used: 12,
       questions_included: 100,
       status: permission().status,
+      ask_enabled: ask,
       provider,
     }),
     /** @returns {Promise<AgentPermission>} */
@@ -144,7 +151,7 @@ export function createSyntheticAgents({ now }) {
         if (given.agreed !== null) given.ended = Date.now();
         return permission();
       }
-      if (choice.provider !== provider || choice.version !== permissionVersion(true))
+      if (choice.provider !== provider || choice.version !== permissionVersion(ask))
         throw Object.assign(
           new Error('This text has changed. Read it again before you turn it on.'),
           { status: 409 },

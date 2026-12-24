@@ -79,9 +79,9 @@ async function verifyApps(page, width) {
   );
   assert.ok(await page.getByText('Daily to myself.md · Every day at 07:00').isVisible());
   assert.ok(await page.getByText('Included with your Health.md purchase.').isVisible());
-  // Questions asked this month; the included number is a placeholder and not shown as a limit.
-  await page.getByText('12 questions').waitFor();
-  assert.equal(await page.getByText('100').count(), 0);
+  // Ask your data is postponed: no questions row (owner, 2026-12-24).
+  await page.getByText(/Stored in the/).waitFor();
+  assert.equal(await page.getByText('Agent use this month').count(), 0);
   await page.screenshot({ path: `.local/cloud-web/apps-${width}.png`, fullPage: true });
 
   const disconnect = page.getByRole('button', {
@@ -180,8 +180,7 @@ async function verifySharing(page, width) {
   await page.getByRole('button', { name: /^Casey/ }).click();
   await page.getByRole('checkbox', { name: 'Heart' }).check();
   await page.getByText('Casey, and the AI assistants they connect').waitFor();
-  const anthropic =
-    'Their myself.md insights and answers can also send what you share to Anthropic';
+  const anthropic = 'Their myself.md weekly insights can also send what you share to Anthropic';
   await page.getByText(anthropic, { exact: false }).waitFor();
   assert.ok((await overflow(page)) <= 0, `/cloud/sharing/new overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/share-${width}.png`, fullPage: true });
@@ -488,12 +487,12 @@ async function verifySharingName(page, width) {
   assert.ok((await overflow(page)) <= 0, `/cloud/sharing overflows at ${width}px`);
 }
 
-/** Agents and insights, against the stub: ask, the answer with what it read, insights, assistants.
+/** Agents and insights, against the stub: weekly insights with their one-time permission and off
+ * switch, assistants. Ask your data is postponed (owner, 2026-12-24): no question box.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifyAgents(page, width) {
   await page.goto(`${origin}/cloud/agents`);
   await page.getByRole('heading', { level: 1, name: 'Agents and insights' }).waitFor();
-  await page.getByText('Reads as Jordan').waitFor();
   const weekly = page.getByRole('region', { name: 'Weekly insights' });
   await weekly.getByText('You and Riley both sleep less on Sunday nights.').waitFor();
   assert.equal(await weekly.locator('article').count(), 4);
@@ -501,52 +500,34 @@ async function verifyAgents(page, width) {
   await weekly
     .getByText('Written with Claude by Anthropic, from your data and what others share with you.')
     .waitFor();
-  // Off until the person agrees once: the server's words in place of the question box.
-  const consent = page.getByRole('group', { name: 'Turn on insights and Ask your data?' });
-  await consent
-    .getByText(/^To write your weekly insights .+ to Anthropic, which runs the AI model/)
-    .waitFor();
-  await consent.getByText(/^This is about your own agent\./).waitFor();
+  assert.equal(await page.getByRole('region', { name: 'Ask your data' }).count(), 0);
+  assert.equal(await page.getByRole('textbox', { name: 'Message' }).count(), 0);
+  // Off until the person agrees once: the server's words, shown as sent.
+  const consent = weekly.getByRole('group', { name: /^Turn on/ });
+  await consent.getByText(/to Anthropic, which runs the AI model/).waitFor();
   assert.equal(
     await consent.getByRole('link', { name: 'Privacy policy' }).getAttribute('href'),
     '/privacy',
   );
-  assert.equal(await page.getByRole('textbox', { name: 'Message' }).count(), 0);
   assert.ok((await overflow(page)) <= 0, `/cloud/agents overflows at ${width}px`);
   await page.screenshot({
     path: `.local/cloud-web/agents-permission-${width}.png`,
     fullPage: true,
   });
   await consent.getByRole('button', { name: 'Not now' }).click();
-  await page.getByText('Insights and Ask your data are off. Nothing is sent.').waitFor();
-  await page.getByRole('button', { name: 'Turn on…' }).click();
+  await weekly.getByText('Weekly insights are off. Nothing is sent.').waitFor();
+  await weekly.getByRole('button', { name: 'Turn on…' }).click();
   await consent.getByRole('button', { name: 'Turn on', exact: true }).click();
-  await page.getByText('Insights and Ask your data are on.').waitFor();
+  await weekly.getByText('Weekly insights are on.').waitFor();
   assert.equal(await consent.count(), 0);
-  await page.getByText(/sends your question and the data it needs, .+ to Anthropic/).waitFor();
-  assert.equal(
-    await page.getByRole('link', { name: 'Privacy policy' }).getAttribute('href'),
-    '/privacy',
-  );
   const assistants = page.getByRole('list', { name: 'Connected assistants' });
   await assistants.getByText('Last connected 2 h ago').waitFor();
   await page.getByText(`${origin}/mcp`).waitFor();
-  const send = page.getByRole('button', { name: 'Send' });
-  assert.equal(await send.isDisabled(), true);
-  await page.getByRole('textbox', { name: 'Message' }).fill('Why was I so tired last week?');
-  await send.click();
-  const log = page.getByRole('log', { name: 'Conversation' });
-  await log.getByText('Why was I so tired last week?').waitFor();
-  await log.getByText(/^You slept 6 h 14 min a night/).waitFor();
-  await log.getByRole('list', { name: 'What it read' }).getByText('visits · 23').waitFor();
-  await log.getByText(/talk to a doctor/).waitFor();
-  assert.equal(await page.getByRole('textbox', { name: 'Message' }).inputValue(), '');
   assert.ok((await overflow(page)) <= 0, `/cloud/agents overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/agents-${width}.png`, fullPage: true });
-  // The off switch: the question box goes, insights already written stay.
-  await page.getByRole('button', { name: 'Turn off' }).click();
-  await page.getByText('Insights and Ask your data are off. Nothing is sent.').waitFor();
-  assert.equal(await page.getByRole('textbox', { name: 'Message' }).count(), 0);
+  // The off switch: insights already written stay.
+  await weekly.getByRole('button', { name: 'Turn off' }).click();
+  await weekly.getByText('Weekly insights are off. Nothing is sent.').waitFor();
   assert.equal(await weekly.locator('article').count(), 4);
 }
 
@@ -581,8 +562,8 @@ async function verifyAcross(page, width) {
       .getAttribute('disabled')) !== null,
     true,
   );
-  await page.getByRole('link', { name: 'Ask about this' }).click();
-  await page.waitForURL(`${origin}/cloud/agents`);
+  // It led to the chat, which is postponed.
+  assert.equal(await page.getByRole('link', { name: 'Ask about this' }).count(), 0);
 }
 
 /** Coming back from the card check: cancelled, or a session that wasn't paid.
