@@ -675,9 +675,36 @@ const stored = () =>
     (/** @type {any} */ m) => m.guardian !== null && !m.under_consent_age,
   );
   assert.equal((await remove('parent_a', teen.id)).status, 403, 'not after the consent age');
+  // A delete still running (accepted with no time for steps, as a large one is): the guardian
+  // follows the child's job; nobody else can, and an unknown id is the same 404.
+  const held = await /** @type {any} */ (storeOf('child_d')).deleteData(
+    { type: 'all' },
+    'child_d',
+    Date.now(),
+    0,
+  );
+  assert.notEqual(held.status, 'completed');
+  /** @param {string} who @param {string} handle @param {string} id */
+  const jobOf = (who, handle, id) =>
+    call(who, 'GET', `/api/cloud/family/children/${handle}/jobs/${id}`);
+  const followed = await jobOf('parent_a', jordanWard, held.job_id);
+  assert.equal(followed.status, 200, JSON.stringify(followed.body));
+  assert.equal(followed.body.kind, 'delete');
+  assert.equal(followed.body.selection_type, 'all');
+  assert.equal((await jobOf('parent_a', jordanWard, 'job_unknown')).status, 404);
+  assert.equal((await jobOf('parent_b', jordanWard, held.job_id)).status, 404, 'per viewer');
+  assert.equal(
+    (await jobOf('parent_b', await wardFor('parent_b'), held.job_id)).status,
+    403,
+    'not their guardian',
+  );
+  assert.equal((await jobOf('parent_a', teen.id, held.job_id)).status, 404, 'past the age');
+  // Posting the same delete again runs that job (the same id) to its end.
   const done = await remove('parent_a', jordanWard);
   assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(done.body.job_id, held.job_id);
   assert.equal(stored(), 0, 'the child’s data is gone');
+  assert.equal((await jobOf('parent_a', jordanWard, held.job_id)).body.status, 'completed');
 }
 
 // A signed-in person with no Cloud account gets empty answers and nothing is created.

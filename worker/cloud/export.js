@@ -13,6 +13,7 @@ import {
 } from '../../core/zip.js';
 import { withRetries } from './bounded.js';
 import { decryptArtifact } from './crypto.js';
+import { fileHidden } from './delete-jobs.js';
 import { insightFiles } from './insights-export.js';
 import * as ownerIndex from './owner-index.js';
 
@@ -194,8 +195,9 @@ function storeAccountFiles(sql) {
 
 /** manifest.json: connections, every revision, insight files, coverage; never values or credentials.
  * @param {SqlStorage} sql @param {string} region @param {{file:string, count:number}[]} insights
- * @param {string[]} account @param {number} now */
-function manifest(sql, region, insights, account, now) {
+ * @param {string[]} account @param {number} now @param {number} [withheld] files left out
+ *   because a delete the person asked for hasn't finished with them */
+function manifest(sql, region, insights, account, now, withheld = 0) {
   const connections = sql
     .exec(
       `SELECT id, app, device_name, platform, profile_name, schedule, created, last_upload_at, disconnected_at
@@ -220,7 +222,8 @@ function manifest(sql, region, insights, account, now) {
       `SELECT v.connection_id, v.artifact_kind, v.owner_date, v.sha256, v.completeness, v.covered_owner_dates,
          v.artifact_schema, v.artifact_schema_version, v.platform, v.physical_format, v.media_type,
          v.accepted_at, v.authoritative
-       FROM revisions v JOIN blobs b ON b.sha256 = v.sha256 ORDER BY v.seq`,
+       FROM revisions v JOIN blobs b ON b.sha256 = v.sha256
+       WHERE NOT ${fileHidden('v.sha256')} ORDER BY v.seq`,
     )
     .toArray()
     .map((row) => ({
@@ -249,6 +252,11 @@ function manifest(sql, region, insights, account, now) {
       'Each file is an artifact as its app uploaded it, named by its id. Every stored revision is included; "readable" marks the ones the read API serves.',
       'An artifact changed by a delete on myself.md has the deleted values replaced with null, and its id is not the SHA-256 of its bytes.',
       'insights/ holds one file per week of the findings written from your own data. Findings that use data someone shares with you are not included.',
+      ...(withheld
+        ? [
+            `${withheld} stored files are not included: a delete you asked for was still removing data from them. Export again once it has finished to get what remains.`,
+          ]
+        : []),
       'account/ holds your account records: sign-in, apps you allowed, purchases, sharing, family, assistants and jobs. Secrets such as tokens are not included; docs/cloud/data-inventory.md lists what each file holds.',
     ],
     connections,
@@ -269,7 +277,7 @@ export async function exportStep(host, now, jobId) {
   if (!state) return false;
   const accountId = String(state.account_id);
   const job = sql.exec('SELECT detail FROM jobs WHERE id=?', jobId).toArray()[0];
-  /** @type {{files:number, bytes:number, parts:{part:number, bytes:number, files:number}[], person_only?:boolean, legacy_missing?:{id:string, path:string, reason:string}[]}} */
+  /** @type {{files:number, bytes:number, withheld?:number, parts:{part:number, bytes:number, files:number}[], person_only?:boolean, legacy_missing?:{id:string, path:string, reason:string}[]}} */
   const detail = JSON.parse(String(job?.detail ?? '{}'));
   const bucket = host.bucket();
   let part = Number(state.part);
@@ -369,7 +377,10 @@ export async function exportStep(host, now, jobId) {
     while (Date.now() < deadline && inputBytes < stepInputBytes) {
       const blob = sql
         .exec(
-          'SELECT sha256, r2_key, created FROM blobs WHERE sha256 > ? ORDER BY sha256 LIMIT 1',
+          // A file an unfinished delete selects is left out (counted in `withheld`): the person
+          // asked for it to go, and the delete may still be redacting it.
+          `SELECT sha256, r2_key, created, ${fileHidden('blobs.sha256')} hidden FROM blobs
+           WHERE sha256 > ? ORDER BY sha256 LIMIT 1`,
           after,
         )
         .toArray()[0];
@@ -378,6 +389,10 @@ export async function exportStep(host, now, jobId) {
         break;
       }
       after = String(blob.sha256);
+      if (Number(blob.hidden)) {
+        detail.withheld = (detail.withheld ?? 0) + 1;
+        continue;
+      }
       const entriesInPart = Number(
         sql
           .exec('SELECT COUNT(*) n FROM export_entries WHERE job_id=? AND part=?', jobId, part)
@@ -469,7 +484,7 @@ export async function exportStep(host, now, jobId) {
         await addEntry(name, new TextEncoder().encode(text), new Date(now));
       }
       const body = new TextEncoder().encode(
-        `${JSON.stringify(manifest(sql, host.meta('region') ?? 'us', listed, accountNames, now), null, 2)}\n`,
+        `${JSON.stringify(manifest(sql, host.meta('region') ?? 'us', listed, accountNames, now, detail.withheld), null, 2)}\n`,
       );
       await addEntry('manifest.json', body, new Date(now));
       await finishPart();

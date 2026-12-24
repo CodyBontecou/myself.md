@@ -41,7 +41,7 @@ import {
   noticeTitle,
   noticeVersion,
 } from '../../core/parental-notice.js';
-import { deleteRequest } from './storage.js';
+import { deleteAnswer, deleteRequest } from './storage.js';
 import {
   CardCheckRefused,
   CardCheckUnavailable,
@@ -1708,9 +1708,29 @@ async function familyChange(request, env, me, path, method) {
       return invalid('"disconnect" is not available for a child\'s data.');
     const region = await regionOf(env, child);
     if (!region) return json({ error: 'Nothing is stored.' }, 404);
-    return json(
-      await /** @type {any} */ (storeIn(env, child, region)).deleteData(selection, child, now),
+    // The same answer as the person's own delete: 200, 202 with the job, or 429.
+    return deleteAnswer(() =>
+      /** @type {any} */ (storeIn(env, child, region)).deleteData(selection, child, now),
     );
+  }
+  // The guardian follows a delete of the child's data (a 202 from the route above): only delete
+  // jobs, with the same rule as the delete; an unknown id, another child's or an export is 404.
+  const childJob =
+    /^\/api\/cloud\/family\/children\/([A-Za-z0-9_-]{22})\/jobs\/(job_[A-Za-z0-9_-]{1,40})$/.exec(
+      path,
+    );
+  if (childJob && method === 'GET') {
+    const ward = await wardOf(String(childJob[1]));
+    if (ward.refused) return ward.refused;
+    const child = /** @type {string} */ (ward.child);
+    if ((await readDirectory(db, child, [])).get(child)?.consentAgeReached !== false)
+      return notFound();
+    const region = await regionOf(env, child);
+    const job = region
+      ? await /** @type {any} */ (storeIn(env, child, region)).job(String(childJob[2]))
+      : null;
+    if (!job || job.kind !== 'delete') return notFound();
+    return json(job);
   }
   return json({ error: 'Unknown family request.' }, 404);
 }

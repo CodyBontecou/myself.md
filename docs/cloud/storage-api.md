@@ -101,8 +101,27 @@ next upload is refused with `disconnected`), then its data is deleted, so nothin
 meanwhile is kept. The response adds `disconnected_connections` (how many were still connected).
 `disconnect` with any other selection is `400 invalid_request`.
 
-It covers every stored revision, not only the readable one (history is deleted too). Effect, in
-one Durable Object transaction, so every reader sees it at once:
+It covers every stored revision, not only the readable one (history is deleted too).
+
+**As a job** (worker/cloud/delete-jobs.js). A delete is accepted first, in one Durable Object
+transaction: the job is written (`delete_jobs`, plus its `jobs` row), `revision()` changes,
+for `all` the person's insights go, and late phone use of an affected evening is cleared. From
+then on **every reader leaves out what it selects**: Read API runs, records by id, the catalog
+and coverage, raw files (refused as not stored while any part of them is selected), exports
+(the file is left out, counted in the job's `withheld`, and the manifest says so), the overview's
+counts and dates, late phone use, and everything a viewer reads through a share. What a job
+selects is its selection among files **first sent at or before its acceptance**
+(`blobs.first_seq`, which pruning never raises and a redaction copies): the same bytes sent again
+stay hidden and are deleted with it; a file first sent after acceptance is new data and is kept.
+
+The job's steps then remove the data, a bounded part per step (whole files up to ~100,000
+samples, or up to 8 redactions), each step committing its part and the job's totals together.
+The request runs steps for about 5 s; the store's alarm runs the rest (10 s per alarm). A failed
+step leaves the job `retrying` (the data stays hidden) and is tried again after 30 s, doubling up
+to an hour, without end, and holds up no other job; posting the same selection again ("try again
+now") runs it at once. Before each step the job is marked started, due again later, with the
+alarm set for then: a store reset mid-step (CPU or memory limit) counts as a failed attempt
+(`durable_object_reset`), and that job's steps are halved after each. Each step does what one delete did before:
 
 1. An artifact all of whose records go (and stored bytes with no records, for all/app/dates
    selections on their day) is deleted: revisions, blob, records.
@@ -122,9 +141,24 @@ one Durable Object transaction, so every reader sees it at once:
 5. Old R2 objects are queued and removed by the store's alarm (a key a stored blob still uses is
    never removed).
 
-A delete is point-in-time: an upload committed after it is stored normally.
+A delete is point-in-time: an upload committed after its acceptance is stored normally.
 
-Response (200), also readable later at `GET /api/cloud/jobs/:id` (person or agent):
+**Queue.** Jobs run one at a time, oldest due first. The same selection while its job is
+unfinished returns that job, which now also takes what arrived since it was first accepted
+(its acceptance point moves up and is hidden again). With three unfinished, another is
+`429 {"error":"delete_queue_full"}`, except `all` (which takes over every unfinished one: they
+show `running` with `reason: "replaced_by_all"` and complete when it does) and "disconnect and
+delete" (the devices are cut off whatever the queue). A finished job's selection is not kept
+(the `jobs` row keeps its counts). Account deletion ends every job: no step starts once it
+begins, and the store is wiped after any step in flight.
+
+Response: **200** once completed (below); **202** while the job is `queued`, `running` or
+`retrying`, with `job_id`, `status`, `accepted_at`, `notes` and `disconnected_connections` (for a
+disconnect), and while retrying `reason` (a fixed code), `attempts` and `next_try_at`. The data
+is already hidden. `GET /api/cloud/jobs/:id` (person or agent) follows it; `GET /api/cloud/apps`
+lists unfinished ones in `delete_jobs` (`job_id`, `status`, `selection_type`, `accepted_at`; no
+metric names or dates). Say "deleted" only once the status is `completed`. A copy in an export
+made before the delete stays in that export until it expires. Completed:
 
 ```json
 {

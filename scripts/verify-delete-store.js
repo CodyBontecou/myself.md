@@ -231,10 +231,28 @@ r2.get = async (/** @type {string} */ key) => {
     redactedWrites += 1;
     return redactedWrites >= 3;
   };
-  await assert.rejects(
-    store.deleteData({ type: 'metrics', metricIds: [sleepMetric] }, account, Date.now()),
-    /synthetic R2 failure/,
-  );
+  /** @type {string[]} */
+  const logged = [];
+  const consoleError = console.error;
+  console.error = (...parts) => logged.push(parts.join(' '));
+  /** @type {any} */
+  let answer;
+  try {
+    answer = await store.deleteData(
+      { type: 'metrics', metricIds: [sleepMetric] },
+      account,
+      Date.now(),
+    );
+  } finally {
+    console.error = consoleError;
+  }
+  // The delete is kept and retried later (the data stays hidden meanwhile), not refused.
+  assert.equal(answer.status, 'retrying');
+  assert.equal(answer.reason, 'object_store_unavailable');
+  // The log names a platform failure by a fixed reason, never by its message.
+  const failed = logged.find((line) => line.startsWith('cloud delete failed'));
+  assert.match(String(failed), /"error":"object_store_unavailable"/);
+  assert.doesNotMatch(String(failed), /synthetic/);
   assert.ok(written.length >= 1, 'some copies were written before the failure');
   const queued = garbage();
   const referenced = new Set(
@@ -249,7 +267,7 @@ r2.get = async (/** @type {string} */ key) => {
   }
   assert.deepEqual(filesOf(second), before, 'the files are unchanged');
   for (const file of before) assert.equal(hasSleep(file.sha256), true);
-  // Storage works again: the same delete completes, with new keys.
+  // Storage works again: the same delete ("try again now") completes the same job, with new keys.
   failPut = () => false;
   const done = await store.deleteData(
     { type: 'metrics', metricIds: [sleepMetric] },
@@ -257,6 +275,7 @@ r2.get = async (/** @type {string} */ key) => {
     Date.now(),
   );
   assert.equal(done.status, 'completed');
+  assert.equal(done.job_id, answer.job_id, 'the same job');
   assert.equal(done.redacted_artifacts, 6);
   for (const file of filesOf(second)) {
     assert.equal(hasSleep(file.sha256), false);
@@ -279,15 +298,23 @@ const stepsMetric = 'healthmd.health_data#/activity/steps';
     stored.push(key);
     throw new Error('synthetic R2 failure after storing');
   };
-  await assert.rejects(
-    store.deleteData({ type: 'metrics', metricIds: [sleepMetric] }, account, Date.now()),
-    /after storing/,
+  const answer = await store.deleteData(
+    { type: 'metrics', metricIds: [sleepMetric] },
+    account,
+    Date.now(),
   );
+  assert.equal(answer.status, 'retrying');
   assert.ok(stored.length >= 1);
   const queued = garbage();
   for (const key of stored) assert.ok(queued.has(key), 'a copy stored by a failed write is queued');
   assert.equal(pending(), 0);
   r2.put = async (/** @type {string} */ key, /** @type {any} */ value) => realPut(key, value);
+  const retried = await store.deleteData(
+    { type: 'metrics', metricIds: [sleepMetric] },
+    account,
+    Date.now(),
+  );
+  assert.equal(retried.status, 'completed');
 }
 {
   // The commit transaction throws after every copy is written: the copies are queued.
@@ -309,15 +336,23 @@ const stepsMetric = 'healthmd.health_data#/activity/steps';
     }
     return transactionSync(action);
   };
-  await assert.rejects(
-    store.deleteData({ type: 'metrics', metricIds: [stepsMetric] }, account, Date.now()),
-    /synthetic commit failure/,
+  const answer = await store.deleteData(
+    { type: 'metrics', metricIds: [stepsMetric] },
+    account,
+    Date.now(),
   );
+  assert.equal(answer.status, 'retrying');
   store.ctx.storage.transactionSync = transactionSync;
   assert.ok(stored.length >= 1);
   const queued = garbage();
   for (const key of stored) assert.ok(queued.has(key), 'a copy no commit took is queued');
   assert.equal(pending(), 0);
+  const retried = await store.deleteData(
+    { type: 'metrics', metricIds: [stepsMetric] },
+    account,
+    Date.now(),
+  );
+  assert.equal(retried.status, 'completed');
 }
 {
   // A store that stopped mid-round leaves a recorded copy: the alarm queues and removes it when no

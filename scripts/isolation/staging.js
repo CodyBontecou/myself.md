@@ -218,6 +218,7 @@ export async function stagingTarget(base) {
     headers: () => ({}),
     close: async () => {},
     pay: payTestCard,
+    hold: null,
     oauth: {
       clients,
       register,

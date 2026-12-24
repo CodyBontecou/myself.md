@@ -3,6 +3,7 @@
 // exclusive and `next` is null at the end.
 import { indexArtifact, recordIdentity, recordValues } from '../../core/agent-data-records.js';
 import { decryptArtifact, unwrapDataKey } from './crypto.js';
+import { fileHidden, metricHidden, runHidden } from './delete-jobs.js';
 
 /** @typedef {import('./read.js').IndexedRecord} IndexedRecord */
 /** @typedef {import('./read.js').IndexedArtifact} IndexedArtifact */
@@ -39,7 +40,11 @@ function artifactOf(row) {
 /** @param {SqlStorage} sql @param {string|null} after @param {number} limit */
 export function scanArtifacts(sql, after, limit) {
   const rows = sql
-    .exec(`${artifactRows} WHERE b.sha256 > ? ORDER BY b.sha256 LIMIT ?`, after ?? '', limit + 1)
+    .exec(
+      `${artifactRows} WHERE b.sha256 > ? AND NOT ${fileHidden('b.sha256')} ORDER BY b.sha256 LIMIT ?`,
+      after ?? '',
+      limit + 1,
+    )
     .toArray();
   const page = rows.slice(0, limit).map(artifactOf);
   return { artifacts: page, next: rows.length > limit ? (page.at(-1)?.artifact_id ?? null) : null };
@@ -47,7 +52,9 @@ export function scanArtifacts(sql, after, limit) {
 
 /** @param {SqlStorage} sql @param {string} artifactId */
 export function getArtifact(sql, artifactId) {
-  const row = sql.exec(`${artifactRows} WHERE b.sha256 = ?`, artifactId).toArray()[0];
+  const row = sql
+    .exec(`${artifactRows} WHERE b.sha256 = ? AND NOT ${fileHidden('b.sha256')}`, artifactId)
+    .toArray()[0];
   return row ? artifactOf(row) : null;
 }
 
@@ -60,6 +67,7 @@ export function coverage(sql) {
          MAX(m.last_date) last_date, SUM(m.records) records
        FROM artifact_metrics m
        WHERE EXISTS (SELECT 1 FROM revisions v WHERE v.sha256 = m.artifact_id AND v.authoritative = 1)
+         AND NOT ${metricHidden} AND NOT ${fileHidden('m.artifact_id', true)}
        GROUP BY m.metric_id, m.source_id, m.detail_level
        ORDER BY m.metric_id, m.source_id, m.detail_level`,
     )
@@ -243,8 +251,16 @@ export class ArtifactReader {
     return value;
   }
 
-  /** @param {string} artifactId @param {number} offset @param {number} maxBytes */
+  /** A file's raw bytes for a reader: refused (as not stored) while an unfinished delete selects
+   * anything in it, until the delete has redacted or removed it.
+   * @param {string} artifactId @param {number} offset @param {number} maxBytes */
   async chunk(artifactId, offset, maxBytes) {
+    if (
+      this.host.sql
+        .exec(`SELECT 1 FROM blobs b WHERE b.sha256 = ? AND ${fileHidden('b.sha256')}`, artifactId)
+        .toArray().length
+    )
+      throw new Error('Artifact is not stored.');
     const bytes = await this.bytes(artifactId);
     return bytes.slice(offset, offset + maxBytes);
   }
@@ -259,9 +275,10 @@ export class ArtifactReader {
 /** @typedef {import('./read.js').SeriesPosition} SeriesPosition */
 /** @typedef {import('./read.js').SeriesHint} SeriesHint */
 
-/** A run is visible while some revision of its file is authoritative. */
-const runVisible =
-  'EXISTS (SELECT 1 FROM revisions v WHERE v.sha256 = s.artifact_id AND v.authoritative = 1)';
+/** A run is visible while some revision of its file is authoritative and no unfinished delete
+ * selects it (delete-jobs.js). */
+const runVisible = `EXISTS (SELECT 1 FROM revisions v WHERE v.sha256 = s.artifact_id AND v.authoritative = 1)
+  AND NOT ${runHidden}`;
 
 /** @param {Record<string, SqlStorageValue>} row @returns {SeriesRun} */
 function runOf(row) {

@@ -140,10 +140,10 @@ Web: the delete dialog's "Also disconnect this app's devices" box (one app with 
 
 ## myself.md Cloud Apps and storage: delete — 22 December 2026 (cloud branch)
 
-| Web capability (`/cloud/apps`)            | MCP / handoff                              | Notes                                                                                                                                                           |
-| ----------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Delete data by all, dates, metrics or app | Handoff: `manage_url` (`/cloud/apps`)      | `POST /api/cloud/delete` needs the web client and `"confirm":"delete"`; agent tokens get `403 handoff_required`. By contract an agent credential may only read. |
-| See a delete's result                     | `GET /api/cloud/jobs/:id` (agent can read) | Counts and `notes` (`may_resend`, `undated_kept`); no values.                                                                                                   |
+| Web capability (`/cloud/apps`)            | MCP / handoff                              | Notes                                                                                                                                                                                                                                                                                                            |
+| ----------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Delete data by all, dates, metrics or app | Handoff: `manage_url` (`/cloud/apps`)      | `POST /api/cloud/delete` needs the web client and `"confirm":"delete"`; agent tokens get `403 handoff_required`. By contract an agent credential may only read. A large delete answers 202 with a job; agents follow it with `get_cloud_job` (person's job ids) and must not call it deleted before `completed`. |
+| See a delete's result                     | `GET /api/cloud/jobs/:id` (agent can read) | Counts and `notes` (`may_resend`, `undated_kept`); no values.                                                                                                                                                                                                                                                    |
 
 Verified in local workerd by `npm run verify:cloud-app-api`:
 
