@@ -146,6 +146,16 @@ viewer may.
   entry per `owner` parameter (repeat it, up to 6; none means your own data). One number per owner date, from the metric's
   `common` daily records. Days with no record are **absent, never 0**. If several sources report
   the same day, the value is from the first source by id. 400 if the metric isn't a daily numeric metric.
+- **Daily names** (`core/daily-names.js`), one definition for the pages, MCP and agents:
+  - `health.sleep_minutes` (`unit: "min"`): from `healthmd.health_data#/sleep/totalDuration`
+    (seconds ÷ 60), else `…#/sleep/total_hours` (× 60). A day with both takes `totalDuration`.
+    Nights are dated by the evening they begin: schema versions 6 and 11 file a night under its
+    morning, so those move back a day.
+  - `health.steps` (`unit: "count"`): `healthmd.health_data#/activity/steps`.
+  - Each source is read through `readAs` as itself, from `start` to the day after `end`, so every
+    share rule applies to the stored records first. They're converted and re-dated only after
+    that, then trimmed to `start`…`end`.
+  - Use these for charts: `healthmd.healthkit_records#metric:*` ids are raw samples and answer 400.
 - **`screentime.late_phone_minutes`** (derived, `core/late-phone-use.js`): phone minutes from
   23:00 to 04:00 per evening, summed over phones, computed in the owner's store
   (`late-use-store.js`). Its days are `{"date","value","provisional"}`. `provisional: true` means the
