@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { buttonClass, primaryClass } from './dialog.js';
+import { Confirm, buttonClass, primaryClass } from './dialog.js';
 import { PageHeader, Panel, ago, apps } from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
@@ -97,6 +97,8 @@ export function AgentsPage({ source, viewer }) {
     /** @type {Assistant[]|null|undefined} */ (undefined),
   );
   const [copied, setCopied] = useState(false);
+  const [leaving, setLeaving] = useState(/** @type {Assistant|null} */ (null));
+  const [disconnected, setDisconnected] = useState('');
   // undefined while loading; null when it couldn't be read: the question box shows, and asking
   // gives the server's reason.
   const [permission, setPermission] = useState(
@@ -431,8 +433,18 @@ export function AgentsPage({ source, viewer }) {
                       className="flex min-h-9 items-center justify-between border-t border-border first:border-0"
                     >
                       <span>{assistant.name}</span>
-                      <span className="text-xs text-[#9a9a9a]">
+                      <span className="flex items-center gap-3 text-xs text-[#9a9a9a]">
                         Last connected {ago(assistant.last_used, source.now)}
+                        <button
+                          type="button"
+                          className="min-h-9 cursor-pointer border-0 bg-transparent p-0 text-xs text-[#ededed] underline"
+                          onClick={() => {
+                            setDisconnected('');
+                            setLeaving(assistant);
+                          }}
+                        >
+                          Disconnect<span className="sr-only"> {assistant.name}</span>
+                        </button>
                       </span>
                     </li>
                   ))}
@@ -445,9 +457,32 @@ export function AgentsPage({ source, viewer }) {
             ) : (
               assistants && <p className="m-0 text-[#9a9a9a]">No assistants connected yet.</p>
             )}
+            {disconnected && (
+              <p role="status" className="m-0 text-xs text-[#bcbcbc]">
+                {disconnected}
+              </p>
+            )}
           </Panel>
         </div>
       </div>
+      {leaving && (
+        <Confirm
+          title={`Disconnect ${leaving.name}?`}
+          description={`${leaving.name} can’t read anything new after the next 5 minutes. What it already read stays with it. To use it again, connect it with the address above.`}
+          confirmLabel="Disconnect"
+          onClose={() => setLeaving(null)}
+          onConfirm={async () => {
+            try {
+              setAssistants(await source.disconnectAssistant(leaving.client_id));
+            } catch (reason) {
+              // Already disconnected (another tab): show the list as it is now.
+              if (/** @type {{status?:number}} */ (reason).status !== 404) throw reason;
+              setAssistants(await source.assistants());
+            }
+            setDisconnected(`${leaving.name} is disconnected.`);
+          }}
+        />
+      )}
     </>
   );
 }

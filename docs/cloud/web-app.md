@@ -248,7 +248,11 @@ people}], note}`, made every Monday. `basis` names the counts and, when it uses 
 3. **Connected assistants (built):** `GET /api/cloud/assistants` returns the viewer's OAuth MCP
    clients `{assistants: [{client_id, name, last_used}]}`. The page lists each with "Last connected
    …" (`last_used` is the last connection or renewal, not each read) and says each assistant chose
-   its own name. Revoking one is a later addition (a human-only action).
+   its own name. "Disconnect" on each row confirms first and sends `DELETE
+/api/cloud/assistants/:client_id` (person only, children included; [agents.md](agents.md)). The
+   dialog says the assistant can't read anything new after the next 5 minutes (its access token
+   runs out) and that what it already read stays with it. A 404 means it was already disconnected,
+   so the page reloads the list instead of showing an error.
 4. **Privacy lines** (owner decision; full text in `core/privacy.js`, "Insights and Ask your
    data"): when `GET /api/cloud/agent/use` gives `provider: "Anthropic"`, the page says under the
    question box that the question and the data it needs, including what others share, go to

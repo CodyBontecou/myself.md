@@ -69,6 +69,15 @@ export function createSyntheticAgents({ now }) {
     ),
   ).toISOString();
   const provider = 'Anthropic';
+  /** @type {Assistant[]} */
+  const connected = [
+    {
+      client_id: 'client_claude',
+      name: 'Claude',
+      last_used: new Date(now - 2 * 3600000).toISOString(),
+    },
+    { client_id: 'client_chatgpt', name: 'ChatGPT', last_used: '2026-12-18T20:10:00Z' },
+  ];
   // Ask your data is postponed (owner, 2026-12-24), as on the server.
   const ask = false;
   // Off until the person turns it on, as on the server.
@@ -126,14 +135,15 @@ export function createSyntheticAgents({ now }) {
       };
     },
     /** @returns {Promise<Assistant[]|null>} */
-    assistants: async () => [
-      {
-        client_id: 'client_claude',
-        name: 'Claude',
-        last_used: new Date(now - 2 * 3600000).toISOString(),
-      },
-      { client_id: 'client_chatgpt', name: 'ChatGPT', last_used: '2026-12-18T20:10:00Z' },
-    ],
+    assistants: async () => structuredClone(connected),
+    /** Same answer for one that isn't connected (or was already disconnected) as for an unknown id.
+     * @param {string} clientId @returns {Promise<Assistant[]>} */
+    disconnectAssistant: async (clientId) => {
+      const index = connected.findIndex((assistant) => assistant.client_id === clientId);
+      if (index < 0) throw Object.assign(new Error('Not found.'), { status: 404 });
+      connected.splice(index, 1);
+      return structuredClone(connected);
+    },
     /** @returns {Promise<AgentUse>} */
     agentUse: async () => ({
       month: new Date(now).toISOString().slice(0, 7),

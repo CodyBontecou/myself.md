@@ -525,6 +525,16 @@ async function verifyAgents(page, width) {
   await page.getByText(`${origin}/mcp`).waitFor();
   assert.ok((await overflow(page)) <= 0, `/cloud/agents overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/agents-${width}.png`, fullPage: true });
+  // Disconnect one assistant: a confirmation that says what it means, then a shorter list.
+  await assistants.getByRole('button', { name: 'Disconnect ChatGPT' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Disconnect ChatGPT?' });
+  await dialog
+    .getByText('can’t read anything new after the next 5 minutes', { exact: false })
+    .waitFor();
+  await dialog.getByRole('button', { name: 'Disconnect' }).click();
+  await page.getByText('ChatGPT is disconnected.').waitFor();
+  assert.equal(await assistants.getByRole('listitem').count(), 1);
+  await assistants.getByRole('button', { name: 'Disconnect Claude' }).waitFor();
   // The off switch: insights already written stay.
   await weekly.getByRole('button', { name: 'Turn off' }).click();
   await weekly.getByText('Weekly insights are off. Nothing is sent.').waitFor();
