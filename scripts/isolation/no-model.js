@@ -86,7 +86,6 @@ export function noModelCases({ test, world, people }, { kid }) {
     assert.deepEqual(wrong, []);
     assert.ok(answered > 20, `only ${answered} answered, so this showed little`);
     for (const person of everyone)
-      // oxlint-disable-next-line no-await-in-loop
       for (const path of ['/insights', '/insights/ins_00000000-0000-4000-8000-000000000000'])
         // oxlint-disable-next-line no-await-in-loop
         assert.equal((await person.call(`/api/cloud${path}`)).value?.error, 'not_available', path);
@@ -132,7 +131,6 @@ export function noModelCases({ test, world, people }, { kid }) {
   test("no model: nobody's data was read for one, and none was asked", async () => {
     for (const owner of everyone)
       for (const reader of everyone)
-        // oxlint-disable-next-line no-await-in-loop
         for (const reads of [await agentReads(owner, reader), await scheduledReads(owner, reader)])
           assert.deepEqual(reads, [], `${owner.name}'s data, for ${reader.name}`);
     // Only the local Worker can show this; it has a key in place, so nothing but the switch stops it.
