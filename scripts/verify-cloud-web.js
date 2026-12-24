@@ -584,6 +584,10 @@ async function verifyAgents(page, width) {
   assert.ok((await overflow(page)) <= 0, `/cloud/agents overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/agents-${width}.png`, fullPage: true });
   // Disconnect one assistant: a confirmation that says what it means, then a shorter list.
+  // Assistants may narrow sharing, never widen it (agents #204, #209).
+  await page
+    .getByText('They can stop or reduce what you share, but never share more', { exact: false })
+    .waitFor();
   await assistants.getByRole('button', { name: 'Disconnect ChatGPT' }).click();
   const dialog = page.getByRole('dialog', { name: 'Disconnect ChatGPT?' });
   await dialog.getByText('loses access within 5 minutes', { exact: false }).waitFor();
