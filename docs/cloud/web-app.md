@@ -167,8 +167,8 @@ Rules the pages keep, whatever the source:
     while collection consent is missing.
   - A new invite link also shows as a QR code (drawn in the page with `qrcode`, nothing sent), with
     a note that anyone who scans it can use it.
-  - Not built yet: the canvas's per-member storage column (the API fills `storage_bytes` for you
-    and your wards under the consent age; see sharing-api.md).
+  - A Storage column shows `storage_bytes` for your own row and your wards' while they are under the
+    consent age (sharing-api.md); null shows as "—" ("Not shown" to screen readers), never 0.
   - "Manage Ava's sharing" in the guardian panel opens the ward's sharing (below).
 - **Your sharing name:** a panel on Sharing (your own, not a ward's) reads `GET /api/cloud/profile`
   and saves with `PUT {name}` (1–40 characters, trimmed). It says who sees the name and that the
