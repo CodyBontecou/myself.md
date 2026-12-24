@@ -413,9 +413,11 @@ export function registerCloudAppTools(env, mcp, subject, client = null) {
       inputSchema: z.object({}).strict(),
       annotations: {
         title: 'Export everything stored in myself.md Cloud',
-        // Copies stored data into a download; nothing stored changes.
-        readOnlyHint: true,
-        destructiveHint: false,
+        // Not read-only: it stores a job and a zip of everything, and its links work without a
+        // sign-in for a while, so an assistant should ask the person before starting one. (The
+        // review rule refuses "neither"; the repo's other changing tools use this pair.)
+        readOnlyHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
