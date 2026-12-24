@@ -98,6 +98,28 @@ async function verifyApps(page, width) {
   assert.equal(await page.getByText('Agent use this month').count(), 0);
   await page.screenshot({ path: `.local/cloud-web/apps-${width}.png`, fullPage: true });
 
+  // Whereday's home place: picked from the most nights; the person can change it and go back.
+  const wheredayCard = page.getByRole('region', { name: 'Whereday' });
+  await wheredayCard.getByText('Home place Home', { exact: true }).waitFor();
+  await wheredayCard.getByText(/^Picked automatically: /).waitFor();
+  await wheredayCard.getByRole('button', { name: 'Change home place' }).click();
+  const homeDialog = page.getByRole('dialog', { name: 'Home place' });
+  assert.equal(await homeDialog.getByRole('button', { name: 'Save' }).isDisabled(), true);
+  await homeDialog.getByText('74 nights in the last 90 days').waitFor();
+  await homeDialog.getByRole('radio', { name: /^Lake cabin/ }).check();
+  assert.ok((await overflow(page)) <= 0, `home dialog overflows at ${width}px`);
+  await page.screenshot({ path: `.local/cloud-web/apps-home-${width}.png` });
+  await homeDialog.getByRole('button', { name: 'Save' }).click();
+  await wheredayCard
+    .getByText('Home place is Lake cabin. Time away is counted from there for every day.')
+    .waitFor();
+  await wheredayCard.getByText('Chosen by you.').waitFor();
+  await wheredayCard.getByRole('button', { name: 'Change home place' }).click();
+  await homeDialog.getByRole('radio', { name: /^Automatic/ }).check();
+  await homeDialog.getByRole('button', { name: 'Save' }).click();
+  await wheredayCard.getByText('Home place is Home.', { exact: false }).waitFor();
+  await wheredayCard.getByText(/^Picked automatically: /).waitFor();
+
   const disconnect = page.getByRole('button', {
     name: 'Disconnect MacBook Pro from screentime.md',
   });

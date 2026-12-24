@@ -234,6 +234,13 @@ Rules the pages keep, whatever the source:
   can change; ingest builds it) and screentime.md has no daily total yet (ingest), so live pages say so
   (`notYet`): Me shows "Not yet" for Whereday, Across apps and Compare list them as "not
   available yet", and Shared with me doesn't chart them. The synthetic preview still shows them.
+- **Home place** (Apps and storage, Whereday card): `GET /api/cloud/whereday/home` gives the place
+  time away counts from, how it was chosen (`picked`: most nights; `labelled`: marked Home in
+  Whereday; `set`: by the person) and up to 5 candidates with their nights in the last 90 days.
+  "Change" opens a picker: a candidate sends `PUT /api/cloud/whereday/home {place_id}`, Automatic
+  sends `DELETE /api/cloud/whereday/home`. The dialog says every past day is counted again. The
+  line is hidden when the route fails or there is no place and no candidate. Person only; agents
+  read it over MCP (ingest). Time away stays in `pendingMetrics` until it's on staging.
 - **No record lists in v1** (owner, 2026-12-25): the dashboard shows charts and summaries only. It
   doesn't call `POST /api/cloud/read` to list individual records; those stay available through
   "Export all my data" and MCP (`myselfmd_read_shared_data`).
