@@ -18,6 +18,7 @@ import {
   wardShareCases,
 } from './isolation/assistant-shares.js';
 import { assistantCases, childAssistantCases, disconnectCases } from './isolation/assistants.js';
+import { betaCases, childBetaCases } from './isolation/beta.js';
 import { addChildren, createCast } from './isolation/cast.js';
 import { credentialCases } from './isolation/credentials.js';
 import { dailyNameCases } from './isolation/daily-names.js';
@@ -85,6 +86,8 @@ async function runArea(area) {
       if (!only.length || only.some((text) => name.includes(text))) cases.push({ name, run });
     });
     if (area === 'adults') {
+      // First: nobody else's purchase may stand in for the list.
+      betaCases(cast);
       credentialCases(cast);
       routeCases(cast);
       if (target.oauth) {
@@ -103,6 +106,7 @@ async function runArea(area) {
     } else {
       const children = await addChildren(cast);
       refusalCases(cast, children);
+      childBetaCases(cast, children);
       familyToolCases(cast, children);
       childMcpToolCases(cast, children);
       wardShareCases(cast, children);

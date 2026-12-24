@@ -36,6 +36,7 @@ import { fakeStripe } from './fake-stripe.js';
  * and `pay` tries to pay a guardian's card check with a test card. `hold` (local only) stops the
  * deletes of the store with this device name after that many more steps; 'fail' makes the delete
  * that is next fail at every step, and no other; 'after' stops a step once its work is saved; null lets them go on.
+ * `list` puts an account on the family beta allowlist, or takes it off.
  * `outside` (local only) lists the hosts the Worker tried to reach beyond this computer.
  * @typedef {{
  *   origin: string,
@@ -47,6 +48,7 @@ import { fakeStripe } from './fake-stripe.js';
  *   oauth: OAuth | null,
  *   pay(checkout: string, card: 'good' | 'declined'): Promise<void>,
  *   hold: ((device: string, steps: number | 'fail' | 'after' | null) => Promise<void>) | null,
+ *   list(accountId: string, on: boolean): Promise<void>,
  *   outside: (() => Promise<string[]>) | null,
  *   close(): Promise<void>,
  * }} Target
@@ -165,6 +167,15 @@ export default {
   async fetch(request, ...rest) {
     const { pathname } = new URL(request.url);
     if (pathname === '/isolation/outside') return Response.json(outside);
+    if (pathname === '/isolation/list') {
+      const { accountId, on } = await request.json();
+      await rest[0].DIRECTORY.prepare(
+        on
+          ? 'INSERT INTO beta_accounts(account_id,added) VALUES(?,0)'
+          : 'DELETE FROM beta_accounts WHERE account_id=?',
+      ).bind(accountId).run();
+      return new Response(null, { status: 204 });
+    }
     if (pathname !== '/isolation/hold') return worker.fetch(request, ...rest);
     const { device, steps } = await request.json();
     if (steps === null) held.delete(device);
@@ -265,6 +276,13 @@ export default {
       const answer = await fetch(`${origin}/isolation/hold`, {
         method: 'POST',
         body: JSON.stringify({ device, steps }),
+      });
+      assert.equal(answer.status, 204);
+    },
+    list: async (accountId, on) => {
+      const answer = await fetch(`${origin}/isolation/list`, {
+        method: 'POST',
+        body: JSON.stringify({ accountId, on }),
       });
       assert.equal(answer.status, 204);
     },
