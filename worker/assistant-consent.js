@@ -40,8 +40,10 @@ export async function onlyWithConsent(env, response) {
   // Stored as the library stores it.
   const stored = createHash('sha256').update(issued.refresh_token).digest('base64url');
   const token = await env.IDENTITY.prepare(
+    // The library writes no consent row for a client that skips the question.
     `SELECT userId, clientId, EXISTS(SELECT 1 FROM oauthConsent c
-       WHERE c.userId=r.userId AND c.clientId=r.clientId) allowed
+         WHERE c.userId=r.userId AND c.clientId=r.clientId)
+       OR EXISTS(SELECT 1 FROM oauthClient k WHERE k.clientId=r.clientId AND k.skipConsent=1) allowed
      FROM oauthRefreshToken r WHERE token=?`,
   )
     .bind(stored)

@@ -1657,7 +1657,7 @@ try {
     });
   const renewed = await renewRestricted(restrictedTokens.refresh_token);
   assert.equal(renewed.status, 200, await renewed.clone().text());
-  const held = tokenSchema.parse(await renewed.json()).refresh_token;
+  const renewedOnce = tokenSchema.parse(await renewed.json()).refresh_token;
   /** @param {string} command */
   const sql = (command) =>
     cli([
@@ -1673,8 +1673,13 @@ try {
       command,
     ]);
   await sql(
-    `CREATE TABLE keptConsent AS SELECT * FROM oauthConsent WHERE clientId='myselfmd-mcp' AND userId='${reviewerUserId}'; DELETE FROM oauthConsent WHERE clientId='myselfmd-mcp' AND userId='${reviewerUserId}';`,
+    `CREATE TABLE keptConsent AS SELECT * FROM oauthConsent WHERE clientId='myselfmd-mcp' AND userId='${reviewerUserId}'; DELETE FROM oauthConsent WHERE clientId='myselfmd-mcp' AND userId='${reviewerUserId}'; UPDATE oauthClient SET skipConsent=1 WHERE clientId='myselfmd-mcp';`,
   );
+  // A client that never asks has no permission stored, and keeps working.
+  const unasked = await renewRestricted(renewedOnce);
+  assert.equal(unasked.status, 200, await unasked.clone().text());
+  const held = tokenSchema.parse(await unasked.json()).refresh_token;
+  await sql("UPDATE oauthClient SET skipConsent=0 WHERE clientId='myselfmd-mcp';");
   const refused = await renewRestricted(held);
   assert.equal(refused.status, 400);
   assert.equal(z.object({ error: z.string() }).parse(await refused.json()).error, 'invalid_grant');
