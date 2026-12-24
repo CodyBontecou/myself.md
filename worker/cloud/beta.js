@@ -10,6 +10,8 @@
 //   themselves by joining the family on the web. No email or other detail is collected.
 // - CLOUD_BETA_UNTIL (variable): the beta's last day, YYYY-MM-DD (UTC); the plan ends at the end of
 //   that day. Without it, or after that day, nobody is on the list.
+// - The list joins `families` and `family_members` in DIRECTORY: when sharing moves them to
+//   SHARING_DIRECTORY (eu-directory-plan.md step 3), this lookup moves with them.
 
 /** @typedef {{CLOUD_BETA_UNTIL?:string, DIRECTORY:D1Database}} BetaEnv */
 
