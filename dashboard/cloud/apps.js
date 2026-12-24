@@ -707,7 +707,7 @@ export function AppsPage({ source }) {
           onDone={(result) =>
             setNotice(
               result.state === 'failed'
-                ? `Your account couldn’t be deleted${result.error ? `: ${result.error}` : '.'} Try again.`
+                ? `Your account couldn’t be deleted${result.error && !/^[a-z][a-z0-9_]*$/.test(result.error) ? `: ${result.error}` : '.'} Try again.`
                 : result.state === 'completed'
                   ? 'Your account is deleted.'
                   : 'Your account is being deleted. Your data is unreadable now.',
