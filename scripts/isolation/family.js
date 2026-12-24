@@ -438,7 +438,18 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
       assert.equal(disconnect.status, 400, "a guardian can't disconnect the child's devices");
       assert.deepEqual(await devices(), before);
       assert.ok((await tot.sees(null)).length > 0, 'a refusal deletes nothing');
-      await ana.ok(path, { body: { selection: { type: 'all' }, confirm: 'delete' } });
+      const { hold } = world.target;
+      const phone = tot.canary('device', '2026-01-01');
+      await hold?.(phone, 0);
+      try {
+        const job = await ana.ok(path, { body: { selection: { type: 'all' }, confirm: 'delete' } });
+        assert.deepEqual(await tot.sees(null), [], 'nothing is left to read');
+        await hold?.(phone, null);
+        // The guardian asked, so the guardian can see when it is done.
+        await ana.removed(job);
+      } finally {
+        await hold?.(phone, null);
+      }
       assert.deepEqual(await tot.sees(null), [], 'nothing is left');
     });
   }

@@ -63,6 +63,7 @@ export function deleteJobCases({ test, world, people }) {
       person,
       phone,
       stop: (steps = 0) => hold(device, steps),
+      fail: () => hold(device, 'fail'),
       go: () => hold(device, null),
     };
   };
@@ -236,14 +237,22 @@ export function deleteJobCases({ test, world, people }) {
 
   test('delete job: "all" and deleting the account work while deletes wait', async () => {
     const { person, stop, go } = await someone('jon');
+    /** @type {string[]} */
+    const waiting = [];
     await stop();
     try {
       for (const day of [first, second, third])
         // oxlint-disable-next-line no-await-in-loop -- fill the queue, in order
-        await accepted(person, dates(day));
+        waiting.push(await accepted(person, dates(day)));
       const more = await person.call('/api/cloud/delete', { body: dates(first, second) });
-      assert.ok([202, 429].includes(more.status), more.text);
-      await accepted(person, wrapped({ type: 'all' }));
+      assert.equal(more.status, 429, 'a fourth is refused');
+      assert.equal(more.value.error, 'delete_queue_full');
+      const everything = await accepted(person, wrapped({ type: 'all' }));
+      for (const id of [...waiting, everything]) {
+        // oxlint-disable-next-line no-await-in-loop
+        const { status } = await person.ok(`/api/cloud/jobs/${id}`);
+        assert.notEqual(status, 'completed', 'nothing has been deleted yet');
+      }
       assert.deepEqual(
         [...(await everywhere(person))].filter((mark) => /@202604/.test(mark)),
         [],
@@ -253,6 +262,41 @@ export function deleteJobCases({ test, world, people }) {
       await wait(1000);
       const { apps } = await person.ok('/api/cloud/apps');
       assert.deepEqual(apps, [], 'the waiting deletes brought nothing back');
+    } finally {
+      await go();
+    }
+  });
+
+  test('delete job: asking again also deletes what arrived since the first time', async () => {
+    const { person, phone, stop, go } = await someone('kim');
+    await stop();
+    try {
+      await accepted(person, wrapped({ type: 'all' }));
+      await person.send(phone, healthDay(person, '2026-04-05'));
+      assert.ok((await person.sees(null)).includes('sleep@20260405'), 'new data shows');
+      const again = await accepted(person, wrapped({ type: 'all' }));
+      assert.deepEqual(await person.sees(null), [], 'until everything is deleted once more');
+      await go();
+      await finished(person, again);
+      assert.deepEqual(await person.sees(null), [], 'nothing is left');
+    } finally {
+      await go();
+    }
+  });
+
+  test('delete job: one that keeps failing holds up no other', async () => {
+    const { person, fail, go } = await someone('lee');
+    await fail();
+    try {
+      const stuck = await accepted(person, dates(first));
+      assert.equal((await person.ok(`/api/cloud/jobs/${stuck}`)).status, 'retrying');
+      const { value } = await person.call('/api/cloud/delete', { body: dates(second) });
+      await finished(person, String(value.job_id));
+      const everything = await person.call('/api/cloud/delete', {
+        body: wrapped({ type: 'all' }),
+      });
+      await finished(person, String(everything.value.job_id));
+      assert.deepEqual(await person.sees(null), []);
     } finally {
       await go();
     }

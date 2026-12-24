@@ -51,7 +51,7 @@ async function settled(person, expected) {
 }
 
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
-export function lateUseCases({ test, people, connections }, { kid }) {
+export function lateUseCases({ test, world, people, connections }, { kid }) {
   const { ana, ben, eve } = people;
   /** @param {Record<string, unknown>} [choice] @param {string} [query] */
   const shareScreen = async (choice = {}, query = '') => {
@@ -150,8 +150,19 @@ export function lateUseCases({ test, people, connections }, { kid }) {
     const left = [evenings[0], { date: second, value: 30, provisional: true }];
     await settled(ana, /** @type {Evening[]} */ (left));
     await benSees(ana, /** @type {Evening[]} */ (left), 'a next morning deleted');
-    await remove(first);
-    await benSees(ana, /** @type {Evening[]} */ (left.slice(1)), 'an evening deleted');
+    // Gone when the delete is accepted, not when it is done.
+    const { hold } = world.target;
+    const device = ana.canary('device', '2026-01-01');
+    await hold?.(device, 0);
+    try {
+      const job = await remove(first);
+      await benSees(ana, /** @type {Evening[]} */ (left.slice(1)), 'an evening deleted');
+      await hold?.(device, null);
+      await ana.removed(job);
+    } finally {
+      await hold?.(device, null);
+    }
+    await benSees(ana, /** @type {Evening[]} */ (left.slice(1)), 'once it is done');
     await ana.stopAll();
   });
 }

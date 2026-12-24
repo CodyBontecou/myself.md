@@ -354,11 +354,9 @@ export function shareCases({ test, world, people, connections, expectSees }) {
     const found = await ben.items(handle, records('common', { dates }));
     assert.ok(found.length > 0);
     const page = await ben.query(handle, records('common'), { items: 1 });
-    await ana.ok('/api/cloud/delete', {
-      body: {
-        selection: { type: 'dates', start_date: '2026-04-10', end_date: '2026-04-10' },
-        confirm: 'delete',
-      },
+    await ana.remove({
+      selection: { type: 'dates', start_date: '2026-04-10', end_date: '2026-04-10' },
+      confirm: 'delete',
     });
     /** @param {string} when */
     const gone = async (when) => {
@@ -400,8 +398,9 @@ export function shareCases({ test, world, people, connections, expectSees }) {
       ...new Set((await cat.items(null, records('common'))).flatMap((item) => item.metric_ids)),
     ];
     const metrics = await metricsLeft();
-    const chosen = ['/sleep/', '/activity/', '/heart/', '/mindfulness/', '/symptoms/'].map((part) =>
-      metrics.filter((id) => id.includes(part)),
+    // Three at once: more may be asked to wait (429).
+    const chosen = [['/sleep/', '/heart/'], ['/activity/'], ['/mindfulness/', '/symptoms/']].map(
+      (parts) => metrics.filter((id) => parts.some((part) => id.includes(part))),
     );
     assert.ok(chosen.every((ids) => ids.length > 0));
     const answers = await Promise.all(
@@ -410,7 +409,7 @@ export function shareCases({ test, world, people, connections, expectSees }) {
         const { status, value, text } = await cat.call('/api/cloud/delete', {
           body: { selection: { type: 'metrics', metric_ids: ids }, confirm: 'delete' },
         });
-        if (value?.status === 'completed') return 'completed';
+        if (status === 200 || status === 202) return (await cat.removed(value)).status;
         return `${status} after ${Math.round(performance.now() - begin)} ms: ${text.slice(0, 200)}`;
       }),
     );
@@ -434,7 +433,8 @@ export function shareCases({ test, world, people, connections, expectSees }) {
       }),
       ...days.map((day) => cat.send(connection, healthDay(cat, day, sent))),
     ]);
-    assert.equal(answer.value?.status, 'completed', answer.text);
+    assert.ok([200, 202].includes(answer.status), answer.text);
+    await cat.removed(answer.value);
     const { status, text } = await cat.download(link(await cat.export()));
     assert.equal(status, 200);
     assert.ok(text.includes('2026-05-11'), 'the days are there');
@@ -479,7 +479,8 @@ export function shareCases({ test, world, people, connections, expectSees }) {
       cat.call('/api/cloud/delete', { body }),
       ...days.map((day, index) => cat.upload(index % 2 ? phone : tablet, visitsDay(cat, day))),
     ]);
-    assert.equal(answer.value?.status, 'completed', answer.text);
+    assert.ok([200, 202].includes(answer.status), answer.text);
+    await cat.removed(answer.value);
     for (const { status, value, text } of sent)
       assert.ok(status === 401 || value?.outcome, `${status}: ${text.slice(0, 200)}`);
     assert.equal(await stored(cat, 'whereday'), 0, 'nothing of the app is left');
