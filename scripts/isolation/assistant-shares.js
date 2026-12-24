@@ -1,6 +1,7 @@
 // What a person's own assistant may do to their shares (owner decision, 24 December 2026): stop or
 // narrow them and withdraw invites, never for a ward, and never to share more.
 import assert from 'node:assert/strict';
+import { answered, fails } from './family-tools.js';
 import { refused } from './world.js';
 
 /** @typedef {import('./world.js').Person} Person */
@@ -44,6 +45,37 @@ async function changesNothing(owner, why, attempt, also = []) {
   );
   assert.deepEqual(await sharing(owner), before, `${why}: the sharing changed`);
 }
+
+/** A share with room to widen in every field. */
+const middling = () => ({
+  what: some(['activity', 'sleep']),
+  sensitive: ['symptoms'],
+  from: '2026-03-16',
+  until: inMs(hour),
+});
+/** Changes to it that would share more. @returns {Array<[string, Record<string, unknown>]>} */
+const widerChoices = () => [
+  ['another category', { what: some(['activity', 'heart', 'sleep']) }],
+  ['one category for another', { what: some(['heart']) }],
+  ['another metric', { what: some(['activity', 'sleep'], ['healthmd.health_data#/heart/note']) }],
+  ['a sensitive metric', { what: some(['sleep'], ['healthmd.health_data#/mindfulness/minutes']) }],
+  [
+    'an unclassified metric',
+    { what: some(['sleep'], ['healthmd.health_data#/futureSection/note']) },
+  ],
+  ['everything', { what: all }],
+  ['another sensitive class', { sensitive: ['symptoms', 'mental_health'] }],
+  ['one sensitive class for another', { sensitive: ['mental_health'] }],
+  ['earlier days', { from: '2026-03-15' }],
+  ['all days', { from: null }],
+  ['a later end', { until: inMs(2 * hour) }],
+  ['no end', { until: null }],
+  ['full detail', { detail: 'full' }],
+  ['less of one thing, more of another', { what: sleep, sensitive: [], from: '2026-03-15' }],
+  ['fewer metrics, no end', { what: sleep, until: null }],
+  ['whole files', { what: all, from: null, detail: 'full', bulk_download: true }],
+  ['someone new: the family', { audience: { type: 'family' } }],
+];
 
 /** @param {import('./cast.js').Cast} cast */
 export function assistantShareCases({ test, world, people, expectSees }) {
@@ -154,40 +186,9 @@ export function assistantShareCases({ test, world, people, expectSees }) {
   test("assistants: a person's own can't share more, in any way", async () => {
     await reset();
     const audience = await toBen();
-    const base = {
-      audience,
-      what: some(['activity', 'sleep']),
-      sensitive: ['symptoms'],
-      from: '2026-03-16',
-      until: inMs(hour),
-    };
+    const base = { audience, ...middling() };
     await anaShares(base);
-    const heart = 'healthmd.health_data#/heart/note';
-    for (const [why, choice] of /** @type {Array<[string, Record<string, unknown>]>} */ ([
-      ['another category', { what: some(['activity', 'heart', 'sleep']) }],
-      ['one category for another', { what: some(['heart']) }],
-      ['another metric', { what: some(['activity', 'sleep'], [heart]) }],
-      [
-        'a sensitive metric',
-        { what: some(['sleep'], ['healthmd.health_data#/mindfulness/minutes']) },
-      ],
-      [
-        'an unclassified metric',
-        { what: some(['sleep'], ['healthmd.health_data#/futureSection/note']) },
-      ],
-      ['everything', { what: all }],
-      ['another sensitive class', { sensitive: ['symptoms', 'mental_health'] }],
-      ['one sensitive class for another', { sensitive: ['mental_health'] }],
-      ['earlier days', { from: '2026-03-15' }],
-      ['all days', { from: null }],
-      ['a later end', { until: inMs(2 * hour) }],
-      ['no end', { until: null }],
-      ['full detail', { detail: 'full' }],
-      ['less of one thing, more of another', { what: sleep, sensitive: [], from: '2026-03-15' }],
-      ['fewer metrics, no end', { what: sleep, until: null }],
-      ['whole files', { what: all, from: null, detail: 'full', bulk_download: true }],
-      ['someone new: the family', { audience: { type: 'family' } }],
-    ]))
+    for (const [why, choice] of widerChoices())
       // oxlint-disable-next-line no-await-in-loop
       await changesNothing(ana, why, () => put(ana, { ...base, ...choice }));
 
@@ -301,6 +302,109 @@ export function assistantShareCases({ test, world, people, expectSees }) {
   });
 }
 
+const tools = /** @type {const} */ ([
+  'myselfmd_stop_share',
+  'myselfmd_narrow_share',
+  'myselfmd_withdraw_invite',
+  'myselfmd_stop_all_sharing',
+]);
+
+/** A tool call after which the owner's sharing is exactly as it was. @param {Person} owner
+ * @param {string} why @param {() => Promise<unknown>} attempt */
+const unchanged = async (owner, why, attempt) => {
+  const before = await sharing(owner);
+  const result = await attempt();
+  assert.deepEqual(await sharing(owner), before, why);
+  return result;
+};
+
+/** The same over MCP. @param {import('./cast.js').Cast} cast */
+export function shareToolCases({ test, world, people, expectSees }) {
+  const { ana, ben, cat, eve } = people;
+  const [stop, narrow, withdraw, stopAll] = tools;
+  const invite = { audience: { type: 'invite' }, ...plainIntent };
+  test('share tools: say they change something, and are not on the ChatGPT connection', async () => {
+    const { tools: listed } = await (await ana.outside('assistant')).listTools();
+    const { tools: chatgpt } = await (await ana.outside('chatgpt')).listTools();
+    for (const name of tools) {
+      const { annotations } = listed.find((tool) => tool.name === name) ?? {};
+      assert.equal(annotations?.readOnlyHint, false, name);
+      assert.equal(annotations?.destructiveHint, true, name);
+      assert.ok(!chatgpt.some((tool) => tool.name === name), name);
+    }
+    await unchanged(ana, 'over the ChatGPT connection', () =>
+      fails(ana, stopAll, { confirm: 'stop' }, 'chatgpt'),
+    );
+  });
+
+  test('share tools: narrow and stop at once, and answer with the new list', async () => {
+    await ana.stopAll();
+    const audience = { type: 'person', person: await ana.handleOf(ben) };
+    const start = { ...plainIntent, audience, ...middling() };
+    assert.equal((await ana.share(start)).status, 200);
+    const seen = ['activity@20260316', 'plain@20260317', 'sleep@20260316', 'symptoms@20260316'];
+    await expectSees(ben, ana, seen);
+    const narrowed = { ...start, what: sleep, sensitive: [] };
+    const answer = await answered(ana, narrow, narrowed);
+    assert.deepEqual(answer.shares, (await sharing(ana)).shares);
+    await expectSees(ben, ana, ['sleep@20260316']);
+    await unchanged(ana, 'undoing it', () => fails(ana, narrow, start));
+    await answered(ana, stop, { share_id: answer.shares[0].share_id });
+    await expectSees(ben, ana, []);
+    await unchanged(ana, 'bringing it back', () => fails(ana, narrow, narrowed));
+  });
+
+  test('share tools: refuse whatever would share more, or leaves a field out', async () => {
+    const audience = { type: 'person', person: await ana.handleOf(ben) };
+    const base = { ...plainIntent, audience, ...middling() };
+    assert.equal((await ana.share(base)).status, 200);
+    for (const [why, choice] of widerChoices()) {
+      // oxlint-disable-next-line no-await-in-loop -- one attempt at a time
+      const text = await unchanged(ana, why, () => fails(ana, narrow, { ...base, ...choice }));
+      assert.match(String(text), /handoff_required/, `${why}: ${String(text).slice(0, 200)}`);
+    }
+    for (const field of Object.keys(base)) {
+      const rest = Object.fromEntries(Object.entries(base).filter(([name]) => name !== field));
+      // oxlint-disable-next-line no-await-in-loop
+      await unchanged(ana, `without ${field}`, () => fails(ana, narrow, rest));
+    }
+    const owner = await ana.handleOf(ben);
+    for (const extra of [{ owner }, { person: owner }, { widen: true }])
+      // oxlint-disable-next-line no-await-in-loop
+      await unchanged(ana, 'an extra field', () => fails(ana, narrow, { ...base, ...extra }));
+    for (const input of [{}, { confirm: 'yes' }, { confirm: 'stop', owner }])
+      // oxlint-disable-next-line no-await-in-loop
+      await unchanged(ana, 'stopping all, unclear', () => fails(ana, stopAll, input));
+  });
+
+  test("share tools: reach only the caller's own shares and invites", async () => {
+    const made = await ana.ok(`${path}/invites`, { body: { intent: invite } });
+    const [{ share_id: id }] = (await sharing(ana)).shares;
+    // An unknown id answers with the caller's own list; what counts is that ana's stays.
+    for (const other of [ben, eve])
+      for (const [name, input] of /** @type {Array<[string, Record<string, unknown>]>} */ ([
+        [stop, { share_id: id }],
+        [withdraw, { invite_id: made.invite.invite_id }],
+        [stopAll, { confirm: 'stop' }],
+      ])) {
+        // oxlint-disable-next-line no-await-in-loop
+        const result = await unchanged(ana, `${other.name}: ${name}`, () =>
+          other.tool(name, input),
+        );
+        assert.ok(!JSON.stringify(result).includes(id), `${other.name}: ${name}`);
+      }
+    await answered(ana, withdraw, { invite_id: made.invite.invite_id });
+    const token = String(made.invite.link).split('#')[1];
+    refused(await cat.call(`/api/cloud/invites/${token}/accept`, { body: {} }), 'withdrawn');
+    await ana.ok(`${path}/invites`, { body: { intent: invite } });
+    await answered(ana, stopAll, { confirm: 'stop' });
+    const { shares, invites } = await sharing(ana);
+    assert.deepEqual(shares, []);
+    assert.ok(invites.every((/** @type {any} */ one) => one.status !== 'open'));
+    world.allow(ben, ana, []);
+  });
+}
+
 /** @param {import('./cast.js').Cast} cast @param {import('./cast.js').Children} children */
 export function wardShareCases({ test, people }, { kid }) {
   const { ana } = people;
@@ -336,6 +440,22 @@ export function wardShareCases({ test, people }, { kid }) {
       // oxlint-disable-next-line no-await-in-loop
       assert.deepEqual(await sharing(kid), before, `${method} ${to}`);
     }
+    // Over MCP: the child's id as her own, and naming the child where nobody may be named.
+    const child = await ana.handleOf(kid);
+    for (const [name, input] of /** @type {Array<[string, Record<string, unknown>]>} */ ([
+      ['myselfmd_stop_share', { share_id: id }],
+      ['myselfmd_stop_share', { share_id: id, owner: child }],
+      ['myselfmd_narrow_share', { ...wide, what: sleep, owner: child }],
+      ['myselfmd_stop_all_sharing', { confirm: 'stop', owner: child }],
+    ])) {
+      if (input.owner)
+        // oxlint-disable-next-line no-await-in-loop
+        await fails(ana, name, input);
+      // oxlint-disable-next-line no-await-in-loop
+      else await ana.tool(name, input);
+      // oxlint-disable-next-line no-await-in-loop
+      assert.deepEqual(await sharing(kid), before, `${name} ${JSON.stringify(input)}`);
+    }
     // Stopping everything of her own leaves the child's sharing alone.
     await ana.ok(`${path}/stop-all`, { as: 'assistant', body: { confirm: 'stop' } });
     assert.deepEqual((await sharing(ana)).shares, []);
@@ -353,6 +473,17 @@ export function wardShareCases({ test, people }, { kid }) {
       await changesNothing(kid, `${method} ${to}`, () =>
         kid.call(`${path}${to}`, { as: 'assistant', method, body }),
       );
+    const before = await sharing(kid);
+    for (const [name, input] of /** @type {Array<[string, Record<string, unknown>]>} */ ([
+      ['myselfmd_stop_share', { share_id: id }],
+      ['myselfmd_narrow_share', { ...wide, what: sleep }],
+      ['myselfmd_stop_all_sharing', { confirm: 'stop' }],
+    ])) {
+      // oxlint-disable-next-line no-await-in-loop
+      await fails(kid, name, input);
+      // oxlint-disable-next-line no-await-in-loop
+      assert.deepEqual(await sharing(kid), before, name);
+    }
     await kid.stopAll();
     assert.deepEqual((await sharing(kid)).shares, [], 'the child still can');
   });

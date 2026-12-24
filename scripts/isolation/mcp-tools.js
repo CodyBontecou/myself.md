@@ -11,6 +11,7 @@ const leftOut = /** @type {Array<[string, Record<string, unknown>]>} */ ([
   ['export_cloud_data', {}],
   ['get_cloud_job', { job_id: 'x' }],
   ['myselfmd_turn_off_agent', {}],
+  ['myselfmd_stop_all_sharing', { confirm: 'stop' }],
 ]);
 
 /** Besides `get` and `list` tools, the ones that change nothing. The `request` and `setup` ones only
