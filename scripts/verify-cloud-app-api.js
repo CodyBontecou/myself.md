@@ -933,10 +933,13 @@ try {
   const exportStart = await bearer('/api/cloud/export', agentToken, 'POST');
   assert.equal(exportStart.status, 202, JSON.stringify(exportStart.value));
   assert.equal(exportStart.value.kind, 'export');
-  const secondStart = (await bearer('/api/cloud/export', web, 'POST')).value;
+  // One export at a time, and the person's never stands in for an assistant's (or back): while
+  // the assistant's runs, the person gets 409, not the assistant's job without account/.
+  const secondStart = await bearer('/api/cloud/export', web, 'POST');
   const firstNow = (await bearer(`/api/cloud/jobs/${exportStart.value.job_id}`, web)).value;
-  if (secondStart.job_id !== exportStart.value.job_id)
+  if (secondStart.status === 202)
     assert.notEqual(firstNow.status, 'running', 'one export at a time');
+  else assert.equal(secondStart.value.error, 'export_running');
   let exported = exportStart.value;
   for (let attempt = 0; attempt < 80 && exported.status === 'running'; attempt++) {
     // oxlint-disable-next-line no-await-in-loop -- polling the store's alarm
@@ -980,24 +983,9 @@ try {
     ),
   );
   assert.ok(!JSON.stringify(exportManifest.connections).includes('hash'), 'no credentials');
-  // account/ (data-inventory.md): the person's account records, listed in the manifest, no secrets.
-  const accountFiles = /** @type {Record<string, any>} */ (zipListing.account);
-  assert.deepEqual(new Set(Object.keys(accountFiles)), new Set(exportManifest.account));
-  for (const name of [
-    'account/account.json',
-    'account/purchases.json',
-    'account/sharing.json',
-    'account/family.json',
-    'account/assistants.json',
-    'account/jobs.json',
-  ])
-    assert.ok(name in accountFiles, `${name} is in the export`);
-  assert.equal(accountFiles['account/account.json'].region, 'us');
-  assert.ok(Array.isArray(accountFiles['account/jobs.json'].jobs), 'jobs are listed');
-  const accountText = JSON.stringify(accountFiles);
-  for (const secret of ['token', 'hash', 'secret', 'password', 'proof'])
-    assert.ok(!accountText.toLowerCase().includes(`"${secret}`), `no ${secret} in account/`);
-  console.log(`  export account/: ${Object.keys(accountFiles).join(', ')}`);
+  // An assistant's export has no account/ (sign-in, purchases, family stay with the person).
+  assert.deepEqual(Object.keys(zipListing.account), [], 'no account/ in an assistant export');
+  assert.deepEqual(exportManifest.account, []);
   // Links are signed and short-lived; tampering fails, and they work without signing in.
   const tampered = new URL(exportLink);
   tampered.searchParams.set('expires', String(Number(tampered.searchParams.get('expires')) + 1));
@@ -1018,7 +1006,59 @@ try {
     404,
   );
   const nextExport = await bearer('/api/cloud/export', web, 'POST');
+  assert.equal(nextExport.status, 202, JSON.stringify(nextExport.value));
   assert.notEqual(nextExport.value.job_id, exportStart.value.job_id);
+  // The person's export: account/ (data-inventory.md), listed in the manifest, no secrets. An
+  // assistant can neither read its job nor get it as "the running one".
+  assert.equal(
+    (await bearer(`/api/cloud/jobs/${nextExport.value.job_id}`, agentToken)).status,
+    404,
+  );
+  const assistantWhileRunning = await bearer('/api/cloud/export', agentToken, 'POST');
+  if (assistantWhileRunning.status === 202)
+    assert.notEqual(assistantWhileRunning.value.job_id, nextExport.value.job_id);
+  let personal = nextExport.value;
+  for (let attempt = 0; attempt < 80 && personal.status === 'running'; attempt++) {
+    // oxlint-disable-next-line no-await-in-loop -- polling the store's alarm
+    await new Promise((done) => setTimeout(done, 250));
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    personal = (await bearer(`/api/cloud/jobs/${nextExport.value.job_id}`, web)).value;
+  }
+  assert.equal(personal.status, 'completed', JSON.stringify(personal));
+  const personalZip = join(state, 'personal.zip');
+  writeFileSync(
+    personalZip,
+    new Uint8Array(await (await fetch(personal.parts[0].url)).arrayBuffer()),
+  );
+  const personalListing = JSON.parse(
+    execFileSync('python3', [
+      '-I',
+      '-c',
+      'import sys,zipfile,json\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint(json.dumps({"manifest":json.loads(z.read("manifest.json")),"account":{i.filename:json.loads(z.read(i)) for i in z.infolist() if i.filename.startswith("account/")}}))',
+      personalZip,
+    ]).toString(),
+  );
+  const accountFiles = /** @type {Record<string, any>} */ (personalListing.account);
+  assert.deepEqual(new Set(Object.keys(accountFiles)), new Set(personalListing.manifest.account));
+  for (const name of [
+    'account/account.json',
+    'account/purchases.json',
+    'account/sharing.json',
+    'account/family.json',
+    'account/assistants.json',
+    'account/jobs.json',
+  ])
+    assert.ok(name in accountFiles, `${name} is in the person's export`);
+  assert.equal(accountFiles['account/account.json'].region, 'us');
+  assert.ok(
+    accountFiles['account/jobs.json'].jobs.some(
+      (/** @type {any} */ job) => job.job_id === exportStart.value.job_id,
+    ),
+    'the earlier export is listed',
+  );
+  const accountText = JSON.stringify(accountFiles);
+  for (const secret of ['token', 'hash', 'secret', 'password', 'proof'])
+    assert.ok(!accountText.toLowerCase().includes(`"${secret}`), `no ${secret} in account/`);
 
   // ------------------------------------------------------------ delete (storage-api.md)
   const live = await connected201(healthToken, healthConnect());
