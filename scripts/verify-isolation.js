@@ -12,6 +12,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { askCases } from './isolation/ask.js';
+import { assistantShareCases, wardShareCases } from './isolation/assistant-shares.js';
 import { assistantCases, childAssistantCases, disconnectCases } from './isolation/assistants.js';
 import { addChildren, createCast } from './isolation/cast.js';
 import { credentialCases } from './isolation/credentials.js';
@@ -37,7 +38,9 @@ import { createWorld } from './isolation/world.js';
 /** Everything after it in its area needs the people and data it sets up. */
 const familySetup = 'agents: a family with eight weeks of data';
 /** Each area has its own people; together they need the twelve accounts staging has. */
-const areas = /** @type {const} */ (['adults', 'family']);
+const staged = /** @type {const} */ (['adults', 'family']);
+/** Only the local Worker can hold a delete half way. Mostly waiting, so in two halves. */
+const localOnly = /** @type {const} */ (['deletes 1', 'deletes 2']);
 const { values: options } = parseArgs({
   options: {
     base: { type: 'string', default: '' },
@@ -50,6 +53,7 @@ const started = performance.now();
 const target = options.base
   ? await stagingTarget(options.base)
   : await localTarget(!options['ask-off']);
+const areas = target.local ? [...staged, ...localOnly] : staged;
 /** @type {Array<{area:string, name:string, ok:boolean, ms:number, error:string|null}>} */
 const results = [];
 
@@ -83,15 +87,18 @@ async function runArea(area) {
         disconnectCases(cast, target.oauth);
       }
       shareCases(cast);
-      deleteJobCases(cast);
+      assistantShareCases(cast);
       if (!target.local) signInEuCases(cast);
       mcpToolCases(cast);
       exportCases(cast);
+    } else if (area === 'deletes 1' || area === 'deletes 2') {
+      deleteJobCases(cast, area === 'deletes 1' ? 0 : 1);
     } else {
       const children = await addChildren(cast);
       refusalCases(cast, children);
       familyToolCases(cast, children);
       childMcpToolCases(cast, children);
+      wardShareCases(cast, children);
       familyCases(cast, children);
       insightPeople(cast, children);
       permissionCases(cast, children);

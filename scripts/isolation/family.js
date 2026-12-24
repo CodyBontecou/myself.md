@@ -60,7 +60,7 @@ export function familyCases({ test, world, people, expectSees }, { kid, tot, tot
     const put = await ana.call(`/api/cloud/shares?owner=${ward}`, {
       as: 'assistant',
       method: 'PUT',
-      body: { intent: {} },
+      body: { intent: familyIntent('sleep') },
     });
     assert.equal(put.status, 403);
     assert.equal(put.value.error, 'handoff_required');
