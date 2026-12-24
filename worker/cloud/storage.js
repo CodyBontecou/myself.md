@@ -56,6 +56,7 @@ async function appsOverview(env, subject, now = Date.now()) {
         apps: [],
       },
       apps: [],
+      delete_jobs: [],
       manage_url: handoff,
     };
   const store = storeIn(env, account.accountId, account.region);
@@ -82,8 +83,34 @@ async function appsOverview(env, subject, now = Date.now()) {
     pending_connections: summary.connections.filter(
       (connection) => !summary.apps.some((app) => app.app === connection.app),
     ),
+    // Unfinished deletes (job id, status, selection type), so a reloaded page can follow them.
+    delete_jobs: summary.delete_jobs,
     manage_url: handoff,
   };
+}
+
+/**
+ * A delete's answer: 200 once completed, 202 while its job is queued, running or retrying (the
+ * data is hidden already; GET /api/cloud/jobs/:id follows it), 429 delete_queue_full when three
+ * deletes wait. Shared with a guardian's delete for a child (sharing-routes.js).
+ * @param {() => Promise<{status:string}>} run
+ */
+export async function deleteAnswer(run) {
+  try {
+    const job = await run();
+    return json(job, job.status === 'completed' ? 200 : 202);
+  } catch (error) {
+    // Across the Durable Object boundary only the name and message survive.
+    if (/** @type {Error} */ (error)?.message?.startsWith('Three deletes are already waiting'))
+      return json(
+        {
+          error: 'delete_queue_full',
+          message: 'Three deletes are already waiting. Try again when one finishes.',
+        },
+        429,
+      );
+    throw error;
+  }
 }
 
 /** Without a collector the export has only the store's own account files. */
@@ -161,7 +188,10 @@ export async function cloudStorageRequest(request, env, caller, collect = noAcco
     const account = await existingAccount(env, caller.subject);
     if (!account) return json({ error: 'Nothing is stored.' }, 404);
     const store = storeIn(env, account.accountId, account.region);
-    return json(await store.deleteData(selection, account.accountId, Date.now()));
+    // Typed loosely: the store stub's inferred return type is too deep for the checker.
+    return deleteAnswer(() =>
+      /** @type {any} */ (store).deleteData(selection, account.accountId, Date.now()),
+    );
   }
   if (pathname === '/api/cloud/account/delete') {
     // The whole myself.md account, through the same deletion as DELETE /api/account. Person
@@ -448,7 +478,7 @@ export function registerCloudAppTools(env, mcp, subject, client = null) {
     {
       title: 'Check a myself.md Cloud job',
       description:
-        'Read an export or delete job by job_id: status (running, completed, failed, expired), counts, and for a completed export the download links of its zip parts (valid 15 minutes).',
+        'Read an export or delete job by job_id: status (queued, running, retrying, completed, failed, expired), counts, and for a completed export the download links of its zip parts (valid 15 minutes). A delete is finished only when its status is completed: while it is queued, running or retrying, say the data is hidden and being deleted, not that it is deleted.',
       inputSchema: z
         .object({
           job_id: z

@@ -33,6 +33,9 @@ import { redactArtifact } from '../../core/artifact-redaction.js';
 import { boundedPool, withRetries } from './bounded.js';
 import { expireExports, exportStep, runningExports, startExport } from './export.js';
 import { digest } from '../tickets.js';
+import { activeStatuses, deleteJobsMigration, fileHidden } from './delete-jobs.js';
+import { addDays } from '../../core/late-phone-use.js';
+import { sorted } from '../../core/collections.js';
 import { lateUsePending, lateUseSchema, queueLateUse, refreshLateUse } from './late-use-store.js';
 import {
   backfillSeries,
@@ -171,6 +174,12 @@ const migrations = [
   // its own; whatever is left once no delete runs (a failure, a write that failed but stored, a
   // store that stopped mid-round) becomes garbage (releasePendingWrites).
   `CREATE TABLE pending_writes(r2_key TEXT PRIMARY KEY, started INTEGER NOT NULL);`,
+  // Deletes as jobs (delete-jobs.js). A file's first revision is kept on the file: a delete
+  // hides and removes files first sent at or before its acceptance, and pruning a superseded
+  // revision must not move a file past that point. A redaction copies it to the new file.
+  deleteJobsMigration,
+  `ALTER TABLE blobs ADD COLUMN first_seq INTEGER;
+   UPDATE blobs SET first_seq=(SELECT MIN(seq) FROM revisions WHERE sha256=blobs.sha256);`,
 ];
 
 /** Files redacted at once in a delete (deleteRound): at most 8, and at most 8 MiB of stored
@@ -178,11 +187,49 @@ const migrations = [
  * its size) in a Durable Object's 128 MB; a larger file runs alone. */
 const redactLimits = { count: 8, bytes: 8 * 1024 * 1024 };
 
-/** @typedef {{selection?:string, waited_ms?:number, rounds?:number, whole?:number, partial?:number,
+/** @typedef {{selection?:string, job_step?:number, whole?:number, partial?:number, left?:number,
  *   backfill_ms?:number, plan_ms?:number, redact_ms?:number, commit_ms?:number, after_ms?:number}} DeleteTiming */
 
-/** @returns {DeleteTiming} */
-const deleteTiming = () => ({});
+/** One delete step (deleteRound): whole files up to this many samples, or this many redactions.
+ * A Durable Object request or alarm has 30 s of CPU; on staging a 10,000-sample file took ~0.5 s
+ * to delete whole, so a step stays near 5 s. */
+const deleteStepLimits = { samples: 100_000, files: 8 };
+/** How long the delete request runs steps before answering 202 (the alarm runs the rest). */
+const deleteRequestMs = 5000;
+/** How long an alarm runs steps before handing over to a fresh alarm. */
+const deleteAlarmMs = 10_000;
+/** When the alarm looks at a just-accepted delete, in case its request stops. */
+const deleteResumeMs = 30_000;
+/** A failed step waits this long, doubling per failure up to an hour. */
+const deleteRetryMs = 30_000;
+const deleteRetryMaxMs = 60 * 60 * 1000;
+/** Unfinished deletes per store before another is refused (not `all` or disconnect-and-delete). */
+const deleteQueueLimit = 3;
+
+/** Three deletes already wait (the route answers 429 delete_queue_full). */
+class DeleteQueueFull extends Error {
+  constructor() {
+    super('Three deletes are already waiting. Try again when one finishes.');
+    this.name = 'DeleteQueueFull';
+  }
+}
+
+/** A job row's selection. @param {Record<string, any>} row @returns {DeleteRequest} */
+function deleteSelectionOf(row) {
+  if (row.type === 'all') return { type: 'all' };
+  if (row.type === 'dates')
+    return { type: 'dates', start: String(row.start_date), end: String(row.end_date) };
+  if (row.type === 'metrics')
+    return { type: 'metrics', metricIds: JSON.parse(String(row.metric_ids)) };
+  return row.start_date === null
+    ? { type: 'app', app: String(row.app) }
+    : {
+        type: 'app',
+        app: String(row.app),
+        start: String(row.start_date),
+        end: String(row.end_date),
+      };
+}
 
 /** A delete failure as a short code for the log: our own reasons by name, else the error class.
  * Never the message of an error we didn't write. @param {unknown} error */
@@ -645,6 +692,12 @@ export class CloudStore extends DurableObject {
         manifest.media_type,
         input.now,
       );
+      // The file's first revision, kept even when that revision is pruned (delete-jobs.js).
+      this.sql.exec(
+        'UPDATE blobs SET first_seq=(SELECT MIN(seq) FROM revisions WHERE sha256=?) WHERE sha256=? AND first_seq IS NULL',
+        manifest.sha256,
+        manifest.sha256,
+      );
       const promoted = /** @type {import('../../core/cloud-ingest.js').PartitionView} */ (
         this.partition(credential.connectionId, manifest.artifact_kind, manifest.owner_date)
       );
@@ -861,6 +914,8 @@ export class CloudStore extends DurableObject {
   /** Per-app storage and connections for the owner. Health-free: names, dates, counts, bytes.
    * A blob counts once, under the app that first stored it. */
   appsSummary() {
+    // A day counts while readable and no unfinished delete takes its whole file.
+    const shown = `v.authoritative = 1 AND NOT ${fileHidden('v.sha256', true)}`;
     const apps = this.sql
       .exec(
         `SELECT c.app, COUNT(*) artifacts, COALESCE(SUM(b.byte_count),0) used_bytes,
@@ -868,21 +923,24 @@ export class CloudStore extends DurableObject {
          FROM blobs b
          JOIN revisions v ON v.seq = (SELECT MIN(seq) FROM revisions WHERE sha256 = b.sha256)
          JOIN connections c ON c.id = v.connection_id
+         WHERE NOT ${fileHidden('b.sha256', true)}
          GROUP BY c.app ORDER BY c.app`,
       )
       .toArray();
     const connections = this.sql
       .exec(
-        `SELECT c.*, (SELECT COUNT(*) FROM revisions v WHERE v.connection_id = c.id AND v.authoritative = 1) days,
-           (SELECT MIN(owner_date) FROM revisions v WHERE v.connection_id = c.id AND v.authoritative = 1) first_date,
-           (SELECT MAX(owner_date) FROM revisions v WHERE v.connection_id = c.id AND v.authoritative = 1) last_date
+        `SELECT c.*, (SELECT COUNT(*) FROM revisions v WHERE v.connection_id = c.id AND ${shown}) days,
+           (SELECT MIN(owner_date) FROM revisions v WHERE v.connection_id = c.id AND ${shown}) first_date,
+           (SELECT MAX(owner_date) FROM revisions v WHERE v.connection_id = c.id AND ${shown}) last_date
          FROM connections c ORDER BY c.app, c.created`,
       )
       .toArray();
     return {
-      used_bytes: this.usedBytes(),
+      // What the person keeps: files a delete has accepted no longer count (the quota still does,
+      // usedBytes, until they're gone).
+      used_bytes: apps.reduce((sum, row) => sum + Number(row.used_bytes), 0),
       earliest_owner_date: date(
-        this.sql.exec('SELECT MIN(owner_date) d FROM revisions WHERE authoritative = 1').one().d,
+        this.sql.exec(`SELECT MIN(owner_date) d FROM revisions v WHERE ${shown}`).one().d,
       ),
       apps: apps.map((row) => ({
         app: String(row.app),
@@ -891,6 +949,7 @@ export class CloudStore extends DurableObject {
         first_date: date(row.first_date),
         last_date: date(row.last_date),
       })),
+      delete_jobs: this.deleteJobs(),
       connections: connections.map((row) => ({
         connection_id: String(row.id),
         app: String(row.app),
@@ -952,55 +1011,154 @@ export class CloudStore extends DurableObject {
   // ---------------------------------------------------------------- delete (docs/cloud/storage-api.md)
 
   /**
-   * Delete the owner's data matching a selection, everywhere at once: one transaction changes the
-   * index, bumps revision() (old cursors are refused) and records a job; shares are then
-   * re-materialized. Artifacts whose records all go are deleted; others are redacted (deleted
-   * values become null, other records keep their ids). The bytes are tombstoned, so the same
-   * bytes sent again stay deleted. R2 objects are removed by the alarm.
+   * Delete the owner's data matching a selection (docs/cloud/storage-api.md). The delete is
+   * accepted first, as a job in one transaction: from then on every reader leaves out what it
+   * selects (delete-jobs.js), old cursors are refused, and for `all` the person's insights go. Its
+   * steps (deleteJobStep) then remove the data, a bounded part per step, each committed with its
+   * progress: artifacts whose records all go are deleted, others redacted (deleted values become
+   * null, other records keep their ids), and the bytes tombstoned so the same bytes sent again stay
+   * deleted. The request runs steps for a few seconds; the alarm runs the rest, retrying a failed
+   * step with backoff (the data stays hidden). The answer is the job: `completed` with the counts,
+   * or `queued`/`running`/`retrying` (the route answers 202).
    * @param {DeleteRequest} selection @param {string} accountId @param {number} now
+   * @param {number} [budgetMs] how long this request runs steps before answering
    */
-  async deleteData(selection, accountId, now) {
-    // One delete at a time per store (isolation finding 11): a redaction awaits R2, and a second
-    // delete committing meanwhile would give the planned file a new id.
-    const queued = Date.now();
-    const run = (this.deleting ?? Promise.resolve()).then(async () => {
-      // One log line per delete: its kind, sizes and where the time went (measure-first), or
-      // why it failed. Counts and times only: no ids, dates, metrics or values.
-      /** @type {DeleteTiming} */
-      const timing = { selection: selection.type, waited_ms: Date.now() - queued };
-      this.deleteRunning = true;
-      try {
-        // Copies a stopped store left behind (deletes run one at a time, so none is live).
-        this.releasePendingWrites(now);
-        // "Disconnect and delete" for one app: its devices first, so no upload lands meanwhile.
-        const disconnected =
-          selection.type === 'app' && selection.disconnect
-            ? this.disconnectApp(selection.app, now)
-            : null;
-        const done = await this.deleteUntilGone(selection, accountId, now, timing, disconnected);
-        console.log('cloud delete', JSON.stringify(timing));
-        return done;
-      } catch (error) {
-        console.error(
-          'cloud delete failed',
-          JSON.stringify({ ...timing, error: deleteFailure(error) }),
-        );
-        throw error;
-      } finally {
-        // Copies no commit took (a failed round, a missed file) go to the alarm.
-        this.deleteRunning = false;
-        // Never changes the delete's answer: the next delete or alarm releases leftovers anyway.
-        try {
-          this.releasePendingWrites(now);
-          await this.scheduleWork();
-        } catch (error) {
-          console.error(
-            'cloud delete cleanup failed',
-            JSON.stringify({ error: deleteFailure(error) }),
-          );
-        }
+  async deleteData(selection, accountId, now, budgetMs = deleteRequestMs) {
+    // "Disconnect and delete" for one app: its devices first, so no upload lands meanwhile.
+    const disconnected =
+      selection.type === 'app' && selection.disconnect
+        ? this.disconnectApp(selection.app, now)
+        : null;
+    const jobId = this.acceptDelete(selection, accountId, now, disconnected);
+    // If this request stops (a reset), the alarm resumes the job. Not fatal: the job is saved,
+    // and the steps below (or any later alarm or delete) set it again.
+    try {
+      const alarm = await this.ctx.storage.getAlarm();
+      if (alarm === null || alarm > Date.now() + deleteResumeMs)
+        await this.ctx.storage.setAlarm(Date.now() + deleteResumeMs);
+    } catch (error) {
+      console.error('cloud delete alarm failed', JSON.stringify({ error: deleteFailure(error) }));
+    }
+    await this.catalogChanged(accountId);
+    await this.runDeleteJobs(Date.now() + budgetMs);
+    return this.deleteAnswer(jobId);
+  }
+
+  /**
+   * Write a delete job (or find the same selection's unfinished one) and hide what it selects, in
+   * one transaction. Throws DeleteQueueFull when three are waiting, except for `all` (which
+   * replaces the queued ones) and "disconnect and delete" (the person is cutting an app off).
+   * @param {DeleteRequest} selection @param {string} accountId @param {number} now
+   * @param {number|null} disconnected @returns {string} the job id
+   */
+  acceptDelete(selection, accountId, now, disconnected) {
+    const fields = {
+      type: selection.type,
+      app: selection.type === 'app' ? selection.app : null,
+      start_date:
+        selection.type === 'dates'
+          ? selection.start
+          : selection.type === 'app'
+            ? (selection.start ?? null)
+            : null,
+      end_date:
+        selection.type === 'dates'
+          ? selection.end
+          : selection.type === 'app'
+            ? (selection.end ?? null)
+            : null,
+      metric_ids: selection.type === 'metrics' ? JSON.stringify(sorted(selection.metricIds)) : null,
+    };
+    return this.ctx.storage.transactionSync(() => {
+      const same = this.sql
+        .exec(
+          `SELECT job_id FROM delete_jobs WHERE status IN ('queued','running','retrying') AND type=?
+           AND app IS ? AND start_date IS ? AND end_date IS ? AND metric_ids IS ?`,
+          fields.type,
+          fields.app,
+          fields.start_date,
+          fields.end_date,
+          fields.metric_ids,
+        )
+        .toArray()[0];
+      // The same selection again ("try again now"): the same job, its next step due at once.
+      if (same) {
+        this.sql.exec('UPDATE delete_jobs SET next_try=0 WHERE job_id=?', same.job_id);
+        return String(same.job_id);
       }
+      const waiting = Number(
+        this.sql
+          .exec(
+            "SELECT COUNT(*) n FROM delete_jobs WHERE status IN ('queued','running','retrying')",
+          )
+          .one().n,
+      );
+      if (selection.type === 'all')
+        for (const row of this.sql
+          .exec("SELECT job_id FROM delete_jobs WHERE status = 'queued'")
+          .toArray())
+          this.endDeleteJob(String(row.job_id), 'completed', now, 'replaced_by_all');
+      else if (waiting >= deleteQueueLimit && disconnected === null) throw new DeleteQueueFull();
+      const jobId = `job_${randomId()}`;
+      const acceptedSeq = Number(
+        this.sql.exec('SELECT COALESCE(MAX(seq), 0) n FROM revisions').one().n,
+      );
+      const notes =
+        selection.type === 'dates' || (selection.type === 'app' && selection.start)
+          ? ['undated_kept']
+          : [];
+      this.sql.exec(
+        `INSERT INTO delete_jobs(job_id,account_id,type,app,start_date,end_date,metric_ids,accepted_seq,
+           accepted,status,notes,disconnected) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+        jobId,
+        accountId,
+        fields.type,
+        fields.app,
+        fields.start_date,
+        fields.end_date,
+        fields.metric_ids,
+        acceptedSeq,
+        now,
+        waiting ? 'queued' : 'running',
+        JSON.stringify(notes),
+        disconnected,
+      );
+      this.sql.exec(
+        "INSERT INTO jobs(id,kind,status,created,updated,detail) VALUES(?,'delete',?,?,?,?)",
+        jobId,
+        waiting ? 'queued' : 'running',
+        now,
+        now,
+        JSON.stringify({ selection_type: selection.type }),
+      );
+      // Derived values that would show hidden data: the person's findings (for `all`; others
+      // are checked against the index on every read), and late phone use of a hidden day.
+      if (selection.type === 'all') deleteInsightsOfMissingRecords(this.sql, accountId, true);
+      for (const row of this.sql
+        .exec(
+          `SELECT DISTINCT connection_id, artifact_kind, owner_date FROM revisions WHERE ${fileHidden('revisions.sha256')}`,
+        )
+        .toArray()) {
+        const connectionId = String(row.connection_id);
+        const ownerDate = String(row.owner_date);
+        if (queueLateUse(this.sql, connectionId, String(row.artifact_kind), ownerDate))
+          this.sql.exec(
+            'DELETE FROM late_use WHERE connection_id=? AND evening IN (?, ?)',
+            connectionId,
+            addDays(ownerDate, -1),
+            ownerDate,
+          );
+      }
+      this.bumpRevision();
+      return jobId;
     });
+  }
+
+  /** Run delete jobs in order, a step at a time, until `deadline` (checked between steps), the
+   * queue is empty, or the first job waits to retry. One runner at a time per store.
+   * @param {number} deadline */
+  async runDeleteJobs(deadline) {
+    const run = (this.deleting ?? Promise.resolve()).then(() => this.deleteSteps(deadline));
     this.deleting = run.then(
       () => undefined,
       () => undefined,
@@ -1008,58 +1166,199 @@ export class CloudStore extends DurableObject {
     return run;
   }
 
-  /** Delete rounds until nothing planned has gone missing underneath (an upload that replaced a
-   * planned file while it was being redacted): then the selection is planned again, at most a few
-   * times. One job records the totals.
-   * @param {DeleteRequest} selection @param {string} accountId @param {number} now
-   * @param {DeleteTiming} [timing] @param {number|null} [disconnected] devices disconnected first */
-  async deleteUntilGone(selection, accountId, now, timing = deleteTiming(), disconnected = null) {
-    const total = { removed_records: 0, deleted_artifacts: 0, redacted_artifacts: 0 };
-    for (let round = 0; ; round += 1) {
-      timing.rounds = round + 1;
-      // oxlint-disable-next-line no-await-in-loop -- each round plans from the last one's result
-      const done = await this.deleteRound(selection, accountId, now, timing);
-      total.removed_records += done.removed_records;
-      total.deleted_artifacts += done.deleted_artifacts;
-      total.redacted_artifacts += done.redacted_artifacts;
-      if (!done.missed) break;
-      if (round >= 3) throw new Error('The data changed during the delete; try again.');
+  /** runDeleteJobs' loop, inside its turn. @param {number} deadline */
+  async deleteSteps(deadline) {
+    this.deleteRunning = true;
+    try {
+      // Copies a stopped store left behind (deletes run one at a time, so none is live).
+      this.releasePendingWrites(Date.now());
+      while (Date.now() < deadline) {
+        const job = this.sql
+          .exec(
+            "SELECT job_id, next_try FROM delete_jobs WHERE status IN ('queued','running','retrying') ORDER BY accepted, job_id LIMIT 1",
+          )
+          .toArray()[0];
+        if (!job || Number(job.next_try) > Date.now()) break;
+        const jobId = String(job.job_id);
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- steps run in order
+          if (await this.deleteJobStep(jobId)) this.finishDeleteJob(jobId);
+        } catch (error) {
+          this.retryDeleteJob(jobId, error);
+          break;
+        }
+      }
+    } finally {
+      this.deleteRunning = false;
+      // Never changes the delete's answer: the next delete or alarm releases leftovers anyway.
+      try {
+        this.releasePendingWrites(Date.now());
+        await this.scheduleWork();
+      } catch (error) {
+        console.error(
+          'cloud delete cleanup failed',
+          JSON.stringify({ error: deleteFailure(error) }),
+        );
+      }
     }
-    return this.ctx.storage.transactionSync(() => {
-      // Who could send it again: for one app, only that app's devices.
-      const connected = this.sql
-        .exec(
-          'SELECT 1 FROM connections WHERE disconnected_at IS NULL AND (? IS NULL OR app=?) LIMIT 1',
-          selection.type === 'app' ? selection.app : null,
-          selection.type === 'app' ? selection.app : null,
-        )
-        .toArray().length;
-      const result = {
-        ...total,
-        ...(disconnected === null ? {} : { disconnected_connections: disconnected }),
-        notes: [
-          ...(connected ? ['may_resend'] : []),
-          ...(selection.type === 'dates' || (selection.type === 'app' && selection.start)
-            ? ['undated_kept']
-            : []),
-        ],
-      };
-      const jobId = `job_${randomId()}`;
-      this.sql.exec(
-        "INSERT INTO jobs(id,kind,status,created,updated,detail) VALUES(?,'delete','completed',?,?,?)",
-        jobId,
-        now,
-        now,
-        JSON.stringify(result),
-      );
-      return { job_id: jobId, status: /** @type {const} */ ('completed'), ...result };
-    });
   }
 
-  /** One planned pass of a delete. `missed` counts planned files that were gone at commit.
+  /**
+   * One step of a delete job: plan what its selection still holds among files accepted before it,
+   * then delete or redact a bounded part of it (deleteStepLimits), committing that part and the
+   * job's running totals together. Returns true when nothing is left. The alarm and the accepting
+   * request call it through `this`, one step at a time.
+   * @param {string} jobId
+   */
+  async deleteJobStep(jobId) {
+    const row = this.sql.exec('SELECT * FROM delete_jobs WHERE job_id=?', jobId).toArray()[0];
+    if (!row || !activeStatuses.includes(String(row.status))) return true;
+    this.sql.exec(
+      "UPDATE delete_jobs SET status='running' WHERE job_id=? AND status<>'running'",
+      jobId,
+    );
+    this.sql.exec("UPDATE jobs SET status='running' WHERE id=? AND status<>'running'", jobId);
+    const selection = deleteSelectionOf(row);
+    /** @type {DeleteTiming} */
+    const timing = { selection: selection.type, job_step: Number(row.attempts) };
+    try {
+      const done = await this.deleteRound(selection, String(row.account_id), Date.now(), timing, {
+        acceptedSeq: Number(row.accepted_seq),
+        jobId,
+      });
+      console.log('cloud delete', JSON.stringify(timing));
+      // Planned files that changed underneath (missed) are planned again next step.
+      return !done.more && !done.missed;
+    } catch (error) {
+      console.error(
+        'cloud delete failed',
+        JSON.stringify({ ...timing, error: deleteFailure(error) }),
+      );
+      throw error;
+    }
+  }
+
+  /** A finished job: completed with its totals and notes. @param {string} jobId */
+  finishDeleteJob(jobId) {
+    this.ctx.storage.transactionSync(() => this.endDeleteJob(jobId, 'completed', Date.now()));
+  }
+
+  /** Close a job and its `jobs` row (inside a transaction).
+   * @param {string} jobId @param {'completed'|'failed'} status @param {number} now @param {string} [reason] */
+  endDeleteJob(jobId, status, now, reason) {
+    const row = this.sql.exec('SELECT * FROM delete_jobs WHERE job_id=?', jobId).toArray()[0];
+    if (!row) return;
+    const app = row.type === 'app' ? String(row.app) : null;
+    // Who could send it again: for one app, only that app's devices.
+    const connected = this.sql
+      .exec(
+        'SELECT 1 FROM connections WHERE disconnected_at IS NULL AND (? IS NULL OR app=?) LIMIT 1',
+        app,
+        app,
+      )
+      .toArray().length;
+    const notes = JSON.parse(String(row.notes));
+    const detail = {
+      selection_type: String(row.type),
+      accepted_at: instant(row.accepted),
+      ...JSON.parse(String(row.totals)),
+      ...(row.disconnected === null ? {} : { disconnected_connections: Number(row.disconnected) }),
+      notes: [...(connected ? ['may_resend'] : []), ...notes],
+      ...(reason ? { reason } : {}),
+    };
+    this.sql.exec(
+      'UPDATE delete_jobs SET status=?, reason=? WHERE job_id=?',
+      status,
+      reason ?? null,
+      jobId,
+    );
+    this.sql.exec(
+      'UPDATE jobs SET status=?, updated=?, detail=? WHERE id=?',
+      status,
+      now,
+      JSON.stringify(detail),
+      jobId,
+    );
+  }
+
+  /** A failed step: the job stays (its data hidden) and is tried again after a backoff of 30 s
+   * doubling to an hour, without end; the reason is logged and shown. @param {string} jobId
+   * @param {unknown} error */
+  retryDeleteJob(jobId, error) {
+    const reason = deleteFailure(error);
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      const row = this.sql
+        .exec('SELECT attempts FROM delete_jobs WHERE job_id=?', jobId)
+        .toArray()[0];
+      if (!row) return;
+      const attempts = Number(row.attempts) + 1;
+      const wait = Math.min(deleteRetryMs * 2 ** (attempts - 1), deleteRetryMaxMs);
+      this.sql.exec(
+        "UPDATE delete_jobs SET status='retrying', attempts=?, next_try=?, reason=? WHERE job_id=?",
+        attempts,
+        now + wait,
+        reason,
+        jobId,
+      );
+      const detail = JSON.parse(
+        String(this.sql.exec('SELECT detail FROM jobs WHERE id=?', jobId).one().detail ?? '{}'),
+      );
+      this.sql.exec(
+        "UPDATE jobs SET status='retrying', updated=?, detail=? WHERE id=?",
+        now,
+        JSON.stringify({ ...detail, reason, attempts, next_try_at: instant(now + wait) }),
+        jobId,
+      );
+    });
+    console.error('cloud delete retrying', JSON.stringify({ reason, attempts: 1 }));
+  }
+
+  /** What the delete route answers: the job, completed or not, with what's known so far.
+   * @param {string} jobId */
+  deleteAnswer(jobId) {
+    const job = this.job(jobId);
+    const row = this.sql.exec('SELECT * FROM delete_jobs WHERE job_id=?', jobId).toArray()[0];
+    if (!job || !row) throw new Error('The delete job is missing.');
+    if (job.status === 'completed') return job;
+    const app = row.type === 'app' ? String(row.app) : null;
+    const connected = this.sql
+      .exec(
+        'SELECT 1 FROM connections WHERE disconnected_at IS NULL AND (? IS NULL OR app=?) LIMIT 1',
+        app,
+        app,
+      )
+      .toArray().length;
+    return {
+      ...job,
+      accepted_at: instant(row.accepted),
+      ...(row.disconnected === null ? {} : { disconnected_connections: Number(row.disconnected) }),
+      notes: [...(connected ? ['may_resend'] : []), ...JSON.parse(String(row.notes))],
+    };
+  }
+
+  /** Unfinished deletes, for the storage overview (no metric names or dates).
+   * @returns {{job_id:string, status:string, selection_type:string, accepted_at:string|null}[]} */
+  deleteJobs() {
+    return this.sql
+      .exec(
+        "SELECT job_id, status, type, accepted FROM delete_jobs WHERE status IN ('queued','running','retrying') ORDER BY accepted",
+      )
+      .toArray()
+      .map((row) => ({
+        job_id: String(row.job_id),
+        status: String(row.status),
+        selection_type: String(row.type),
+        accepted_at: instant(row.accepted),
+      }));
+  }
+
+  /** One step of a delete job: a bounded part of what the selection still holds among files
+   * first sent at or before the job's acceptance. `missed` counts planned files that were gone at
+   * commit; `more`, whether files were left for the next step.
    * @param {DeleteRequest} selection @param {string} accountId @param {number} now
-   * @param {DeleteTiming} [timing] times added up over rounds (deleteData logs them) */
-  async deleteRound(selection, accountId, now, timing = deleteTiming()) {
+   * @param {DeleteTiming} timing @param {{acceptedSeq:number, jobId:string}} job */
+  async deleteRound(selection, accountId, now, timing, job) {
     let mark = Date.now();
     /** @param {'backfill_ms'|'plan_ms'|'redact_ms'|'commit_ms'|'after_ms'} phase */
     const lap = (phase) => {
@@ -1073,9 +1372,24 @@ export class CloudStore extends DurableObject {
       // oxlint-disable-next-line no-await-in-loop -- steps of ~2,000 records, in order
       await backfillSeries(this.sql, (text) => sha256Hex(new TextEncoder().encode(text)));
     lap('backfill_ms');
-    const plan = this.deletePlan(selection);
+    const planned = this.deletePlan(selection, job.acceptedSeq);
+    // This step's share: whole files up to a number of samples, a few redactions (at least one
+    // file either way). Measured on staging: ~0.5 s per 10,000-sample file deleted whole.
+    let samplesTaken = 0;
+    const whole = planned.whole.filter((id, index) => {
+      samplesTaken += planned.samples.get(id) ?? 0;
+      return index === 0 || samplesTaken <= deleteStepLimits.samples;
+    });
+    const plan = {
+      whole,
+      partial: whole.length ? [] : planned.partial.slice(0, deleteStepLimits.files),
+    };
+    const more =
+      plan.whole.length < planned.whole.length || plan.partial.length < planned.partial.length;
     timing.whole = (timing.whole ?? 0) + plan.whole.length;
     timing.partial = (timing.partial ?? 0) + plan.partial.length;
+    timing.left =
+      planned.whole.length + planned.partial.length - plan.whole.length - plan.partial.length;
     lap('plan_ms');
     /** @type {Map<string,{sha256:string,byteCount:number,r2Key:string,survivors:string[],times:Map<string,{start_time:string|null,end_time:string|null}>,samples:Map<number,{id:string,idx:number}[]>}>} */
     const redacted = new Map();
@@ -1131,13 +1445,15 @@ export class CloudStore extends DurableObject {
         }
         redactedArtifacts += 1;
         this.sql.exec(
-          'INSERT INTO blobs(sha256,byte_count,r2_key,created,index_state,record_count) VALUES(?,?,?,?,?,?)',
+          `INSERT INTO blobs(sha256,byte_count,r2_key,created,index_state,record_count,first_seq)
+           SELECT ?,?,?,?,?,?, first_seq FROM blobs WHERE sha256=?`,
           next.sha256,
           next.byteCount,
           next.r2Key,
           now,
           'indexed',
           next.survivors.length,
+          artifactId,
         );
         removedRecords += indexedCount(this.sql, artifactId) - next.survivors.length;
         redactSeries(this.sql, artifactId, next.sha256, next.survivors, next.times, next.samples);
@@ -1170,24 +1486,43 @@ export class CloudStore extends DurableObject {
       // them, and cursors from before stop working (isolation review of finding 11).
       deleteInsightsOfMissingRecords(this.sql, accountId, selection.type === 'all');
       this.bumpRevision();
+      // The job's totals, with this step's work.
+      const totals = JSON.parse(
+        String(
+          this.sql.exec('SELECT totals FROM delete_jobs WHERE job_id=?', job.jobId).toArray()[0]
+            ?.totals ?? '{}',
+        ),
+      );
+      this.sql.exec(
+        'UPDATE delete_jobs SET totals=? WHERE job_id=?',
+        JSON.stringify({
+          removed_records: (totals.removed_records ?? 0) + removedRecords,
+          deleted_artifacts: (totals.deleted_artifacts ?? 0) + deletedArtifacts,
+          redacted_artifacts: (totals.redacted_artifacts ?? 0) + redactedArtifacts,
+        }),
+        job.jobId,
+      );
       return {
         removed_records: removedRecords,
         deleted_artifacts: deletedArtifacts,
         redacted_artifacts: redactedArtifacts,
         missed,
+        more,
       };
     });
     lap('commit_ms');
     this.reader().forget([...plan.whole, ...redacted.keys()]);
     await this.catalogChanged(accountId);
-    // The alarm for the old copies is set by deleteData once the delete ends (never failing it).
+    // The alarm for the old copies is set once the steps end (runDeleteJobs, never failing it).
     lap('after_ms');
     return detail;
   }
 
-  /** Which artifacts a selection touches, split into whole deletes and partial (redactions).
-   * @param {DeleteRequest} selection */
-  deletePlan(selection) {
+  /** Which artifacts a selection touches among files first sent at or before `acceptedSeq` (the
+   * job's acceptance; delete-jobs.js hides the same), split into whole deletes and partial
+   * (redactions), with each whole file's samples.
+   * @param {DeleteRequest} selection @param {number} acceptedSeq */
+  deletePlan(selection, acceptedSeq) {
     /** @type {[string, string[]]} */
     const where =
       selection.type === 'all'
@@ -1209,7 +1544,8 @@ export class CloudStore extends DurableObject {
     const rows = this.sql
       .exec(
         `SELECT s.artifact_id, s.series_id, s.count, b.record_count, b.byte_count FROM series s
-         JOIN blobs b ON b.sha256 = s.artifact_id WHERE ${where[0]}`,
+         JOIN blobs b ON b.sha256 = s.artifact_id WHERE b.first_seq <= ? AND ${where[0]}`,
+        acceptedSeq,
         ...where[1],
       )
       .toArray();
@@ -1229,11 +1565,15 @@ export class CloudStore extends DurableObject {
     }
     /** @type {string[]} */
     const whole = [];
+    /** @type {Map<string, number>} */
+    const samples = new Map();
     /** @type {{artifactId:string, bytes:number, runs:number[]}[]} */
     const partial = [];
     for (const [artifactId, entry] of byArtifact) {
-      if (entry.removed >= entry.count) whole.push(artifactId);
-      else partial.push({ artifactId, bytes: entry.bytes, runs: entry.runs });
+      if (entry.removed >= entry.count) {
+        whole.push(artifactId);
+        samples.set(artifactId, entry.count);
+      } else partial.push({ artifactId, bytes: entry.bytes, runs: entry.runs });
     }
     // Stored bytes with no records (not indexable) go when the selection covers their partition.
     /** @type {[string, string[]]|null} */
@@ -1255,12 +1595,13 @@ export class CloudStore extends DurableObject {
         .exec(
           `SELECT DISTINCT b.sha256 FROM blobs b JOIN revisions v ON v.sha256 = b.sha256
            JOIN connections c ON c.id = v.connection_id
-           WHERE b.record_count = 0 AND ${unindexed[0]}`,
+           WHERE b.record_count = 0 AND b.first_seq <= ? AND ${unindexed[0]}`,
+          acceptedSeq,
           ...unindexed[1],
         )
         .toArray())
         whole.push(String(row.sha256));
-    return { whole, partial };
+    return { whole, partial, samples };
   }
 
   /** Rewrite one artifact without the deleted records and store the new bytes in R2. Returns
@@ -1400,7 +1741,8 @@ export class CloudStore extends DurableObject {
       (this.deleteRunning ||
         !this.sql.exec('SELECT 1 FROM pending_writes LIMIT 1').toArray().length) &&
       !lateUsePending(this.sql) &&
-      !seriesBackfillPending(this.sql)
+      !seriesBackfillPending(this.sql) &&
+      !(!this.deleteRunning && (this.nextDeleteTry() ?? Number.POSITIVE_INFINITY) <= Date.now())
     )
       return;
     // An export's expiry alarm may be days away; garbage and derived values go now.
@@ -1426,6 +1768,9 @@ export class CloudStore extends DurableObject {
   async destroyAccount(accountId, region, now) {
     const pending = /** @type {{accountId:string}|undefined} */ (this.ctx.storage.kv.get('purge'));
     if (pending) return { status: 'running' };
+    // A delete step in flight finishes first, so nothing it writes lands after the wipe (its
+    // jobs go with every other table below; the purge alarm runs no delete steps).
+    await this.deleting;
     // An export still uploading would leave an incomplete multipart upload behind.
     const uploads = this.sql
       .exec("SELECT name FROM sqlite_master WHERE type='table' AND name='export_state'")
@@ -1501,21 +1846,37 @@ export class CloudStore extends DurableObject {
     for (const jobId of runningExports(this.sql))
       // oxlint-disable-next-line no-await-in-loop -- at most two, one after the other
       await exportStep(host, now, jobId);
-    if (!this.deleteRunning) this.releasePendingWrites(now);
+    if (this.deleteJobs().length) await this.runDeleteJobs(Date.now() + deleteAlarmMs);
+    else if (!this.deleteRunning) this.releasePendingWrites(now);
     await this.collectGarbage();
     if (lateUsePending(this.sql))
       await refreshLateUse(this.sql, (artifactId) => this.reader().bytes(artifactId));
     if (seriesBackfillPending(this.sql))
       await backfillSeries(this.sql, (text) => sha256Hex(new TextEncoder().encode(text)));
     const nextExpiry = await expireExports(host, now);
-    if (runningExports(this.sql).length) await this.ctx.storage.setAlarm(Date.now());
+    const nextDelete = this.nextDeleteTry();
+    if (runningExports(this.sql).length || (nextDelete !== null && nextDelete <= Date.now()))
+      await this.ctx.storage.setAlarm(Date.now());
     else if (
       this.sql.exec('SELECT 1 FROM object_garbage LIMIT 1').toArray().length ||
       lateUsePending(this.sql) ||
       seriesBackfillPending(this.sql)
     )
       await this.ctx.storage.setAlarm(Date.now());
-    else if (nextExpiry !== null) await this.ctx.storage.setAlarm(nextExpiry);
+    else if (nextExpiry !== null || nextDelete !== null)
+      await this.ctx.storage.setAlarm(
+        Math.min(nextExpiry ?? Number.POSITIVE_INFINITY, nextDelete ?? Number.POSITIVE_INFINITY),
+      );
+  }
+
+  /** When the first unfinished delete may run its next step, or null when none waits. */
+  nextDeleteTry() {
+    const row = this.sql
+      .exec(
+        "SELECT next_try FROM delete_jobs WHERE status IN ('queued','running','retrying') ORDER BY accepted, job_id LIMIT 1",
+      )
+      .toArray()[0];
+    return row ? Number(row.next_try) : null;
   }
 
   /** Delete queued R2 objects, skipping any key a stored blob still uses. */

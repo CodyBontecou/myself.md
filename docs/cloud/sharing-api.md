@@ -255,7 +255,8 @@ has a `guardian`.
   of the child's data. Withdrawing `collection` stops uploads. Neither deletes anything.
 - `POST /api/cloud/family/children/:handle/delete` `{"selection":{…},"confirm":"delete"}` (the
   guardian, while the child is under the age of digital consent) deletes the child's data. The
-  body and the answer are those of `POST /api/cloud/delete` ([storage-api.md](storage-api.md)).
+  body and the answers (200 completed, 202 with the job, 429 `delete_queue_full`) are those of
+  `POST /api/cloud/delete` ([storage-api.md](storage-api.md)).
   Errors: 403 (not their guardian, or past the age), 404 (unknown handle), 400 (bad body).
 
 **Coming of age.** A child's birth month and country are kept (`minor_ages`) only while they're

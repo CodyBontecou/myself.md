@@ -41,7 +41,7 @@ import {
   noticeTitle,
   noticeVersion,
 } from '../../core/parental-notice.js';
-import { deleteRequest } from './storage.js';
+import { deleteAnswer, deleteRequest } from './storage.js';
 import {
   CardCheckRefused,
   CardCheckUnavailable,
@@ -1708,8 +1708,9 @@ async function familyChange(request, env, me, path, method) {
       return invalid('"disconnect" is not available for a child\'s data.');
     const region = await regionOf(env, child);
     if (!region) return json({ error: 'Nothing is stored.' }, 404);
-    return json(
-      await /** @type {any} */ (storeIn(env, child, region)).deleteData(selection, child, now),
+    // The same answer as the person's own delete: 200, 202 with the job, or 429.
+    return deleteAnswer(() =>
+      /** @type {any} */ (storeIn(env, child, region)).deleteData(selection, child, now),
     );
   }
   return json({ error: 'Unknown family request.' }, 404);
