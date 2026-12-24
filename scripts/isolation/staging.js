@@ -3,15 +3,18 @@
 // suite: each run deletes what an earlier one left. Run one at a time.
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 /** @typedef {import('./local.js').ClientKind} ClientKind */
 /** @typedef {import('./local.js').OAuthClient} OAuthClient */
 /** @typedef {{username:string, cookies:Map<string,string>|null, login:Promise<void>|null, tokens:Map<ClientKind, Promise<{token:string, until:number}>>}} Account */
 
+const run = promisify(execFile);
 /** @param {number} ms */
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const settled = () => undefined;
@@ -220,6 +223,16 @@ export async function stagingTarget(base) {
     pay: payTestCard,
     hold: null,
     outside: null,
+    // The owner's own tool; the row also goes when the account is deleted.
+    list: async (accountId, on) => {
+      await run(process.execPath, [
+        'scripts/beta-allow.js',
+        on ? 'add' : 'remove',
+        accountId,
+        '--config',
+        'wrangler.staging.jsonc',
+      ]);
+    },
     oauth: {
       clients,
       register,
