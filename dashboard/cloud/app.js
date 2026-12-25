@@ -298,7 +298,14 @@ export function CloudApp({ pathname }) {
       return sessionStorage.getItem(previewKey) === '1' ? 'preview' : 'checking';
     },
   );
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => {
+    // A provider sign-in that came back with an error (session.js sends it here from /dashboard).
+    const query = new URLSearchParams(location.search);
+    if (location.pathname === '/dashboard/callback' || !query.has('error')) return '';
+    query.delete('error');
+    history.replaceState(null, '', `${location.pathname}${query.size ? `?${query}` : ''}`);
+    return 'Sign-in didn’t finish. Please try again.';
+  });
   useEffect(() => {
     if (mode !== 'checking') return undefined;
     let active = true;

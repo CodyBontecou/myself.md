@@ -678,6 +678,8 @@ async function verifyHealthOnly(page, width) {
   await page.goto(`${origin}/cloud/family`);
   await page.getByRole('heading', { name: 'Family plan' }).waitFor();
   assert.equal(await page.getByText('agent use', { exact: false }).count(), 0);
+  // Beta: no price or storage placeholders on a page people see.
+  assert.equal(await page.getByText(/\[FAMILY/).count(), 0, 'no [FAMILY …] placeholders');
 }
 
 /** Across apps: two of your own measures over time, each day as a point, and the comparison.
