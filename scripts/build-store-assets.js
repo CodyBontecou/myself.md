@@ -27,10 +27,7 @@ await Promise.all(
   ),
 );
 await cp(path.join(root, 'launch-video/public/app-stores'), publicDir, { recursive: true });
-await Promise.all([
-  copyFile(path.join(root, 'dashboard/geist-regular.ttf'), path.join(publicDir, 'geist.ttf')),
-  copyFile(path.join(root, 'assets/myself-icon.png'), path.join(publicDir, 'portrait.png')),
-]);
+await copyFile(path.join(root, 'dashboard/geist-regular.ttf'), path.join(publicDir, 'geist.ttf'));
 const serveUrl = await bundle({ entryPoint: path.join(root, 'launch-video/index.js'), publicDir });
 /** @type {Array<{file:string,width:number,height:number,bytes:number,sha256:string,role:string,format:string}>} */
 const assets = [];
@@ -136,7 +133,7 @@ await run('ffmpeg', [
   'rgba',
   path.join(output, 'google/icon.png'),
 ]);
-await verifyPng('google/icon.png', 'same portrait master as Apple', 512, 512, true);
+await verifyPng('google/icon.png', 'same master as Apple', 512, 512, true);
 await mkdir(path.join(output, 'apple/previews'), { recursive: true });
 await copyFile(
   path.join(root, 'launch-video/public/app-stores/iphone-preview.mp4'),
@@ -250,7 +247,7 @@ function assetAltText(file) {
     return `${subjects[index] ?? subjects[0]} in myself.md${tablet ? ' on a tablet' : ''}. Choose what to share with your AI agent.`;
   }
   if (file.includes('icon'))
-    return 'myself.md app icon: a monochrome stippled sculptural portrait.';
+    return 'myself.md app icon: three wavy strands, blue, lime and orange, on black.';
   if (file.includes('lifetime')) return 'myself.md Lifetime Unlock promotional artwork.';
   if (file.includes('monthly')) return 'myself.md Cloud 100 GB Monthly promotional artwork.';
   if (file.includes('yearly')) return 'myself.md Cloud 100 GB Yearly promotional artwork.';

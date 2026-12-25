@@ -18,8 +18,15 @@ function Canvas({ children, number, note = 'Current iPhone UI · Isolated sample
           fontSize: 25,
           fontWeight: 700,
           letterSpacing: -1,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 11,
         }}
       >
+        <Img
+          src={staticFile('product-hunt/icon.png')}
+          style={{ width: 34, height: 34, borderRadius: 8 }}
+        />
         myself.md
       </div>
       {children}

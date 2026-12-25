@@ -1,9 +1,9 @@
-// Renders every site icon and the social image from core/brand-mark.js.
+// Renders every site, app, connector and listing icon and the social image from core/brand-mark.js.
 // Run `npm run brand:render` after changing the mark; the files are committed.
 import { Buffer } from 'node:buffer';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { brandIcon, brandMark } from '../core/brand-mark.js';
+import { brandIcon, brandMark, brandMonochrome } from '../core/brand-mark.js';
 import { brandPalette } from '../core/brand-theme.js';
 
 const output = 'dashboard/icons';
@@ -13,18 +13,18 @@ const square = brandIcon({ padding: 5, radius: 0 });
 writeFileSync(`${output}/favicon.svg`, `${rounded}\n`);
 
 const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true, headless: true });
-/** @param {string} html @param {number} width @param {number} height */
-async function render(html, width, height) {
+/** @param {string} html @param {number} width @param {number} height @param {boolean} [opaque] */
+async function render(html, width, height, opaque = false) {
   const page = await browser.newPage({ viewport: { width, height } });
   await page.setContent(`<style>*{margin:0}svg{display:block}</style>${html}`);
   await page.evaluate('document.fonts.ready.then(() => null)');
-  const png = await page.screenshot({ omitBackground: true });
+  const png = await page.screenshot({ omitBackground: !opaque });
   await page.close();
   return png;
 }
-/** @param {string} svg @param {number} size */
-function icon(svg, size) {
-  return render(svg.replace('<svg ', `<svg width="${size}" height="${size}" `), size, size);
+/** @param {string} svg @param {number} size @param {boolean} [opaque] No alpha channel. */
+function icon(svg, size, opaque) {
+  return render(svg.replace('<svg ', `<svg width="${size}" height="${size}" `), size, size, opaque);
 }
 /** An .ico holding PNG images. @param {{size:number,png:Buffer}[]} images */
 function ico(images) {
@@ -74,4 +74,35 @@ writeFileSync(`${output}/icon-512.png`, store);
 writeFileSync(`${output}/social-card.png`, card);
 // Published icon address used by the MCP server metadata and directory listings.
 writeFileSync('dashboard/favicon.png', await icon(rounded, 256));
+
+// Phone and watch app icons (app.json, plugins/with-watch.cjs). The stores reject an icon with an
+// alpha channel, so the 1024 px master is written opaque. Android crops adaptive layers to a circle
+// 66/108 of their width; the extra padding keeps the strands inside it.
+const layer = brandIcon({ padding: 13, radius: 0, background: 'none' });
+const [master, web, foreground, monochrome, listing, listing400, listing256] = await Promise.all([
+  icon(square, 1024, true),
+  icon(square, 64, true),
+  icon(layer, 1024),
+  icon(brandMonochrome({ padding: 13 }), 1024),
+  icon(square, 1024),
+  icon(square, 400),
+  icon(square, 256),
+]);
+writeFileSync('assets/myself-icon.png', master);
+writeFileSync('assets/myself-favicon.png', web);
+writeFileSync('assets/myself-foreground.png', foreground);
+writeFileSync('assets/myself-monochrome.png', monochrome);
+// Connector and plugin packages, at the sizes already submitted to each directory.
+for (const file of [
+  'distribution/claude/icon.png',
+  'distribution/claude-plugin/myself-md/icon.png',
+  'distribution/cline/myself-md/icon.png',
+  'distribution/gemini/myself-md/icon.png',
+  'distribution/openai/myself-md/assets/icon.png',
+  'launch-video/public/icon.png',
+  'launch-video/public/product-hunt/icon.png',
+])
+  writeFileSync(file, listing);
+writeFileSync('distribution/cline/myself-md/logo.png', listing400);
+writeFileSync('distribution/cursor/myself-md/assets/icon.png', listing256);
 await browser.close();
