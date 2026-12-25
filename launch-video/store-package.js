@@ -1,8 +1,7 @@
 import { AbsoluteFill, Img, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { StoreMotif } from './app-stores.js';
+import { Lockup, Mark, accents, canvas } from './brand.js';
 
-const ink = '#080808';
-const paper = '#e9e8e2';
 const sources = ['profile', 'health', 'time', 'location'];
 const titles = [
   ['Your data.', 'Your terms.'],
@@ -18,8 +17,8 @@ const descriptions = [
 ];
 /** @typedef {{platform?:string,slide?:number,format?:string,product?:string,motion?:boolean,editorial?:boolean}} PackageProps */
 
-/** Portrait stories paired with genuine app controls. @param {PackageProps} props */
-export function StoreSourcePortrait({ platform = 'iphone', slide = 2, editorial = false }) {
+/** Source stories paired with genuine app controls. @param {PackageProps} props */
+export function StoreSource({ platform = 'iphone', slide = 2, editorial = false }) {
   const { width, height } = useVideoConfig();
   const s = width / 1206;
   const h = height / s;
@@ -78,11 +77,11 @@ export function StoreSourcePortrait({ platform = 'iphone', slide = 2, editorial 
           };
   const imageWidth = tablet ? 2064 : android ? 1080 : 1206;
   const cropScale = 930 / crop.width;
-  const faceTop = tablet ? 300 : android ? 420 : 540;
-  const faceSize = tablet ? 850 : android ? 1100 : 1300;
+  const detailTop = tablet ? 415 : 540;
+  const motifTop = detailTop + 120;
   const controlTop = tablet ? 1090 : android ? 1510 : 1970;
   return (
-    <AbsoluteFill style={{ background: ink, color: paper, fontFamily: 'Store Geist' }}>
+    <AbsoluteFill style={canvas(s)}>
       <style>{`@font-face{font-family:'Store Geist';src:url('${staticFile('geist.ttf')}') format('truetype');}`}</style>
       <div
         style={{
@@ -94,7 +93,7 @@ export function StoreSourcePortrait({ platform = 'iphone', slide = 2, editorial 
         }}
       >
         <div style={{ position: 'absolute', left: 76, top: 60, fontSize: 34 }}>
-          myself<span style={{ opacity: 0.5 }}>.md</span>
+          <Lockup fontSize={34} />
         </div>
         <div
           style={{
@@ -126,130 +125,27 @@ export function StoreSourcePortrait({ platform = 'iphone', slide = 2, editorial 
         <div
           style={{
             position: 'absolute',
-            left: tablet ? 255 : 80,
-            top: faceTop,
-            width: faceSize,
-            height: faceSize,
+            left: 76,
+            right: 76,
+            top: motifTop,
+            height: controlTop - 215 - motifTop,
           }}
         >
-          <svg
-            viewBox="0 0 1200 1200"
-            width="100%"
-            height="100%"
-            fill="none"
-            style={{ position: 'absolute', inset: 0 }}
-          >
-            <ellipse
-              cx="590"
-              cy="590"
-              rx="510"
-              ry="460"
-              transform="rotate(-27 590 590)"
-              stroke="#55554f"
-              strokeWidth="1"
-            />
-            <ellipse
-              cx="590"
-              cy="590"
-              rx="565"
-              ry="485"
-              transform="rotate(-27 590 590)"
-              stroke="#30302c"
-              strokeDasharray="2 12"
-              strokeWidth="2"
-            />
-          </svg>
-          <Img
-            src={staticFile('portrait.png')}
-            style={{
-              position: 'absolute',
-              width: '100%',
-              height: '100%',
-              objectFit: 'contain',
-              maskImage: 'radial-gradient(ellipse 50% 55% at 50% 48%,black 28%,transparent 85%)',
-            }}
-          />
-          <svg
-            viewBox="0 0 1200 1200"
-            width="100%"
-            height="100%"
-            fill="none"
-            style={{ position: 'absolute', inset: 0 }}
-          >
-            {slide === 2 ? (
-              <>
-                <path
-                  d="M-100 810H125L155 770L195 850L245 700L305 905L355 785L390 810H570"
-                  stroke={paper}
-                  strokeWidth="2"
-                />
-                <circle cx="570" cy="810" r="5" fill={paper} />
-              </>
-            ) : slide === 3 ? (
-              <>
-                {Array.from({ length: 60 }, (_, i) => {
-                  const a = ((i * 6 - 90) * Math.PI) / 180;
-                  const radius = i % 5 === 0 ? 480 : 498;
-                  return (
-                    <line
-                      key={i}
-                      x1={590 + Math.cos(a) * radius}
-                      y1={590 + Math.sin(a) * radius}
-                      x2={590 + Math.cos(a) * 515}
-                      y2={590 + Math.sin(a) * 515}
-                      stroke={i % 5 === 0 ? paper : '#66665e'}
-                      strokeWidth={i % 5 === 0 ? 2 : 1}
-                    />
-                  );
-                })}
-                <path d="M155 835A500 500 0 0 1 112 440" stroke={paper} strokeWidth="5" />
-                <circle cx="155" cy="835" r="8" fill={paper} />
-                <path d="M590 590L845 395M590 590L475 770" stroke={paper} strokeWidth="2" />
-                <circle cx="590" cy="590" r="8" fill={paper} />
-              </>
-            ) : (
-              <>
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <path
-                    key={i}
-                    d={`M-90 ${800 + i * 33}C170 ${540 + i * 33} 250 ${1050 + i * 33} 480 ${830 + i * 33}S750 ${650 + i * 33} 1160 ${890 + i * 33}`}
-                    stroke="#54544c"
-                    strokeWidth="1"
-                  />
-                ))}
-                <path
-                  d="M-65 870C150 880 90 700 300 750S420 910 580 770S850 850 965 620"
-                  stroke={paper}
-                  strokeWidth="3"
-                  strokeDasharray="5 9"
-                />
-                <circle cx="300" cy="750" r="8" fill={paper} />
-                <circle cx="580" cy="770" r="10" fill={ink} stroke={paper} strokeWidth="2" />
-                <path
-                  d="M999 587C999 612 965 642 965 642S931 612 931 587A34 34 0 1 1 999 587Z"
-                  fill={paper}
-                />
-                <circle cx="965" cy="587" r="10" fill={ink} />
-              </>
-            )}
-            <circle cx="160" cy="335" r="7" fill={paper} />
-            <circle cx="1005" cy="660" r="7" fill={paper} />
-            <path d="M160 335H-20M1005 660H1100" stroke="#77776f" />
-          </svg>
+          <StoreMotif kind={slide - 2} />
         </div>
         <div
           style={{
             position: 'absolute',
             left: 76,
-            top: faceTop + faceSize * 0.3 - 80,
-            color: '#bbb',
+            top: detailTop,
+            color: accents[slide - 2] ?? '#bbb',
             font: '22px monospace',
             lineHeight: 1.5,
           }}
         >
           {story.name}
           <br />
-          <span style={{ color: paper, fontFamily: 'Store Geist', fontSize: 34 }}>
+          <span style={{ color: '#ededed', fontFamily: 'Store Geist', fontSize: 34 }}>
             {story.detail}
           </span>
         </div>
@@ -325,19 +221,11 @@ export function StoreShowcase({ platform = 'iphone', slide = 1 }) {
   const h = height / s;
   const tablet = platform === 'ipad';
   const android = platform === 'android';
-  const light = slide === 2;
   const shotWidth = tablet ? 750 : android ? 640 : 760;
   const shotTop = tablet ? 470 : android ? 570 : 710;
-  if (slide >= 2) return <StoreSourcePortrait platform={platform} slide={slide} />;
+  if (slide >= 2) return <StoreSource platform={platform} slide={slide} />;
   return (
-    <AbsoluteFill
-      style={{
-        background: light ? paper : ink,
-        color: light ? ink : paper,
-        fontFamily: 'Store Geist',
-        overflow: 'hidden',
-      }}
-    >
+    <AbsoluteFill style={canvas(s)}>
       <style>{`@font-face{font-family:'Store Geist';src:url('${staticFile('geist.ttf')}') format('truetype');}`}</style>
       <div
         style={{
@@ -349,7 +237,7 @@ export function StoreShowcase({ platform = 'iphone', slide = 1 }) {
         }}
       >
         <div style={{ position: 'absolute', left: 76, top: 58, fontSize: 34, letterSpacing: -1.5 }}>
-          myself<span style={{ opacity: 0.5 }}>.md</span>
+          <Lockup fontSize={34} />
         </div>
         <div
           style={{ position: 'absolute', right: 76, top: 72, font: '19px monospace', opacity: 0.6 }}
@@ -391,7 +279,7 @@ export function StoreShowcase({ platform = 'iphone', slide = 1 }) {
             top: shotTop,
             width: shotWidth,
             padding: 8,
-            border: `1px solid ${light ? '#aaa' : '#777'}`,
+            border: '1px solid #777',
             borderRadius: tablet ? 24 : 42,
             background: '#282828',
           }}
@@ -408,7 +296,7 @@ export function StoreShowcase({ platform = 'iphone', slide = 1 }) {
             right: 76,
             bottom: 44,
             paddingTop: 18,
-            borderTop: `1px solid ${light ? '#b0b0a8' : '#333'}`,
+            borderTop: '1px solid #333',
             fontSize: 20,
             opacity: 0.65,
           }}
@@ -429,12 +317,8 @@ export function StoreCreative({ format = 'header', motion = false }) {
   const feature = format === 'feature';
   const detail = format === 'event-detail';
   const phase = motion ? Math.sin((frame / durationInFrames) * Math.PI * 2) : 0;
-  const bg = feature ? paper : ink;
-  const fg = feature ? ink : paper;
   return (
-    <AbsoluteFill
-      style={{ background: bg, color: fg, fontFamily: 'Store Geist', overflow: 'hidden' }}
-    >
+    <AbsoluteFill style={canvas(s)}>
       <style>{`@font-face{font-family:'Store Geist';src:url('${staticFile('geist.ttf')}') format('truetype');}`}</style>
       <div
         style={{
@@ -454,7 +338,7 @@ export function StoreCreative({ format = 'header', motion = false }) {
             letterSpacing: -1.5,
           }}
         >
-          myself<span style={{ opacity: 0.5 }}>.md</span>
+          <Lockup fontSize={34} />
         </div>
         {feature ? (
           <>
@@ -472,7 +356,7 @@ export function StoreCreative({ format = 'header', motion = false }) {
             >
               Health. Screen time. Location.
               <br />
-              <span style={{ color: '#6b6b64' }}>Context for your AI.</span>
+              <span style={{ color: '#a3a3a3' }}>Context for your AI.</span>
             </h1>
             {[0, 1, 2].map((kind) => (
               <div
@@ -483,7 +367,8 @@ export function StoreCreative({ format = 'header', motion = false }) {
                   top: 365,
                   width: 390,
                   height: 280,
-                  background: kind === 0 ? paper : ink,
+                  background: '#111111',
+                  border: '1px solid #2b2b2b',
                   borderRadius: 22,
                   transform: `translateY(${phase * (kind - 1) * 7}px)`,
                 }}
@@ -534,14 +419,9 @@ export function StoreCreative({ format = 'header', motion = false }) {
                 transform: `translateY(${phase * 8}px)`,
               }}
             >
-              <Img
-                src={staticFile('portrait.png')}
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'contain',
-                  maskImage: 'radial-gradient(black 35%,transparent 72%)',
-                }}
+              <Mark
+                size={detail ? 900 : Math.min(440, h * 0.56)}
+                style={{ margin: detail ? '120px auto' : `${h > 800 ? 30 : -10}px auto` }}
               />
             </div>
             {[0, 1, 2].map((kind) => (
@@ -553,7 +433,8 @@ export function StoreCreative({ format = 'header', motion = false }) {
                   top: detail ? h - 620 : h * 0.72,
                   width: detail ? 350 : 170,
                   height: detail ? 350 : 170,
-                  background: kind === 0 ? paper : ink,
+                  background: '#111111',
+                  border: '1px solid #2b2b2b',
                   borderRadius: detail ? 30 : 18,
                   transform: `translateY(${phase * (kind - 1) * 9}px)`,
                 }}
@@ -571,16 +452,10 @@ export function StoreCreative({ format = 'header', motion = false }) {
 /** @param {PackageProps} props */
 export function StoreProduct({ product = 'lifetime' }) {
   const { width } = useVideoConfig();
-  const light = product === 'lifetime';
+  const lifetime = product === 'lifetime';
   const yearly = product === 'yearly';
   return (
-    <AbsoluteFill
-      style={{
-        background: light ? paper : ink,
-        color: light ? ink : paper,
-        fontFamily: 'Store Geist',
-      }}
-    >
+    <AbsoluteFill style={canvas(width / 640)}>
       <style>{`@font-face{font-family:'Store Geist';src:url('${staticFile('geist.ttf')}') format('truetype');}`}</style>
       <div
         style={{
@@ -592,18 +467,18 @@ export function StoreProduct({ product = 'lifetime' }) {
         }}
       >
         <div style={{ fontSize: width * 0.035 }}>
-          myself<span style={{ opacity: 0.5 }}>.md</span>
+          <Lockup fontSize={width * 0.035} />
         </div>
         <svg
           viewBox="0 0 400 250"
           width="100%"
           height="40%"
           fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
+          stroke={lifetime ? accents[0] : yearly ? accents[1] : accents[2]}
+          strokeWidth="3"
         >
           <path d="M90 180C20 180 25 85 100 90C100 0 245 5 260 88C350 50 400 180 310 180Z" />
-          {light ? (
+          {lifetime ? (
             <path d="M165 118c35-55 90-15 30 25-60-40-5-80 30-25" />
           ) : (
             <>
@@ -614,12 +489,12 @@ export function StoreProduct({ product = 'lifetime' }) {
         </svg>
         <div>
           <div style={{ fontSize: width * 0.098, lineHeight: 1.02, letterSpacing: -width * 0.004 }}>
-            {light ? 'Lifetime' : 'Cloud'}
+            {lifetime ? 'Lifetime' : 'Cloud'}
             <br />
-            {light ? 'Unlock' : '100 GB'}
+            {lifetime ? 'Unlock' : '100 GB'}
           </div>
           <div style={{ fontSize: width * 0.03, marginTop: width * 0.03, opacity: 0.6 }}>
-            {light
+            {lifetime
               ? 'App access + 100 MB Cloud'
               : yearly
                 ? 'Yearly subscription'
@@ -636,17 +511,9 @@ export function StoreTrailer({ platform = 'android' }) {
   const frame = useCurrentFrame();
   const { width, height } = useVideoConfig();
   const stage = Math.min(3, Math.floor(frame / 225));
-  const light = stage === 1;
   const s = width / 1920;
   return (
-    <AbsoluteFill
-      style={{
-        background: light ? paper : ink,
-        color: light ? ink : paper,
-        fontFamily: 'Store Geist',
-        overflow: 'hidden',
-      }}
-    >
+    <AbsoluteFill style={canvas(s)}>
       <style>{`@font-face{font-family:'Store Geist';src:url('${staticFile('geist.ttf')}') format('truetype');}`}</style>
       <div
         style={{
@@ -658,7 +525,7 @@ export function StoreTrailer({ platform = 'android' }) {
         }}
       >
         <div style={{ position: 'absolute', left: 110, top: 70, fontSize: 34 }}>
-          myself<span style={{ opacity: 0.5 }}>.md</span>
+          <Lockup fontSize={34} />
         </div>
         <h1
           style={{
@@ -698,14 +565,7 @@ export function StoreTrailer({ platform = 'android' }) {
           )}
         </h1>
         <div style={{ position: 'absolute', left: 110, top: 445, width: 920, height: 440 }}>
-          {stage === 0 ? (
-            <Img
-              src={staticFile('portrait.png')}
-              style={{ width: 440, height: 440, objectFit: 'contain' }}
-            />
-          ) : (
-            <StoreMotif kind={stage - 1} />
-          )}
+          {stage === 0 ? <Mark size={440} /> : <StoreMotif kind={stage - 1} />}
         </div>
         <div
           style={{

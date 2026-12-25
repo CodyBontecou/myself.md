@@ -12,8 +12,7 @@ await mkdir(publicDir, { recursive: true });
 /** @type {Array<[string, string]>} */
 const inputs = [
   ['dashboard/geist-regular.ttf', 'geist.ttf'],
-  ['assets/myself-icon.png', 'portrait.png'],
-  ...['iphone-profile', 'ipad-welcome', 'android-profile'].map(
+  ...['iphone-profile', 'ipad-profile', 'android-profile'].map(
     (name) =>
       /** @type {[string, string]} */ ([
         `launch-video/public/app-stores/${name}.png`,

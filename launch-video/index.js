@@ -6,7 +6,7 @@ import {
   StoreCreative,
   StoreProduct,
   StoreShowcase,
-  StoreSourcePortrait,
+  StoreSource,
   StoreTrailer,
 } from './store-package.js';
 import { storeAssets, storeVideos } from './store-assets.js';
@@ -27,7 +27,7 @@ function Root() {
             <Composition
               key={asset.id}
               {...common}
-              component={StoreSourcePortrait}
+              component={StoreSource}
               defaultProps={{
                 platform: asset.platform ?? 'iphone',
                 slide: asset.slide ?? 3,
@@ -105,7 +105,7 @@ function Root() {
           <Composition
             key={`${platform}${slide}`}
             id={`Store-${platform}-${slide}`}
-            component={slide >= 3 ? StoreSourcePortrait : StoreArtwork}
+            component={slide >= 3 ? StoreSource : StoreArtwork}
             defaultProps={{ platform, slide, editorial: true }}
             durationInFrames={1}
             fps={30}
