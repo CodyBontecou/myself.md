@@ -258,14 +258,58 @@ async function deleteDialog(page, width) {
   await page.unroute(`${origin}/api/cloud/delete`);
 }
 
+/** An account before its first upload (the owner's first beta sign-in): no store, so /series
+ * answers 404 `not_found` and /apps has no account and no active plan (quota 0). Served here in
+ * the routes' shapes. Me shows empty measures, not an error, and storage without "of 0 MB".
+ * @param {import('playwright').Page} page @param {number} width */
+async function noAccountYet(page, width) {
+  await page.route(`${origin}/api/cloud/series?*`, (route) =>
+    route.fulfill({ status: 404, json: { account: null, error: 'not_found' } }),
+  );
+  await page.route(`${origin}/api/cloud/apps`, (route) =>
+    route.fulfill({
+      json: {
+        account: null,
+        plan: {
+          tier: 'none',
+          source_app: null,
+          active: false,
+          quota_bytes: 0,
+          used_bytes: 0,
+          apps: [],
+        },
+        apps: [],
+        delete_jobs: [],
+        manage_url: `${origin}/cloud/apps`,
+      },
+    }),
+  );
+  await visit(page, width, 'Apps and storage', '/cloud/apps');
+  await visit(page, width, 'Me', '/cloud');
+  await page.getByText('Not connected').first().waitFor();
+  assert.equal(await page.getByText(/of 0 MB/).count(), 0, 'no "of 0 MB" storage');
+  await page.getByText('0 MB used').first().waitFor();
+  await page.screenshot({
+    path: `.local/cloud-live/cloud-no-account-${width}.png`,
+    fullPage: true,
+  });
+  await page.unroute(`${origin}/api/cloud/series?*`);
+  await page.unroute(`${origin}/api/cloud/apps`);
+}
+
 /** @param {import('playwright').Browser} browser @param {number} width */
 async function check(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme: 'dark' });
   /** @type {string[]} */
   const problems = [];
+  let stubbing404 = false;
   page.on('console', (message) => {
-    // The stubbed "words changed" answer logs its 409 as a failed load.
-    if (message.type() === 'error' && !/status of 409/.test(message.text()))
+    // The stubbed "words changed" answer logs its 409 as a failed load, the no-account one 404.
+    if (
+      message.type() === 'error' &&
+      !/status of 409/.test(message.text()) &&
+      !(stubbing404 && /status of 404/.test(message.text()))
+    )
       problems.push(message.text());
   });
   page.on('pageerror', (error) => problems.push(error.message));
@@ -279,7 +323,9 @@ async function check(browser, width) {
       (url.pathname === '/api/cloud/agent/ask' &&
         [403, 404, 429, 503].includes(response.status())) ||
       // The stubbed "words changed" answer.
-      (url.pathname === '/api/cloud/agent/permission' && response.status() === 409);
+      (url.pathname === '/api/cloud/agent/permission' && response.status() === 409) ||
+      // The stubbed account before its first upload.
+      (stubbing404 && url.pathname === '/api/cloud/series' && response.status() === 404);
     if (url.pathname.startsWith('/api/cloud') && response.status() >= 400 && !refusal)
       problems.push(`${response.request().method()} ${url.pathname} → ${response.status()}`);
   });
@@ -301,6 +347,12 @@ async function check(browser, width) {
         .replace('__PUBLIC_CONTENT__', ''),
     });
   });
+  // Sign-in from /cloud comes back to /cloud: it never stops on the old dashboard on the way.
+  /** @type {string[]} */
+  const visited = [];
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
+  });
   await page.goto(`${origin}/cloud`);
   await page.getByRole('button', { name: 'Reviewer sign-in' }).click();
   await page.locator('#username').fill('reviewer');
@@ -312,8 +364,15 @@ async function check(browser, width) {
       response.request().method() === 'GET',
     { timeout: 30000 },
   );
+  const signInStart = Date.now();
   await page.getByRole('button', { name: 'Sign in as reviewer' }).click();
   await page.waitForURL(`${origin}/cloud`, { timeout: 30000 });
+  await page.getByRole('navigation', { name: 'myself.md' }).first().waitFor({ state: 'attached' });
+  console.log(`Sign-in to /cloud signed in at ${width}px: ${Date.now() - signInStart} ms.`);
+  assert.ok(
+    !visited.includes('/dashboard'),
+    `sign-in stays on /cloud at ${width}px; went through ${visited.join(' → ')}`,
+  );
   const flags = /** @type {{ask_enabled?:boolean,insights_enabled?:boolean}} */ (
     await (await firstPermission).json()
   );
@@ -341,6 +400,9 @@ async function check(browser, width) {
     '',
   );
   await deleteDialog(page, width);
+  stubbing404 = true;
+  await noAccountYet(page, width);
+  stubbing404 = false;
   if (process.env.CLOUD_LIVE_EXPORT === '1' && width === 1440) await exportOnce(page);
   if (!claudeOn) {
     // Deferred (owner, 2026-12-24): only the assistants, nothing about insights or a model. The

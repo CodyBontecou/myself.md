@@ -13,6 +13,27 @@ function reset() {
 export function hasSession() {
   return tokens !== null;
 }
+/** @param {string} path */
+const inCloud = (path) =>
+  path === '/cloud' || path.startsWith('/cloud/') || path.startsWith('/cloud?');
+/** The /cloud page a sign-in under way (started in this tab in the last 10 minutes) returns to,
+ * or null when there is none or it returns elsewhere. The callback and a provider's fallback to
+ * /dashboard use it to stay on /cloud instead of showing the old dashboard while they finish. */
+export function cloudReturn() {
+  try {
+    const login = /** @type {{created?:unknown,returnTo?:unknown}|null} */ (
+      JSON.parse(sessionStorage.getItem('myselfmd-dashboard-login') ?? 'null')
+    );
+    return typeof login?.returnTo === 'string' &&
+      typeof login.created === 'number' &&
+      Date.now() - login.created <= 600000 &&
+      inCloud(login.returnTo)
+      ? login.returnTo
+      : null;
+  } catch {
+    return null;
+  }
+}
 /** @param {Record<string,string>} parameters */
 async function exchange(parameters) {
   if (!config) throw new Error('Sign-in is not ready.');
@@ -183,9 +204,12 @@ export async function initializeSession() {
     return false;
   }
   const query = new URLSearchParams(location.search),
-    stored = sessionStorage.getItem('myselfmd-dashboard-login');
+    stored = sessionStorage.getItem('myselfmd-dashboard-login'),
+    toCloud = cloudReturn();
   sessionStorage.removeItem('myselfmd-dashboard-login');
-  history.replaceState(null, '', '/dashboard');
+  // Take the code out of the address bar. A sign-in from /cloud waits on its own page.
+  history.replaceState(null, '', toCloud ?? '/dashboard');
+  if (toCloud) window.dispatchEvent(new Event('popstate'));
   if (query.has('error'))
     throw Object.assign(
       new Error(query.get('error_description') ?? query.get('error') ?? 'Sign-in failed.'),

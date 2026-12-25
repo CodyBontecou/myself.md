@@ -50,7 +50,7 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table';
-import { api, initializeSession, hasSession, signIn, signOut } from './session.js';
+import { api, cloudReturn, initializeSession, hasSession, signIn, signOut } from './session.js';
 import { AccountDeletion } from './account-deletion.js';
 import { MigrationClaim } from './migration-claim.js';
 import { cloudUsageLabel } from '../core/cloud-allowance.js';
@@ -1310,7 +1310,9 @@ function Page() {
   const dataset = datasetRoute ? (datasetRoute[1] ?? 'all') : null;
   return pathname === '/' ? (
     <Landing />
-  ) : pathname === '/cloud' || pathname.startsWith('/cloud/') ? (
+  ) : pathname === '/cloud' ||
+    pathname.startsWith('/cloud/') ||
+    (pathname === '/dashboard/callback' && cloudReturn()) ? (
     <CloudApp pathname={pathname} />
   ) : pathname === '/operator/analytics' ? (
     <AnalyticsReport />
@@ -1326,6 +1328,17 @@ function Page() {
   ) : (
     <App />
   );
+}
+// A provider that falls back to /dashboard (the sign-in's callbackURL) mid sign-in from /cloud
+// goes back to /cloud, keeping any error to show there.
+{
+  const back = location.pathname === '/dashboard' ? cloudReturn() : null;
+  if (back) {
+    const error = new URLSearchParams(location.search).get('error');
+    const url = new URL(back, location.origin);
+    if (error) url.searchParams.set('error', error);
+    history.replaceState(null, '', `${url.pathname}${url.search}`);
+  }
 }
 createRoot(root).render(<Page />);
 initializeWebAnalytics();

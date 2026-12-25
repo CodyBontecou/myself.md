@@ -25,7 +25,7 @@ The web app is part of the existing dashboard single-page app (`dashboard/cloud/
 | `/cloud/apps`        | Apps and storage                                           | Built |
 
 The side menu groups pages as Your data, People and Account. Below 768 px it collapses behind a
-Menu button. Placeholders such as `[FAMILY PRICE]` stay as written until pricing is set.
+Menu button. Price and storage placeholders stay out of the pages: the Family plan says it comes later until pricing is set.
 "See myself.md Plus" appears only on the web.
 
 ## Data source

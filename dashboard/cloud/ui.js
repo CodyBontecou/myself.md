@@ -215,11 +215,12 @@ export function failure(reason, app) {
 }
 
 /** Storage used of the plan's quota, with one bar segment per app. While the quota is null
- * (no limit announced) it shows the amount used alone, with no bar.
+ * (no limit announced), or 0 because no plan is active yet (an account before its first upload),
+ * it shows the amount used alone, with no bar.
  * @param {{overview:import('./source.js').CloudApps,className?:string}} props */
 export function StorageMeter({ overview, className = '' }) {
   const { plan } = overview;
-  const quota = plan.quota_bytes;
+  const quota = plan.quota_bytes ? plan.quota_bytes : null;
   return (
     <div className={`flex flex-col gap-1.5 ${className}`}>
       <div className="flex justify-between gap-3">
