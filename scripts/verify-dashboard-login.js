@@ -205,6 +205,8 @@ for (const [planted, expected] of [
   ['/claim?ticket=1', '/claim?ticket=1'],
   ['/dashboard/family', '/dashboard/family'],
   ['/dashboard/invite', '/dashboard/invite#planted-code'],
+  ['/dashboard/invite?fbclid=x', '/dashboard/invite#planted-code'],
+  ['/dashboard/invite/', '/dashboard/invite#planted-code'],
 ]) {
   storage.set(
     'myselfmd-dashboard-login',
@@ -228,23 +230,29 @@ for (const [planted, expected] of [
 }
 // An invite opened in a fresh tab keeps its code through the silent restore (isolation,
 // 2026-12-25: the redirect dropped the fragment, so the page said the code was missing).
-{
-  location.pathname = '/dashboard/invite';
-  location.search = '';
+for (const [pathname, search] of /** @type {[string, string][]} */ ([
+  ['/dashboard/invite', ''],
+  ['/dashboard/invite', '?fbclid=x'],
+  ['/dashboard/invite/', ''],
+])) {
+  location.pathname = pathname;
+  location.search = search;
   location.hash = '#invite-code-1';
   storage.delete('myselfmd-silent-restore');
   const page = { exports: {} };
   runInNewContext(source.outputFiles[0].text, { ...context, module: page });
   const invited = /** @type {typeof session} */ (page.exports);
   void invited.initializeSession();
+  // oxlint-disable-next-line no-await-in-loop -- one page at a time
   await new Promise((done) => setTimeout(done, 20));
   assert.equal(destination.searchParams.get('prompt'), 'none');
   assert.ok(!destination.href.includes('invite-code-1'), 'the code never goes to the provider');
   location.pathname = '/dashboard/callback';
   location.search = `?code=fixture&state=${destination.searchParams.get('state')}`;
   location.hash = '';
+  // oxlint-disable-next-line no-await-in-loop -- as above
   assert.equal(await invited.initializeSession(), true);
-  assert.equal(returnedTo, '/dashboard/invite#invite-code-1');
+  assert.equal(returnedTo, '/dashboard/invite#invite-code-1', `${pathname}${search}`);
   assert.equal(storage.has('myselfmd-dashboard-login'), false, 'the code is used up');
 }
 exchangeCount = 7;

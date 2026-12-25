@@ -14,6 +14,9 @@ export function hasSession() {
   return tokens !== null;
 }
 const loginKey = 'myselfmd-dashboard-login';
+/** @param {string} pathname */
+const isInvitePage = (pathname) =>
+  pathname === '/dashboard/invite' || pathname === '/dashboard/invite/';
 /** The same-origin page a sign-in may return to, or null. Resolved first, so `//x`, `https://x`
  * and `/dashboardx` are refused. @param {string} value */
 function returnPath(value) {
@@ -110,7 +113,7 @@ async function authorizationUrl() {
       created: Date.now(),
       returnTo: `${location.pathname === '/login' || location.pathname === '/login/' ? '/dashboard' : location.pathname}${location.search}`,
       // An invite's code lives in the fragment, which a redirect drops: keep it for the return.
-      ...(location.pathname === '/dashboard/invite' && location.hash.length > 1
+      ...(isInvitePage(location.pathname) && location.hash.length > 1
         ? { inviteCode: location.hash.slice(1) }
         : {}),
     }),
@@ -267,11 +270,16 @@ async function startSession() {
   sessionStorage.removeItem(restoreKey);
   const back = returnPath(login.returnTo ?? '/dashboard') ?? '/dashboard';
   // Only the invite page gets its code back, in the fragment again (never the query or a log).
-  const fragment =
-    back === '/dashboard/invite' && typeof login.inviteCode === 'string' && login.inviteCode
-      ? `#${login.inviteCode}`
-      : '';
-  history.replaceState(null, '', `${back}${fragment}`);
+  // A link can carry a query (messaging apps add some) or a trailing slash: the page needs neither.
+  history.replaceState(
+    null,
+    '',
+    isInvitePage(new URL(back, location.origin).pathname) &&
+      typeof login.inviteCode === 'string' &&
+      login.inviteCode
+      ? `/dashboard/invite#${login.inviteCode}`
+      : back,
+  );
   window.dispatchEvent(new Event('popstate'));
   await connectWebAnalytics(api).catch(() => {});
   return true;
