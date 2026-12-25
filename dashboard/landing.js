@@ -9,8 +9,6 @@ import {
   IconArrowRight,
   IconBrandGithub,
   IconBrandDiscord,
-  IconBrandAppleFilled,
-  IconBrandGooglePlay,
 } from '@tabler/icons-react';
 import { brandLockup, brandStrands } from '../core/brand-mark.js';
 import { publicFAQs, agentSetupPrompt, homepageOverview } from '../core/public-site.js';
@@ -218,27 +216,6 @@ function ShowcaseVideo({ clip, title, description }) {
     </figure>
   );
 }
-function InstallButtons() {
-  return (
-    <div className="install-buttons" role="group" aria-label="App downloads coming soon">
-      <button className="install-badge" type="button" disabled>
-        <IconBrandAppleFilled size={20} aria-hidden="true" />
-        <span>
-          <span className="install-badge-caption">Coming soon on the</span>
-          <span className="install-badge-store">App Store</span>
-        </span>
-      </button>
-      <button className="install-badge" type="button" disabled>
-        <IconBrandGooglePlay size={20} aria-hidden="true" />
-        <span>
-          <span className="install-badge-caption">Coming soon on</span>
-          <span className="install-badge-store">Google Play</span>
-        </span>
-      </button>
-    </div>
-  );
-}
-
 function AgentPrompt() {
   const [status, setStatus] = useState('');
   const [manual, setManual] = useState(false);
@@ -367,7 +344,6 @@ export function Landing() {
             </div>
             <HeroStrands story={story} />
             <AgentPrompt />
-            <InstallButtons />
             <div className="hero-bottom">
               <span>MCP · REST · JavaScript SDK · CLI</span>
               <a href="/docs">

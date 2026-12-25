@@ -102,6 +102,13 @@ export const assets = new Map([
         [`brand-icons/${name}.png`, 'image/png'],
       ]),
   ),
+  ...['health-md', 'whereday', 'screentime-md'].map(
+    (name) =>
+      /** @type {[string, [string, string]]} */ ([
+        `/dashboard/app-icons/${name}.png`,
+        [`app-icons/${name}.png`, 'image/png'],
+      ]),
+  ),
   ...[
     'claude-code',
     'codex',

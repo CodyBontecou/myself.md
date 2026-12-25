@@ -2499,3 +2499,7 @@ The homepage hero replaces the tilted file stack with one card that the three br
 ## Homepage header on scroll — 25 December 2026
 
 The homepage opens on its hero without the header. The header slides in over the page once the visitor scrolls, or when one of its links gets keyboard focus, and leaves again at the top; with reduced motion it appears without animation. Its links and destinations are unchanged, and other public pages and the dashboard keep their usual header. This is presentation only, with no new action, data or MCP operation.
+
+## Homepage app icons — 25 December 2026
+
+The homepage hero's three source tiles show the Health.md, Whereday and screentime.md app icons instead of drawn symbols, and the disabled "Coming soon" App Store and Google Play buttons are gone. The tiles keep their links to the public dataset pages. This is presentation only, with no new action, data or MCP operation.
