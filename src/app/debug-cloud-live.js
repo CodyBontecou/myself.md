@@ -1,14 +1,13 @@
 import { useEffect, useState, useRef } from 'react';
 import { Redirect, Stack } from 'expo-router';
 import { TextInput, StyleSheet, Platform } from 'react-native';
-import { CloudStorageUsageView } from '../../client/CloudStorageUsage.js';
+import { cloudUsageLabel } from '../../core/cloud-allowance.js';
 import {
   liveCloudState,
   connectLiveCloud,
   refreshLiveCloud,
   uploadLiveCloud,
   fillLiveCloud,
-  deleteLiveCloud,
   verifyLiveCloud,
   cleanupLiveCloud,
   disconnectLiveCloud,
@@ -68,7 +67,6 @@ export default function LiveCloudQaScreen() {
       upload: (/** @type {unknown} */ bytes) => run(() => uploadLiveCloud(bytes)),
       fill: () => run(() => fillLiveCloud(setValue)),
       refresh: () => run(refreshLiveCloud),
-      deleteLast: () => run(deleteLiveCloud),
       verify: () => run(verifyLiveCloud),
       cleanup: () => run(cleanupLiveCloud),
       purchase: () => run(buySandboxLifetime),
@@ -122,14 +120,9 @@ export default function LiveCloudQaScreen() {
           />
         </>
       )}
-      <CloudStorageUsageView
-        value={value.usage}
-        loading={busy}
-        error=""
-        signedIn={Boolean(value.account)}
-        onRefresh={() => void run(refreshLiveCloud)}
-        onSignIn={() => {}}
-      />
+      <Copy testID="cloud-live-usage">
+        {value.usage ? cloudUsageLabel(value.usage) : 'Connect to check usage.'}
+      </Copy>
       <Copy testID="cloud-live-result" selectable>
         {result}
       </Copy>
@@ -181,13 +174,6 @@ export default function LiveCloudQaScreen() {
         label="Fill test account to 99 MB"
         disabled={busy || !value.account}
         onPress={() => void run(() => fillLiveCloud(setValue))}
-      />
-      <Button
-        testID="cloud-live-delete"
-        label="Delete newest test file"
-        secondary
-        disabled={busy || !value.account}
-        onPress={() => void run(deleteLiveCloud)}
       />
       <Button
         testID="cloud-live-verify"

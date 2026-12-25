@@ -186,36 +186,6 @@ function ProfileExportControls({
           Profile data selections control which Health, Screen time and Location data authenticated
           agents can read from this profile’s cloud exports. Changes apply after your phone syncs.
         </Copy>
-        <Row
-          compact
-          destructive
-          testID="export-delete-this-profile-s-cloud-exports"
-          title="Delete this profile’s cloud exports"
-          disabled={disabled || busy}
-          onPress={() =>
-            Alert.alert('Delete cloud exports?', `Remove all stored exports for ${profile.name}?`, [
-              { text: 'Cancel', style: 'cancel' },
-              {
-                text: 'Delete',
-                style: 'destructive',
-                onPress: () =>
-                  void run(async () => {
-                    const { api } = await import('./session.js');
-                    const exports = /** @type {{id:string,profileId:string,deviceId:string}[]} */ (
-                      await api(session, '/api/cloud/exports')
-                    );
-                    for (const item of exports.filter(
-                      (v) => v.profileId === profile.id && v.deviceId === session.deviceId,
-                    )) {
-                      // Delete owner-matched exports sequentially.
-                      // oxlint-disable-next-line eslint/no-await-in-loop
-                      await api(session, `/api/cloud/exports/${item.id}`, { method: 'DELETE' });
-                    }
-                  }),
-              },
-            ])
-          }
-        />
       </>
     ) : null;
   const httpControls =

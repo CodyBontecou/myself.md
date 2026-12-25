@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Redirect, Stack, useRouter } from 'expo-router';
-import { CloudStorageUsageView } from '../../client/CloudStorageUsage.js';
+import { cloudUsageLabel } from '../../core/cloud-allowance.js';
 import {
   cloudDebugScenarios,
   cloudDebugFixture,
@@ -61,14 +61,7 @@ export default function CloudDebugScreen() {
         Debug simulation only. No purchases, network uploads, account grants or personal files are
         changed.
       </Copy>
-      <CloudStorageUsageView
-        value={usage}
-        loading={false}
-        error=""
-        signedIn={true}
-        onRefresh={() => setMessage('Refreshed simulated cloud usage.')}
-        onSignIn={() => {}}
-      />
+      <Copy testID="cloud-debug-usage">{cloudUsageLabel(usage)}</Copy>
       <Copy testID="cloud-debug-result" selectable>
         {message}
       </Copy>

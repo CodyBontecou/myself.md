@@ -1,6 +1,5 @@
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { AnalyticsConsent } from '../../client/AnalyticsControls.js';
-import CloudStorageUsage from '../../client/CloudStorageUsage.js';
 import { qaEnabled } from '../../client/qa-runtime.js';
 import { useBilling } from '../../client/BillingPaywalls';
 import { router, Stack } from 'expo-router';
@@ -66,7 +65,6 @@ export default function SettingsScreen() {
           </View>
         </Pressable>
       )}
-      <CloudStorageUsage />
       {__DEV__ && (
         <Row
           testID="settings-cloud-debug"

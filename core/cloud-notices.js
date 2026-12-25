@@ -12,7 +12,6 @@ import { cloudPlan } from './cloud-plans.js';
 
 const supportEmail = 'support@myself.md';
 const appLink = 'myselfmd://cloud-storage';
-const dashboardUrl = 'https://myself.md/dashboard';
 const termsUrl = 'https://myself.md/terms';
 const appleSubscriptions = 'https://apps.apple.com/account/subscriptions';
 const googleSubscriptions =
@@ -143,17 +142,11 @@ export function cloudNotice(
       [
         ended,
         `${when.charAt(0).toUpperCase()}${when.slice(1)}, we will delete your oldest cloud exports in one pass until your usage is ${included} or less. Based on your current usage, ${amount} needs to be removed; because we delete whole exports, the amount deleted may be larger. Deleted exports cannot be recovered. Data on your phone is not affected.`,
-        'Before then, you can:',
-        {
-          list: [
-            `Keep your cloud exports by resubscribing on the Cloud storage screen in the myself.md app (on your phone, ${appLink} opens it), or by deleting exports at ${dashboardUrl} until your usage is ${included} or less.`,
-            `Download any exports you want to keep a copy of at ${dashboardUrl}. Downloading alone does not reduce cloud usage or prevent deletion.`,
-          ],
-        },
-        'If you have already resubscribed or reduced your usage, nothing will be deleted and you can ignore this email.',
+        `To keep them, resubscribe on the Cloud storage screen in the myself.md app on your phone (${appLink} opens it).`,
+        'If you have already resubscribed, nothing will be deleted and you can ignore this email.',
       ],
       reminder.title,
-      `Your oldest cloud exports will be deleted ${when}. Current excess: ${amount}. Resubscribe or reduce usage to ${included} to keep them.`,
+      `Your oldest cloud exports will be deleted ${when}. Current excess: ${amount}. Resubscribe in the app to keep them.`,
     );
   }
   if (kind === 'lapse-deleted') {
@@ -163,7 +156,7 @@ export function cloudNotice(
       [
         `Your ${planName(plan)} for myself.md ended 30 days ago and your cloud exports used more than the ${included} remaining allowance, so we deleted your oldest cloud exports${on}: ${amount} in total.`,
         `Your remaining cloud exports fit within ${included}. Deleted exports cannot be recovered. Data on your phone was not affected.`,
-        `If you need more space, you can subscribe again on the Cloud storage screen in the myself.md app (on your phone, ${appLink} opens it). You can download or delete your remaining exports at ${dashboardUrl}.`,
+        `If you need more space, subscribe again on the Cloud storage screen in the myself.md app on your phone (${appLink} opens it).`,
       ],
       'Oldest cloud exports deleted',
       `We deleted ${amount} of your oldest cloud exports so your storage fits the remaining ${included} allowance.`,

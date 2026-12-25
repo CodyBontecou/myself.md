@@ -9,7 +9,8 @@ import {
   lifetimeProduct,
 } from './store-purchases.js';
 const origin = 'https://cloud-qa.myself.md';
-/** @typedef {{id:string,bytes:number}} QaFile */
+/** Files uploaded in this session (the old export list route is gone).
+ * @typedef {{id:string,bytes:number}} QaFile */
 /** @type {{account:string,purchaseRequired:boolean,profile:import('../core/profiles.js').ExportProfile,uploadToken:string}|null} */
 let account = null;
 let code = '';
@@ -70,10 +71,6 @@ export async function restoreSandboxLifetime() {
 }
 export async function refreshLiveCloud() {
   usage = await request('/api/cloud/status');
-  files = (await request('/api/cloud/exports')).map((/** @type {QaFile} */ file) => ({
-    id: file.id,
-    bytes: file.bytes,
-  }));
   return liveCloudState();
 }
 /** @param {unknown} value */
@@ -130,6 +127,7 @@ export async function uploadLiveCloud(value) {
       },
       () => Boolean(account && __DEV__),
     );
+    files = [{ id: result.id, bytes: value }, ...files];
     await refreshLiveCloud();
     return { outcome: 'completed', id: result.id, ...liveCloudState() };
   } catch (error) {
@@ -153,18 +151,12 @@ export async function fillLiveCloud(progress) {
   }
   return liveCloudState();
 }
-export async function deleteLiveCloud() {
-  await refreshLiveCloud();
-  const last = files[0];
-  if (!last) throw new Error('No test files to delete.');
-  await request(`/api/cloud/exports/${last.id}`, 'DELETE');
-  return refreshLiveCloud();
-}
 export async function verifyLiveCloud() {
   return request('/qa/verify');
 }
 export async function cleanupLiveCloud() {
   await request('/qa/cleanup', 'POST');
+  files = [];
   return refreshLiveCloud();
 }
 export function disconnectLiveCloud() {

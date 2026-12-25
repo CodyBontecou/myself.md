@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
-import { router } from 'expo-router';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AppState, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 import { useTheme } from '../src/lib/theme.js';
 import { openPrivacyLink } from '../src/components/PrivacyLinks.js';
 import {
@@ -17,9 +17,11 @@ import { errorMessage } from '../packages/support-chat/errors.js';
 import { showToast } from '../src/components/Toast.js';
 import { cloudUsageLabel } from '../core/cloud-allowance.js';
 import { cloudPlan, cloudPlans } from '../core/cloud-plans.js';
-import { CloudStatusNotices, useCloudStatus } from './CloudStorageUsage.js';
+import { usePhone } from './PhoneProvider.js';
+import { api } from './session.js';
+import { acceptAllowance } from './billing.js';
 import { enableCloudReminders } from './export-task.js';
-import { qaEnabled } from './qa-runtime.js';
+import { qaEnabled, qaSnapshot } from './qa-runtime.js';
 import {
   buyCloudPlan,
   cloudOffers,
@@ -27,13 +29,20 @@ import {
   restoreCloudPlan,
 } from './store-purchases.js';
 import {
+  acceptCloudStatus,
   cloudPeriods,
   cloudPlanTitle,
   cloudPrivacyUrl,
+  cloudStatusKey,
+  cloudStatusNotices,
+  cloudStatusSnapshot,
   cloudTermsUrl,
   formatCloudDate,
   periodUnit,
   qaCloudOffers,
+  qaCloudStatus,
+  qaCloudTime,
+  subscribeCloudStatus,
 } from './cloud-storage.js';
 
 const fixtureMessage = 'Purchases require a normal build for integration QA. Nothing was charged.';
@@ -363,6 +372,117 @@ function subscriptionSummary(subscription) {
   return `${billed} · ${subscription.autoRenew ? 'renews' : 'ends'} ${formatCloudDate(subscription.expiresAt)}`;
 }
 
+/** Server cloud status for the signed-in account, refreshed while the calling screen is focused.
+ * Fixtures return synthetic status for the active QA scenario. */
+function useCloudStatus() {
+  const { session } = usePhone();
+  const key = session && !session.requiresSignIn ? cloudStatusKey(session) : '';
+  const cached = useSyncExternalStore(subscribeCloudStatus, cloudStatusSnapshot);
+  const [state, setState] = useState({ key: '', error: '', loading: false });
+  const refreshCurrent = useRef(/** @type {(()=>Promise<void>)|null} */ (null));
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      let pending = false;
+      async function refresh() {
+        if (!active || pending || AppState.currentState !== 'active') return;
+        if (qaEnabled) {
+          const scenario = qaSnapshot().scenario;
+          acceptCloudStatus(
+            key,
+            qaCloudStatus(scenario, Platform.OS === 'android' ? 'android' : 'ios'),
+          );
+          setState({ key, error: '', loading: scenario === 'loading' });
+          return;
+        }
+        if (!session || !key) return;
+        pending = true;
+        setState({ key, error: '', loading: true });
+        try {
+          const value = /** @type {import('./cloud-storage.js').CloudStatus} */ (
+            await api(session, '/api/cloud/status')
+          );
+          if (active) {
+            acceptCloudStatus(key, value);
+            if (value.appAccess) acceptAllowance(value.appAccess);
+            setState({ key, error: '', loading: false });
+          }
+        } catch (error) {
+          if (active) setState({ key, error: errorMessage(error), loading: false });
+        } finally {
+          pending = false;
+        }
+      }
+      refreshCurrent.current = refresh;
+      void refresh();
+      const subscription = AppState.addEventListener('change', (status) => {
+        if (status === 'active') void refresh();
+      });
+      const interval = setInterval(() => void refresh(), 30_000);
+      return () => {
+        active = false;
+        refreshCurrent.current = null;
+        clearInterval(interval);
+        subscription.remove();
+      };
+    }, [session, key]),
+  );
+  return {
+    value: cached.key === key ? cached.value : null,
+    loading: state.key === key && state.loading,
+    error: state.key === key ? state.error : '',
+    signedIn: Boolean(key) || qaEnabled,
+    refresh: () => void refreshCurrent.current?.(),
+  };
+}
+
+/** Lapse deletion deadlines, store payment problems and over-capacity guidance.
+ * @param {{value:import('../core/cloud-allowance.js').CloudAllowance}} props */
+function CloudStatusNotices({ value }) {
+  const { colors } = useTheme();
+  return (
+    <>
+      {cloudStatusNotices(value, qaEnabled ? qaCloudTime : undefined).map((notice) => {
+        const urgent = notice.id === 'lapse';
+        return (
+          <View
+            key={notice.id}
+            testID={`cloud-storage-notice-${notice.id}`}
+            accessibilityRole="alert"
+            style={[
+              styles.notice,
+              {
+                backgroundColor: colors.subtle,
+                borderColor: urgent ? colors.danger : colors.border,
+              },
+            ]}
+          >
+            <Icon
+              name={
+                urgent
+                  ? 'warning-outline'
+                  : notice.id === 'over-limit'
+                    ? 'alert-circle-outline'
+                    : 'card-outline'
+              }
+              size={20}
+              color={urgent ? colors.danger : colors.secondary}
+            />
+            <View style={styles.noticeText}>
+              <Copy style={[styles.noticeTitle, urgent && { color: colors.danger }]}>
+                {notice.title}
+              </Copy>
+              <Copy variant="caption" muted selectable>
+                {notice.body}
+              </Copy>
+            </View>
+          </View>
+        );
+      })}
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
   intro: { gap: 8 },
   heading: { fontSize: 22, lineHeight: 28, letterSpacing: -0.4 },
@@ -392,4 +512,13 @@ const styles = StyleSheet.create({
   badge: { fontWeight: '600' },
   price: { fontWeight: '600' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16 },
+  notice: {
+    flexDirection: 'row',
+    gap: 12,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+  },
+  noticeText: { flex: 1, gap: 4 },
+  noticeTitle: { fontWeight: '600' },
 });
