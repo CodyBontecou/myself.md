@@ -35,6 +35,9 @@ async function accountId(person) {
 const planFor = async (person, app) =>
   (await person.ok('/api/cloud/apps')).plan.apps.find((/** @type {any} */ one) => one.app === app);
 
+/** The plan as the person's own page and assistant show it. @param {Person} person */
+const planOf = async (person) => (await person.ok('/api/cloud/apps')).plan;
+
 /** @param {Person} person @param {string} when */
 const refusedFor = async (person, when) => {
   const answer = await connect(person);
@@ -59,6 +62,11 @@ export function betaCases({ test, world, people }) {
   test('beta: the list covers the organizer and their family, and nobody else', async () => {
     id = await accountId(cat);
     await list(id, true);
+    // Before the first connect too: the page shows the plan, and nothing is recorded yet.
+    const before = await planOf(dan);
+    assert.ok(before.beta_until, 'shown before the first connect');
+    assert.equal(before.active, true, 'active before the first connect');
+    assert.equal(await planFor(dan, 'whereday'), undefined, 'no purchase before the connect');
     for (const person of [cat, dan]) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other, as they'd join
       const answer = await connect(person);
@@ -72,6 +80,20 @@ export function betaCases({ test, world, people }) {
     for (const person of [ana, ben, eve])
       // oxlint-disable-next-line no-await-in-loop
       await refusedFor(person, 'another family, or none');
+  });
+
+  test('beta: only people on the list are told they are in it', async () => {
+    for (const person of [cat, dan]) {
+      // oxlint-disable-next-line no-await-in-loop
+      const plan = await planOf(person);
+      assert.match(plan.beta_until ?? '', /^2027-01-\d\d$/, person.name);
+      assert.equal(plan.active, true, person.name);
+      // Nothing about who listed them, or whose family it comes from.
+      assert.ok(!JSON.stringify(plan).includes(id), `${person.name}: names the listed account`);
+    }
+    for (const person of [ana, ben, eve])
+      // oxlint-disable-next-line no-await-in-loop
+      assert.equal((await planOf(person)).beta_until, null, person.name);
   });
 
   test('beta: nothing in the request puts someone on the list', async () => {
@@ -106,6 +128,7 @@ export function betaCases({ test, world, people }) {
     const after = await upload(2);
     assert.notEqual(after.value?.outcome, 'accepted', 'an upload after leaving');
     assert.equal((await planFor(dan, 'whereday'))?.active ?? false, false, 'the plan has ended');
+    assert.equal((await planOf(dan)).beta_until, null, 'no longer shown as in the beta');
   });
 
   test('beta: taking the owner off the list ends it for the whole family', async () => {
@@ -118,6 +141,8 @@ export function betaCases({ test, world, people }) {
       // oxlint-disable-next-line no-await-in-loop
       const plan = await planFor(person, 'whereday');
       assert.equal(plan?.active ?? false, false, `${person.name}'s plan has ended`);
+      // oxlint-disable-next-line no-await-in-loop
+      assert.equal((await planOf(person)).beta_until, null, `${person.name} isn't shown it`);
     }
   });
 }
