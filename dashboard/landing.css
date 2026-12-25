@@ -81,11 +81,14 @@ html:has(.personal-header) {
   font-size: 13px;
   font-weight: 500;
 }
-/* The hero has the first screen to itself, up to a height that would leave it stranded. */
+/* The hero has the first screen to itself, centered, up to a height that would leave it stranded. */
 .first-screen {
+  display: grid;
+  align-items: center;
   min-height: min(100svh, 1100px);
 }
 .personal-hero {
+  width: 100%;
   position: relative;
   isolation: isolate;
   max-width: 1440px;
