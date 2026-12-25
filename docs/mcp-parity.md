@@ -2491,3 +2491,7 @@ Native phone sign-in — 10 November 2026 (local source): on iOS, Sign in with A
 ## Whereday and screentime.md destinations open in Cloud web — 25 December 2026
 
 Cloud web's Apps and storage and Me pages stop calling Whereday and screentime.md "coming soon": their empty states now say to add myself.md as a destination in the app, as Health.md's do. The three app clients (`whereday-phone`, `screentime-phone`, `screentime-desktop`) sign in through the same app authorization as Health.md. Connections, uploads and disconnects use the existing app API and the existing MCP app/connection reads; no new UI action or MCP operation is introduced, and grants, ownership and billing are unchanged.
+
+## Homepage hero strands — 25 December 2026
+
+The homepage hero replaces the tilted file stack with one card that the three brand strands run through, joining the example agent to Screen time (screentime.md), Location (Whereday) and Health (Health.md). WHOOP is named below them and stays in the data catalog section. Choosing an example workflow lights its strands and swaps the fictional question, steps and file name. The three tiles keep their links to the public dataset pages, which agents read through `get_public_dataset_catalog` and WebMCP `myself_dataset_catalog`. This is presentation only: no action, data, grant or MCP operation changes. The unused portrait background and its public image, `/dashboard/hero-portrait.png`, are removed.
