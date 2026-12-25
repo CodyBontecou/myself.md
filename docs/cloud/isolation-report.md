@@ -9,7 +9,13 @@ cases (Worker version 4ee14fb9-d7b7-4494-9afb-5daaa97b4ee7). No finding is open.
 that build only: a change to the Worker, the dashboard or the settings needs a new run. EU families wait
 until family and sharing details are stored only in the EU.
 
-The build before it, 4d755a3, had 156 cases. This one has fewer because the in-app agent is off, so the
+**25 December 2026:** the fixes after the first sign-in on production (#224) passed too: 144 of 144 on
+staging, on 4218a07 (Worker version 4a86cc4c-0999-4abf-832f-33517bb8184c). The merged version, 1be9b22,
+has the same server code. Its later changes are to the sign-in code in the browser, which this suite
+doesn't run: they were reviewed here, and tested in a browser on staging by the web workstream
+(`scripts/verify-cloud-live.js`).
+
+The build before b71c642, 4d755a3, had 156 cases. b71c642 has fewer because the in-app agent is off, so the
 cases for its answers and insights don't apply; six cases for the beta list are new.
 
 | Needed before the beta                             | Status                                                                                |
@@ -37,7 +43,8 @@ An insight stored before the switch can't be opened either (in-process, `verify-
 stay in the person's own "export everything", which holds all we keep about them. Production has none.
 
 **The beta list** (#220, `scripts/isolation/beta.js`): an account the owner lists, and the members of the
-family it organizes, get a free plan until 31 January 2027. Six cases check that nobody else gets it, that
+family it organizes, get a free plan until 31 January 2027. Seven cases check that nobody else gets it or is
+told they have it, that
 nothing in a request puts someone on the list, that leaving the family or coming off the list ends the
 plan at once, and that a child who needs a guardian's consent is still refused. The list doesn't look at
 where people live: a member in the EU gets the plan too. Until the EU move, keeping EU families out is up
