@@ -297,6 +297,202 @@ async function noAccountYet(page, width) {
   await page.unroute(`${origin}/api/cloud/apps`);
 }
 
+/** Serve this checkout's built pages on the Worker's origin; the sign-in pages stay the Worker's.
+ * @param {import('playwright').Page} page */
+async function serveBranch(page) {
+  await page.route(`${origin}/**`, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const asset = assets.get(path);
+    // The sign-in pages stay the Worker's; every dashboard file is this checkout's.
+    if (!asset || path === '/login' || path === '/login/') return route.continue();
+    const body = readFileSync(`dashboard/dist/${asset[0]}`);
+    if (asset[1] !== 'text/html') return route.fulfill({ contentType: asset[1], body });
+    const served = await route.fetch();
+    const nonce = /<meta name="style-nonce" content="([^"]*)"/.exec(await served.text())?.[1] ?? '';
+    return route.fulfill({
+      response: served,
+      contentType: asset[1],
+      body: body
+        .toString('utf8')
+        .replaceAll('__STYLE_NONCE__', nonce)
+        .replace('__PUBLIC_CONTENT__', ''),
+    });
+  });
+}
+
+/** Sign in from /cloud as the reviewer and wait for the signed-in menu.
+ * @param {import('playwright').Page} page */
+async function signInFromCloud(page) {
+  await page.goto(`${origin}/cloud`);
+  await page.getByRole('button', { name: 'Reviewer sign-in' }).click();
+  await page.locator('#username').fill('reviewer');
+  await page.locator('#password').fill(password);
+  await page.getByRole('button', { name: 'Sign in as reviewer' }).click();
+  await page.waitForURL(`${origin}/cloud`, { timeout: 30000 });
+  await page.getByRole('navigation', { name: 'myself.md' }).first().waitFor({ state: 'attached' });
+}
+
+const loginKey = 'myselfmd-dashboard-login';
+
+/** Let redirects and the cookie restore finish, then give the pages a moment.
+ * @param {import('playwright').Page} page */
+async function settle(page) {
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(1500);
+  await page.waitForLoadState('networkidle');
+}
+
+/**
+ * The pending sign-in that sends a provider's fallback from /dashboard back to /cloud (session.js
+ * cloudReturn): it is honoured for an hour and only for a same-origin /cloud path, it's gone after
+ * a completed sign-in and after sign-out, and the callback still refuses one older than 10 minutes.
+ * Signs the reviewer out at the end. @param {import('playwright').Browser} browser
+ */
+async function pendingLoginChecks(browser) {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 1000 },
+    colorScheme: 'dark',
+  });
+  /** @type {string[]} */
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  /** @type {string[]} */
+  const visited = [];
+  page.on('framenavigated', (frame) => {
+    // Origin and path only: sign-in URLs carry codes and tokens.
+    if (frame === page.mainFrame()) {
+      const url = new URL(frame.url());
+      visited.push(`${url.origin}${url.pathname}`);
+    }
+  });
+  let exchanges = 0;
+  let authorizes = 0;
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.endsWith('/protocol/openid-connect/token')) exchanges += 1;
+    if (pathname.endsWith('/protocol/openid-connect/auth')) authorizes += 1;
+  });
+  await serveBranch(page);
+  await signInFromCloud(page);
+  const pending = () => page.evaluate((key) => sessionStorage.getItem(key), loginKey);
+  assert.equal(await pending(), null, 'no pending sign-in after a completed sign-in');
+  /** @param {string} returnTo @param {number} age @param {string} [state] */
+  const plant = (returnTo, age, state = 'planted') =>
+    page.evaluate(({ key, value }) => sessionStorage.setItem(key, value), {
+      key: loginKey,
+      value: JSON.stringify({ verifier: 'planted', state, created: Date.now() - age, returnTo }),
+    });
+  const inCloud = (/** @type {string} */ href) => {
+    const url = new URL(href);
+    return (
+      url.origin === origin && (url.pathname === '/cloud' || url.pathname.startsWith('/cloud/'))
+    );
+  };
+
+  // Older than an hour: ignored, /dashboard stays the dashboard.
+  await plant('/cloud', 61 * 60_000);
+  visited.length = 0;
+  await page.goto(`${origin}/dashboard`);
+  await settle(page);
+  assert.ok(!visited.some(inCloud), `an hour-old sign-in is ignored; went ${visited.join(' → ')}`);
+  assert.equal(new URL(page.url()).pathname, '/dashboard');
+
+  // Never outside /cloud, never off the origin.
+  for (const returnTo of [
+    '/dashboard',
+    '//evil.example',
+    'https://evil.example',
+    '/cloudy',
+    '/cloud/..//evil.example',
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one navigation at a time
+    await plant(returnTo, 60_000);
+    visited.length = 0;
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await page.goto(`${origin}/dashboard`);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await settle(page);
+    assert.ok(
+      visited.every((href) => new URL(href).origin === origin || href.startsWith('about:')) ||
+        visited.every((href) => !href.includes('evil.example')),
+      `${returnTo}: stays on our origin; went ${visited.join(' → ')}`,
+    );
+    assert.ok(!visited.some((href) => href.includes('evil.example')), `${returnTo}: never evil`);
+    assert.ok(
+      !visited.some(inCloud),
+      `${returnTo}: not a /cloud return; went ${visited.join(' → ')}`,
+    );
+    assert.equal(new URL(page.url()).pathname, '/dashboard', returnTo);
+  }
+
+  // A fresh fallback uses the pending sign-in up and lands on /cloud signed in; then it's gone.
+  await plant('/cloud/apps', 20 * 60_000);
+  await page.goto(`${origin}/dashboard`);
+  await page.waitForURL(`${origin}/cloud/apps`, { timeout: 30000 });
+  await page.getByRole('navigation', { name: 'myself.md' }).first().waitFor({ state: 'attached' });
+  await settle(page);
+  assert.equal(await pending(), null, 'no pending sign-in after the fallback signed in');
+  visited.length = 0;
+  await page.goto(`${origin}/dashboard`);
+  await settle(page);
+  assert.ok(!visited.some(inCloud), 'a later /dashboard visit stays on the dashboard');
+
+  // The callback refuses a pending sign-in older than 10 minutes: no code exchange, no /cloud.
+  await plant('/cloud', 11 * 60_000, 'stale');
+  exchanges = 0;
+  visited.length = 0;
+  await page.goto(`${origin}/dashboard/callback?code=planted&state=stale`);
+  await settle(page);
+  assert.equal(exchanges, 0, 'a stale callback exchanges no code');
+  assert.ok(
+    !visited.some(inCloud),
+    `a stale callback doesn't open /cloud; went ${visited.join(' → ')}`,
+  );
+
+  // One sign-in in flight: reopening a page starts exactly one silent restore (production loop,
+  // 2026-12-25: two authorize requests a second apart overwrote each other's state).
+  for (const path of ['/dashboard', '/cloud']) {
+    authorizes = 0;
+    // oxlint-disable-next-line no-await-in-loop -- one navigation at a time
+    await page.goto(`${origin}${path}`);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await settle(page);
+    assert.equal(authorizes, 1, `reopening ${path} starts one silent restore`);
+  }
+  // A restore that just came back without a session isn't retried: signed out, no loop.
+  await page.evaluate(() => sessionStorage.setItem('myselfmd-silent-restore', String(Date.now())));
+  authorizes = 0;
+  await page.goto(`${origin}/cloud`);
+  await page.getByRole('heading', { name: 'Sign in to myself.md Cloud' }).waitFor();
+  await settle(page);
+  assert.equal(authorizes, 0, 'no second silent restore within 30 s');
+  assert.equal(await page.getByRole('alert').count(), 0, 'signed out, with no error');
+
+  // Sign-out clears a pending sign-in, so /dashboard afterwards stays there.
+  // The skipped restore cleared its marker, so this one restores.
+  await page.goto(`${origin}/cloud`);
+  await page.getByRole('navigation', { name: 'myself.md' }).first().waitFor({ state: 'attached' });
+  await settle(page);
+  await plant('/cloud', 60_000);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  // Staging's identity server ends on its own logout page (same origin, same tab storage).
+  await page.waitForURL((url) => !url.pathname.startsWith('/cloud'), { timeout: 30000 });
+  await settle(page);
+  assert.equal(await pending(), null, 'no pending sign-in after sign-out');
+  visited.length = 0;
+  await page.goto(`${origin}/dashboard`);
+  await settle(page);
+  assert.ok(
+    !visited.some(inCloud),
+    `/dashboard after sign-out stays there; went ${visited.join(' → ')}`,
+  );
+  assert.deepEqual(pageErrors, [], 'no page errors in the pending sign-in checks');
+  console.log(
+    'Pending sign-in: hour limit, /cloud-only, used up, stale callback, sign-out: passed.',
+  );
+  await page.close();
+}
+
 /** @param {import('playwright').Browser} browser @param {number} width */
 async function check(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme: 'dark' });
@@ -329,24 +525,7 @@ async function check(browser, width) {
     if (url.pathname.startsWith('/api/cloud') && response.status() >= 400 && !refusal)
       problems.push(`${response.request().method()} ${url.pathname} → ${response.status()}`);
   });
-  await page.route(`${origin}/**`, async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    const asset = assets.get(path);
-    // The sign-in pages stay the Worker's; every dashboard file is this checkout's.
-    if (!asset || path === '/login' || path === '/login/') return route.continue();
-    const body = readFileSync(`dashboard/dist/${asset[0]}`);
-    if (asset[1] !== 'text/html') return route.fulfill({ contentType: asset[1], body });
-    const served = await route.fetch();
-    const nonce = /<meta name="style-nonce" content="([^"]*)"/.exec(await served.text())?.[1] ?? '';
-    return route.fulfill({
-      response: served,
-      contentType: asset[1],
-      body: body
-        .toString('utf8')
-        .replaceAll('__STYLE_NONCE__', nonce)
-        .replace('__PUBLIC_CONTENT__', ''),
-    });
-  });
+  await serveBranch(page);
   // Sign-in from /cloud comes back to /cloud: it never stops on the old dashboard on the way.
   /** @type {string[]} */
   const visited = [];
@@ -513,6 +692,8 @@ mkdirSync('.local/cloud-live', { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   await Promise.all([1440, 375].map((width) => check(browser, width)));
+  // Last: it signs the reviewer out.
+  await pendingLoginChecks(browser);
   console.log(`/cloud checked read-only on ${origin} at 1440px and 375px.`);
 } finally {
   await browser.close();

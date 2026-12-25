@@ -50,7 +50,15 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table';
-import { api, cloudReturn, initializeSession, hasSession, signIn, signOut } from './session.js';
+import {
+  api,
+  cloudReturn,
+  forgetPendingLogin,
+  initializeSession,
+  hasSession,
+  signIn,
+  signOut,
+} from './session.js';
 import { AccountDeletion } from './account-deletion.js';
 import { MigrationClaim } from './migration-claim.js';
 import { cloudUsageLabel } from '../core/cloud-allowance.js';
@@ -1336,6 +1344,7 @@ function Page() {
   // then restores the session from the cookie (prompt=none).
   const back = location.pathname === '/dashboard' ? cloudReturn(3_600_000) : null;
   if (back) {
+    forgetPendingLogin();
     const error = new URLSearchParams(location.search).get('error');
     const url = new URL(back, location.origin);
     if (error) url.searchParams.set('error', error);

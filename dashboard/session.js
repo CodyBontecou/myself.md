@@ -13,9 +13,20 @@ function reset() {
 export function hasSession() {
   return tokens !== null;
 }
-/** @param {string} path */
-const inCloud = (path) =>
-  path === '/cloud' || path.startsWith('/cloud/') || path.startsWith('/cloud?');
+const loginKey = 'myselfmd-dashboard-login';
+/** The same-origin /cloud path and query `value` resolves to, or null. Resolved first, so
+ * `/cloud/..//x`, `//x`, `https://x` and `/cloudy` are refused. @param {string} value */
+function cloudPath(value) {
+  try {
+    const url = new URL(value, location.origin);
+    return url.origin === location.origin &&
+      (url.pathname === '/cloud' || url.pathname.startsWith('/cloud/'))
+      ? `${url.pathname}${url.search}`
+      : null;
+  } catch {
+    return null;
+  }
+}
 /** The /cloud page a sign-in under way in this tab returns to, or null when there is none, it is
  * older than `maxAge` ms, or it returns elsewhere. The callback uses the code exchange's 10 minutes.
  * A provider's fallback to /dashboard can come later: the server's signed login query lasts 15
@@ -24,17 +35,21 @@ const inCloud = (path) =>
 export function cloudReturn(maxAge = 600000) {
   try {
     const login = /** @type {{created?:unknown,returnTo?:unknown}|null} */ (
-      JSON.parse(sessionStorage.getItem('myselfmd-dashboard-login') ?? 'null')
+      JSON.parse(sessionStorage.getItem(loginKey) ?? 'null')
     );
     return typeof login?.returnTo === 'string' &&
       typeof login.created === 'number' &&
-      Date.now() - login.created <= maxAge &&
-      inCloud(login.returnTo)
-      ? login.returnTo
+      Date.now() - login.created <= maxAge
+      ? cloudPath(login.returnTo)
       : null;
   } catch {
     return null;
   }
+}
+/** A provider's fallback to /dashboard used up the pending sign-in: /cloud restores the session
+ * from the cookie with a fresh one, so a later /dashboard visit in this tab stays there. */
+export function forgetPendingLogin() {
+  sessionStorage.removeItem(loginKey);
 }
 /** @param {Record<string,string>} parameters */
 async function exchange(parameters) {
@@ -111,7 +126,7 @@ async function authorizationUrl() {
     .replaceAll('/', '_')
     .replaceAll('=', '');
   sessionStorage.setItem(
-    'myselfmd-dashboard-login',
+    loginKey,
     JSON.stringify({
       verifier,
       state,
@@ -161,7 +176,21 @@ export async function signIn(provider) {
   url.searchParams.set('kc_idp_hint', provider);
   location.assign(url);
 }
-export async function initializeSession() {
+/** sessionStorage key: when this tab last started a silent restore (prompt=none). */
+const restoreKey = 'myselfmd-silent-restore';
+/** A silent restore isn't started again within this time: if the last one came back without a
+ * session, the page shows signed out instead of looping (owner, 2026-12-25). */
+const restorePause = 30000;
+/** @type {Promise<boolean>|null} */ let initializing = null;
+/** Start or finish sign-in for this page. Concurrent callers share one run, so a page never has
+ * two sign-ins in flight that overwrite each other's state and PKCE verifier. */
+export function initializeSession() {
+  initializing ??= startSession().finally(() => {
+    initializing = null;
+  });
+  return initializing;
+}
+async function startSession() {
   const response = await fetch('/dashboard/config', { cache: 'no-store' });
   config = /** @type {NonNullable<typeof config>} */ (await readJSONResponse(response));
   const loginQuery = new URLSearchParams(location.search);
@@ -199,16 +228,25 @@ export async function initializeSession() {
     if (identity.status === 404) return false;
     const saved = /** @type {{session?:unknown}|null} */ (await readJSONResponse(identity));
     if (saved?.session) {
+      const last = Number(sessionStorage.getItem(restoreKey) ?? 0);
+      if (Date.now() - last < restorePause) {
+        // The last restore in this tab came back without a session: stop, don't loop.
+        sessionStorage.removeItem(restoreKey);
+        return false;
+      }
+      sessionStorage.setItem(restoreKey, String(Date.now()));
       const url = await authorizationUrl();
       url.searchParams.set('prompt', 'none');
       location.assign(url);
+      // Keep the page on "Signing in…" until the browser leaves; nothing else starts meanwhile.
+      return new Promise(() => {});
     }
     return false;
   }
   const query = new URLSearchParams(location.search),
-    stored = sessionStorage.getItem('myselfmd-dashboard-login'),
+    stored = sessionStorage.getItem(loginKey),
     toCloud = cloudReturn();
-  sessionStorage.removeItem('myselfmd-dashboard-login');
+  sessionStorage.removeItem(loginKey);
   // Take the code out of the address bar. A sign-in from /cloud waits on its own page.
   history.replaceState(null, '', toCloud ?? '/dashboard');
   if (toCloud) window.dispatchEvent(new Event('popstate'));
@@ -229,12 +267,15 @@ export async function initializeSession() {
     Date.now() - login.created > 600000
   )
     throw new Error('Sign-in could not be verified. Please start again.');
+  // A failed callback (an error, a state that doesn't match) throws above and starts nothing:
+  // the restore marker stays, so a reload right after it doesn't restart sign-in either.
   await exchange({
     grant_type: 'authorization_code',
     code: query.get('code') ?? '',
     code_verifier: login.verifier,
     redirect_uri: `${location.origin}/dashboard/callback`,
   });
+  sessionStorage.removeItem(restoreKey);
   const destination = new URL(login.returnTo ?? '/dashboard', location.origin);
   if (
     destination.origin === location.origin &&
@@ -254,7 +295,7 @@ export function signOut() {
   if (!config) return;
   const hint = tokens?.id_token;
   reset();
-  sessionStorage.removeItem('myselfmd-dashboard-login');
+  sessionStorage.removeItem(loginKey);
   const logout = new URL(`${config.issuer}/protocol/openid-connect/logout`);
   logout.search = new URLSearchParams({
     client_id: config.clientId,
