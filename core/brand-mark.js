@@ -1,6 +1,6 @@
 /** The myself.md mark: three strands, one per app. This is its only definition; the web app, public
  * pages, icons and social image all draw from it. Colors match `apps` in dashboard/cloud/ui.js. */
-const brandStrands = /** @type {const} */ ([
+export const brandStrands = /** @type {const} */ ([
   { path: 'M3 15c3-6 6-6 8 0s5 6 8 0', color: '#FF7A45' },
   { path: 'M3 11c3-6 6-6 8 0s5 6 8 0', color: '#C8E36A' },
   { path: 'M3 7c3-6 6-6 8 0s5 6 8 0', color: '#7B93FF' },

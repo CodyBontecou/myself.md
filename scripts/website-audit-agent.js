@@ -21,7 +21,6 @@ const ALLOWED = new Set([
   'dashboard/docs.css',
   'dashboard/blog.css',
   'dashboard/site-header.js',
-  'dashboard/hero-portrait.js',
   'dashboard/hero-data-flow.js',
 ]);
 /** @param {number} max */

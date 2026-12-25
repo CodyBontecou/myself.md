@@ -1,5 +1,4 @@
 import { whoopType } from '../core/whoop.js';
-import { HeroPortrait } from './hero-portrait.js';
 import { HeroDataFlow } from './hero-data-flow.js';
 import { SiteHeader } from './site-header.js';
 import { DownloadBadges } from './download-badges.js';
@@ -166,7 +165,6 @@ export function DatasetDocumentation({ dataset, landing = false }) {
           <div className="contents">
             {landing ? (
               <div className="landing-hero-column min-w-0 space-y-4 lg:col-start-1 lg:row-start-1">
-                <HeroPortrait />
                 <SiteHeader />
                 <section className="landing-hero" aria-labelledby="landing-title">
                   <div className="landing-hero-copy">

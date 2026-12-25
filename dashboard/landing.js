@@ -6,50 +6,18 @@ import {
   IconHeart,
   IconClock,
   IconMapPin,
-  IconShieldCheck,
   IconArrowRight,
   IconBrandGithub,
   IconBrandDiscord,
   IconBrandAppleFilled,
   IconBrandGooglePlay,
 } from '@tabler/icons-react';
-import { brandLockup, brandMark } from '../core/brand-mark.js';
+import { brandLockup, brandStrands } from '../core/brand-mark.js';
 import { publicFAQs, agentSetupPrompt, homepageOverview } from '../core/public-site.js';
 import { privacyPolicy } from '../core/privacy.js';
 import { datasets } from './dataset-catalog.js';
+import { HeroStrands, stories } from './hero-strands.js';
 
-const stories = [
-  {
-    label: 'Understand my sleep',
-    question: 'What changed on the nights I slept well?',
-    steps: [
-      'Discover approved health types',
-      'Read the selected date range',
-      'Compare nights and daily activity',
-    ],
-    file: 'sleep-and-activity.jsonl',
-  },
-  {
-    label: 'Find my focus',
-    question: 'Where is my screen time actually going?',
-    steps: [
-      'Check platform availability',
-      'Read approved usage aggregates',
-      'Compare daily application totals',
-    ],
-    file: 'screen-time.jsonl',
-  },
-  {
-    label: 'Connect the dots',
-    question: 'What does my recorded day look like?',
-    steps: [
-      'Discover recorded location types',
-      'Read points in the approved range',
-      'Summarize the available timeline',
-    ],
-    file: 'location.jsonl',
-  },
-];
 const catalog = [
   {
     title: 'Health',
@@ -140,15 +108,19 @@ function AgentLogos() {
     </span>
   );
 }
-const contextExamples = ['health records', 'screen time', 'recorded locations'];
-
-function HeroContext() {
+/** Types each story's word in turn, starting from the chosen one.
+ * @param {{start:number}} props */
+function HeroContext({ start }) {
   const [reducedMotion, setReducedMotion] = useState(
     () =>
       typeof window === 'undefined' ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
-  const [typing, setTyping] = useState({ index: 0, length: 13, deleting: false });
+  const [typing, setTyping] = useState({
+    index: start,
+    length: stories[start]?.word.length ?? 0,
+    deleting: false,
+  });
   useEffect(() => {
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
     const update = () => setReducedMotion(preference.matches);
@@ -157,7 +129,7 @@ function HeroContext() {
   }, []);
   useEffect(() => {
     if (reducedMotion) return;
-    const phrase = contextExamples[typing.index] ?? '';
+    const phrase = stories[typing.index]?.word ?? '';
     const complete = typing.length === phrase.length && !typing.deleting;
     const timer = window.setTimeout(
       () => {
@@ -165,7 +137,7 @@ function HeroContext() {
           if (complete) return { ...current, deleting: true };
           if (current.deleting && current.length === 0)
             return {
-              index: (current.index + 1) % contextExamples.length,
+              index: (current.index + 1) % stories.length,
               length: 0,
               deleting: false,
             };
@@ -176,6 +148,7 @@ function HeroContext() {
     );
     return () => window.clearTimeout(timer);
   }, [reducedMotion, typing]);
+  const shown = stories[reducedMotion ? start : typing.index];
   return (
     <div className="hero-context">
       <p className="sr-only">
@@ -197,10 +170,8 @@ function HeroContext() {
         </span>
         <span>context from your</span>
         <span className="hero-context-example">
-          <span>
-            {reducedMotion
-              ? contextExamples[0]
-              : contextExamples[typing.index]?.slice(0, typing.length)}
+          <span style={{ color: shown?.color }}>
+            {reducedMotion ? shown?.word : shown?.word.slice(0, typing.length)}
           </span>
           <span className="hero-context-caret">|</span>
         </span>
@@ -353,7 +324,11 @@ export function Landing() {
         <section className="personal-hero" aria-labelledby="personal-title">
           <div className="personal-hero-heading">
             <a className="personal-eyebrow" href="/datasets">
-              <span className="status-dot" />
+              <span className="strand-dots" aria-hidden="true">
+                {brandStrands.map(({ color }) => (
+                  <span key={color} style={{ background: color }} />
+                ))}
+              </span>
               Your phone. Your files. Your context.
               <IconArrowUpRight size={12} />
             </a>
@@ -361,7 +336,7 @@ export function Landing() {
               Your agent.
               <br className="mobile-break" /> Now with your context.
             </h1>
-            <HeroContext />
+            <HeroContext key={active} start={active} />
           </div>
           <div className="story-picker" role="group" aria-label="Explore example workflows">
             {stories.map((item, index) => (
@@ -375,78 +350,7 @@ export function Landing() {
               </button>
             ))}
           </div>
-          <div className="personal-flow">
-            <div className="flow-agent">
-              <span className="flow-overline">YOUR AGENT</span>
-              <div className="agent-question">
-                <span className="agent-avatar">
-                  <img
-                    src="/dashboard/agent-logos/claude-code.svg"
-                    alt="Claude Code"
-                    width="34"
-                    height="34"
-                  />
-                </span>
-                <div>
-                  <strong>One better question.</strong>
-                  <p>{story.question}</p>
-                </div>
-              </div>
-              <ol>
-                {story.steps.map((step) => (
-                  <li key={step}>
-                    <IconCheck size={13} />
-                    <span>{step}</span>
-                  </li>
-                ))}
-              </ol>
-              <span className="example-note">Illustrative workflow · requires your approval</span>
-            </div>
-            <div
-              className="context-object"
-              aria-label="Your selected personal data, saved as a file"
-            >
-              <div className="context-orbit" aria-hidden="true" />
-              <div className="context-stack" aria-hidden="true">
-                <div className="context-layer layer-one" />
-                <div className="context-layer layer-two" />
-                <div className="context-layer layer-three" />
-                <div className="context-file">
-                  <span className="file-topline">
-                    myself.md <span>↗</span>
-                  </span>
-                  <div
-                    className="context-mark"
-                    dangerouslySetInnerHTML={{ __html: brandMark(96) }}
-                  />
-                  <span className="file-bottomline">
-                    a little more you.<strong>.md</strong>
-                  </span>
-                </div>
-              </div>
-              <code className="flow-receipt">
-                <span>↳</span> {story.file} <IconCheck size={12} />
-              </code>
-            </div>
-            <div className="flow-sources">
-              <span className="flow-overline">THE CONTEXT YOU CHOOSE</span>
-              <div className="source-tiles">
-                {catalog.map((source) => {
-                  const { title, tone, href, platform } = source;
-                  return (
-                    <a key={title} className={`source-tile source-${tone}`} href={href}>
-                      <SourceLogo source={source} />
-                      <strong>{title}</strong>
-                      <span>{platform}</span>
-                    </a>
-                  );
-                })}
-              </div>
-              <span className="source-permission">
-                <IconShieldCheck size={13} /> Only what you approve.
-              </span>
-            </div>
-          </div>
+          <HeroStrands story={story} />
           <AgentPrompt />
           <InstallButtons />
           <div className="hero-bottom">

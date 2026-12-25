@@ -136,7 +136,6 @@ writeFileSync(
 );
 copyFileSync('dashboard/favicon.png', 'dashboard/dist/favicon.png');
 cpSync('dashboard/icons', 'dashboard/dist/icons', { recursive: true });
-copyFileSync('assets/myself-portrait.png', 'dashboard/dist/hero-portrait.png');
 cpSync('dashboard/store-badges', 'dashboard/dist/store-badges', { recursive: true });
 cpSync('dashboard/brand-icons', 'dashboard/dist/brand-icons', { recursive: true });
 cpSync('dashboard/agent-logos', 'dashboard/dist/agent-logos', { recursive: true });

@@ -145,7 +145,6 @@ export const assets = new Map([
         [`icons/${name}.png`, 'image/png'],
       ]),
   ),
-  ['/dashboard/hero-portrait.png', ['hero-portrait.png', 'image/png']],
   ['/dashboard/store-badges/apple-icon.svg', ['store-badges/apple-icon.svg', 'image/svg+xml']],
   ['/dashboard/store-badges/github-icon.svg', ['store-badges/github-icon.svg', 'image/svg+xml']],
   ['/dashboard/store-badges/app-store.svg', ['store-badges/app-store.svg', 'image/svg+xml']],
