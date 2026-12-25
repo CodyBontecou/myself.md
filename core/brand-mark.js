@@ -22,8 +22,16 @@ export function brandMark(size = 22) {
 export const brandLockup = `${brandMark()}<span class="brand-name">myself.md</span>`;
 
 /** Standalone icon: the mark on the web app's background, readable on light and dark browser chrome.
- * @param {{padding:number,radius:number}} shape Units of the 22-unit mark. */
-export function brandIcon({ padding, radius }) {
+ * @param {{padding:number,radius:number,background?:string}} shape Units of the 22-unit mark. */
+export function brandIcon({ padding, radius, background = '#080808' }) {
   const side = 22 + padding * 2;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-padding} ${-padding} ${side} ${side}"><rect x="${-padding}" y="${-padding}" width="${side}" height="${side}" rx="${radius}" fill="#080808"/>${strands}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-padding} ${-padding} ${side} ${side}"><rect x="${-padding}" y="${-padding}" width="${side}" height="${side}" rx="${radius}" fill="${background}"/>${strands}</svg>`;
+}
+
+/** One-colour mark for Android themed icons, which use only the shape. @param {{padding:number}} shape */
+export function brandMonochrome({ padding }) {
+  return brandIcon({ padding, radius: 0, background: 'none' }).replace(
+    /stroke="#[0-9A-F]{6}"/g,
+    'stroke="#ffffff"',
+  );
 }

@@ -1431,22 +1431,49 @@ try {
     ),
   );
   assert.ok(!JSON.stringify(cloudHistory.value).includes('"native":'));
-  const sourceDeniedCatalog = {
+  // Retired agent switches from an older phone grant and deny nothing: the synchronized data
+  // selection decides what agents read (docs/mcp-parity.md, "Paired-phone agent access").
+  const retiredSwitches = {
+    ...catalog,
+    profiles: [
+      {
+        ...profile,
+        agentAccess: false,
+        agentPermissions: { health: false, time: false, location: false, logs: false },
+      },
+    ],
+  };
+  assert.equal(
+    (await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', retiredSwitches)).status,
+    200,
+  );
+  assert.equal(
+    pageSchema.parse(
+      JSON.parse(
+        (
+          await client.callTool({ name: 'read_cloud_export', arguments: { exportId: id } })
+        ).content.find((item) => item.type === 'text')?.text ?? '{}',
+      ),
+    ).records.length,
+    1,
+    'Retired agent switches do not change what the selection allows',
+  );
+  const deselectedCatalog = {
     ...catalog,
     profiles: [
       {
         ...profile,
         agentAccess: true,
-        agentPermissions: { health: false, time: true, location: false, logs: false },
+        selection: { health: [], time: ['native:applications'], location: [] },
       },
     ],
   };
   assert.equal(
-    (await request(`/api/phones/${deviceId}/poll`, bobToken, 'POST', sourceDeniedCatalog)).status,
+    (await request(`/api/phones/${deviceId}/poll`, bobToken, 'POST', deselectedCatalog)).status,
     404,
   );
   assert.equal(
-    (await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', sourceDeniedCatalog)).status,
+    (await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', deselectedCatalog)).status,
     200,
   );
   const filteredCloud = await client.callTool({
@@ -1459,16 +1486,14 @@ try {
       JSON.parse(filteredCloud.content.find((item) => item.type === 'text')?.text ?? '{}'),
     ).records.length,
     0,
-    'Phone Health denial filters the existing cloud file',
+    'Deselecting Health on the phone filters the existing cloud file',
   );
-  const allOffCatalog = {
-    ...sourceDeniedCatalog,
-    profiles: sourceDeniedCatalog.profiles.map((item) =>
-      Object.assign({}, item, { agentAccess: false }),
-    ),
+  const removedCatalog = {
+    ...catalog,
+    profiles: [{ ...profile, id: 'replacement-profile', agentAccess: true }],
   };
   assert.equal(
-    (await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', allOffCatalog)).status,
+    (await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', removedCatalog)).status,
     200,
   );
   assert.equal(
@@ -1488,7 +1513,7 @@ try {
   assert.equal(
     (await client.callTool({ name: 'read_cloud_export', arguments: { exportId: id } })).isError,
     true,
-    'Retired sharing route cannot override phone source denial',
+    'Retired sharing route cannot restore a profile removed on the phone',
   );
   assert.equal(
     pageSchema.parse((await request(`/api/dashboard/exports/${id}`, dashboardToken)).value).records
@@ -1502,11 +1527,12 @@ try {
   );
   assert.ok(
     !(await client.callTool({ name: 'read_cloud_export', arguments: { exportId: id } })).isError,
-    'Fresh phone source approval restores cloud reads',
+    'Synchronizing the profile and its selection again restores cloud reads',
   );
   if (r2) {
-    /** @param {()=>Promise<unknown>} change @param {boolean} deny */
-    const changeDuringCloudRead = async (change, deny) => {
+    /** Every change during a read must fail it, returning no records.
+     * @param {()=>Promise<unknown>} change @param {RegExp} reason */
+    const changeDuringCloudRead = async (change, reason) => {
       /** @type {()=>void} */ let entered = noop;
       /** @type {()=>void} */ let release = noop;
       const started = new Promise((resolve) => {
@@ -1528,25 +1554,18 @@ try {
         release();
       }
       const response = await reading;
-      if (deny) assert.equal(response.isError, true);
-      else {
-        assert.ok(!response.isError);
-        assert.equal(
-          pageSchema.parse(
-            JSON.parse(response.content.find((item) => item.type === 'text')?.text ?? '{}'),
-          ).records.length,
-          0,
-        );
-      }
+      assert.equal(response.isError, true);
+      assert.match(JSON.stringify(response.content), reason);
+      assert.ok(!JSON.stringify(response).includes('synthetic'));
     };
     await changeDuringCloudRead(
-      () => request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', sourceDeniedCatalog),
-      false,
+      () => request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', deselectedCatalog),
+      /selection changed during the cloud read/,
     );
     await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', catalog);
     await changeDuringCloudRead(
-      () => request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', allOffCatalog),
-      true,
+      () => request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', removedCatalog),
+      /not found/,
     );
     await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', catalog);
     await changeDuringCloudRead(
@@ -1555,7 +1574,7 @@ try {
           client: 'fixture-chat',
           blocked: true,
         }),
-      true,
+      /blocked/,
     );
     await request('/api/dashboard/agents', dashboardToken, 'PUT', {
       client: 'fixture-chat',
@@ -1764,7 +1783,8 @@ try {
     agentAccess: true,
     localExportFolder: folderDiscovery,
   };
-  const privateProfile = { ...profile, id: 'private', name: 'Private', agentAccess: false };
+  // An older phone may still send the retired switch as off.
+  const switchedOff = { ...profile, id: 'switched-off', name: 'Switched off', agentAccess: false };
   const excluded = {
     ...profile,
     id: 'excluded',
@@ -1774,7 +1794,7 @@ try {
   };
   const multiCatalog = {
     ...catalog,
-    profiles: [...catalog.profiles, secondary, privateProfile, excluded],
+    profiles: [...catalog.profiles, secondary, switchedOff, excluded],
   };
   const pollPhone = async (/** @type {typeof multiCatalog} */ value) => {
     const response = await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', value);
@@ -1832,7 +1852,7 @@ try {
   const renamedCatalog = {
     ...multiCatalog,
     profiles: multiCatalog.profiles.map((p) =>
-      p.id === secondary.id || p.id === privateProfile.id ? { ...p, name: 'Renamed fitness' } : p,
+      p.id === secondary.id || p.id === switchedOff.id ? { ...p, name: 'Renamed fitness' } : p,
     ),
   };
   await pollPhone(renamedCatalog);
@@ -1847,34 +1867,33 @@ try {
     .parse(renamedDiscovery.structuredContent).catalog.profiles;
   assert.deepEqual(
     new Set(renamedProfiles.filter((p) => p.name === 'Renamed fitness').map((p) => p.id)),
-    new Set([secondary.id, privateProfile.id]),
+    new Set([secondary.id, switchedOff.id]),
     'Renames preserve stable IDs and duplicate names remain separate candidates',
   );
   assert.ok(!renamedProfiles.some((p) => p.id === secondary.id && p.name === secondary.name));
   await pollPhone(multiCatalog);
-  for (const deniedResponse of await Promise.all(
-    ['private', 'excluded', 'missing'].map(queryProfile),
-  ))
+  for (const deniedResponse of await Promise.all(['excluded', 'missing'].map(queryProfile)))
     assert.equal(deniedResponse.isError, true);
-  const handoff = await client.callTool({
-    name: 'request_phone_profile_agent_access',
-    arguments: { deviceId, profileId: 'private', enabled: true },
+  // The retired access tool only reads: it can neither grant nor claim to have denied anything.
+  const accessStatus = async (/** @type {boolean} */ enabled) =>
+    z.object({ status: z.string(), agentAccess: z.boolean(), handoff: z.null() }).parse(
+      (
+        await client.callTool({
+          name: 'request_phone_profile_agent_access',
+          arguments: { deviceId, profileId: 'switched-off', enabled },
+        })
+      ).structuredContent,
+    );
+  assert.deepEqual(await accessStatus(true), {
+    status: 'completed',
+    agentAccess: true,
+    handoff: null,
   });
-  const approval = z
-    .object({
-      status: z.string(),
-      agentAccess: z.boolean(),
-      handoff: z.object({ deepLink: z.string() }),
-    })
-    .parse(handoff.structuredContent);
-  assert.equal(approval.status, 'awaiting_user');
-  assert.equal(approval.agentAccess, false);
-  assert.equal(approval.handoff.deepLink, 'myselfmd://profiles/private?section=agent-permissions');
-  assert.equal(
-    (await queryProfile('private')).isError,
-    true,
-    'An agent handoff cannot approve its own access',
-  );
+  assert.deepEqual(await accessStatus(false), {
+    status: 'unsupported',
+    agentAccess: true,
+    handoff: null,
+  });
   assert.equal(
     (
       await client.callTool({
@@ -1884,24 +1903,11 @@ try {
     ).isError,
     true,
   );
-  const grantedCatalog = {
-    ...multiCatalog,
-    profiles: multiCatalog.profiles.map((p) => Object.assign({}, p, { agentAccess: true })),
-  };
-  await pollPhone(grantedCatalog);
-  const approved = await client.callTool({
-    name: 'request_phone_profile_agent_access',
-    arguments: { deviceId, profileId: 'private', enabled: true },
-  });
-  assert.equal(
-    z.object({ status: z.string() }).parse(approved.structuredContent).status,
-    'completed',
-  );
-  const newlyApproved = await queryProfile('private');
-  assert.ok(!newlyApproved.isError);
+  const legacyQuery = await queryProfile('switched-off');
+  assert.ok(!legacyQuery.isError, 'The selection, not the retired switch, allows a query');
   await client.callTool({
     name: 'forget_phone_request',
-    arguments: { requestId: queryId(newlyApproved.structuredContent) },
+    arguments: { requestId: queryId(legacyQuery.structuredContent) },
   });
   await pollPhone(multiCatalog);
   // The first profile is unrelated to an explicitly chosen second profile.
@@ -1948,7 +1954,7 @@ try {
   await pollPhone({
     ...multiCatalog,
     profiles: multiCatalog.profiles.map((p) =>
-      Object.assign({}, p, { agentAccess: p.id === 'secondary' ? false : p.agentAccess }),
+      p.id === 'secondary' ? Object.assign({}, p, { selection: excluded.selection }) : p,
     ),
   });
   const revokedQueries = await Promise.all(
@@ -2459,7 +2465,7 @@ try {
     .parse(privacyStateResult.structuredContent);
   const deniedPrivacyProfile = {
     ...privacyProfile,
-    agentPermissions: { health: false, time: false, location: false, logs: false },
+    selection: { health: [], time: ['native:applications'], location: [] },
   };
   /** @param {number} revision @param {unknown} updatedProfile */
   const privacyUpdate = (revision, updatedProfile) =>
@@ -2480,7 +2486,7 @@ try {
     assert.equal(
       response.isError,
       true,
-      'Dashboard denial immediately erases completed, running and queued responses',
+      'Deselecting on the dashboard immediately erases completed, running and queued responses',
     );
   await assert.rejects(() => sdk.query(privacyInput, 'privacy-complete'), /422/);
   await assert.rejects(() => sdk.query(privacyInput, 'privacy-fresh-after-denial'), /422/);
@@ -2819,14 +2825,17 @@ try {
     revision: disconnected.revision,
     profile: {
       ...disconnectedProfile,
-      agentPermissions: {
-        health: false,
-        time: false,
-        location: false,
-        logs: disconnectedProfile.agentPermissions?.logs === true,
-      },
+      selection: { health: [], time: ['native:applications'], location: [] },
     },
   };
+  const agentRecordCount = async () => {
+    const page = await client.callTool({ name: 'read_cloud_export', arguments: { exportId: id } });
+    assert.ok(!page.isError);
+    return pageSchema.parse(
+      JSON.parse(page.content.find((item) => item.type === 'text')?.text ?? '{}'),
+    ).records.length;
+  };
+  assert.equal(await agentRecordCount(), 1);
   assert.equal(
     (await request('/api/dashboard/profiles', bobDashboardToken, 'PUT', revokePayload)).status,
     404,
@@ -2835,10 +2844,7 @@ try {
     (await request('/api/dashboard/profiles', dashboardToken, 'PUT', revokePayload)).status,
     200,
   );
-  assert.equal(
-    (await client.callTool({ name: 'read_cloud_export', arguments: { exportId: id } })).isError,
-    true,
-  );
+  assert.equal(await agentRecordCount(), 0, 'Deselecting works while the phone is disconnected');
   const revokedSnapshot = await readDisconnected();
   assert.equal(
     (
@@ -2850,11 +2856,7 @@ try {
     ).status,
     200,
   );
-  assert.equal(
-    (await client.callTool({ name: 'read_cloud_export', arguments: { exportId: id } })).isError,
-    true,
-    'Disconnected owner grant waits for phone confirmation',
-  );
+  assert.equal(await agentRecordCount(), 0, 'Selecting it again waits for the phone to confirm');
   if (r2) {
     r2.state.failDelete = true;
     assert.equal((await request(recordsPath, dashboardToken, 'DELETE')).status, 503);

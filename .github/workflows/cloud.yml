@@ -76,3 +76,19 @@ jobs:
       - run: npm ci
       - name: Isolation with the in-app agent off (local workerd, synthetic data)
         run: npm run verify:isolation -- --ask-off
+  # Phone selections, stored exports and the public catalog, over real HTTP, MCP and Chrome.
+  cloud-http:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Cloud store, HTTP and MCP (synthetic data)
+        run: npm run verify:cloud
+      - name: Cloud store, HTTP and MCP with R2 (synthetic data)
+        run: npm run verify:r2
+      - name: Public visualization catalog in Chrome (fictional data)
+        run: npm run verify:chatgpt-catalog

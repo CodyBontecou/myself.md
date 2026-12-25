@@ -73,32 +73,32 @@ try {
   assert.deepEqual((await store.page('alice', legacy, 0, 50)).records, [record]);
   await assert.rejects(store.page('bob', legacy, 0, 50));
   await assert.rejects(store.page('alice', legacy, 0, 50, true));
-  store.syncAgentPermissions('alice', 'phone', [{ ...profile, agentAccess: true }]);
+  store.syncAgentPermissions('alice', 'phone', [profile]);
   store.objects = {
     ...objects,
     async get(k) {
       const result = await objects.get(k);
-      store.syncAgentPermissions('alice', 'phone', [{ ...profile, agentAccess: false }]);
+      store.syncAgentPermissions('alice', 'phone', [{ ...profile, id: 'replacement-profile' }]);
       return result;
     },
   };
   await assert.rejects(store.page('alice', legacy, 0, 50, true), /not found/);
-  store.syncAgentPermissions('alice', 'phone', [{ ...profile, agentAccess: true }]);
+  store.syncAgentPermissions('alice', 'phone', [profile]);
   store.objects = {
     ...objects,
     async get(k) {
       const result = await objects.get(k);
-      store.syncAgentPermissions('alice', 'phone', [{ ...profile, agentAccess: false }]);
+      store.syncAgentPermissions('alice', 'phone', [{ ...profile, id: 'replacement-profile' }]);
       return result;
     },
   };
   await assert.rejects(
     store.page('alice', legacy, 0, 50, true),
     /not found/,
-    'Source revocation during object reads denies the result',
+    'Deleting the profile during object reads denies the result',
   );
   store.objects = objects;
-  store.syncAgentPermissions('alice', 'phone', [{ ...profile, agentAccess: true }]);
+  store.syncAgentPermissions('alice', 'phone', [profile]);
   const replacement = begin();
   const results = await Promise.all([commit(replacement), commit(replacement)]);
   assert.equal(results.length, 2);

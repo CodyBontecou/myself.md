@@ -82,21 +82,21 @@ try {
   );
   store.access('alice', 'device', profile, false);
   store.access('alice', 'device', profile, true);
-  store.syncAgentPermissions('alice', 'device', [{ ...profile, agentAccess: true }]);
+  store.syncAgentPermissions('alice', 'device', [profile]);
   store.authorize('alice', 'device', profile);
   assert.equal(
     store.permission('alice', 'device', profile.id).shared,
     true,
-    'Upload credential creation preserves confirmed Agent permissions',
+    'Upload credential creation preserves the synchronized profile access',
   );
   store.access('alice', 'device', profile, false);
   store.authorize('alice', 'device', profile);
   assert.equal(
     store.permission('alice', 'device', profile.id).shared,
     true,
-    'A legacy sharing-off value cannot block confirmed Agent permissions',
+    'A legacy sharing-off value cannot block a synchronized profile',
   );
-  store.syncAgentPermissions('alice', 'device', [{ ...profile, agentAccess: false }]);
+  store.syncAgentPermissions('alice', 'device', [{ ...profile, id: 'replacement-profile' }]);
   const revoked = store.authorize('alice', 'device', { ...profile, id: 'rotated' });
   store.authorize('alice', 'device', { ...profile, id: 'rotated' });
   assert.throws(
@@ -199,16 +199,13 @@ try {
     await previous;
     store.syncAgentPermissions('alice', 'device', [
       approved,
-      {
-        ...mixedApproved,
-        agentPermissions: { ...mixedApproved.agentPermissions, [domain]: false },
-      },
+      { ...mixedApproved, selection: { ...mixedApproved.selection, [domain]: [] } },
     ]);
     const page = await store.page('alice', mixedId, 0, 50, true);
     assert.equal(page.records.length, 2);
     assert.ok(
       page.records.every((record) => record.domain !== domain),
-      `${domain} revocation filters an already stored mixed file`,
+      `Deselecting ${domain} filters an already stored mixed file`,
     );
     assert.equal(
       (await store.page('alice', id, 0, 50, true)).records.length,
@@ -226,30 +223,27 @@ try {
       'Stored bytes do not change',
     );
   }, Promise.resolve());
-  store.syncAgentPermissions('alice', 'device', [
-    approved,
-    { ...mixedApproved, agentAccess: false },
-  ]);
+  store.syncAgentPermissions('alice', 'device', [approved]);
   await assert.rejects(
     () => store.page('alice', mixedId, Number(cursorPage.nextCursor), 1, true),
     /not found/,
   );
   assert.ok(
     !store.list('alice', true).some((file) => file.id === mixedId),
-    'All-off profile hidden from agents',
+    'Deleted profile hidden from agents',
   );
   assert.throws(() => store.setSharing('alice', 'device', mixed.id, true), /Use Agent permissions/);
   await assert.rejects(
     () => store.page('alice', mixedId, 0, 1, true),
     /not found/,
-    'Retired sharing controls cannot override source denials',
+    'Retired sharing controls cannot restore a deleted profile',
   );
   store.db.close();
   store = new CloudStore(path, key);
   await assert.rejects(
     () => store.page('alice', mixedId, 0, 1, true),
     /not found/,
-    'Source revocation survives a server restart',
+    'Profile deletion survives a server restart',
   );
   store.syncAgentPermissions('bob', 'device', [mixedApproved]);
   await assert.rejects(
@@ -310,7 +304,7 @@ try {
     0,
     'Legacy upload payload cannot widen confirmed selection',
   );
-  store.syncAgentPermissions('alice', 'device', [{ ...profile, agentAccess: false }]);
+  store.syncAgentPermissions('alice', 'device', [{ ...profile, id: 'replacement-profile' }]);
   await assert.rejects(async () => await store.page('alice', id, 0, 50, true));
   const denied = store.begin('alice', 'device', profile.id, {
     ...metadata,

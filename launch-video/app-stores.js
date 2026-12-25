@@ -1,6 +1,8 @@
 import { AbsoluteFill, Img, staticFile, useVideoConfig } from 'remotion';
+import { brandIcon } from '../core/brand-mark.js';
+import { Lockup, Mark, accents, canvas } from './brand.js';
 
-const paper = '#e9e8e2';
+const paper = '#ededed';
 const ink = '#080808';
 const names = ['Health', 'Screen time', 'Location'];
 
@@ -43,22 +45,22 @@ function HealthRhythm() {
           key={i}
           d="M530 690C250 500 115 355 185 218C260 75 415 100 530 235C645 100 800 75 875 218C945 355 810 500 530 690Z"
           transform={`translate(${530 * (1 - (1 - i * 0.035))} ${400 * (1 - (1 - i * 0.035))}) scale(${1 - i * 0.035})`}
-          stroke={i ? '#b8b7b0' : ink}
-          strokeWidth={i ? 1 : 3}
+          stroke={i ? '#3a3a3a' : accents[0]}
+          strokeWidth={i ? 1.5 : 5}
         />
       ))}
       <path
         d="M0 402H280L330 350L390 470L470 220L550 570L620 355L680 402H1060"
-        stroke={paper}
+        stroke={ink}
         strokeWidth="34"
       />
       <path
         d="M0 402H280L330 350L390 470L470 220L550 570L620 355L680 402H1060"
-        stroke={ink}
+        stroke={paper}
         strokeWidth="5"
       />
-      <circle cx="280" cy="402" r="9" fill={ink} />
-      <circle cx="680" cy="402" r="9" fill={ink} />
+      <circle cx="280" cy="402" r="9" fill={paper} />
+      <circle cx="680" cy="402" r="9" fill={paper} />
     </svg>
   );
 }
@@ -84,22 +86,22 @@ function TimeDial() {
           />
         );
       })}
-      <circle cx="530" cy="530" r="335" fill={paper} />
+      <circle cx="530" cy="530" r="335" fill="#111111" stroke="#2b2b2b" />
       {Array.from({ length: 18 }, (_, i) => (
         <path
           key={i}
           d={`M${230 + i * 14} 760Q${530 + i * 8} ${290 + i * 7} ${790 + i * 4} 310`}
-          stroke="#bcbcb4"
+          stroke="#2b2b2b"
         />
       ))}
       <path
         d="M470 405H590M470 655H590M485 405C485 475 490 485 530 530C570 575 575 585 575 655M575 405C575 475 570 485 530 530C490 575 485 585 485 655"
-        stroke={ink}
+        stroke={paper}
         strokeWidth="8"
       />
-      <path d="M312 846A390 390 0 0 1 151 437" stroke={paper} strokeWidth="11" />
-      <circle cx="312" cy="846" r="13" fill={paper} />
-      <circle cx="151" cy="437" r="13" fill={paper} />
+      <path d="M312 846A390 390 0 0 1 151 437" stroke={accents[1]} strokeWidth="14" />
+      <circle cx="312" cy="846" r="15" fill={accents[1]} />
+      <circle cx="151" cy="437" r="15" fill={accents[1]} />
     </svg>
   );
 }
@@ -119,8 +121,8 @@ function LocationTrail() {
       <path d="M110 850C540 880 120 570 540 570S630 230 900 190" stroke="#555" strokeWidth="28" />
       <path
         d="M110 850C540 880 120 570 540 570S630 230 900 190"
-        stroke={paper}
-        strokeWidth="4"
+        stroke={accents[2]}
+        strokeWidth="6"
         strokeDasharray="7 10"
       />
       <circle cx="110" cy="850" r="24" fill={ink} stroke={paper} strokeWidth="4" />
@@ -128,7 +130,7 @@ function LocationTrail() {
       <circle cx="540" cy="570" r="44" stroke="#8a8a85" />
       <path
         d="M960 125C960 173 900 225 900 225S840 173 840 125A60 60 0 1 1 960 125Z"
-        fill={paper}
+        fill={accents[2]}
       />
       <circle cx="900" cy="125" r="20" fill={ink} />
       <path d="M128 850H330M558 570H805" stroke="#777" />
@@ -190,9 +192,6 @@ export function StoreArtwork({ platform = 'iphone', slide = 1, tablet = false, f
   const scale = width / (feature ? 1024 : 1206);
   const h = height / scale;
   const android = platform === 'android';
-  const light = slide === 2 && !feature;
-  const fg = light ? ink : paper;
-  const bg = light ? paper : ink;
   const headings = [
     ['Your life.', 'Better context.'],
     ['A pulse.', 'A pattern.', 'A fuller picture.'],
@@ -207,9 +206,7 @@ export function StoreArtwork({ platform = 'iphone', slide = 1, tablet = false, f
     'Export the location history you choose to record.',
   ];
   return (
-    <AbsoluteFill
-      style={{ background: bg, color: fg, fontFamily: 'Store Geist', overflow: 'hidden' }}
-    >
+    <AbsoluteFill style={canvas(scale)}>
       <style>{`@font-face{font-family:'Store Geist';src:url('${staticFile('geist.ttf')}') format('truetype');font-weight:100 900;}`}</style>
       <div
         style={{
@@ -221,7 +218,7 @@ export function StoreArtwork({ platform = 'iphone', slide = 1, tablet = false, f
         }}
       >
         <div style={{ position: 'absolute', left: 76, top: 58, fontSize: 34, letterSpacing: -1.5 }}>
-          myself<span style={{ opacity: 0.5 }}>.md</span>
+          <Lockup fontSize={34} />
         </div>
         {!feature && (
           <div
@@ -238,17 +235,7 @@ export function StoreArtwork({ platform = 'iphone', slide = 1, tablet = false, f
         )}
         {feature ? (
           <>
-            <Img
-              src={staticFile('portrait.png')}
-              style={{
-                position: 'absolute',
-                width: 540,
-                right: -50,
-                top: -20,
-                opacity: 0.85,
-                maskImage: 'linear-gradient(to right,transparent,black 20%)',
-              }}
-            />
+            <Mark size={330} style={{ position: 'absolute', right: 60, top: 85 }} />
             <div
               style={{
                 position: 'absolute',
@@ -335,16 +322,9 @@ export function StoreArtwork({ platform = 'iphone', slide = 1, tablet = false, f
                     </span>
                   ))}
                 </div>
-                <Img
-                  src={staticFile('portrait.png')}
-                  style={{
-                    position: 'absolute',
-                    width: 990,
-                    left: -230,
-                    top: tablet ? 720 : h * 0.36 - 50,
-                    opacity: 0.85,
-                    maskImage: 'radial-gradient(ellipse at 50% 45%,black 30%,transparent 70%)',
-                  }}
+                <Mark
+                  size={620}
+                  style={{ position: 'absolute', left: 20, top: tablet ? 780 : h * 0.36 + 60 }}
                 />
                 <div
                   style={{
@@ -362,7 +342,7 @@ export function StoreArtwork({ platform = 'iphone', slide = 1, tablet = false, f
                   <Img
                     src={staticFile(
                       tablet
-                        ? 'ipad-welcome.png'
+                        ? 'ipad-profile.png'
                         : android
                           ? 'android-profile.png'
                           : 'iphone-profile.png',
@@ -399,7 +379,7 @@ export function StoreArtwork({ platform = 'iphone', slide = 1, tablet = false, f
                     left: 76,
                     top: slide === 2 ? 710 : 625,
                     fontSize: 28,
-                    color: light ? '#62625b' : '#aaa',
+                    color: '#aaa',
                   }}
                 >
                   {descriptions[slide - 1]}
@@ -425,7 +405,7 @@ export function StoreArtwork({ platform = 'iphone', slide = 1, tablet = false, f
                       display: 'flex',
                       justifyContent: 'space-between',
                       fontSize: 30,
-                      borderTop: '1px solid #b0b0a8',
+                      borderTop: '1px solid #333',
                       paddingTop: 24,
                     }}
                   >
@@ -460,7 +440,7 @@ export function StoreArtwork({ platform = 'iphone', slide = 1, tablet = false, f
                 left: 76,
                 right: 76,
                 bottom: 48,
-                borderTop: `1px solid ${light ? '#b0b0a8' : '#333'}`,
+                borderTop: '1px solid #333',
                 paddingTop: 22,
                 display: 'flex',
                 justifyContent: 'space-between',
@@ -479,7 +459,9 @@ export function StoreArtwork({ platform = 'iphone', slide = 1, tablet = false, f
 }
 
 export function StoreIcon() {
-  return <Img src={staticFile('portrait.png')} style={{ width: '100%', height: '100%' }} />;
+  return (
+    <AbsoluteFill dangerouslySetInnerHTML={{ __html: brandIcon({ padding: 5, radius: 0 }) }} />
+  );
 }
 
 /** @param {{kind?: number}} props */

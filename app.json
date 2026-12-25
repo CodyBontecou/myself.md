@@ -29,7 +29,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#000000",
+        "backgroundColor": "#080808",
         "foregroundImage": "./assets/myself-foreground.png",
         "monochromeImage": "./assets/myself-monochrome.png"
       },
