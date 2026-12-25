@@ -50,6 +50,10 @@ const analyticsKey = (value) =>
     .digest('hex');
 const secret = randomBytes(32).toString('hex');
 const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*([}\]])/g, '$1'));
+// Production binds IDENTITY_EU; this local run starts global-only unless it sets the split up itself.
+config.d1_databases = config.d1_databases.filter(
+  (/** @type {{binding:string}} */ d) => d.binding !== 'IDENTITY_EU',
+);
 config.main = absolutePath('worker/index.js');
 config.alias['node-fetch'] = absolutePath('worker/node-fetch.js');
 config.assets.directory = absolutePath('dashboard/dist');

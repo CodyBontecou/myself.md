@@ -24,10 +24,13 @@ const { values: options, positionals } = parseArgs({
     target: { type: 'string' },
     yes: { type: 'boolean', default: false },
     commit: { type: 'string' },
+    // App clients to register (schema) or take back (apps-remove); Health.md first (2026-12-24).
+    apps: { type: 'string', default: 'healthmd-phone' },
     name: { type: 'string', default: 'myself-md-rehearsal' },
     'live-bundle': {
       type: 'string',
-      default: '../myself.md/.local/native-auth-release/package/index.js',
+      // Downloaded read-only from production (version 8998c751) before the 2026-12-25 release.
+      default: '.local/beta-release/production/live-8998c751/index.js',
     },
     'live-assets': { type: 'string', default: '../myself.md/.local/native-auth-release/assets' },
     'live-config': {
@@ -41,9 +44,14 @@ const target = options.target;
 assert.ok(target === 'production' || target === 'rehearsal', '--target production|rehearsal');
 const production = target === 'production';
 /** The live version the runbook was written against (the last scoped release, 2026-11-11). */
-const expectedLiveVersion = '8d528aa1-a1c2-4886-870c-3d434303af72';
+// Production since the family beta release (2026-12-25); the beta's own preflight expected 8998c751.
+const expectedLiveVersion = '3ef2aa3a-4420-4413-84be-f434ee2f8c88';
 /** Apps that join the beta now (owner, 2026-12-24): Health.md first; Whereday a week later. */
-const betaApps = new Set(['healthmd-phone']);
+const betaApps = new Set(String(options.apps).split(','));
+assert.ok(
+  [...betaApps].every((id) => cloudAppClients.some((c) => c.clientId === id)),
+  `--apps lists known app clients: ${cloudAppClients.map((c) => c.clientId)}`,
+);
 
 const directory = resolve('.local/beta-release', production ? target : String(options.name));
 mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -186,6 +194,10 @@ function writeConfig() {
     }
     for (const bucket of config.r2_buckets) bucket.bucket_name = named(bucket.bucket_name);
   }
+  // wrangler.jsonc binds production's EU database since the release; this config names its own.
+  config.d1_databases = config.d1_databases.filter(
+    (/** @type {{binding:string}} */ d) => d.binding !== 'IDENTITY_EU',
+  );
   config.d1_databases.push({
     binding: 'IDENTITY_EU',
     database_name: names.people,
@@ -536,7 +548,7 @@ const steps = {
     writes(`${names.people}: worker/identity-people.sql (IF NOT EXISTS)`, () =>
       d1(names.people, readFileSync('worker/identity-people.sql', 'utf8')),
     );
-    // Health.md's app client only (owner, 2026-12-24); Whereday's joins with Whereday.
+    // Only the app clients in --apps (Health.md first, owner 2026-12-24).
     const sql = cloudAppClientsSql(origin)
       .split('\n')
       .filter(
@@ -551,6 +563,27 @@ const steps = {
       consentGates: hasTable(names.directory, 'consent_gates'),
       betaAccounts: hasTable(names.directory, 'beta_accounts'),
     };
+  },
+
+  // Rollback for a later app: takes the --apps clients back out (their grants and tokens too).
+  'apps-remove': () => {
+    assert.ok(!betaApps.has('healthmd-phone'), 'apps-remove never takes Health.md out');
+    const ids = [...betaApps].map((id) => `'${id}'`).join(',');
+    writes(`${names.identity}: remove the ${[...betaApps]} clients`, () =>
+      d1(
+        names.identity,
+        [
+          'oauthAccessToken',
+          'oauthRefreshToken',
+          'oauthConsent',
+          'oauthClientResource',
+          'oauthClient',
+        ]
+          .map((table) => `DELETE FROM "${table}" WHERE "clientId" IN (${ids});`)
+          .join('\n'),
+      ),
+    );
+    return { removed: [...betaApps] };
   },
 
   secrets: () => {

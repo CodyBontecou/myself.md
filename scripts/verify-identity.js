@@ -289,6 +289,10 @@ writeFileSync(peopleSeedPath, seedSql(people, personalTables).join('\n'), { mode
 const seedPath = join(directory, 'seed.sql');
 writeFileSync(seedPath, seed.join('\n'), { mode: 0o600 });
 const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*([}\]])/g, '$1'));
+// Production binds IDENTITY_EU; this local run starts global-only unless it sets the split up itself.
+config.d1_databases = config.d1_databases.filter(
+  (/** @type {{binding:string}} */ d) => d.binding !== 'IDENTITY_EU',
+);
 config.main = resolve('worker/index.js');
 config.alias['node-fetch'] = resolve('worker/node-fetch.js');
 config.assets.directory = resolve('dashboard/dist');
