@@ -850,7 +850,7 @@ Project environment snapshot: Expo 57 / React Native 0.86.3, plain JavaScript wi
 
 ## Cloud storage usage display
 
-Settings exposes `cloud-storage-usage`, `cloud-storage-upgrade`, `cloud-storage-refresh` (error retry only) and, in an unsigned normal build, `cloud-storage-sign-in`. Upgrade opens `/cloud-storage`; `myselfmd://cloud-storage` and a normal-build cloud-notification tap open the same plans screen. Normal Settings and plans read authenticated `/api/cloud/status` on focus, foreground return and every 30 seconds while focused/active; errors offer retry, stale responses after account changes or leaving are discarded, and no fabricated usage is shown. Files stay until deletion or replacement except under the paid-storage lapse and Lifetime refund rules in [hosted storage plans](cloud-service.md#hosted-storage-plans).
+The Settings cloud storage card (`cloud-storage-usage`, `cloud-storage-upgrade`, `cloud-storage-refresh`, `cloud-storage-sign-in`) was removed on 25 December 2026. `myselfmd://cloud-storage` and a normal-build cloud-notification tap open the plans screen. The plans screen reads authenticated `/api/cloud/status` on focus, foreground return and every 30 seconds while focused/active; errors offer retry, stale responses after account changes or leaving are discarded, and no fabricated usage is shown. Files stay until deletion or replacement except under the paid-storage lapse and Lifetime refund rules in [hosted storage plans](cloud-service.md#hosted-storage-plans).
 
 ### Cloud subscription fixture smoke
 
