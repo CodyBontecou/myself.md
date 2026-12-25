@@ -1,19 +1,31 @@
-export const identityPageStyles = `
+import {
+  brandFontFaces,
+  brandGrid,
+  brandLockupStyles,
+  brandMono,
+  brandPalette,
+  brandSans,
+} from '../core/brand-theme.js';
+
+/** Fonts and icons these pages load from this origin, on top of their `default-src 'none'`. */
+export const identityPageSources = "font-src 'self'; img-src 'self'";
+
+export const identityPageStyles = `${brandFontFaces}${brandLockupStyles}
   :root {
-    color-scheme: light dark;
-    --background: #f8f9fa;
-    --surface: #fff;
-    --foreground: #18181b;
-    --muted: #60616b;
-    --border: #e6e7eb;
-    --inset: #f8f9fa;
-    --primary: #18181b;
-    --on-primary: #fff;
-    --hover: #303036;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color-scheme: dark;
+    --background: ${brandPalette.background};
+    --surface: ${brandPalette.card};
+    --foreground: ${brandPalette.text};
+    --muted: ${brandPalette.muted};
+    --border: ${brandPalette.line};
+    --inset: ${brandPalette.raised};
+    --primary: ${brandPalette.primary};
+    --on-primary: ${brandPalette.onPrimary};
+    --hover: #ffffff;
+    font-family: ${brandSans};
     font-size: 16px;
     line-height: 1.5;
-    background: var(--background);
+    ${brandGrid};
     color: var(--foreground);
   }
   * { box-sizing: border-box; }
@@ -28,28 +40,26 @@ export const identityPageStyles = `
     padding: 48px 24px;
   }
   .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     margin-bottom: 24px;
-    font-size: 20px;
-    font-weight: 650;
-    letter-spacing: -0.8px;
   }
-  .brand span { color: var(--muted); }
   main {
     width: 100%;
     max-width: 480px;
     padding: 32px;
     border: 1px solid var(--border);
-    border-radius: 20px;
+    border-radius: 12px;
     background: var(--surface);
-    box-shadow: 0 4px 24px rgb(0 0 0 / 3%);
     overflow-wrap: anywhere;
   }
   h1 {
     margin: 0;
     font-size: 26px;
-    font-weight: 650;
+    font-weight: 600;
     line-height: 1.25;
-    letter-spacing: -0.8px;
+    letter-spacing: -0.02em;
     text-wrap: balance;
   }
   .intro { margin: 12px 0 24px; color: var(--muted); }
@@ -63,7 +73,7 @@ export const identityPageStyles = `
   h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
   .scope {
     margin: 0 0 20px;
-    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-family: ${brandMono};
     font-size: 13px;
     line-height: 1.6;
   }
@@ -77,7 +87,7 @@ export const identityPageStyles = `
     min-height: 46px;
     padding: 12px 16px;
     border: 1px solid transparent;
-    border-radius: 9px;
+    border-radius: 8px;
     font: inherit;
     font-size: 14px;
     font-weight: 600;
@@ -105,21 +115,8 @@ export const identityPageStyles = `
   }
   @media (max-width: 520px) {
     body { padding: 28px 16px; }
-    main { padding: 24px; border-radius: 16px; }
+    main { padding: 24px; }
     h1 { font-size: 24px; }
     .permissions { padding: 16px; }
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --background: #111113;
-      --surface: #1b1b1f;
-      --foreground: #f4f4f5;
-      --muted: #a7a7b1;
-      --border: #333338;
-      --inset: #222226;
-      --primary: #f4f4f5;
-      --on-primary: #18181b;
-      --hover: #dedee3;
-    }
   }
 `;

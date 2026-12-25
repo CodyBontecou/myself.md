@@ -674,6 +674,21 @@ try {
   assert.equal((await request('/api/devices', previousIssuerToken)).status, 401);
   const unrelatedToken = await token('alice', 'myselfmd-phone', 'https://untrusted.example/mcp');
   assert.equal((await request('/api/devices', unrelatedToken)).status, 401);
+  await Promise.all(
+    [
+      ['/favicon.ico', 'image/x-icon'],
+      ['/favicon.svg', 'image/svg+xml'],
+      ['/apple-touch-icon.png', 'image/png'],
+      ['/site.webmanifest', 'application/manifest+json'],
+      ['/dashboard/icon-192.png', 'image/png'],
+      ['/dashboard/icon-512.png', 'image/png'],
+      ['/dashboard/social-card.png', 'image/png'],
+    ].map(async ([path = '', type = '']) => {
+      const icon = await fetch(`${origin}${path}`);
+      assert.equal(icon.status, 200, path);
+      assert.ok(icon.headers.get('content-type')?.startsWith(type), path);
+    }),
+  );
   const favicon = await fetch(`${origin}/dashboard/favicon.png`);
   assert.equal(favicon.status, 200);
   assert.ok(favicon.headers.get('content-type')?.startsWith('image/png'));

@@ -3,9 +3,8 @@
 }
 body {
   margin: 0;
-  background: var(--background);
   color: var(--foreground);
-  font-family: Geist, system-ui, sans-serif;
+  font-family: var(--font-sans);
   font-size: 16px;
   line-height: 1.75;
   -webkit-text-size-adjust: 100%;
@@ -59,20 +58,20 @@ a:focus-visible {
 }
 .blog-brand {
   font-weight: 600;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.02em;
   font-size: 18px;
 }
 h1,
 h2,
 h3 {
   line-height: 1.2;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.02em;
   font-weight: 600;
 }
 h1 {
   margin: 0 0 20px;
   font-size: clamp(32px, 6vw, 36px);
-  letter-spacing: -0.05em;
+  letter-spacing: -0.03em;
   text-wrap: balance;
 }
 p {
@@ -86,8 +85,10 @@ p {
 .blog-label {
   margin: 0 0 24px;
   color: var(--muted-foreground);
-  font-size: 14px;
-  letter-spacing: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 .blog-feature {
   display: block;
@@ -135,7 +136,7 @@ p {
   text-decoration: none;
 }
 .blog-list time {
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
   color: var(--muted-foreground);
   font-size: 14px;
   padding-top: 2px;
@@ -169,11 +170,11 @@ p {
   overflow-x: auto;
 }
 .blog-prose pre {
-  background: var(--muted);
+  background: var(--card);
   border: 1px solid var(--border);
   padding: 18px 20px;
   font-size: 14px;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 .blog-prose table {
   display: block;
@@ -275,19 +276,11 @@ p {
   }
 }
 
-/* The same masked artwork and semantic colors as the landing hero. */
 .blog-shell > header,
 .blog-shell > main,
 .blog-shell > footer {
   position: relative;
   z-index: 1;
-}
-.blog-portrait.hero-portrait {
-  top: -6rem;
-  right: -12rem;
-  width: 48rem;
-  height: 46rem;
-  opacity: 0.12;
 }
 .blog-prose :not(pre) > code {
   font-size: 0.875em;
@@ -312,20 +305,6 @@ p {
 }
 .blog-skip {
   z-index: 2;
-}
-@media (max-width: 760px) {
-  .blog-portrait.hero-portrait {
-    top: -2rem;
-    right: -12rem;
-    width: 36rem;
-    height: 38rem;
-    opacity: 0.08;
-  }
-}
-@media (forced-colors: active) {
-  .blog-portrait {
-    display: none;
-  }
 }
 
 .blog-shell > .public-site-header {

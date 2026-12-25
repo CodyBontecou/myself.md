@@ -1,3 +1,14 @@
+import { brandLockup } from '../core/brand-mark.js';
+import {
+  brandFontFaces,
+  brandGrid,
+  brandHead,
+  brandLockupStyles,
+  brandMono,
+  brandPalette,
+  brandSans,
+} from '../core/brand-theme.js';
+
 export const pairingPage = `<!doctype html>
 <html lang="en">
 <head>
@@ -5,21 +16,23 @@ export const pairingPage = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>Connect your phone · myself.md</title>
+  ${brandHead}
   <style>
-    :root { color-scheme: light dark; --bg: #fafafa; --card: #fff; --text: #171717; --muted: #666; --line: #e8e8e8; --soft: #f5f5f5; --button: #171717; --button-text: #fff; }
+    ${brandFontFaces}${brandLockupStyles}
+    :root { color-scheme: dark; --card: ${brandPalette.card}; --text: ${brandPalette.text}; --muted: ${brandPalette.muted}; --line: ${brandPalette.line}; --soft: ${brandPalette.raised}; --button: ${brandPalette.primary}; --button-text: ${brandPalette.onPrimary}; font-family: ${brandSans}; }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
-    body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+    body { margin: 0; ${brandGrid}; color: var(--text); -webkit-font-smoothing: antialiased; }
     a { color: inherit; text-underline-offset: 4px; }
     a:focus-visible { outline: 2px solid var(--text); outline-offset: 5px; }
     .shell { max-width: 1080px; min-height: 100svh; margin: auto; padding: 32px 40px 24px; display: flex; flex-direction: column; }
     header { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
-    .brand { font-size: 20px; font-weight: 650; letter-spacing: -.8px; text-decoration: none; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; text-decoration: none; }
     .header-note { color: var(--muted); font-size: 13px; }
     main { flex: 1; display: grid; place-items: center; padding: 64px 0; }
     .connection { width: 100%; max-width: 900px; }
-    .eyebrow { margin: 0 0 18px; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 1.6px; text-transform: uppercase; }
-    h1 { margin: 0; font-size: clamp(32px, 5vw, 48px); font-weight: 600; line-height: 1.1; letter-spacing: -1.8px; }
+    .eyebrow { margin: 0 0 18px; color: var(--muted); font-size: 12px; font-family: ${brandMono}; font-weight: 400; letter-spacing: 1.6px; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(32px, 5vw, 48px); font-weight: 600; line-height: 1.1; letter-spacing: -.03em; }
     .intro { margin: 18px 0 0; max-width: 390px; color: var(--muted); font-size: 16px; line-height: 1.65; }
     .layout { display: grid; grid-template-columns: 1fr 340px; align-items: center; gap: 76px; }
     ol { list-style: none; padding: 0; margin: 36px 0 0; display: grid; gap: 23px; }
@@ -27,18 +40,18 @@ export const pairingPage = `<!doctype html>
     .number { flex: 0 0 26px; height: 26px; border: 1px solid var(--line); border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; }
     li strong { display: block; padding-top: 2px; font-size: 14px; font-weight: 600; }
     li p { margin: 6px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
-    .card { padding: 28px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); text-align: center; box-shadow: 0 8px 32px #00000004; }
-    .qr-area { width: 100%; aspect-ratio: 1; display: grid; place-items: center; border-radius: 10px; background: #fff; overflow: hidden; }
-    #qr { display: block; width: 100%; height: auto; }
-    .complete { color: #25824c; }
+    .card { padding: 28px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); text-align: center; }
+    .qr-area { width: 100%; aspect-ratio: 1; display: grid; place-items: center; border-radius: 10px; background: var(--soft); overflow: hidden; }
+    #qr { display: block; background: #fff; width: 100%; height: auto; }
+    .complete { color: #C8E36A; }
     .complete svg { width: 100px; height: 100px; }
-    .placeholder { color: #737373; }
+    .placeholder { color: var(--muted); }
     .placeholder svg { width: 64px; height: 64px; }
     .card-title { margin: 22px 0 0; font-size: 15px; font-weight: 600; }
     .card-note { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
     .divider { display: flex; gap: 12px; align-items: center; margin: 24px 0 16px; color: var(--muted); font-size: 12px; }
     .divider::before, .divider::after { content: ""; height: 1px; flex: 1; background: var(--line); }
-    .button { min-height: 46px; padding: 13px 16px; display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 9px; background: var(--button); color: var(--button-text); text-decoration: none; font-size: 14px; font-weight: 600; }
+    .button { min-height: 46px; padding: 13px 16px; display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 8px; background: var(--button); color: var(--button-text); text-decoration: none; font-size: 14px; font-weight: 600; }
     .button:hover { opacity: .85; }
     .button svg { width: 16px; height: 16px; }
     .approval { display: flex; align-items: flex-start; gap: 10px; margin: 40px 0 0; padding-top: 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; line-height: 1.6; }
@@ -47,10 +60,7 @@ export const pairingPage = `<!doctype html>
     footer nav { display: flex; gap: 22px; }
     footer a { text-decoration: none; }
     footer a:hover { text-decoration: underline; }
-    noscript p { max-width: 900px; margin: 24px auto 0; padding: 16px; background: var(--soft); border-radius: 9px; line-height: 1.6; }
-    @media (prefers-color-scheme: dark) {
-      :root { --bg: #171717; --card: #202020; --text: #fafafa; --muted: #aaa; --line: #363636; --soft: #262626; --button: #fafafa; --button-text: #171717; }
-    }
+    noscript p { max-width: 900px; margin: 24px auto 0; padding: 16px; background: var(--soft); border-radius: 8px; line-height: 1.6; }
     @media (max-width: 760px) {
       .shell { padding: 24px; }
       main { padding: 48px 0; }
@@ -60,7 +70,7 @@ export const pairingPage = `<!doctype html>
       .card { order: 1; }
       ol { order: 2; margin-top: 4px; }
       .card { width: 100%; max-width: 340px; justify-self: center; padding: 24px; }
-      h1 { letter-spacing: -1.2px; }
+      h1 { letter-spacing: -.03em; }
       .approval { margin-top: 32px; }
       .header-note { font-size: 12px; }
     }
@@ -69,7 +79,7 @@ export const pairingPage = `<!doctype html>
 <body>
   <div class="shell">
     <header>
-      <a class="brand" href="/" aria-label="myself.md home">myself.md</a>
+      <a class="brand" href="/" aria-label="myself.md home">${brandLockup}</a>
       <span class="header-note">Phone connection</span>
     </header>
     <noscript><p>Enable JavaScript to display your pairing code and open the app. Then reload this page.</p></noscript>

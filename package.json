@@ -67,6 +67,7 @@
     "website:audit": "node scripts/website-audit.js",
     "website:audit:agent": "node scripts/website-audit-agent.js",
     "verify:website-audit": "node scripts/verify-website-audit.js",
+    "brand:render": "node scripts/render-brand-icons.js",
     "blog:setup": "node scripts/setup-blog.js",
     "blog:build": "node scripts/build-blog.js --required",
     "blog:check-source": "node scripts/check-blog-source.js",

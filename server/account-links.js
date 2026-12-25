@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { reviewerUserId } from './reviewer.js';
-import { identityPageStyles } from './identity-page-style.js';
+import { identityPageSources, identityPageStyles } from './identity-page-style.js';
+import { brandLockup } from '../core/brand-mark.js';
+import { brandHead } from '../core/brand-theme.js';
 import { providerLogos } from './provider-logos.js';
 
 export const loginProvider = z.enum(['apple', 'github', 'google']);
@@ -136,14 +138,14 @@ export async function connectedAccountsPage(request, auth, config) {
     <nav class="return-links" aria-label="Return to myself.md"><a href="/dashboard">Return to dashboard</a><a href="myselfmd://connected-logins">Return to app <span aria-hidden="true">↗</span></a></nav>`;
   const nonce = randomBytes(16).toString('base64');
   return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connected logins · myself.md</title><style nonce="${nonce}">${identityPageStyles}${connectedLoginStyles}</style></head><body><header class="brand">myself<span>.md</span></header><main><h1>Connected logins</h1>${content}</main></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${brandHead}<title>Connected logins · myself.md</title><style nonce="${nonce}">${identityPageStyles}${connectedLoginStyles}</style></head><body><header class="brand">${brandLockup}</header><main><h1>Connected logins</h1>${content}</main></body></html>`,
     {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'same-origin',
         'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; form-action 'self' https://appleid.apple.com https://github.com https://accounts.google.com; base-uri 'none'; frame-ancestors 'none'`,
+        'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; ${identityPageSources}; form-action 'self' https://appleid.apple.com https://github.com https://accounts.google.com; base-uri 'none'; frame-ancestors 'none'`,
       },
     },
   );

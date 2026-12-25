@@ -13,6 +13,7 @@ import {
   IconBrandAppleFilled,
   IconBrandGooglePlay,
 } from '@tabler/icons-react';
+import { brandLockup, brandMark } from '../core/brand-mark.js';
 import { publicFAQs, agentSetupPrompt, homepageOverview } from '../core/public-site.js';
 import { privacyPolicy } from '../core/privacy.js';
 import { datasets } from './dataset-catalog.js';
@@ -319,9 +320,12 @@ export function Landing() {
   return (
     <div className="personal-site">
       <header className="personal-header">
-        <a className="personal-brand" href="/" aria-label="myself.md home">
-          myself<span className="brand-extension">.md</span>
-        </a>
+        <a
+          className="personal-brand"
+          href="/"
+          aria-label="myself.md home"
+          dangerouslySetInnerHTML={{ __html: brandLockup }}
+        />
         <nav className="personal-nav" aria-label="Main navigation">
           <a href="/datasets">Datasets</a>
           <a href="/docs">Docs</a>
@@ -411,7 +415,10 @@ export function Landing() {
                   <span className="file-topline">
                     myself.md <span>↗</span>
                   </span>
-                  <div className="context-portrait" />
+                  <div
+                    className="context-mark"
+                    dangerouslySetInnerHTML={{ __html: brandMark(96) }}
+                  />
                   <span className="file-bottomline">
                     a little more you.<strong>.md</strong>
                   </span>
@@ -615,9 +622,11 @@ export function Landing() {
       </main>
       <footer className="personal-footer">
         <div>
-          <a className="personal-brand" href="/">
-            myself<span className="brand-extension">.md</span>
-          </a>
+          <a
+            className="personal-brand"
+            href="/"
+            dangerouslySetInnerHTML={{ __html: brandLockup }}
+          />
           <p>Your data. In your context.</p>
           <a href="https://github.com/CodyBontecou/myself.md">
             <IconBrandGithub size={15} /> Open source

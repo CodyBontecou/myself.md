@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { assets } from '../server/dashboard-assets.js';
 import { McpServer, InMemoryTransport } from '@modelcontextprotocol/server';
 import { Client } from '@modelcontextprotocol/client';
 import { publicResponse } from '../server/public-site.js';
@@ -111,6 +112,22 @@ assert.equal(
   503,
 );
 const denied = /** @type {string[]} */ ([]);
+// The fonts and icons the page itself loads; anything else is denied.
+const pageFiles = new Map(
+  [
+    '/dashboard/geist-regular.ttf',
+    '/dashboard/geist-medium.ttf',
+    '/dashboard/geist-semibold.ttf',
+    '/dashboard/geist-mono-regular.woff2',
+    '/dashboard/geist-mono-medium.woff2',
+    '/favicon.ico',
+    '/favicon.svg',
+  ].map((path) => {
+    const asset = assets.get(path);
+    assert.ok(asset, path);
+    return [path, asset];
+  }),
+);
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
   const result = publicResponse(
@@ -125,14 +142,10 @@ const server = createServer((req, res) => {
     res.end(result.body);
     return;
   }
-  if (/^\/dashboard\/geist-(regular|semibold)\.ttf$/.test(url.pathname)) {
-    res.setHeader('Content-Type', 'font/ttf');
-    res.end(readFileSync('dashboard/' + url.pathname.split('/').at(-1)));
-    return;
-  }
-  if (url.pathname === '/dashboard/favicon.png') {
-    res.setHeader('Content-Type', 'image/png');
-    res.end(readFileSync('dashboard/favicon.png'));
+  const file = pageFiles.get(url.pathname);
+  if (file) {
+    res.setHeader('Content-Type', file[1]);
+    res.end(readFileSync(`dashboard/${file[0]}`));
     return;
   }
   denied.push(url.pathname);

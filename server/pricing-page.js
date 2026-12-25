@@ -1,4 +1,13 @@
 import { publicSiteHeader, publicSiteHeaderStyles } from '../core/site-header.js';
+import {
+  brandFontFaces,
+  brandGrid,
+  brandHead,
+  brandMono,
+  brandPalette,
+  brandSans,
+  brandSocial,
+} from '../core/brand-theme.js';
 import { freeExports, lifetimePurchaseGuide } from '../core/billing.js';
 import { publicLifetimePrice, publicCloudPlans } from '../core/public-site.js';
 import { cloudRetentionDays } from '../core/cloud-allowance.js';
@@ -14,35 +23,36 @@ export function pricingPage() {
   <title>Pricing · myself.md</title>
   <meta name="description" content="Try myself.md free, unlock unlimited exports with a one-time Lifetime purchase, and subscribe to Cloud with 100 GB and app access.">
   <link rel="canonical" href="https://myself.md/pricing">
+  ${brandHead}${brandSocial}
   <style>
-    :root { color-scheme: light dark; --bg: #fafafa; --surface: #fff; --text: #171717; --muted: #666; --line: #e5e5e5; --soft: #f3f3f3; --primary: #171717; --on-primary: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    ${brandFontFaces}
+    :root { color-scheme: dark; --surface: ${brandPalette.card}; --text: ${brandPalette.text}; --muted: ${brandPalette.muted}; --line: ${brandPalette.line}; --soft: ${brandPalette.raised}; --primary: ${brandPalette.primary}; --on-primary: ${brandPalette.onPrimary}; font-family: ${brandSans}; }
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+    body { margin: 0; ${brandGrid}; color: var(--text); -webkit-font-smoothing: antialiased; }
     a { color: inherit; text-underline-offset: 4px; }
     a:focus-visible, summary:focus-visible { outline: 2px solid var(--text); outline-offset: 5px; }
     .shell { max-width: 1040px; padding: 28px 32px 32px; margin: auto; }
     header { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
-    .brand { font-size: 20px; font-weight: 650; letter-spacing: -.8px; text-decoration: none; }
     nav { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 13px; color: var(--muted); }
     nav a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
     nav a:hover { color: var(--text); text-decoration: underline; }
     .hero { max-width: 650px; padding: 72px 0 40px; }
-    .eyebrow { margin: 0 0 16px; color: var(--muted); text-transform: uppercase; letter-spacing: 1.5px; font-size: 12px; font-weight: 600; }
-    h1 { margin: 0; font-size: clamp(36px, 5vw, 56px); line-height: 1.08; font-weight: 600; letter-spacing: -2px; }
+    .eyebrow { margin: 0 0 16px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-size: 12px; font-family: ${brandMono}; font-weight: 400; }
+    h1 { margin: 0; font-size: clamp(36px, 5vw, 56px); line-height: 1.08; font-weight: 600; letter-spacing: -.03em; }
     .intro { margin: 20px 0 0; max-width: 540px; color: var(--muted); font-size: 17px; line-height: 1.7; }
     .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-    .plan { display: flex; flex-direction: column; padding: 32px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; }
+    .plan { display: flex; flex-direction: column; padding: 32px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
     .plan.lifetime { border-color: var(--text); }
     .plan-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
     h2, h3 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.4px; }
     .badge { padding: 5px 9px; border-radius: 6px; background: var(--soft); color: var(--muted); font-size: 11px; font-weight: 500; }
-    .price { margin: 24px 0 12px; font-size: 46px; font-weight: 600; line-height: 1.1; letter-spacing: -1.8px; font-variant-numeric: tabular-nums; }
-    .price span { margin-left: 6px; font-size: 13px; color: var(--muted); font-weight: 400; letter-spacing: 0; }
+    .price { margin: 24px 0 12px; font-family: ${brandMono}; font-size: 40px; font-weight: 400; line-height: 1.2; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+    .price span { margin-left: 8px; font-family: ${brandSans}; font-size: 13px; color: var(--muted); font-weight: 400; letter-spacing: 0; }
     .description { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
     .features { list-style: none; padding: 24px 0; margin: 0 0 auto; display: grid; gap: 14px; font-size: 14px; }
     .features li { display: flex; gap: 10px; line-height: 1.5; }
     .features li::before { content: '✓'; color: var(--muted); }
-    .button { min-height: 48px; display: flex; align-items: center; justify-content: center; padding: 12px 16px; border: 1px solid var(--line); border-radius: 9px; font-size: 14px; font-weight: 600; text-align: center; text-decoration: none; }
+    .button { min-height: 48px; display: flex; align-items: center; justify-content: center; padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; font-weight: 600; text-align: center; text-decoration: none; }
     .button:hover { opacity: .8; }
     .primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
     .caption { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
@@ -69,8 +79,7 @@ export function pricingPage() {
     summary { padding: 20px 0; cursor: pointer; font-size: 14px; font-weight: 500; line-height: 1.5; }
     details p { max-width: 780px; margin: 0 0 20px; color: var(--muted); font-size: 14px; line-height: 1.8; }
     footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; padding-top: 24px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
-    @media (prefers-color-scheme: dark) { :root { --bg: #171717; --surface: #202020; --text: #fafafa; --muted: #aaa; --line: #363636; --soft: #262626; --primary: #fafafa; --on-primary: #171717; } }
-    @media (max-width: 640px) { .shell { padding: 20px; } header { align-items: flex-start; gap: 12px; } header nav { gap: 16px; } .hero { padding: 48px 0 32px; } h1 { letter-spacing: -1.3px; } .plans { grid-template-columns: 1fr; gap: 16px; } .plan { padding: 24px; } .cloud { margin-top: 48px; } .section-heading { display: block; } .section-heading .badge { display: inline-block; margin-top: 12px; } .existing { align-items: flex-start; flex-direction: column; } .cloud-table td { padding: 16px 0; } }
+    @media (max-width: 640px) { .shell { padding: 20px; } header { align-items: flex-start; gap: 12px; } header nav { gap: 16px; } .hero { padding: 48px 0 32px; } .plans { grid-template-columns: 1fr; gap: 16px; } .plan { padding: 24px; } .cloud { margin-top: 48px; } .section-heading { display: block; } .section-heading .badge { display: inline-block; margin-top: 12px; } .existing { align-items: flex-start; flex-direction: column; } .cloud-table td { padding: 16px 0; } }
     ${publicSiteHeaderStyles}
   </style>
 </head>

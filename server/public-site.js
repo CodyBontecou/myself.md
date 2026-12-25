@@ -15,6 +15,8 @@ import {
 import { publicDiscovery } from './public-discovery.js';
 import { agentIndex, publicPages, publicFAQs } from '../core/public-site.js';
 import { documentationGuides } from '../core/documentation.js';
+import { identityPageSources } from './identity-page-style.js';
+import { brandHead, brandSocial } from '../core/brand-theme.js';
 import { projectSchema } from '../core/project-identity.js';
 
 const pageDescriptions = new Map([
@@ -220,7 +222,7 @@ export function publicResponse(
     } else if (pageDescriptions.has(path)) {
       type = 'text/html';
       const title = `${(markdown.split('\n')[0] ?? '# myself.md').slice(2)} · myself.md`;
-      body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${path.startsWith('/docs') ? '<meta name="is-agentic-site-type" content="content">' : ''}<meta name="description" content="${pageDescriptions.get(path)}"><link rel="canonical" href="https://myself.md${path}"><meta property="og:type" content="website"><meta property="og:site_name" content="myself.md"><meta property="og:title" content="${title}"><meta property="og:description" content="${pageDescriptions.get(path)}"><meta property="og:url" content="https://myself.md${path}"><meta property="og:image" content="https://myself.md/dashboard/favicon.png"><meta property="og:image:alt" content="myself.md app icon"><meta name="twitter:card" content="summary"><link rel="icon" href="/dashboard/favicon.png"><link rel="alternate" type="text/markdown" href="${path}.md"><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': [projectSchema, { '@type': 'WebPage', '@id': `https://myself.md${path}#page`, url: `https://myself.md${path}`, name: title, about: { '@id': projectSchema['@id'] }, author: projectSchema.author, primaryImageOfPage: { '@type': 'ImageObject', url: projectSchema.image } }] }).replaceAll('<', '\\u003c')}</script>${path === '/faq' ? `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: publicFAQs.map((item) => ({ '@type': 'Question', name: item.question, acceptedAnswer: { '@type': 'Answer', text: item.answer } })) })}</script>` : ''}<script type="application/ld+json">${JSON.stringify(
+      body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${path.startsWith('/docs') ? '<meta name="is-agentic-site-type" content="content">' : ''}<meta name="description" content="${pageDescriptions.get(path)}"><link rel="canonical" href="https://myself.md${path}"><meta property="og:type" content="website"><meta property="og:site_name" content="myself.md"><meta property="og:title" content="${title}"><meta property="og:description" content="${pageDescriptions.get(path)}"><meta property="og:url" content="https://myself.md${path}">${brandSocial}${brandHead}<link rel="alternate" type="text/markdown" href="${path}.md"><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': [projectSchema, { '@type': 'WebPage', '@id': `https://myself.md${path}#page`, url: `https://myself.md${path}`, name: title, about: { '@id': projectSchema['@id'] }, author: projectSchema.author, primaryImageOfPage: { '@type': 'ImageObject', url: projectSchema.image } }] }).replaceAll('<', '\\u003c')}</script>${path === '/faq' ? `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: publicFAQs.map((item) => ({ '@type': 'Question', name: item.question, acceptedAnswer: { '@type': 'Answer', text: item.answer } })) })}</script>` : ''}<script type="application/ld+json">${JSON.stringify(
         {
           '@context': 'https://schema.org',
           '@type': 'BreadcrumbList',
@@ -270,7 +272,7 @@ export function notFoundResponse(accept) {
       'Referrer-Policy': 'no-referrer',
       ...(html
         ? {
-            'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
+            'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; ${identityPageSources}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
           }
         : {}),
     },
