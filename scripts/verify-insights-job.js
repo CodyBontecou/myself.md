@@ -31,9 +31,11 @@ const bytesOf = (/** @type {unknown} */ value) => new TextEncoder().encode(JSON.
 
 // ---------------------------------------------------------------- synthetic days
 // Planted: screen time above 3 h goes with 1 h less sleep that night, and Sunday nights are short
-// for both adults.
+// for both adults. Heavy days come two on, two off: if they alternated, every short night would come
+// before a light day, and those accidental patterns could push a planted one out of the stand-in's
+// five, depending on the weekday the test runs on.
 
-const heavy = (/** @type {number} */ index) => index % 2 === 0;
+const heavy = (/** @type {number} */ index) => index % 4 < 2;
 const wobble = (/** @type {number} */ index) => ((index * 37) % 11) - 5;
 const secretPlace = 'Synthetic Clinic';
 /** @param {string} date @param {number} index @param {boolean} phone */
