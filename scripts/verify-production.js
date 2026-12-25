@@ -288,10 +288,15 @@ async function settingChecks() {
     );
     assert.deepEqual(missing, []);
   });
-  if (!byName.has('IDENTITY_EU'))
-    notes.push(
-      'no IDENTITY_EU: EU sign-in details are not kept only in the EU yet, so no EU families',
+  await check('people sign in with the EU database', () => {
+    // Without it the Worker quietly uses the global one, whose names and emails were removed at the
+    // beta release: returning people would look new, and new details would be stored outside the EU.
+    assert.equal(
+      byName.get('IDENTITY_EU')?.type,
+      'd1',
+      'IDENTITY_EU is not bound: bind it and deploy again',
     );
+  });
 }
 
 const started = performance.now();
