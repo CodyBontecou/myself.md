@@ -56,11 +56,11 @@ connection until a later release ([agents.md](agents.md)).
 
 These answer an assistant with 403 `handoff_required` and a `manage_url` to give the person.
 
-| Action                                                                                          | Page             |
-| ----------------------------------------------------------------------------------------------- | ---------------- |
-| Create or widen a share; invite links; the sharing name; a ward's sharing                       | `/cloud/sharing` |
-| Start or leave a family, invites, remove a member, guardian consent, card check, a child's data | `/cloud/family`  |
-| Disconnect a device, delete data, delete the account                                            | `/cloud/apps`    |
-| Disconnect an assistant                                                                         | `/cloud/agents`  |
+| Action                                                                                          | Page                 |
+| ----------------------------------------------------------------------------------------------- | -------------------- |
+| Create or widen a share; invite links; the sharing name; a ward's sharing                       | `/dashboard/sharing` |
+| Start or leave a family, invites, remove a member, guardian consent, card check, a child's data | `/dashboard/family`  |
+| Disconnect a device, delete data, delete the account                                            | `/dashboard/apps`    |
+| Disconnect an assistant                                                                         | `/dashboard/agents`  |
 
 Accepting an invite is on the invite's own page.

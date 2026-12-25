@@ -258,7 +258,7 @@ export function AccessPage({ source }) {
               Stop or narrow what you share with them. Their assistants lose access at the same
               time. What they already read can’t be called back.
             </p>
-            <CloudLink href="/cloud/sharing">Go to Sharing</CloudLink>
+            <CloudLink href="/dashboard/sharing">Go to Sharing</CloudLink>
           </Panel>
         </aside>
       </div>

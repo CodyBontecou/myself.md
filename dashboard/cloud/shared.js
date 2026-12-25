@@ -210,7 +210,7 @@ export function SharedPage({ source, today }) {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <CloudLink
-                    href={`/cloud/compare?with=${encodeURIComponent(selected.person.id)}`}
+                    href={`/dashboard/compare?with=${encodeURIComponent(selected.person.id)}`}
                     className={`${buttonClass} no-underline`}
                   >
                     Compare with me

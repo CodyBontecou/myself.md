@@ -1,3 +1,4 @@
+import { movedPage } from './dashboard-assets.js';
 import { catalogMapTileResponse, registerVisualizationCatalog } from './chatgpt-catalog.js';
 import { boundedWait, waitMsInput } from './bounded-wait.js';
 import { whoopOAuth } from './whoop.js';
@@ -776,6 +777,13 @@ export function createApplication(
       }
       if (url.pathname === '/health') {
         json(res, 200, { ok: true });
+        return;
+      }
+      const moved =
+        req.method === 'GET' || req.method === 'HEAD' ? movedPage(url.pathname, url.search) : null;
+      if (moved) {
+        res.writeHead(301, { Location: moved, 'Cache-Control': 'no-store' });
+        res.end();
         return;
       }
       if (

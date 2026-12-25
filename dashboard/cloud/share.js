@@ -50,7 +50,7 @@ export function SharePage({ source, family, today, insights }) {
   const name = ward ? wardName(ward) : null;
   const consented = !ward || ward.guardian_consent?.disclosure !== false;
   const query = ownerQuery(owner ?? null);
-  const back = `/cloud/sharing${query ? `?${query}` : ''}`;
+  const back = `/dashboard/sharing${query ? `?${query}` : ''}`;
   const whose = name ? `${name}’s` : 'your';
   const [loaded, setLoaded] = useState(
     /** @type {{shares:Shares,contacts:Contacts}|null} */ (null),

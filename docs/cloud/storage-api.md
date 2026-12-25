@@ -1,7 +1,7 @@
 # myself.md Cloud: Apps and storage API
 
 Status: **in progress, owned by the ingest workstream** (branch `cloud`). The web page
-`/cloud/apps` (web workstream, [web-app.md](web-app.md)) and MCP read the same operations. Built
+`/dashboard/apps` (web workstream, [web-app.md](web-app.md)) and MCP read the same operations. Built
 parts are marked **Built**; the rest is the agreed design for the next PRs.
 
 ## Callers and authorization
@@ -61,7 +61,7 @@ Health-free: names, dates, counts, bytes. Never values.
     }
   ],
   "pending_connections": [],
-  "manage_url": "https://myself.md/cloud/apps"
+  "manage_url": "https://myself.md/dashboard/apps"
 }
 ```
 

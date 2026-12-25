@@ -168,8 +168,8 @@ await verifyProvider('google');
 await verifyProvider('apple');
 assert.equal(exchangeCount, 6);
 // A fresh page has no in-memory tokens, but its HttpOnly identity cookie survives.
-location.pathname = '/dashboard';
-location.search = '?view=explorer';
+location.pathname = '/dashboard/apps';
+location.search = '?tab=1';
 cookieSession = true;
 const restoredExports = { exports: {} };
 runInNewContext(source.outputFiles[0].text, { ...context, module: restoredExports });
@@ -189,8 +189,35 @@ location.pathname = '/dashboard/callback';
 location.search = `?code=fixture&state=${destination.searchParams.get('state')}`;
 assert.equal(await restored.initializeSession(), true);
 assert.equal(restored.hasSession(), true);
-assert.equal(returnedTo, '/dashboard?view=explorer');
+assert.equal(returnedTo, '/dashboard/apps?tab=1');
 assert.equal(exchangeCount, 7);
+// The callback returns only to the web app and the signed-in pages on this origin.
+const plantedChallenge = Buffer.from(
+  await webcrypto.subtle.digest('SHA-256', new TextEncoder().encode('v')),
+).toString('base64url');
+for (const [planted, expected] of [
+  ['//evil.example/dashboard', '/dashboard'],
+  ['https://evil.example/dashboard', '/dashboard'],
+  ['/dashboardx', '/dashboard'],
+  ['/cloud/apps', '/dashboard'],
+  ['/dashboard/callback', '/dashboard'],
+  ['/claim?ticket=1', '/claim?ticket=1'],
+  ['/dashboard/family', '/dashboard/family'],
+]) {
+  storage.set(
+    'myselfmd-dashboard-login',
+    JSON.stringify({ verifier: 'v', state: 'returns', created: Date.now(), returnTo: planted }),
+  );
+  destination = new URL(`https://identity.example/?code_challenge=${plantedChallenge}`);
+  location.pathname = '/dashboard/callback';
+  location.search = '?code=fixture&state=returns';
+  const page = { exports: {} };
+  runInNewContext(source.outputFiles[0].text, { ...context, module: page });
+  // oxlint-disable-next-line no-await-in-loop -- one callback at a time
+  assert.equal(await /** @type {typeof session} */ (page.exports).initializeSession(), true);
+  assert.equal(returnedTo, expected, planted);
+}
+exchangeCount = 7;
 // A restore that came back without a session isn't retried within 30 s: no loop.
 {
   location.pathname = '/dashboard';

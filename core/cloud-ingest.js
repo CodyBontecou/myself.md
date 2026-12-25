@@ -319,7 +319,7 @@ export function transportError(error, reason, origin) {
     schema_version: 1,
     error,
     reason,
-    fix_url: `${origin}/cloud/${error === 'consent_required' ? 'family' : 'apps'}`,
+    fix_url: `${origin}/dashboard/${error === 'consent_required' ? 'family' : 'apps'}`,
   };
 }
 

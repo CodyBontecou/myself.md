@@ -283,7 +283,7 @@ export async function stagingEndToEnd(target) {
     (/** @type {any} */ item) => item.connection_id === connected.connection_id,
   );
   assert.ok(connection, 'the new connection is listed');
-  assert.equal(overview.value.manage_url, `${origin}/cloud/apps`);
+  assert.equal(overview.value.manage_url, `${origin}/dashboard/apps`);
 
   const deleted = await timed('delete_day', () =>
     webCall('/api/cloud/delete', 'POST', {

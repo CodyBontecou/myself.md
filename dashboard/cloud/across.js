@@ -499,7 +499,7 @@ function AcrossView({ source, today, stored }) {
               {askEnabled && (
                 <div className="flex flex-wrap gap-2">
                   <CloudLink
-                    href="/cloud/agents"
+                    href="/dashboard/agents"
                     className="flex min-h-10 items-center rounded-lg bg-[#ededed] px-3.5 font-medium text-[#111111] no-underline hover:bg-white"
                   >
                     Ask about this

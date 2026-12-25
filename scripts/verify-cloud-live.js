@@ -1,4 +1,4 @@
-/* Read-only check of the /cloud pages against a live Worker (staging), signed in as the reviewer.
+/* Read-only check of the /dashboard pages against a live Worker (staging), signed in as the reviewer.
    Serves this checkout's built pages (`npm run dashboard:build`) on the Worker's origin, so the
    routes, sign-in and policy are the Worker's own and the pages are the branch's. It only reads:
    it opens each page and fails on a failed /api/cloud call, a console error or an overflow.
@@ -22,15 +22,15 @@ if (!origin || !reviewer) throw new Error('Set CLOUD_LIVE_ORIGIN and CLOUD_LIVE_
 const { password } = /** @type {{password:string}} */ (JSON.parse(readFileSync(reviewer, 'utf8')));
 /** @type {[string, string][]} */
 const pages = [
-  ['Me', '/cloud'],
-  ['Across apps', '/cloud/across'],
-  ['Agents and insights', '/cloud/agents'],
-  ['Shared with me', '/cloud/shared'],
-  ['Compare', '/cloud/compare'],
-  ['Sharing', '/cloud/sharing'],
-  ['Family', '/cloud/family'],
-  ['Who looked at my data', '/cloud/access'],
-  ['Apps and storage', '/cloud/apps'],
+  ['Me', '/dashboard'],
+  ['Across apps', '/dashboard/across'],
+  ['Agents and insights', '/dashboard/agents'],
+  ['Shared with me', '/dashboard/shared'],
+  ['Compare', '/dashboard/compare'],
+  ['Sharing', '/dashboard/sharing'],
+  ['Family', '/dashboard/family'],
+  ['Who looked at my data', '/dashboard/access'],
+  ['Apps and storage', '/dashboard/apps'],
 ];
 
 /** Open one page from the side menu and check it. @param {import('playwright').Page} page @param {number} width @param {string} label @param {string} path */
@@ -143,8 +143,8 @@ async function stubbedPermission(page, width) {
   await page.route(path, (route) =>
     route.fulfill({ json: read('not_in_region', 'Turn on insights?', 'v1') }),
   );
-  await visit(page, width, 'Me', '/cloud');
-  await visit(page, width, label, '/cloud/agents');
+  await visit(page, width, 'Me', '/dashboard');
+  await visit(page, width, label, '/dashboard/agents');
   await page
     .getByText('aren’t available yet for accounts whose data is stored in the EU')
     .waitFor();
@@ -170,8 +170,8 @@ async function stubbedPermission(page, width) {
     });
   });
   // Through the menu, not a reload: one sign-in per width.
-  await visit(page, width, 'Me', '/cloud');
-  await visit(page, width, label, '/cloud/agents');
+  await visit(page, width, 'Me', '/dashboard');
+  await visit(page, width, label, '/dashboard/agents');
   await page
     .getByRole('group', { name: 'Turn on insights?' })
     .getByRole('button', { name: 'Turn on', exact: true })
@@ -193,7 +193,7 @@ async function deleteDialog(page, width) {
   const overview = page.waitForResponse(
     (response) => new URL(response.url()).pathname === '/api/cloud/apps',
   );
-  await visit(page, width, 'Apps and storage', '/cloud/apps');
+  await visit(page, width, 'Apps and storage', '/dashboard/apps');
   const { apps, delete_jobs: deleteJobs } =
     /** @type {{apps:{app:string,used_bytes:number,connections:{disconnected_at:string|null}[]}[],delete_jobs?:unknown}} */ (
       await (await overview).json()
@@ -280,12 +280,12 @@ async function noAccountYet(page, width) {
         },
         apps: [],
         delete_jobs: [],
-        manage_url: `${origin}/cloud/apps`,
+        manage_url: `${origin}/dashboard/apps`,
       },
     }),
   );
-  await visit(page, width, 'Apps and storage', '/cloud/apps');
-  await visit(page, width, 'Me', '/cloud');
+  await visit(page, width, 'Apps and storage', '/dashboard/apps');
+  await visit(page, width, 'Me', '/dashboard');
   await page.getByText('Not connected').first().waitFor();
   assert.equal(await page.getByText(/of 0 MB/).count(), 0, 'no "of 0 MB" storage');
   await page.getByText('0 MB used').first().waitFor();
@@ -320,15 +320,15 @@ async function serveBranch(page) {
   });
 }
 
-/** Sign in from /cloud as the reviewer and wait for the signed-in menu.
+/** Sign in from /dashboard as the reviewer and wait for the signed-in menu.
  * @param {import('playwright').Page} page */
-async function signInFromCloud(page) {
-  await page.goto(`${origin}/cloud`);
+async function signInFromDashboard(page) {
+  await page.goto(`${origin}/dashboard`);
   await page.getByRole('button', { name: 'Reviewer sign-in' }).click();
   await page.locator('#username').fill('reviewer');
   await page.locator('#password').fill(password);
   await page.getByRole('button', { name: 'Sign in as reviewer' }).click();
-  await page.waitForURL(`${origin}/cloud`, { timeout: 30000 });
+  await page.waitForURL(`${origin}/dashboard`, { timeout: 30000 });
   await page.getByRole('navigation', { name: 'myself.md' }).first().waitFor({ state: 'attached' });
 }
 
@@ -343,12 +343,11 @@ async function settle(page) {
 }
 
 /**
- * The pending sign-in that sends a provider's fallback from /dashboard back to /cloud (session.js
- * cloudReturn): it is honoured for an hour and only for a same-origin /cloud path, it's gone after
- * a completed sign-in and after sign-out, and the callback still refuses one older than 10 minutes.
- * Signs the reviewer out at the end. @param {import('playwright').Browser} browser
+ * Sign-in edge cases on /dashboard: a stale callback exchanges nothing, reopening a page starts one
+ * silent restore, a restore that just came back empty isn't retried, and sign-out clears a pending
+ * sign-in. Signs the reviewer out at the end. @param {import('playwright').Browser} browser
  */
-async function pendingLoginChecks(browser) {
+async function signInChecks(browser) {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
     colorScheme: 'dark',
@@ -356,15 +355,6 @@ async function pendingLoginChecks(browser) {
   /** @type {string[]} */
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
-  /** @type {string[]} */
-  const visited = [];
-  page.on('framenavigated', (frame) => {
-    // Origin and path only: sign-in URLs carry codes and tokens.
-    if (frame === page.mainFrame()) {
-      const url = new URL(frame.url());
-      visited.push(`${url.origin}${url.pathname}`);
-    }
-  });
   let exchanges = 0;
   let authorizes = 0;
   page.on('request', (request) => {
@@ -373,7 +363,7 @@ async function pendingLoginChecks(browser) {
     if (pathname.endsWith('/protocol/openid-connect/auth')) authorizes += 1;
   });
   await serveBranch(page);
-  await signInFromCloud(page);
+  await signInFromDashboard(page);
   const pending = () => page.evaluate((key) => sessionStorage.getItem(key), loginKey);
   assert.equal(await pending(), null, 'no pending sign-in after a completed sign-in');
   /** @param {string} returnTo @param {number} age @param {string} [state] */
@@ -382,114 +372,46 @@ async function pendingLoginChecks(browser) {
       key: loginKey,
       value: JSON.stringify({ verifier: 'planted', state, created: Date.now() - age, returnTo }),
     });
-  const inCloud = (/** @type {string} */ href) => {
-    const url = new URL(href);
-    return (
-      url.origin === origin && (url.pathname === '/cloud' || url.pathname.startsWith('/cloud/'))
-    );
-  };
 
-  // Older than an hour: ignored, /dashboard stays the dashboard.
-  await plant('/cloud', 61 * 60_000);
-  visited.length = 0;
-  await page.goto(`${origin}/dashboard`);
-  await settle(page);
-  assert.ok(!visited.some(inCloud), `an hour-old sign-in is ignored; went ${visited.join(' → ')}`);
-  assert.equal(new URL(page.url()).pathname, '/dashboard');
-
-  // Never outside /cloud, never off the origin.
-  for (const returnTo of [
-    '/dashboard',
-    '//evil.example',
-    'https://evil.example',
-    '/cloudy',
-    '/cloud/..//evil.example',
-  ]) {
-    // oxlint-disable-next-line no-await-in-loop -- one navigation at a time
-    await plant(returnTo, 60_000);
-    visited.length = 0;
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    await page.goto(`${origin}/dashboard`);
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    await settle(page);
-    assert.ok(
-      visited.every((href) => new URL(href).origin === origin || href.startsWith('about:')) ||
-        visited.every((href) => !href.includes('evil.example')),
-      `${returnTo}: stays on our origin; went ${visited.join(' → ')}`,
-    );
-    assert.ok(!visited.some((href) => href.includes('evil.example')), `${returnTo}: never evil`);
-    assert.ok(
-      !visited.some(inCloud),
-      `${returnTo}: not a /cloud return; went ${visited.join(' → ')}`,
-    );
-    assert.equal(new URL(page.url()).pathname, '/dashboard', returnTo);
-  }
-
-  // A fresh fallback uses the pending sign-in up and lands on /cloud signed in; then it's gone.
-  await plant('/cloud/apps', 20 * 60_000);
-  await page.goto(`${origin}/dashboard`);
-  await page.waitForURL(`${origin}/cloud/apps`, { timeout: 30000 });
-  await page.getByRole('navigation', { name: 'myself.md' }).first().waitFor({ state: 'attached' });
-  await settle(page);
-  assert.equal(await pending(), null, 'no pending sign-in after the fallback signed in');
-  visited.length = 0;
-  await page.goto(`${origin}/dashboard`);
-  await settle(page);
-  assert.ok(!visited.some(inCloud), 'a later /dashboard visit stays on the dashboard');
-
-  // The callback refuses a pending sign-in older than 10 minutes: no code exchange, no /cloud.
-  await plant('/cloud', 11 * 60_000, 'stale');
+  // The callback refuses a pending sign-in older than 10 minutes: no code exchange.
+  await plant('/dashboard', 11 * 60_000, 'stale');
   exchanges = 0;
-  visited.length = 0;
   await page.goto(`${origin}/dashboard/callback?code=planted&state=stale`);
   await settle(page);
   assert.equal(exchanges, 0, 'a stale callback exchanges no code');
-  assert.ok(
-    !visited.some(inCloud),
-    `a stale callback doesn't open /cloud; went ${visited.join(' → ')}`,
-  );
 
   // One sign-in in flight: reopening a page starts exactly one silent restore (production loop,
   // 2026-12-25: two authorize requests a second apart overwrote each other's state).
-  for (const path of ['/dashboard', '/cloud']) {
+  for (const path of ['/dashboard', '/dashboard/apps']) {
     authorizes = 0;
     // oxlint-disable-next-line no-await-in-loop -- one navigation at a time
     await page.goto(`${origin}${path}`);
     // oxlint-disable-next-line no-await-in-loop -- as above
     await settle(page);
     assert.equal(authorizes, 1, `reopening ${path} starts one silent restore`);
+    assert.equal(new URL(page.url()).pathname, path, `the restore returns to ${path}`);
   }
   // A restore that just came back without a session isn't retried: signed out, no loop.
   await page.evaluate(() => sessionStorage.setItem('myselfmd-silent-restore', String(Date.now())));
   authorizes = 0;
-  await page.goto(`${origin}/cloud`);
+  await page.goto(`${origin}/dashboard`);
   await page.getByRole('heading', { name: 'Sign in to myself.md Cloud' }).waitFor();
   await settle(page);
   assert.equal(authorizes, 0, 'no second silent restore within 30 s');
   assert.equal(await page.getByRole('alert').count(), 0, 'signed out, with no error');
 
-  // Sign-out clears a pending sign-in, so /dashboard afterwards stays there.
-  // The skipped restore cleared its marker, so this one restores.
-  await page.goto(`${origin}/cloud`);
+  // Sign-out clears a pending sign-in. The skipped restore cleared its marker, so this one restores.
+  await page.goto(`${origin}/dashboard`);
   await page.getByRole('navigation', { name: 'myself.md' }).first().waitFor({ state: 'attached' });
   await settle(page);
-  await plant('/cloud', 60_000);
+  await plant('/dashboard', 60_000);
   await page.getByRole('button', { name: 'Sign out' }).click();
   // Staging's identity server ends on its own logout page (same origin, same tab storage).
-  await page.waitForURL((url) => !url.pathname.startsWith('/cloud'), { timeout: 30000 });
+  await page.waitForURL((url) => !url.pathname.startsWith('/dashboard'), { timeout: 30000 });
   await settle(page);
   assert.equal(await pending(), null, 'no pending sign-in after sign-out');
-  visited.length = 0;
-  await page.goto(`${origin}/dashboard`);
-  await settle(page);
-  assert.ok(
-    !visited.some(inCloud),
-    `/dashboard after sign-out stays there; went ${visited.join(' → ')}`,
-  );
-  assert.deepEqual(pageErrors, [], 'no page errors in the pending sign-in checks');
-  console.log(
-    'Pending sign-in: hour limit, /cloud-only, used up, stale callback, sign-out: passed.',
-  );
+  assert.deepEqual(pageErrors, [], 'no page errors in the sign-in checks');
+  console.log('Sign-in: stale callback, one restore, no restore loop, sign-out: passed.');
   await page.close();
 }
 
@@ -526,13 +448,13 @@ async function check(browser, width) {
       problems.push(`${response.request().method()} ${url.pathname} → ${response.status()}`);
   });
   await serveBranch(page);
-  // Sign-in from /cloud comes back to /cloud: it never stops on the old dashboard on the way.
+  // Sign-in from /dashboard comes back to /dashboard, with no redirect hop through /cloud.
   /** @type {string[]} */
   const visited = [];
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
   });
-  // And the old dashboard's sign-in card never renders, not even for a moment (owner, 2026-12-25).
+  // And the /login sign-in card never renders on a web app page, not even for a moment (owner, 2026-12-25).
   // It runs in the page, so it is passed as source (these scripts are typed for Node).
   // /login is the identity server's own step of the reviewer sign-in (providers skip it).
   await page.addInitScript({
@@ -541,7 +463,7 @@ async function check(browser, width) {
         sessionStorage.setItem('verify-saw-dashboard-sign-in', location.pathname);
     }).observe(document, { childList: true, subtree: true });`,
   });
-  await page.goto(`${origin}/cloud`);
+  await page.goto(`${origin}/dashboard`);
   await page.getByRole('button', { name: 'Reviewer sign-in' }).click();
   await page.locator('#username').fill('reviewer');
   await page.locator('#password').fill(password);
@@ -556,12 +478,12 @@ async function check(browser, width) {
   firstPermission.catch(() => {});
   const signInStart = Date.now();
   await page.getByRole('button', { name: 'Sign in as reviewer' }).click();
-  await page.waitForURL(`${origin}/cloud`, { timeout: 30000 });
+  await page.waitForURL(`${origin}/dashboard`, { timeout: 30000 });
   await page.getByRole('navigation', { name: 'myself.md' }).first().waitFor({ state: 'attached' });
-  console.log(`Sign-in to /cloud signed in at ${width}px: ${Date.now() - signInStart} ms.`);
+  console.log(`Sign-in to /dashboard signed in at ${width}px: ${Date.now() - signInStart} ms.`);
   assert.ok(
-    !visited.includes('/dashboard'),
-    `sign-in stays on /cloud at ${width}px; went through ${visited.join(' → ')}`,
+    !visited.some((path) => path.startsWith('/cloud')),
+    `sign-in stays on /dashboard at ${width}px; went through ${visited.join(' → ')}`,
   );
   assert.equal(
     await page.evaluate(() => sessionStorage.getItem('verify-saw-dashboard-sign-in')),
@@ -575,17 +497,17 @@ async function check(browser, width) {
   const claudeOn = insightsOn || flags.ask_enabled === true;
   const agentsLabel = claudeOn ? 'Agents and insights' : 'Assistants';
   console.log(`In-app Claude on staging at ${width}px: ${claudeOn ? 'on' : 'off'}.`);
-  // Reopening /cloud restores the session from the identity cookie (prompt=none), the same way.
+  // Reopening /dashboard restores the session from the identity cookie (prompt=none), the same way.
   visited.length = 0;
   const restoreStart = Date.now();
   await page.reload();
-  await page.waitForURL(`${origin}/cloud`, { timeout: 30000 });
+  await page.waitForURL(`${origin}/dashboard`, { timeout: 30000 });
   await page.getByRole('navigation', { name: 'myself.md' }).first().waitFor({ state: 'attached' });
   await page.getByText('Signing in…').waitFor({ state: 'detached', timeout: 30000 });
-  console.log(`Reopened /cloud signed in at ${width}px: ${Date.now() - restoreStart} ms.`);
+  console.log(`Reopened /dashboard signed in at ${width}px: ${Date.now() - restoreStart} ms.`);
   assert.ok(
-    !visited.includes('/dashboard'),
-    `reopening stays on /cloud at ${width}px; went through ${visited.join(' → ')}`,
+    !visited.some((path) => path.startsWith('/cloud')),
+    `reopening stays on /dashboard at ${width}px; went through ${visited.join(' → ')}`,
   );
   assert.equal(
     await page.evaluate(() => sessionStorage.getItem('verify-saw-dashboard-sign-in')),
@@ -593,7 +515,7 @@ async function check(browser, width) {
     `the dashboard sign-in card never shows when reopening at ${width}px`,
   );
   // The provider's fallback after the signed login query expired (15 min): it lands on /dashboard
-  // with only the cookie session. A /cloud sign-in started 20 minutes ago must still end on /cloud.
+  // with only the cookie session. A /dashboard sign-in started 20 minutes ago must still end on /dashboard.
   visited.length = 0;
   await page.evaluate(() =>
     sessionStorage.setItem(
@@ -602,17 +524,17 @@ async function check(browser, width) {
         verifier: 'expired',
         state: 'expired',
         created: Date.now() - 20 * 60_000,
-        returnTo: '/cloud',
+        returnTo: '/dashboard',
       }),
     ),
   );
   const fallbackStart = Date.now();
   await page.goto(`${origin}/dashboard`);
-  await page.waitForURL(`${origin}/cloud`, { timeout: 30000 });
+  await page.waitForURL(`${origin}/dashboard`, { timeout: 30000 });
   await page.getByRole('navigation', { name: 'myself.md' }).first().waitFor({ state: 'attached' });
   await page.getByText('Signing in…').waitFor({ state: 'detached', timeout: 30000 });
   console.log(
-    `Provider fallback to /dashboard signed in on /cloud at ${width}px: ${Date.now() - fallbackStart} ms.`,
+    `Provider fallback to /dashboard signed in on /dashboard at ${width}px: ${Date.now() - fallbackStart} ms.`,
   );
   assert.equal(
     await page.evaluate(() => sessionStorage.getItem('verify-saw-dashboard-sign-in')),
@@ -623,13 +545,15 @@ async function check(browser, width) {
   // One page at a time, through the side menu.
   await pages.reduce(
     (previous, [label, path]) =>
-      previous.then(() => visit(page, width, path === '/cloud/agents' ? agentsLabel : label, path)),
+      previous.then(() =>
+        visit(page, width, path === '/dashboard/agents' ? agentsLabel : label, path),
+      ),
     Promise.resolve(),
   );
   // Placeholders the server doesn't compute yet say so instead of looking empty.
-  await visit(page, width, 'Me', '/cloud');
+  await visit(page, width, 'Me', '/dashboard');
   await page.getByText('this daily number isn’t available yet').first().waitFor();
-  await visit(page, width, 'Across apps', '/cloud/across');
+  await visit(page, width, 'Across apps', '/dashboard/across');
   assert.equal(
     await page
       .getByRole('combobox', { name: 'Against' })
@@ -646,24 +570,24 @@ async function check(browser, width) {
   if (!claudeOn) {
     // Deferred (owner, 2026-12-24): only the assistants, nothing about insights or a model. The
     // flag is read once per load, so the stubbed permission answers wait for the flag to be on.
-    await visit(page, width, agentsLabel, '/cloud/agents');
+    await visit(page, width, agentsLabel, '/dashboard/agents');
     await page.getByRole('heading', { level: 1, name: 'Assistants' }).waitFor();
     assert.equal(await page.getByText(/Anthropic|insight/i).count(), 0, 'no insights on Agents');
-    await visit(page, width, 'Me', '/cloud');
+    await visit(page, width, 'Me', '/dashboard');
     assert.equal(await page.getByText(/insight/i).count(), 0, 'no insights on Me');
   } else if (process.env.CLOUD_LIVE_ASK === '1' && width === 1440) {
-    await visit(page, width, 'Agents and insights', '/cloud/agents');
+    await visit(page, width, 'Agents and insights', '/dashboard/agents');
     const wasOff = await askOnce(page);
     await stubbedPermission(page, width);
     // The real state after everything: the reviewer is left as it was (ingest's post-deploy check
     // expects needs_permission).
-    await visit(page, width, 'Me', '/cloud');
+    await visit(page, width, 'Me', '/dashboard');
     const final = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === '/api/cloud/agent/permission' &&
         response.request().method() === 'GET',
     );
-    await visit(page, width, 'Agents and insights', '/cloud/agents');
+    await visit(page, width, 'Agents and insights', '/dashboard/agents');
     const { status } = /** @type {{status:string}} */ (await (await final).json());
     console.log(`Reviewer's agent permission at the end: ${status}.`);
     if (wasOff) assert.equal(status, 'needs_permission', 'the reviewer is left off');
@@ -693,8 +617,8 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   await Promise.all([1440, 375].map((width) => check(browser, width)));
   // Last: it signs the reviewer out.
-  await pendingLoginChecks(browser);
-  console.log(`/cloud checked read-only on ${origin} at 1440px and 375px.`);
+  await signInChecks(browser);
+  console.log(`/dashboard checked read-only on ${origin} at 1440px and 375px.`);
 } finally {
   await browser.close();
 }

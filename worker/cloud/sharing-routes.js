@@ -388,7 +388,10 @@ export async function cloudSharingRequest(request, env, caller) {
         return json({ name: row ? String(row.name) : null });
       }
       if (method !== 'PUT') return json({ error: 'Use GET or PUT.' }, 405);
-      const blocked = personOnly('/cloud/sharing', 'Your sharing name is set by you on the web.');
+      const blocked = personOnly(
+        '/dashboard/sharing',
+        'Your sharing name is set by you on the web.',
+      );
       if (blocked) return blocked;
       const input = z
         .object({ name: z.string().trim().min(1).max(40) })
@@ -522,7 +525,7 @@ export async function cloudSharingRequest(request, env, caller) {
       // Creating an invite shares more: the person's own. Stopping, narrowing and withdrawing are
       // open to their own assistant too; the store refuses anything that widens (a handoff here).
       if (path === '/api/cloud/shares/invites' && method === 'POST') {
-        const blocked = personOnly('/cloud/sharing', 'Inviting someone needs you on the web.');
+        const blocked = personOnly('/dashboard/sharing', 'Inviting someone needs you on the web.');
         if (blocked) return blocked;
       }
       // An assistant only changes an account that exists; it never creates one.
@@ -534,7 +537,7 @@ export async function cloudSharingRequest(request, env, caller) {
       if (!isPerson && target.accountId !== account.accountId)
         return handoff(
           env,
-          '/cloud/sharing',
+          '/dashboard/sharing',
           'An assistant can change only its own person’s sharing.',
         );
       const store = ownStore(target);
@@ -552,7 +555,7 @@ export async function cloudSharingRequest(request, env, caller) {
         } catch (error) {
           // An assistant asked for more than it may do: the person finishes it on the web.
           if (!isPerson && error instanceof SharingError && error.status === 403)
-            return handoff(env, '/cloud/sharing', error.message);
+            return handoff(env, '/dashboard/sharing', error.message);
           throw error;
         }
       };
@@ -595,7 +598,7 @@ export async function cloudSharingRequest(request, env, caller) {
           ...(await sharesOut(env, account, result)),
           invite: {
             invite_id: result.invite.inviteId,
-            link: `${env.PUBLIC_URL}/cloud/invite#${result.invite.token}`,
+            link: `${env.PUBLIC_URL}/dashboard/invite#${result.invite.token}`,
             expires: result.invite.expires,
           },
         });
@@ -611,7 +614,7 @@ export async function cloudSharingRequest(request, env, caller) {
     // -------------------------------------------------------------- invites (recipient)
     const invite = /^\/api\/cloud\/invites\/([A-Za-z0-9_-]{43})(\/accept)?$/.exec(path);
     if (invite) {
-      const blocked = personOnly('/cloud/shared', 'Opening an invite needs you on the web.');
+      const blocked = personOnly('/dashboard/shared', 'Opening an invite needs you on the web.');
       if (blocked) return blocked;
       const hash = await tokenHash(/** @type {string} */ (invite[1]));
       const route = await env.DIRECTORY.prepare(
@@ -669,7 +672,7 @@ export async function cloudSharingRequest(request, env, caller) {
           title: noticeTitle,
           sections: noticeSections,
         });
-      const blocked = personOnly('/cloud/family', 'Family changes need you on the web.');
+      const blocked = personOnly('/dashboard/family', 'Family changes need you on the web.');
       if (blocked) return blocked;
       return await familyChange(request, env, await ensureMe(), path, method);
     }
@@ -1479,7 +1482,7 @@ async function familyChange(request, env, me, path, method) {
       ...(await familyState(env, me)),
       invite: {
         invite_id: inviteId,
-        link: `${env.PUBLIC_URL}/cloud/invite#${token}`,
+        link: `${env.PUBLIC_URL}/dashboard/invite#${token}`,
         expires: new Date(expires).toISOString(),
       },
     });

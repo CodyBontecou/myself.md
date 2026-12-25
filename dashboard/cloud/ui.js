@@ -8,13 +8,17 @@ export const apps = /** @type {const} */ ({
   screentime_md: { name: 'screentime.md', color: '#7B93FF', pill: '#161c33', pillText: '#A3B4FF' },
 });
 
+/** A page of this app (not /dashboard/app.js and the other files under it). @param {string} path */
+const inApp = (path) =>
+  path === '/dashboard' || (path.startsWith('/dashboard/') && !/\.[a-z0-9]+$/.test(path));
+
 /** Keep in-app links client-side; modified clicks keep browser behavior.
  * @param {import('react').MouseEvent<HTMLAnchorElement>} event */
 function followCloudLink(event) {
   if (event.defaultPrevented || event.button !== 0) return;
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const destination = new URL(event.currentTarget.href);
-  if (destination.origin !== location.origin || !destination.pathname.startsWith('/cloud')) return;
+  if (destination.origin !== location.origin || !inApp(destination.pathname)) return;
   event.preventDefault();
   navigate(destination.pathname + destination.search);
 }

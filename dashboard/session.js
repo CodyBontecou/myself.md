@@ -14,42 +14,19 @@ export function hasSession() {
   return tokens !== null;
 }
 const loginKey = 'myselfmd-dashboard-login';
-/** The same-origin /cloud path and query `value` resolves to, or null. Resolved first, so
- * `/cloud/..//x`, `//x`, `https://x` and `/cloudy` are refused. @param {string} value */
-function cloudPath(value) {
+/** The same-origin page a sign-in may return to, or null. Resolved first, so `//x`, `https://x`
+ * and `/dashboardx` are refused. @param {string} value */
+function returnPath(value) {
   try {
     const url = new URL(value, location.origin);
     return url.origin === location.origin &&
-      (url.pathname === '/cloud' || url.pathname.startsWith('/cloud/'))
+      (['/dashboard', '/claim', '/delete-account', '/operator/analytics'].includes(url.pathname) ||
+        (url.pathname.startsWith('/dashboard/') && url.pathname !== '/dashboard/callback'))
       ? `${url.pathname}${url.search}`
       : null;
   } catch {
     return null;
   }
-}
-/** The /cloud page a sign-in under way in this tab returns to, or null when there is none, it is
- * older than `maxAge` ms, or it returns elsewhere. The callback uses the code exchange's 10 minutes.
- * A provider's fallback to /dashboard can come later: the server's signed login query lasts 15
- * minutes, and when it has expired the provider lands on /dashboard with only a cookie session.
- * Both stay on /cloud instead of showing the old dashboard. @param {number} [maxAge] */
-export function cloudReturn(maxAge = 600000) {
-  try {
-    const login = /** @type {{created?:unknown,returnTo?:unknown}|null} */ (
-      JSON.parse(sessionStorage.getItem(loginKey) ?? 'null')
-    );
-    return typeof login?.returnTo === 'string' &&
-      typeof login.created === 'number' &&
-      Date.now() - login.created <= maxAge
-      ? cloudPath(login.returnTo)
-      : null;
-  } catch {
-    return null;
-  }
-}
-/** A provider's fallback to /dashboard used up the pending sign-in: /cloud restores the session
- * from the cookie with a fresh one, so a later /dashboard visit in this tab stays there. */
-export function forgetPendingLogin() {
-  sessionStorage.removeItem(loginKey);
 }
 /** @param {Record<string,string>} parameters */
 async function exchange(parameters) {
@@ -254,12 +231,10 @@ async function startSession() {
     return false;
   }
   const query = new URLSearchParams(location.search),
-    stored = sessionStorage.getItem(loginKey),
-    toCloud = cloudReturn();
+    stored = sessionStorage.getItem(loginKey);
   sessionStorage.removeItem(loginKey);
-  // Take the code out of the address bar. A sign-in from /cloud waits on its own page.
-  history.replaceState(null, '', toCloud ?? '/dashboard');
-  if (toCloud) window.dispatchEvent(new Event('popstate'));
+  // Take the code out of the address bar; the page stays until sign-in finishes.
+  history.replaceState(null, '', '/dashboard');
   if (query.has('error'))
     throw Object.assign(
       new Error(query.get('error_description') ?? query.get('error') ?? 'Sign-in failed.'),
@@ -286,18 +261,8 @@ async function startSession() {
     redirect_uri: `${location.origin}/dashboard/callback`,
   });
   sessionStorage.removeItem(restoreKey);
-  const destination = new URL(login.returnTo ?? '/dashboard', location.origin);
-  if (
-    destination.origin === location.origin &&
-    (['/dashboard', '/claim', '/delete-account', '/operator/analytics'].includes(
-      destination.pathname,
-    ) ||
-      destination.pathname === '/cloud' ||
-      destination.pathname.startsWith('/cloud/'))
-  ) {
-    history.replaceState(null, '', `${destination.pathname}${destination.search}`);
-    window.dispatchEvent(new Event('popstate'));
-  }
+  history.replaceState(null, '', returnPath(login.returnTo ?? '/dashboard') ?? '/dashboard');
+  window.dispatchEvent(new Event('popstate'));
   await connectWebAnalytics(api).catch(() => {});
   return true;
 }

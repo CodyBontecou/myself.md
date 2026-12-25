@@ -380,6 +380,16 @@ try {
   assert.equal((await request('/__migration', `Migration ${secret}`, 'POST', {})).status, 404);
   assert.equal((await request('/api/devices', null)).status, 401);
   assert.equal((await fetch(origin + '/dashboard')).status, 200);
+  // The web app moved from /cloud (2026-12-25): the apps' /cloud links get a permanent redirect.
+  for (const [from, to] of [
+    ['/cloud/apps?from=health', '/dashboard/apps?from=health'],
+    ['/dashboard?view=exports', '/dashboard/apps'],
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- two requests
+    const moved = await fetch(origin + from, { redirect: 'manual' });
+    assert.deepEqual([moved.status, moved.headers.get('location')], [301, to], from);
+  }
+  assert.equal((await fetch(origin + '/dashboard/apps')).status, 200);
   assert.equal(
     (await request('/api/migration/claim', bobDashboard, 'POST', { ticket })).status,
     200,

@@ -166,7 +166,7 @@ export function MePage({ source, viewer, insights: insightsOn }) {
                 ? selected.heading
                 : `${selected.heading}, since ${new Date(`${viewer.since}T00:00:00Z`).toLocaleDateString('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })}`
             }
-            action={<CloudLink href="/cloud/across">Line them up in Across apps</CloudLink>}
+            action={<CloudLink href="/dashboard/across">Line them up in Across apps</CloudLink>}
             className="gap-[18px]"
           >
             {data.series.map((series) => {
@@ -224,7 +224,7 @@ export function MePage({ source, viewer, insights: insightsOn }) {
               <Panel
                 id="insights"
                 title="This week's insights"
-                action={<CloudLink href="/cloud/agents">All insights</CloudLink>}
+                action={<CloudLink href="/dashboard/agents">All insights</CloudLink>}
               >
                 {data.insights.insights.length ? (
                   data.insights.insights.map((insight, index) => (
@@ -252,7 +252,7 @@ export function MePage({ source, viewer, insights: insightsOn }) {
             <Panel
               id="uploads"
               title="Uploading from"
-              action={<CloudLink href="/cloud/apps">Apps and storage</CloudLink>}
+              action={<CloudLink href="/dashboard/apps">Apps and storage</CloudLink>}
             >
               {data.cloud.apps.map((entry) => {
                 const live = entry.connections.filter((item) => !item.disconnected_at);
@@ -292,7 +292,7 @@ export function MePage({ source, viewer, insights: insightsOn }) {
             <Panel
               id="sharing"
               title="Sharing"
-              action={<CloudLink href="/cloud/sharing">Manage</CloudLink>}
+              action={<CloudLink href="/dashboard/sharing">Manage</CloudLink>}
             >
               <p className="m-0 text-[#bcbcbc]">{sharingSummary(data)}</p>
               {data.shares.shares.length > 0 && (
@@ -312,7 +312,7 @@ export function MePage({ source, viewer, insights: insightsOn }) {
                   })}
                 </div>
               )}
-              <PrimaryLink href="/cloud/sharing/new">Share something</PrimaryLink>
+              <PrimaryLink href="/dashboard/sharing/new">Share something</PrimaryLink>
             </Panel>
           </div>
         </>

@@ -39,13 +39,6 @@ export const assets = new Map([
   ['/dashboard/geist-pixel-square.woff2', ['geist-pixel-square.woff2', 'font/woff2']],
   ['/dashboard/geist-pixel-license.txt', ['geist-pixel-license.txt', 'text/plain']],
   ['/dashboard/select-chevron.svg', ['select-chevron.svg', 'image/svg+xml']],
-  ...['sleep', 'activity', 'focus', 'location'].map(
-    (name) =>
-      /** @type {[string,[string,string]]} */ ([
-        `/dashboard/getting-started/${name}-marble.jpg`,
-        [`getting-started/${name}-marble.jpg`, 'image/jpeg'],
-      ]),
-  ),
   ['/dashboard/geist-license.txt', ['geist-license.txt', 'text/plain']],
   ['/', ['index.html', 'text/html']],
   ['/datasets', ['index.html', 'text/html']],
@@ -64,7 +57,8 @@ export const assets = new Map([
   ['/login', ['index.html', 'text/html']],
   ['/login/', ['index.html', 'text/html']],
   ['/operator/analytics', ['index.html', 'text/html']],
-  // myself.md Cloud web app (dashboard/cloud). Every page is the same single-page app.
+  // The web app (dashboard/cloud), at /dashboard since 2026-12-25 (/cloud redirects: movedPage).
+  // Every page is the same single-page app.
   ...[
     '',
     '/across',
@@ -80,12 +74,10 @@ export const assets = new Map([
   ].flatMap(
     (page) =>
       /** @type {[string, [string, string]][]} */ ([
-        [`/cloud${page}`, ['index.html', 'text/html']],
-        [`/cloud${page}/`, ['index.html', 'text/html']],
+        [`/dashboard${page}`, ['index.html', 'text/html']],
+        [`/dashboard${page}/`, ['index.html', 'text/html']],
       ]),
   ),
-  ['/dashboard', ['index.html', 'text/html']],
-  ['/dashboard/', ['index.html', 'text/html']],
   ['/dashboard/callback', ['index.html', 'text/html']],
   ['/dashboard/usage-analytics.js', ['usage-analytics.js', 'text/javascript']],
   ['/dashboard/analytics.css', ['analytics.css', 'text/css']],
@@ -166,4 +158,26 @@ export const assets = new Map([
  */
 export function dashboardPolicy(nonce, issuerOrigin) {
   return `default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; font-src 'self'; connect-src 'self' ${issuerOrigin} https://cloudflareinsights.com; img-src 'self' https:; media-src 'self'; frame-src https://www.youtube-nocookie.com; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`;
+}
+
+/**
+ * Pages that moved (owner decision 2026-12-25): the web app left /cloud for /dashboard, and the
+ * old dashboard's views went with the old app. Returns where to send a GET (301), or null.
+ * - /cloud and /cloud/* keep their rest and query: the apps open https://myself.md/cloud/apps and
+ *   invite links use /cloud/invite.
+ * - The old dashboard's query routes go to their nearest page: files, records and Explore to Apps
+ *   and storage (the data download), History to Who looked at my data, Profiles and Agents to
+ *   Assistants, Start to Me.
+ * @param {string} pathname @param {string} search the query with its `?`, or '' */
+export function movedPage(pathname, search) {
+  if (pathname === '/cloud' || pathname.startsWith('/cloud/'))
+    return `/dashboard${pathname.slice('/cloud'.length)}${search}`;
+  if (pathname !== '/dashboard' && pathname !== '/dashboard/') return null;
+  const query = new URLSearchParams(search);
+  const view = query.get('view');
+  if (query.has('export') || query.has('explore') || view === 'exports') return '/dashboard/apps';
+  if (query.has('history')) return '/dashboard/access';
+  if (view === 'profiles' || view === 'agents') return '/dashboard/agents';
+  if (view === 'start') return '/dashboard';
+  return null;
 }

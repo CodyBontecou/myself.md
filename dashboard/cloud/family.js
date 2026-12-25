@@ -288,13 +288,13 @@ export function FamilyPage({ source, insights }) {
     const child = params.get('child') ?? '';
     const load = async () => {
       if (session === 'cancelled') {
-        history.replaceState(null, '', '/cloud/family');
+        history.replaceState(null, '', '/dashboard/family');
         if (active) setCardReturn({ kind: 'cancelled' });
       } else if (session) {
         // Always complete on return: it is idempotent, and the webhook may have finished it.
         try {
           const done = await source.completeCardCheck(session);
-          history.replaceState(null, '', '/cloud/family');
+          history.replaceState(null, '', '/dashboard/family');
           if (active) {
             setCardReturn({ kind: 'verified' });
             setState(done);
@@ -302,7 +302,7 @@ export function FamilyPage({ source, insights }) {
           return;
         } catch (reason) {
           // 503: nothing was recorded; keep the query so a reload retries.
-          if (statusOf(reason) !== 503) history.replaceState(null, '', '/cloud/family');
+          if (statusOf(reason) !== 503) history.replaceState(null, '', '/dashboard/family');
           if (active)
             setCardReturn({ kind: statusOf(reason) === 503 ? 'retry' : 'refused', child });
         }
@@ -631,7 +631,7 @@ export function FamilyPage({ source, insights }) {
               </ul>
             )}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <CloudLink href={`/cloud/sharing?owner=${encodeURIComponent(ward.id)}`}>
+              <CloudLink href={`/dashboard/sharing?owner=${encodeURIComponent(ward.id)}`}>
                 Manage {nameOf(ward)}’s sharing
               </CloudLink>
               {ward.under_consent_age && (

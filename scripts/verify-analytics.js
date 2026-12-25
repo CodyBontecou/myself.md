@@ -376,7 +376,7 @@ async function verifyAnalyticsBrowser(origin, owner) {
     const context = await browser.newContext();
     const page = await context.newPage();
     const consent = page.locator('.analytics-consent');
-    const preferences = page.getByRole('button', { name: 'Analytics preferences', exact: true });
+    const preferences = consent.getByRole('button', { name: 'Analytics preferences', exact: true });
     const expectDismissed = async () => {
       await consent.waitFor({ state: 'attached' });
       await consent.waitFor({ state: 'hidden' });
@@ -504,8 +504,7 @@ async function verifyAnalyticsBrowser(origin, owner) {
       `sessionStorage.setItem('myselfmd-dashboard-login',JSON.stringify({verifier:'synthetic-pkce',state:'analytics-ui',created:Date.now(),returnTo:'/dashboard'}))`,
     );
     await page.goto(`${origin}/dashboard/callback?code=synthetic&state=analytics-ui`);
-    await page.getByRole('button', { name: 'Your account Personal account', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Analytics preferences', exact: true }).click();
+    await page.getByRole('button', { name: 'Analytics preferences', exact: true }).click();
     await page.getByRole('button', { name: 'Allow usage analytics', exact: true }).click();
     await expectDismissed();
     const accountChoice = async () => {
@@ -516,8 +515,7 @@ async function verifyAnalyticsBrowser(origin, owner) {
       return response.json();
     };
     assert.equal((await accountChoice()).enabled, true);
-    await page.getByRole('button', { name: 'Your account Personal account', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Analytics preferences', exact: true }).click();
+    await page.getByRole('button', { name: 'Analytics preferences', exact: true }).click();
     await page.getByRole('button', { name: 'Keep analytics off', exact: true }).click();
     await expectDismissed();
     assert.equal((await accountChoice()).enabled, false);

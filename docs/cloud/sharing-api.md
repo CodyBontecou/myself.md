@@ -59,7 +59,7 @@ named people first by name, then unnamed ones.
 - `POST /api/cloud/shares/invites` `{"intent"}` (person; the intent's audience is
   `{"type":"invite"}`) → the list below plus `{"invite":{"invite_id","link","expires"}}`. The
   link is `<PUBLIC_URL>/cloud/invite#<token>` (the token stays in the fragment, out of server
-  logs); the web page `/cloud/invite` reads it and calls the two routes below. Single use, valid 7 days, stored as a
+  logs); the web page `/dashboard/invite` reads it and calls the two routes below. Single use, valid 7 days, stored as a
   hash. Shares nothing until accepted.
 - `GET /api/cloud/invites/:token` (signed in) →
   `{"kind":"share","from": person, "categories": grid, "labels": [categories], "expires"}`. What the recipient would
@@ -134,7 +134,7 @@ own sharing, never share more:
 - Only for its own account, only from the age of digital consent (an unknown age counts as
   under), never for a ward (`?owner=`). An assistant never creates an account: without one, 404.
 - Anything else (a wider save, a new audience, bringing a stopped share back, creating an
-  invite, another person's sharing) is `403 handoff_required` with `manage_url` `/cloud/sharing`.
+  invite, another person's sharing) is `403 handoff_required` with `manage_url` `/dashboard/sharing`.
   A child's own assistant is refused before any of these (`not_allowed`, see [MCP](#mcp)).
 
 ## Shared with me (viewer)
@@ -211,7 +211,7 @@ has a `guardian`.
 - `POST /api/cloud/family/invites` (organizer) with `{"role":"member"}` or
   `{"role":"child","birth_month":"2015-04","country":"DE"}` → the family state plus
   `{"invite":{"invite_id","link","expires"}}`.
-  - The link is `/cloud/invite#<token>`, single use, valid 7 days.
+  - The link is `/dashboard/invite#<token>`, single use, valid 7 days.
   - A child invite makes the organizer the child's guardian.
   - The age of digital consent comes from the country (`core/consent-age.js`: 13 to 16 under
     GDPR Art. 8, 13 in the UK and US, 16 for any other country). It counts as reached on the
@@ -242,7 +242,7 @@ has a `guardian`.
   check covering their pending consents for that child. It returns 201
   `{"card_check":{"id","url","amount":50,"currency":"usd"|"eur","expires"}}`. Send the guardian to
   `url`, Stripe's hosted page. Stripe returns them to
-  `/cloud/family?card_check=<session id>&child=<handle>`, or `?card_check=cancelled&child=…`.
+  `/dashboard/family?card_check=<session id>&child=<handle>`, or `?card_check=cancelled&child=…`.
   - 409 `card_check_refused` if nothing is pending; 503 `unavailable` if Stripe isn't configured.
 - `POST /api/cloud/family/consents/card-check/complete` `{"session_id"}` (the guardian, on return)
   returns 200 with the family state and
@@ -292,7 +292,7 @@ under the same handle as their own member entry in `GET /api/cloud/family` (hand
 only on the viewer and the account). The guardian's agents may `GET /api/cloud/shares?owner=`
 (read only) while the ward is under the age of digital consent; no other agent may.
 
-Agents: `GET /api/cloud/family` only. Every change is a handoff to `/cloud/family`.
+Agents: `GET /api/cloud/family` only. Every change is a handoff to `/dashboard/family`.
 
 ## Who counts as a child; invites under load; refusals
 
@@ -349,16 +349,16 @@ by the account-deletion section of `scripts/verify-cloud-app-api.js`.
 tool calls the route above as an agent caller, with the token's OAuth client as the access-log
 name. A token for the web client arriving over MCP is still treated as an agent.
 
-| Tool                                                                 | Route                                  | Notes                                                                                                                                                |
-| -------------------------------------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `myselfmd_shared_with_me`                                            | `GET /api/cloud/shared-with-me`        | Same body as the page.                                                                                                                               |
-| `myselfmd_set_shared_hidden` `{person, hidden}`                      | `PUT …/:handle/hidden`                 | Viewer-only.                                                                                                                                         |
-| `myselfmd_read_shared_data` `{person?, query}`                       | `POST /api/cloud/read`                 | Agent Data v1, only `operation` required; logged for the owner.                                                                                      |
-| `myselfmd_daily_series` `{metric, start, end, people}`               | `GET /api/cloud/series`                | `"me"` for yourself; up to 6.                                                                                                                        |
-| `myselfmd_get_sharing {owner?}`                                      | `GET /api/cloud/shares[?owner=<ward>]` | Adds `manage_url` (`/cloud/sharing[?owner=]`) and `your_name` (the caller's own sharing name). A ward's sharing for their guardian's assistant only. |
-| `myselfmd_get_family`                                                | `GET /api/cloud/family`                | Adds `manage_url` (`/cloud/family`).                                                                                                                 |
-| `myselfmd_list_contacts`                                             | `GET /api/cloud/contacts`              | The person's own; empty for a child's assistant.                                                                                                     |
-| `myselfmd_access_log` `{person?, assistants_only?, limit?, before?}` | `GET /api/cloud/access-log`            |                                                                                                                                                      |
+| Tool                                                                 | Route                                  | Notes                                                                                                                                                    |
+| -------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `myselfmd_shared_with_me`                                            | `GET /api/cloud/shared-with-me`        | Same body as the page.                                                                                                                                   |
+| `myselfmd_set_shared_hidden` `{person, hidden}`                      | `PUT …/:handle/hidden`                 | Viewer-only.                                                                                                                                             |
+| `myselfmd_read_shared_data` `{person?, query}`                       | `POST /api/cloud/read`                 | Agent Data v1, only `operation` required; logged for the owner.                                                                                          |
+| `myselfmd_daily_series` `{metric, start, end, people}`               | `GET /api/cloud/series`                | `"me"` for yourself; up to 6.                                                                                                                            |
+| `myselfmd_get_sharing {owner?}`                                      | `GET /api/cloud/shares[?owner=<ward>]` | Adds `manage_url` (`/dashboard/sharing[?owner=]`) and `your_name` (the caller's own sharing name). A ward's sharing for their guardian's assistant only. |
+| `myselfmd_get_family`                                                | `GET /api/cloud/family`                | Adds `manage_url` (`/dashboard/family`).                                                                                                                 |
+| `myselfmd_list_contacts`                                             | `GET /api/cloud/contacts`              | The person's own; empty for a child's assistant.                                                                                                         |
+| `myselfmd_access_log` `{person?, assistants_only?, limit?, before?}` | `GET /api/cloud/access-log`            |                                                                                                                                                          |
 
 The whole list, with who may call each tool: [mcp.md](mcp.md).
 

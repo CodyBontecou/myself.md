@@ -1,10 +1,33 @@
-/* Verifies the myself.md Cloud web app (/cloud) in Chrome with the synthetic source.
+/* Verifies the myself.md Cloud web app (/dashboard) in Chrome with the synthetic source.
    Run after `npm run dashboard:build`. Screenshots go to ignored .local/cloud-web/. */
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { assets, dashboardPolicy } from '../server/dashboard-assets.js';
+import { assets, dashboardPolicy, movedPage } from '../server/dashboard-assets.js';
 import { inPageUnit } from '../dashboard/cloud/source.js';
+
+// /cloud moved to /dashboard (2026-12-25): the apps' hard-coded links and old invites keep working,
+// and the old dashboard's views land on their nearest page. Pages and files under /dashboard stay.
+for (const [path, search, to] of /** @type {[string, string, string | null][]} */ ([
+  ['/cloud', '', '/dashboard'],
+  ['/cloud/', '', '/dashboard/'],
+  ['/cloud/apps', '?from=health', '/dashboard/apps?from=health'],
+  ['/cloud/invite', '', '/dashboard/invite'],
+  ['/cloud/sharing/new', '', '/dashboard/sharing/new'],
+  ['/dashboard', '?view=exports', '/dashboard/apps'],
+  ['/dashboard', '?export=x&offset=50', '/dashboard/apps'],
+  ['/dashboard', '?explore=1', '/dashboard/apps'],
+  ['/dashboard', '?history=1', '/dashboard/access'],
+  ['/dashboard', '?view=profiles', '/dashboard/agents'],
+  ['/dashboard/', '?view=agents', '/dashboard/agents'],
+  ['/dashboard', '?view=start', '/dashboard'],
+  ['/dashboard', '', null],
+  ['/dashboard', '?preview=synthetic', null],
+  ['/dashboard/apps', '?view=exports', null],
+  ['/cloudy', '', null],
+  ['/dashboard/app.js', '', null],
+]))
+  assert.equal(movedPage(path, search), to, `${path}${search}`);
 
 // Live sleep arrives in the route's unit; the pages show minutes. Steps pass through.
 /** @param {string} metric @param {string|null} unit @param {number} value */
@@ -22,15 +45,15 @@ assert.equal(converted('health.steps', 'count', 9000), 9000);
 const origin = 'https://cloud.fixture';
 /** @type {[string, string][]} */
 const pages = [
-  ['/cloud/across', 'Across apps'],
-  ['/cloud/agents', 'Assistants'],
-  ['/cloud/shared', 'Shared with me'],
-  ['/cloud/compare', 'Compare'],
-  ['/cloud/sharing', 'Sharing'],
-  ['/cloud/family', 'Family'],
-  ['/cloud/access', 'Who looked at my data'],
-  ['/cloud/apps', 'Apps and storage'],
-  ['/cloud', 'Me'],
+  ['/dashboard/across', 'Across apps'],
+  ['/dashboard/agents', 'Assistants'],
+  ['/dashboard/shared', 'Shared with me'],
+  ['/dashboard/compare', 'Compare'],
+  ['/dashboard/sharing', 'Sharing'],
+  ['/dashboard/family', 'Family'],
+  ['/dashboard/access', 'Who looked at my data'],
+  ['/dashboard/apps', 'Apps and storage'],
+  ['/dashboard', 'Me'],
 ];
 
 /** @param {import('playwright').Page} page */
@@ -86,7 +109,7 @@ async function visit(page, width, path, title) {
 
 /** Apps and storage: failures, disconnect, export, delete. @param {import('playwright').Page} page @param {number} width */
 async function verifyApps(page, width) {
-  await page.goto(`${origin}/cloud/apps`);
+  await page.goto(`${origin}/dashboard/apps`);
   await page.getByRole('heading', { level: 2, name: 'Whereday' }).waitFor();
   assert.ok(
     await page.getByText('Last run failed: signed out. Open Whereday to sign in.').isVisible(),
@@ -182,13 +205,13 @@ async function verifyApps(page, width) {
   await account.getByLabel('Type “delete my account” to confirm').fill('delete my account');
   await confirm.click();
   await page.getByText(/^Your account is being deleted\./).waitFor();
-  assert.ok((await overflow(page)) <= 0, `/cloud/apps overflows at ${width}px`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard/apps overflows at ${width}px`);
 }
 
 /** Sharing and New share: grid, edit, share with a contact, invite, stop all.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifySharing(page, width) {
-  await page.goto(`${origin}/cloud/sharing`);
+  await page.goto(`${origin}/dashboard/sharing`);
   const grid = page.getByRole('region', { name: 'Sharing grid' });
   await grid.waitFor();
   const row = (/** @type {string} */ name) =>
@@ -201,7 +224,7 @@ async function verifySharing(page, width) {
   assert.equal(riley[0], 'All');
   assert.ok(riley.includes('Off'), 'a sensitive category stays off for Riley');
   assert.ok(await page.getByText('Family share + Riley’s share:').isVisible());
-  assert.ok((await overflow(page)) <= 0, `/cloud/sharing overflows at ${width}px`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard/sharing overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/sharing-${width}.png`, fullPage: true });
 
   await grid.getByRole('link', { name: 'Edit what Morgan sees' }).click();
@@ -226,7 +249,7 @@ async function verifySharing(page, width) {
   await page.getByText('Casey, and the AI assistants they connect').waitFor();
   // Weekly insights are off (owner, 2026-12-24): nothing shared can reach Anthropic, so it isn't said.
   assert.equal(await page.getByText('Anthropic', { exact: false }).count(), 0);
-  assert.ok((await overflow(page)) <= 0, `/cloud/sharing/new overflows at ${width}px`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard/sharing/new overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/share-${width}.png`, fullPage: true });
   await page.getByRole('button', { name: 'Share', exact: true }).click();
   await page.getByText('Casey can now see heart.').waitFor();
@@ -252,14 +275,14 @@ async function verifySharing(page, width) {
 /** Shared with me, Compare and accepting an invite.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifyPeople(page, width) {
-  await page.goto(`${origin}/cloud/shared`);
+  await page.goto(`${origin}/dashboard/shared`);
   const people = page.getByRole('navigation', { name: 'People' });
   await people.getByRole('button', { name: /^Riley/ }).waitFor();
   assert.equal(await people.getByRole('button').count(), 4);
   await page.getByText('Shares with you directly and through the family').waitFor();
   await page.getByRole('img', { name: /^Riley’s sleep for 14 nights/ }).waitFor();
   assert.ok(await page.getByRole('img', { name: /^Riley’s screen time/ }).isVisible());
-  assert.ok((await overflow(page)) <= 0, `/cloud/shared overflows at ${width}px`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard/shared overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/shared-${width}.png`, fullPage: true });
   await people.getByRole('button', { name: /^Morgan/ }).click();
   await page.getByText('Shares with you directly · until Jan 31').waitFor();
@@ -293,14 +316,14 @@ async function verifyPeople(page, width) {
   // Only Riley shares screen time; Casey and Sam can't be added.
   await page.getByRole('img', { name: /^Screen time for You, Riley over 30 days/ }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Add person' }).count(), 0);
-  assert.ok((await overflow(page)) <= 0, `/cloud/compare overflows at ${width}px`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard/compare overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/compare-${width}.png`, fullPage: true });
 
-  await page.goto(`${origin}/cloud/invite#expired-token`);
+  await page.goto(`${origin}/dashboard/invite#expired-token`);
   await page.getByRole('alert').filter({ hasText: 'expired or was already used' }).waitFor();
-  await page.goto(`${origin}/cloud/invite#synthetic-share-invite`);
+  await page.goto(`${origin}/dashboard/invite#synthetic-share-invite`);
   await page.getByRole('heading', { level: 1, name: 'Morgan wants to share with you' }).waitFor();
-  assert.ok((await overflow(page)) <= 0, `/cloud/invite overflows at ${width}px`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard/invite overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/invite-${width}.png`, fullPage: true });
   await page.getByRole('button', { name: 'Accept' }).click();
   await page.getByText('Morgan now shares activity, sleep with you.').waitFor();
@@ -310,7 +333,7 @@ async function verifyPeople(page, width) {
 /** Family: members, guardian consent, child invites, remove, leave rules, joining by link.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifyFamily(page, width) {
-  await page.goto(`${origin}/cloud/family`);
+  await page.goto(`${origin}/dashboard/family`);
   await page.getByRole('heading', { level: 1, name: 'Lee family' }).waitFor();
   const members = page.getByRole('region', { name: 'Family members' });
   assert.equal(await members.getByRole('row').count(), 6);
@@ -332,7 +355,7 @@ async function verifyFamily(page, width) {
     )[2];
   assert.equal(await storage('Jordan (you)'), '1.2 GB');
   assert.equal(await storage('Riley'), '—Not shown');
-  assert.ok((await overflow(page)) <= 0, `/cloud/family overflows at ${width}px`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard/family overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/family-${width}.png`, fullPage: true });
 
   // Ava: collection verified, disclosure not yet. A request stays pending: no verifier yet.
@@ -424,7 +447,7 @@ async function verifyFamily(page, width) {
   await page.getByRole('alert').filter({ hasText: 'invite them as a member' }).waitFor();
   await page.getByLabel('Birth month').fill('2017-04');
   await page.getByRole('button', { name: 'Create invite link' }).click();
-  await page.getByText('/cloud/invite#', { exact: false }).waitFor();
+  await page.getByText('/dashboard/invite#', { exact: false }).waitFor();
   // The same link as a QR code, for a phone in the room.
   await page.getByRole('img', { name: 'QR code of the invite link' }).waitFor();
   await page.screenshot({ path: `.local/cloud-web/family-invite-${width}.png`, fullPage: true });
@@ -446,7 +469,7 @@ async function verifyFamily(page, width) {
   await leave.getByText('A guardian stays while their children are in the family.').waitFor();
   await leave.getByRole('button', { name: 'Cancel' }).click();
 
-  await page.goto(`${origin}/cloud/invite#synthetic-child-invite`);
+  await page.goto(`${origin}/dashboard/invite#synthetic-child-invite`);
   await page.getByRole('heading', { level: 1, name: 'Join the Park family' }).waitFor();
   await page.getByText('Alex will be your guardian.', { exact: false }).waitFor();
   const join = page.getByRole('button', { name: 'Join family' });
@@ -464,9 +487,9 @@ async function verifyFamily(page, width) {
 /** A guardian managing a ward's sharing (`?owner=`), before consent to sharing is verified.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifyGuardian(page, width) {
-  await page.goto(`${origin}/cloud/family`);
+  await page.goto(`${origin}/dashboard/family`);
   await page.getByRole('link', { name: 'Manage Ava’s sharing' }).click();
-  await page.waitForURL(`${origin}/cloud/sharing?owner=h_ava`);
+  await page.waitForURL(`${origin}/dashboard/sharing?owner=h_ava`);
   await page.getByRole('heading', { level: 1, name: 'Ava’s sharing' }).waitFor();
   await page.getByRole('heading', { name: 'Sharing needs your verified consent' }).waitFor();
   await page.getByRole('heading', { name: 'Ava doesn’t share anything' }).waitFor();
@@ -476,7 +499,7 @@ async function verifyGuardian(page, width) {
   await page.screenshot({ path: `.local/cloud-web/sharing-ward-${width}.png`, fullPage: true });
 
   // The form names Ava's people (her family only, and you), and can't widen without consent.
-  await page.goto(`${origin}/cloud/sharing/new?owner=h_ava`);
+  await page.goto(`${origin}/dashboard/sharing/new?owner=h_ava`);
   await page.getByRole('heading', { level: 1, name: 'Share Ava’s data' }).waitFor();
   assert.equal(await page.getByRole('button', { name: /^Morgan/ }).count(), 0, 'family only');
   await page.getByRole('button', { name: /^You In the family/ }).click();
@@ -491,7 +514,7 @@ async function verifyGuardian(page, width) {
   await page.getByRole('heading', { level: 1, name: 'Lee family' }).waitFor();
 
   // Someone who isn't your ward: refused, as the routes answer 404.
-  await page.goto(`${origin}/cloud/sharing?owner=h_riley`);
+  await page.goto(`${origin}/dashboard/sharing?owner=h_riley`);
   await page
     .getByRole('alert')
     .filter({ hasText: 'You can only manage the sharing of a child whose guardian you are.' })
@@ -501,7 +524,7 @@ async function verifyGuardian(page, width) {
 /** Who looked at my data: reads by people and assistants, filters.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifyAccess(page, width) {
-  await page.goto(`${origin}/cloud/access`);
+  await page.goto(`${origin}/dashboard/access`);
   await page.getByRole('heading', { level: 1, name: 'Who looked at my data' }).waitFor();
   const reads = page.getByRole('region', { name: 'Reads' }).getByRole('listitem');
   await reads.first().waitFor();
@@ -509,7 +532,7 @@ async function verifyAccess(page, width) {
   await reads.first().getByText('Riley’s assistant').waitFor();
   await reads.first().getByText('Through Claude').waitFor();
   await reads.first().getByText('Read 14 records · Sleep · Dec 7 – Dec 20').waitFor();
-  assert.ok((await overflow(page)) <= 0, `/cloud/access overflows at ${width}px`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard/access overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/access-${width}.png`, fullPage: true });
 
   await page.getByRole('checkbox', { name: 'Assistants and agents only' }).check();
@@ -526,7 +549,7 @@ async function verifyAccess(page, width) {
 /** The sharing name, on Sharing: saved, shown in the menu, and refused when empty.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifySharingName(page, width) {
-  await page.goto(`${origin}/cloud/sharing`);
+  await page.goto(`${origin}/dashboard/sharing`);
   const panel = page.getByRole('region', { name: 'Your sharing name' });
   const field = panel.getByRole('textbox', { name: 'Name' });
   await panel.getByText('your sign-in name and email are never shown', { exact: false }).waitFor();
@@ -540,14 +563,14 @@ async function verifySharingName(page, width) {
   await panel.getByText('People now see you as Jordan L.').waitFor();
   if (width < 768) await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('navigation', { name: 'myself.md' }).getByText('Jordan L.').waitFor();
-  assert.ok((await overflow(page)) <= 0, `/cloud/sharing overflows at ${width}px`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard/sharing overflows at ${width}px`);
 }
 
 /** Assistants, with in-app Claude deferred (owner, 2026-12-24): only the assistants people connect
  * over MCP. No insights, no question box, no model named. Me has no insights panel.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifyAssistants(page, width) {
-  await page.goto(`${origin}/cloud/agents`);
+  await page.goto(`${origin}/dashboard/agents`);
   await page.getByRole('heading', { level: 1, name: 'Assistants' }).waitFor();
   assert.equal(await page.title(), 'Assistants · myself.md');
   const assistants = page.getByRole('list', { name: 'Connected assistants' });
@@ -561,7 +584,7 @@ async function verifyAssistants(page, width) {
   await page
     .getByText('They can stop or reduce what you share, but never share more', { exact: false })
     .waitFor();
-  assert.ok((await overflow(page)) <= 0, `/cloud/agents overflows at ${width}px`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard/agents overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/assistants-${width}.png`, fullPage: true });
   // Disconnect one assistant: a confirmation that says what it means, then a shorter list.
   await assistants.getByRole('button', { name: 'Disconnect ChatGPT' }).click();
@@ -572,11 +595,11 @@ async function verifyAssistants(page, width) {
   assert.equal(await assistants.getByRole('listitem').count(), 1);
   await assistants.getByRole('button', { name: 'Disconnect Claude' }).waitFor();
   // Me and Apps don't mention insights either.
-  await page.goto(`${origin}/cloud`);
+  await page.goto(`${origin}/dashboard`);
   await page.getByRole('heading', { name: 'Your last 30 days' }).waitFor();
   assert.equal(await page.getByRole('region', { name: "This week's insights" }).count(), 0);
   assert.equal(await page.getByText(/insight/i).count(), 0);
-  await page.goto(`${origin}/cloud/apps`);
+  await page.goto(`${origin}/dashboard/apps`);
   await page.getByRole('heading', { level: 2, name: 'Whereday' }).waitFor();
   assert.equal(await page.getByText(/insight/i).count(), 0);
 }
@@ -587,9 +610,9 @@ async function verifyAssistants(page, width) {
  * @param {import('playwright').Page} page @param {number} width */
 async function verifyInsightsOn(page, width) {
   await page.evaluate("sessionStorage.setItem('myselfmd-cloud-preview-insights', '1')");
-  await page.goto(`${origin}/cloud`);
+  await page.goto(`${origin}/dashboard`);
   await page.getByRole('region', { name: "This week's insights" }).waitFor();
-  await page.goto(`${origin}/cloud/sharing/new`);
+  await page.goto(`${origin}/dashboard/sharing/new`);
   await page.getByRole('button', { name: /^Casey/ }).click();
   await page.getByRole('checkbox', { name: 'Heart' }).check();
   await page
@@ -597,9 +620,9 @@ async function verifyInsightsOn(page, width) {
       exact: false,
     })
     .waitFor();
-  await page.goto(`${origin}/cloud/apps`);
+  await page.goto(`${origin}/dashboard/apps`);
   await page.getByText('from any insight that cited it', { exact: false }).first().waitFor();
-  await page.goto(`${origin}/cloud/agents`);
+  await page.goto(`${origin}/dashboard/agents`);
   await page.getByRole('heading', { level: 1, name: 'Agents and insights' }).waitFor();
   const weekly = page.getByRole('region', { name: 'Weekly insights' });
   await weekly.getByText('You and Riley both sleep less on Sunday nights.').waitFor();
@@ -619,7 +642,7 @@ async function verifyInsightsOn(page, width) {
     await consent.getByRole('link', { name: 'Privacy policy' }).getAttribute('href'),
     '/privacy',
   );
-  assert.ok((await overflow(page)) <= 0, `/cloud/agents overflows at ${width}px`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard/agents overflows at ${width}px`);
   await page.screenshot({
     path: `.local/cloud-web/agents-permission-${width}.png`,
     fullPage: true,
@@ -633,7 +656,7 @@ async function verifyInsightsOn(page, width) {
   const assistants = page.getByRole('list', { name: 'Connected assistants' });
   await assistants.getByText('Last connected 2 h ago').waitFor();
   await page.getByText(`${origin}/mcp`).waitFor();
-  assert.ok((await overflow(page)) <= 0, `/cloud/agents overflows at ${width}px`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard/agents overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/agents-${width}.png`, fullPage: true });
   // The off switch: insights already written stay.
   await weekly.getByRole('button', { name: 'Turn off' }).click();
@@ -649,16 +672,16 @@ async function verifyHealthOnly(page, width) {
   await page.evaluate(
     "sessionStorage.removeItem('myselfmd-cloud-preview-insights'); sessionStorage.setItem('myselfmd-cloud-preview-health-only', '1')",
   );
-  await page.goto(`${origin}/cloud`);
+  await page.goto(`${origin}/dashboard`);
   await page.getByRole('heading', { name: 'Your last 30 days' }).waitFor();
   assert.equal(await page.getByText('Not connected', { exact: true }).count(), 2);
   assert.equal(await page.getByText('connect it in Apps and storage').count(), 2);
   assert.equal(await page.getByText(/joins soon/).count(), 0);
   await page.getByRole('img', { name: /^Sleep each night/ }).waitFor();
   assert.equal(await page.getByRole('img', { name: /^Screen time/ }).count(), 0);
-  assert.ok((await overflow(page)) <= 0, `/cloud overflows at ${width}px (Health.md only)`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard overflows at ${width}px (Health.md only)`);
   await page.screenshot({ path: `.local/cloud-web/me-health-only-${width}.png`, fullPage: true });
-  await page.goto(`${origin}/cloud/across`);
+  await page.goto(`${origin}/dashboard/across`);
   await page.getByRole('img', { name: /^Sleep and steps over 90 days/ }).waitFor();
   const against = page.getByRole('combobox', { name: 'Against' });
   assert.equal(
@@ -667,16 +690,19 @@ async function verifyHealthOnly(page, width) {
       .getAttribute('disabled'),
     '',
   );
-  assert.ok((await overflow(page)) <= 0, `/cloud/across overflows at ${width}px (Health.md only)`);
-  await page.goto(`${origin}/cloud/apps`);
+  assert.ok(
+    (await overflow(page)) <= 0,
+    `/dashboard/across overflows at ${width}px (Health.md only)`,
+  );
+  await page.goto(`${origin}/dashboard/apps`);
   await page.getByRole('heading', { level: 2, name: 'Health.md' }).waitFor();
   await page
     .getByText('Not connected. In Whereday, add myself.md as a destination in an automation.')
     .waitFor();
   assert.equal(await page.getByText(/can send to myself\.md soon/).count(), 0);
-  await page.goto(`${origin}/cloud/shared`);
+  await page.goto(`${origin}/dashboard/shared`);
   await page.getByText('nothing uploaded in the last 14 days').first().waitFor();
-  await page.goto(`${origin}/cloud/family`);
+  await page.goto(`${origin}/dashboard/family`);
   await page.getByRole('heading', { name: 'Family plan' }).waitFor();
   assert.equal(await page.getByText('agent use', { exact: false }).count(), 0);
   // Beta: no price or storage placeholders on a page people see.
@@ -686,7 +712,7 @@ async function verifyHealthOnly(page, width) {
 /** Across apps: two of your own measures over time, each day as a point, and the comparison.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifyAcross(page, width) {
-  await page.goto(`${origin}/cloud/across`);
+  await page.goto(`${origin}/dashboard/across`);
   await page.getByRole('heading', { level: 1, name: 'Across apps' }).waitFor();
   // Default: sleep against phone use after 11 pm (owner decision, 2026-12-23).
   await page.getByRole('img', { name: /^Sleep and phone use after 11 pm over 90 days/ }).waitFor();
@@ -698,7 +724,7 @@ async function verifyAcross(page, width) {
     .waitFor();
   // Last night's value waits for this morning's screen time: a hollow dot and a note.
   await page.getByText('Hollow dots may still change', { exact: false }).waitFor();
-  assert.ok((await overflow(page)) <= 0, `/cloud/across overflows at ${width}px`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard/across overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/across-${width}.png`, fullPage: true });
   await page
     .getByRole('combobox', { name: 'Against' })
@@ -721,12 +747,12 @@ async function verifyAcross(page, width) {
 /** Coming back from the card check: cancelled, or a session that wasn't paid.
  * @param {import('playwright').Page} page */
 async function verifyCardReturn(page) {
-  await page.goto(`${origin}/cloud/family?card_check=cancelled&child=h_ava`);
+  await page.goto(`${origin}/dashboard/family?card_check=cancelled&child=h_ava`);
   await page
     .getByText('You cancelled the card check, so nothing was charged.', { exact: false })
     .waitFor();
   assert.equal(new URL(page.url()).search, '');
-  await page.goto(`${origin}/cloud/family?card_check=cs_test_unpaid&child=h_ava`);
+  await page.goto(`${origin}/dashboard/family?card_check=cs_test_unpaid&child=h_ava`);
   const refused = page
     .getByRole('alert')
     .filter({ hasText: 'The card check didn’t go through, so nothing was verified.' });
@@ -739,7 +765,7 @@ async function verifyCardReturn(page) {
 /** Signed out (the fixture has no sign-in config): the sign-in screen, then the preview.
  * @param {import('playwright').Page} page */
 async function verifySignedOut(page) {
-  await page.goto(`${origin}/cloud/sharing`);
+  await page.goto(`${origin}/dashboard/sharing`);
   await page.getByRole('heading', { level: 1, name: 'Sign in to myself.md Cloud' }).waitFor();
   await page.getByRole('button', { name: 'Reviewer sign-in' }).waitFor();
   assert.equal(await page.getByText('Preview with synthetic data.').count(), 0);
@@ -768,7 +794,7 @@ async function verifyWidth(browser, width) {
   // Everything below runs on the synthetic preview; the live source is checked on staging.
   await page.addInitScript("sessionStorage.setItem('myselfmd-cloud-preview', '1')");
 
-  await page.goto(`${origin}/cloud`);
+  await page.goto(`${origin}/dashboard`);
   await page.getByRole('heading', { level: 1, name: 'Me' }).waitFor();
   await page.getByRole('heading', { name: 'Your last 30 days' }).waitFor();
   assert.ok(await page.getByText('Preview with synthetic data').isVisible());
@@ -803,7 +829,7 @@ async function verifyWidth(browser, width) {
   await page.getByRole('button', { name: 'All' }).click();
   await page.getByRole('heading', { name: /^All your history, since/ }).waitFor();
   await page.getByRole('img', { name: /^Sleep averaged by month/ }).waitFor();
-  assert.ok((await overflow(page)) <= 0, `/cloud overflows at ${width}px`);
+  assert.ok((await overflow(page)) <= 0, `/dashboard overflows at ${width}px`);
 
   await pages.reduce(
     (previous, [path, title]) => previous.then(() => visit(page, width, path, title)),
@@ -811,10 +837,10 @@ async function verifyWidth(browser, width) {
   );
   await page.goBack();
   await page.getByRole('heading', { level: 1, name: 'Apps and storage' }).waitFor();
-  await page.goto(`${origin}/cloud/sharing/new`);
+  await page.goto(`${origin}/dashboard/sharing/new`);
   await page.getByRole('heading', { level: 1, name: 'Share your data' }).waitFor();
   await page.evaluate(
-    "history.pushState(null, '', '/cloud/nope'); window.dispatchEvent(new Event('popstate'))",
+    "history.pushState(null, '', '/dashboard/nope'); window.dispatchEvent(new Event('popstate'))",
   );
   await page.getByRole('heading', { level: 1, name: 'Page not found' }).waitFor();
   await verifyApps(page, width);
