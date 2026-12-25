@@ -38,6 +38,7 @@ const scoped = (owner) => (owner ? `?owner=${encodeURIComponent(owner)}` : '');
 function planLabel(plan) {
   const names = { health_md: 'Health.md', whereday: 'Whereday', screentime_md: 'screentime.md' };
   if (plan.tier === 'plus') return 'myself.md Plus';
+  if (plan.beta_until) return 'Family beta';
   if (plan.tier === 'included' && plan.source_app) return `Included with ${names[plan.source_app]}`;
   return 'No plan';
 }

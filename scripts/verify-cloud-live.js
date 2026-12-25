@@ -353,6 +353,15 @@ async function check(browser, width) {
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
   });
+  // And the old dashboard's sign-in card never renders, not even for a moment (owner, 2026-12-25).
+  // It runs in the page, so it is passed as source (these scripts are typed for Node).
+  // /login is the identity server's own step of the reviewer sign-in (providers skip it).
+  await page.addInitScript({
+    content: `new MutationObserver(() => {
+      if (!location.pathname.startsWith('/login') && document.querySelector('.dashboard-sign-in'))
+        sessionStorage.setItem('verify-saw-dashboard-sign-in', location.pathname);
+    }).observe(document, { childList: true, subtree: true });`,
+  });
   await page.goto(`${origin}/cloud`);
   await page.getByRole('button', { name: 'Reviewer sign-in' }).click();
   await page.locator('#username').fill('reviewer');
@@ -364,6 +373,8 @@ async function check(browser, width) {
       response.request().method() === 'GET',
     { timeout: 30000 },
   );
+  // Don't let it mask a failed assertion below when the page closes.
+  firstPermission.catch(() => {});
   const signInStart = Date.now();
   await page.getByRole('button', { name: 'Sign in as reviewer' }).click();
   await page.waitForURL(`${origin}/cloud`, { timeout: 30000 });
@@ -373,6 +384,11 @@ async function check(browser, width) {
     !visited.includes('/dashboard'),
     `sign-in stays on /cloud at ${width}px; went through ${visited.join(' → ')}`,
   );
+  assert.equal(
+    await page.evaluate(() => sessionStorage.getItem('verify-saw-dashboard-sign-in')),
+    null,
+    `the dashboard sign-in card never shows during sign-in at ${width}px`,
+  );
   const flags = /** @type {{ask_enabled?:boolean,insights_enabled?:boolean}} */ (
     await (await firstPermission).json()
   );
@@ -380,6 +396,23 @@ async function check(browser, width) {
   const claudeOn = insightsOn || flags.ask_enabled === true;
   const agentsLabel = claudeOn ? 'Agents and insights' : 'Assistants';
   console.log(`In-app Claude on staging at ${width}px: ${claudeOn ? 'on' : 'off'}.`);
+  // Reopening /cloud restores the session from the identity cookie (prompt=none), the same way.
+  visited.length = 0;
+  const restoreStart = Date.now();
+  await page.reload();
+  await page.waitForURL(`${origin}/cloud`, { timeout: 30000 });
+  await page.getByRole('navigation', { name: 'myself.md' }).first().waitFor({ state: 'attached' });
+  await page.getByText('Signing in…').waitFor({ state: 'detached', timeout: 30000 });
+  console.log(`Reopened /cloud signed in at ${width}px: ${Date.now() - restoreStart} ms.`);
+  assert.ok(
+    !visited.includes('/dashboard'),
+    `reopening stays on /cloud at ${width}px; went through ${visited.join(' → ')}`,
+  );
+  assert.equal(
+    await page.evaluate(() => sessionStorage.getItem('verify-saw-dashboard-sign-in')),
+    null,
+    `the dashboard sign-in card never shows when reopening at ${width}px`,
+  );
   assert.equal(await page.getByText('Preview with synthetic data').count(), 0, 'live, not preview');
   // One page at a time, through the side menu.
   await pages.reduce(

@@ -316,7 +316,16 @@ export function CloudApp({ pathname }) {
       })
       .catch((/** @type {unknown} */ reason) => {
         if (!active) return;
-        setError(reason instanceof Error ? reason.message : 'Sign-in could not start.');
+        // A silent restore (prompt=none) that needs the person answers login_required: that is
+        // simply signed out, not an error to show.
+        const code = /** @type {{code?:unknown}} */ (reason)?.code;
+        setError(
+          ['login_required', 'interaction_required', 'consent_required'].includes(String(code))
+            ? ''
+            : reason instanceof Error
+              ? reason.message
+              : 'Sign-in could not start.',
+        );
         setMode('signed_out');
       });
     return () => {

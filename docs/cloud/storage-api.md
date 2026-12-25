@@ -31,7 +31,8 @@ Health-free: names, dates, counts, bytes. Never values.
     "active": true,
     "quota_bytes": null,
     "used_bytes": 1832211,
-    "apps": [{ "app": "health_md", "active": true, "expires_at": null }]
+    "apps": [{ "app": "health_md", "active": true, "expires_at": null }],
+    "beta_until": null
   },
   "apps": [
     {
@@ -69,6 +70,10 @@ Health-free: names, dates, counts, bytes. Never values.
   quota while any app purchase is active, else 0. It is `null` while the included amount is
   unannounced (`includedQuotaAnnounced` in `core/cloud-apps.js`); the page then shows the
   amount used with no bar. Uploads are still limited by the placeholder `includedQuotaBytes`.
+- `plan.beta_until` is the family beta's last day (`CLOUD_BETA_UNTIL`, UTC) while the account is
+  on the beta list ([app-api.md](app-api.md), `worker/cloud/beta.js`), else null. A listed account
+  has the included plan (`active` true, its quota) before its first app connects; the connect
+  records the beta purchase. The page says "Included in the family beta until 31 January 2027".
 - An artifact's bytes count once, under the app that first stored them. Per-app `used_bytes` add
   up to `plan.used_bytes`.
 - `last_failure.reason` is a transport reason from [app-api.md](app-api.md#order-of-checks)
