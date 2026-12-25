@@ -38,6 +38,8 @@ import { fakeStripe } from './fake-stripe.js';
  * that is next fail at every step, and no other; 'after' stops a step once its work is saved; null lets them go on.
  * `list` puts an account on the family beta allowlist, or takes it off.
  * `outside` (local only) lists the hosts the Worker tried to reach beyond this computer.
+ * `readLog` and `stored` (local only, for measure-delete.js) read the Worker's log so far, and
+ * whether a stored file is still there.
  * @typedef {{
  *   origin: string,
  *   local: boolean,
@@ -50,6 +52,8 @@ import { fakeStripe } from './fake-stripe.js';
  *   hold: ((device: string, steps: number | 'fail' | 'after' | null) => Promise<void>) | null,
  *   list(accountId: string, on: boolean): Promise<void>,
  *   outside: (() => Promise<string[]>) | null,
+ *   readLog?: () => string,
+ *   stored?: (region: 'us' | 'eu', key: string) => Promise<boolean>,
  *   close(): Promise<void>,
  * }} Target
  */
@@ -83,19 +87,20 @@ const jsonc = (path) =>
 const secret = () => randomBytes(32).toString('hex');
 
 /** A free port can be taken before the Worker binds it (parallel runs); then start on another.
- * @param {boolean} models whether "Ask your data" and weekly insights are on @param {number} [tries] @returns {Promise<Target>} */
-export async function localTarget(models, tries = 3) {
+ * @param {boolean} models whether "Ask your data" and weekly insights are on
+ * @param {Record<string, string>} [vars] extra Worker variables @param {number} [tries] @returns {Promise<Target>} */
+export async function localTarget(models, vars = {}, tries = 3) {
   try {
-    return await start(models);
+    return await start(models, vars);
   } catch (error) {
     if (tries > 1 && String(error).includes('Address already in use'))
-      return localTarget(models, tries - 1);
+      return localTarget(models, vars, tries - 1);
     throw error;
   }
 }
 
-/** @returns {Promise<Target>} */
-async function start(/** @type {boolean} */ models) {
+/** @param {boolean} models @param {Record<string, string>} vars @returns {Promise<Target>} */
+async function start(models, vars) {
   mkdirSync('.local', { recursive: true });
   const directory = mkdtempSync(resolve('.local/isolation-'));
   const state = join(directory, 'state');
@@ -167,6 +172,11 @@ export default {
   async fetch(request, ...rest) {
     const { pathname } = new URL(request.url);
     if (pathname === '/isolation/outside') return Response.json(outside);
+    if (pathname === '/isolation/stored') {
+      const { region, key } = await request.json();
+      const bucket = region === 'eu' ? rest[0].CLOUD_EU : rest[0].CLOUD_US;
+      return Response.json((await bucket.head(key)) !== null);
+    }
     if (pathname === '/isolation/list') {
       const { accountId, on } = await request.json();
       await rest[0].DIRECTORY.prepare(
@@ -207,6 +217,7 @@ export default {
       : { ANTHROPIC_API_KEY: 'not-a-key' }),
     STRIPE_SECRET_KEY: 'sk_test_fake',
     STRIPE_WEBHOOK_SECRET: 'whsec_fake',
+    ...vars,
   });
   writeFileSync(configPath, JSON.stringify(config));
   writeFileSync(
@@ -290,6 +301,16 @@ export default {
     },
     outside: async () =>
       /** @type {Promise<string[]>} */ ((await fetch(`${origin}/isolation/outside`)).json()),
+    readLog: () => readFileSync(logPath, 'utf8'),
+    stored: async (region, key) =>
+      /** @type {Promise<boolean>} */ (
+        (
+          await fetch(`${origin}/isolation/stored`, {
+            method: 'POST',
+            body: JSON.stringify({ region, key }),
+          })
+        ).json()
+      ),
     headers: (country) => ({ 'x-myselfmd-test-country': country }),
     token: (person, client) => {
       const reads = client === 'web' || client === 'assistant' || client === 'chatgpt';
