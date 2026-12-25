@@ -9,7 +9,6 @@ import { parseProfile } from '../core/profiles.js';
 export async function verifyHeartRateContextWorker({ origin, request, token }) {
   const phone = await token('weekly-review-owner', 'myselfmd-phone');
   const agent = await token('weekly-review-owner', 'heart-rate-context-agent', '/mcp/chatgpt');
-  const intruder = await token('heart-rate-context-intruder', 'myselfmd-phone');
   const setup = new Client({ name: 'heart-rate-context-setup', version: '1' });
   let ticket;
   try {
@@ -193,28 +192,8 @@ export async function verifyHeartRateContextWorker({ origin, request, token }) {
       uri: 'ui://myself-md/heart-rate-context-v2.html',
     });
     assert.equal(resource.contents[0]?.mimeType, 'text/html;profile=mcp-app');
-    assert.equal((await request(`/api/cloud/exports/${id}`, intruder, 'DELETE')).status, 404);
-    assert.equal((await request(`/api/cloud/exports/${id}`, phone, 'DELETE')).status, 200);
-    assert.equal(
-      (
-        await client.callTool({
-          name: 'review_heart_rate_context',
-          arguments: {
-            healthExportIds: [id],
-            contextExportIds: [id],
-            context: 'location',
-            start: '2026-10-08',
-            end: '2026-10-14',
-            timezone: 'UTC',
-            maxOffsetSeconds: 300,
-            mapTiles: true,
-          },
-        })
-      ).isError,
-      true,
-    );
     console.log(
-      'Heart-rate context Worker: restricted OAuth, real R2 reads, both overlays, unmatched points, embedded resource and deleted-export denial passed.',
+      'Heart-rate context Worker: restricted OAuth, real R2 reads, both overlays, unmatched points and embedded resource passed.',
     );
   } finally {
     await client.close();

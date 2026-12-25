@@ -680,84 +680,38 @@ export function createDataService({
     mcp.registerTool(
       'manage_phone_profiles',
       {
-        title: 'Read or propose synced profile settings',
+        title: 'Read synced profile settings',
         description:
-          'Read the full synchronized profile configuration and last phone confirmation for an owned device, propose an existing-profile update for explicit owner review, or inspect its outcome. Proposals never change configuration, grant agent access or start exports. The owner reviews and saves the suggestion under Profiles & permissions in the web dashboard; the paired phone must then sync before completion. Saving Cloud as the destination allows uploads, with upload credentials managed automatically on the signed-in phone. OS permissions, local folders, automatic-export opt-in and secure HTTP credentials remain phone handoffs. Reuse requestId when checking status. Stored configuration contains no source records.',
+          'Read the full synchronized profile configuration and last phone confirmation for an owned device. Read-only: profile changes are made by the owner in myself.md on the paired phone. Use create_phone_export_profile to send a new profile to the phone for review. Stored configuration contains no source records.',
         inputSchema: z.object({
-          waitMs: waitMsInput,
           action: z
-            .enum(['list', 'propose', 'status'])
-            .describe(
-              'Read synchronized settings, submit a suggestion for owner review, or check a previous suggestion.',
-            ),
+            .enum(['list'])
+            .default('list')
+            .describe('Read synchronized settings. The only action.'),
           deviceId: z.string().uuid().describe('Owned phone ID from list_connected_phones.'),
-          profileId: z
-            .string()
-            .min(1)
-            .max(100)
-            .optional()
-            .describe('Existing profile ID from the list result; required for propose.'),
-          profile: z
-            .unknown()
-            .optional()
-            .describe(
-              'Full versioned profile configuration from list, with explicit agentAccess and agentPermissions; required for propose. This creates only a suggestion.',
-            ),
-          requestId: z
-            .string()
-            .uuid()
-            .optional()
-            .describe('Suggestion request ID returned by propose; required for status.'),
         }),
         annotations: {
-          title: 'Read or propose synced profile settings',
-          readOnlyHint: false,
-          destructiveHint: true,
-          idempotentHint: false,
+          title: 'Read synced profile settings',
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
           openWorldHint: false,
         },
       },
-      async ({ action, deviceId, profileId, profile, requestId, waitMs }) => {
+      async ({ deviceId }) => {
         own(deviceId, subject);
         const store = cloud.profileSync;
         if (!store) throw new PairingError(409, 'Profile synchronization is unavailable.');
         const value = store.get(subject, deviceId);
-        if (action === 'list')
-          return content(
-            value
-              ? { ...value, deviceId }
-              : {
-                  deviceId,
-                  status: 'awaiting_phone',
-                  instructions: 'Update and open myself.md on this phone to synchronize profiles.',
-                },
-          );
-        if (action === 'status') {
-          return content(
-            await boundedWait(() => {
-              own(deviceId, subject);
-              if (client) cloud.observeAgent?.(subject, client);
-              const request = store
-                .get(subject, deviceId)
-                ?.requests.find((r) => r.id === requestId);
-              if (!request) throw new PairingError(404, 'Profile suggestion not found.');
-              return request;
-            }, waitMs),
-          );
-        }
-        if (!profileId || !profile)
-          throw new PairingError(
-            400,
-            'Supply an existing profileId and full profile configuration.',
-          );
-        const request = store.propose(subject, deviceId, profileId, profile);
-        return content({
-          ...request,
-          requiresUser: true,
-          reviewUrl: 'https://myself.md/dashboard?view=profiles',
-          instructions:
-            'The account owner must review this suggestion and save changes in Profiles & permissions. Then open myself.md on the paired phone. A suggestion alone does not change access.',
-        });
+        return content(
+          value
+            ? { ...value, deviceId }
+            : {
+                deviceId,
+                status: 'awaiting_phone',
+                instructions: 'Update and open myself.md on this phone to synchronize profiles.',
+              },
+        );
       },
     );
 

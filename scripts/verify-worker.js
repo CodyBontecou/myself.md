@@ -711,18 +711,25 @@ try {
   );
   edited.export.lookbackDays = 14;
   edited.selection.health = [];
-  const webSave = await request('/api/dashboard/profiles', aliceDashboard, 'PUT', {
-    deviceId: device,
-    profileId: edited.id,
-    profile: edited,
-    revision: sync.revision,
-  });
-  assert.equal(webSave.status, 200, JSON.stringify(webSave.value));
+  // The owner changes the profile on the phone (the web editor is gone) and the phone syncs it.
+  const syncedCatalog = {
+    profiles: [edited],
+    profileSync: { base: sync.state },
+    domains: ['health', 'time', 'location'].map((domain) => ({
+      domain,
+      enabled: domain === 'health',
+      types: domain === 'health' ? ['native:sleep'] : [],
+      availableTypes: domain === 'health' ? ['native:sleep'] : [],
+      notes: [],
+    })),
+  };
+  const acknowledged = await request(`/api/phones/${device}/poll`, alice, 'POST', syncedCatalog);
+  assert.equal(acknowledged.status, 200, JSON.stringify(acknowledged.value));
   assert.equal(
     (await client.callTool({ name: 'get_phone_request', arguments: { requestId: privacyId } }))
       .isError,
     true,
-    'Worker dashboard denial removes retained records before the phone acknowledges',
+    'A phone denial removes retained records',
   );
   assert.equal(
     (await client.callTool({ name: 'query_phone_data', arguments: privacyQuery })).isError,
@@ -745,54 +752,8 @@ try {
   assert.deepEqual(
     JSON.parse(narrowedCloud.content.find((item) => item.type === 'text')?.text ?? '{}').records,
     [],
-    'Stored exports exclude removed selections before acknowledgment',
+    'Stored exports exclude removed selections',
   );
-  assert.equal(
-    (
-      await request('/api/dashboard/profiles', aliceDashboard, 'PUT', {
-        deviceId: device,
-        profileId: edited.id,
-        profile: { ...edited, selection: sync.state.profiles[0]?.selection },
-        revision: sync.revision + 1,
-      })
-    ).status,
-    200,
-  );
-  assert.equal(
-    (await client.callTool({ name: 'get_phone_request', arguments: { requestId: privacyId } }))
-      .isError,
-    true,
-    'Worker regrant cannot resurrect a deleted response',
-  );
-  assert.equal(
-    (await client.callTool({ name: 'query_phone_data', arguments: privacyQuery })).isError,
-    true,
-    'Worker exact retry cannot redispatch a revoked original',
-  );
-  assert.equal(
-    (
-      await request('/api/dashboard/profiles', bobDashboard, 'PUT', {
-        deviceId: device,
-        profileId: edited.id,
-        profile: edited,
-        revision: sync.revision,
-      })
-    ).status,
-    404,
-  );
-  const syncedCatalog = {
-    profiles: [edited],
-    profileSync: { base: sync.state },
-    domains: ['health', 'time', 'location'].map((domain) => ({
-      domain,
-      enabled: domain === 'health',
-      types: domain === 'health' ? ['native:sleep'] : [],
-      availableTypes: domain === 'health' ? ['native:sleep'] : [],
-      notes: [],
-    })),
-  };
-  const acknowledged = await request(`/api/phones/${device}/poll`, alice, 'POST', syncedCatalog);
-  assert.equal(acknowledged.status, 200, JSON.stringify(acknowledged.value));
   const profileView =
     /** @type {{profiles:{profile?:import('../core/profiles.js').ExportProfile,revision:number,confirmedRevision:number}[]}} */ (
       (await request('/api/dashboard', aliceDashboard)).value
@@ -807,7 +768,6 @@ try {
   );
   assert.equal(reservations.filter((result) => result.status === 200).length, 6);
   assert.equal(reservations.filter((result) => result.status === 402).length, 0);
-  assert.equal((await request('/api/cloud/exports/' + id, bob, 'DELETE')).status, 404);
   await client.close();
   await stop();
   await start();
@@ -826,13 +786,22 @@ try {
     .parse((await request('/api/export-schedules', alice)).value);
   assert.equal(restoredSchedules.schedules[0]?.deviceId, device);
   assert.equal(restoredSchedules.requests[0]?.state, 'cancelled');
+  // Old exports stay stored (ingest imports them later); only their routes are gone.
   assert.equal(
     z
-      .array(z.object({ id: z.string() }))
-      .parse((await request('/api/cloud/exports', alice)).value)[0]?.id,
+      .object({ exports: z.array(z.object({ id: z.string() })) })
+      .parse((await request('/api/dashboard', aliceDashboard)).value).exports[0]?.id,
     id,
   );
-  assert.equal((await request('/api/cloud/exports/' + id, alice, 'DELETE')).status, 200);
+  const removedStatuses = await Promise.all(
+    ['/api/cloud/exports', '/api/cloud/exports/' + id].map(
+      async (removed) => (await request(removed, alice)).status,
+    ),
+  );
+  assert.ok(
+    removedStatuses.every((code) => code >= 400),
+    `old export routes answer ${removedStatuses}`,
+  );
   console.log(
     'Workers: real workerd HTTP/MCP, account isolation, migration claims, R2 bindings, shared quotas, concurrent reservations and restart persistence passed.',
   );

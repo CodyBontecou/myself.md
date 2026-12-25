@@ -21,7 +21,7 @@ import { once } from 'node:events';
 import { generateKeyPair, exportJWK, SignJWT, decodeJwt } from 'jose';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { parseHistoryEvent, exportEvent, addArtifact } from '../core/history.js';
-import { parseProfile, parseProfileState } from '../core/profiles.js';
+import { parseProfile } from '../core/profiles.js';
 import { privacyPolicy } from '../core/privacy.js';
 import { chromium } from 'playwright';
 import { datasetWorkflows } from '../core/dataset-workflows.js';
@@ -233,7 +233,6 @@ try {
   const migrated = await request('/api/billing', bobToken, 'POST', { action: 'sync' });
   assert.equal(migrated.status, 200);
   assert.equal(z.object({ unlocked: z.boolean() }).parse(migrated.value).unlocked, true);
-  assert.equal((await request('/api/cloud/exports', null)).status, 401);
   const unpaidToken = await token('unpaid', 'myselfmd-phone');
   const purchaseInput = {
     store: 'android',
@@ -1178,6 +1177,33 @@ try {
     assert.equal(r2.files.size, 1);
     assert.ok([...r2.files.values()].every((bytes) => !bytes.includes(JSON.stringify(record))));
   }
+  /** Reads an old export straight from the store, as ingest's import will (no route serves it).
+   * @param {string} exportId @param {number} [offset] @param {string} [who] */
+  const storedPage = async (exportId, offset = 0, who = 'alice') => {
+    const store = new CloudStore(
+      join(directory, 'cloud.sqlite'),
+      Buffer.from('a'.repeat(64), 'hex'),
+      r2 ? r2Store(r2.env) : null,
+    );
+    try {
+      return await store.page(`${accountNamespace}|${who}`, exportId, offset, 50);
+    } finally {
+      store.db.close();
+    }
+  };
+  /** The account's old exports, from the store. */
+  const storedList = () => {
+    const store = new CloudStore(
+      join(directory, 'cloud.sqlite'),
+      Buffer.from('a'.repeat(64), 'hex'),
+      r2 ? r2Store(r2.env) : null,
+    );
+    try {
+      return store.list(`${accountNamespace}|alice`);
+    } finally {
+      store.db.close();
+    }
+  };
   const dashboard = dashboardSchema.parse((await request('/api/dashboard', dashboardToken)).value);
   assert.equal(dashboard.exports.length, 1);
   const phoneStorage = (await request('/api/cloud/status', phoneToken)).value;
@@ -1293,39 +1319,18 @@ try {
       .length,
     0,
   );
-  assert.equal((await request('/api/dashboard/explore', null, 'POST', {})).status, 401);
-  assert.equal((await request('/api/dashboard/explore', phoneToken, 'POST', {})).status, 403);
-  assert.equal((await request('/api/dashboard/explore', chatToken, 'POST', {})).status, 403);
-  assert.equal((await request('/api/dashboard/explore', dashboardToken, 'POST', {})).status, 200);
-  assert.equal(
-    (await request('/api/dashboard/explore', dashboardToken, 'POST', { timezone: 'invalid' }))
-      .status,
-    400,
+  // The old dashboard's file, explorer and history routes are gone; the stored exports stay.
+  const removedStatuses = await Promise.all(
+    [
+      `/api/dashboard/exports/${id}`,
+      `/api/dashboard/record?export=${id}&index=0`,
+      '/api/dashboard/history',
+    ].map(async (removed) => (await request(removed, dashboardToken)).status),
   );
-  assert.equal(
-    (await request('/api/dashboard/explore', bobDashboardToken, 'POST', { exportIds: [id] }))
-      .status,
-    404,
-  );
-  const detailPath = `/api/dashboard/record?export=${id}&index=0`;
-  assert.equal((await request(detailPath, bobDashboardToken)).status, 404);
-  assert.equal((await request(detailPath, chatToken)).status, 403);
-  assert.deepEqual(
-    z.object({ record: z.unknown() }).parse((await request(detailPath, dashboardToken)).value)
-      .record,
-    record,
-  );
-  const recordsPath = `/api/dashboard/exports/${id}`;
-  assert.deepEqual(
-    z
-      .object({ records: z.array(z.unknown()) })
-      .parse((await request(recordsPath, dashboardToken)).value).records,
-    [record],
-  );
-  assert.equal((await request(recordsPath, bobDashboardToken)).status, 404);
-  assert.equal((await request(recordsPath, chatToken)).status, 403);
-  assert.equal((await request(recordsPath + '?offset=-1', dashboardToken)).status, 400);
-  assert.equal((await request(recordsPath, bobDashboardToken, 'DELETE')).status, 404);
+  assert.deepEqual(removedStatuses, [404, 404, 404]);
+  assert.equal((await request('/api/dashboard/explore', dashboardToken, 'POST', {})).status, 404);
+  assert.deepEqual((await storedPage(id)).records, [record]);
+  await assert.rejects(() => storedPage(id, 0, 'bob'), /not found/);
   assert.equal(
     (await request('/api/cloud/credential', dashboardToken, 'POST', { deviceId, profile })).status,
     403,
@@ -1357,17 +1362,12 @@ try {
   });
   assert.equal(multipleCommit.status, 200);
   const pageSchema = z.object({ records: z.array(z.unknown()), nextCursor: z.string().nullable() });
-  const firstPage = pageSchema.parse(
-    (await request(`/api/dashboard/exports/${multipleId}`, dashboardToken)).value,
-  );
+  const firstPage = pageSchema.parse(await storedPage(multipleId));
   assert.equal(firstPage.records.length, 50);
   assert.equal(firstPage.nextCursor, '50');
-  const lastPage = pageSchema.parse(
-    (await request(`/api/dashboard/exports/${multipleId}?offset=50`, dashboardToken)).value,
-  );
+  const lastPage = pageSchema.parse(await storedPage(multipleId, 50));
   assert.equal(lastPage.records.length, 5);
   assert.equal(lastPage.nextCursor, null);
-  await request(`/api/dashboard/exports/${multipleId}`, dashboardToken, 'DELETE');
   const catalog = {
     locationTracking: true,
     profiles: [{ ...profile, agentAccess: true }],
@@ -1500,27 +1500,7 @@ try {
     (await client.callTool({ name: 'read_cloud_export', arguments: { exportId: id } })).isError,
     true,
   );
-  assert.equal(
-    (
-      await request('/api/dashboard/permissions', dashboardToken, 'PUT', {
-        deviceId,
-        profileId: profile.id,
-        shared: true,
-      })
-    ).status,
-    410,
-  );
-  assert.equal(
-    (await client.callTool({ name: 'read_cloud_export', arguments: { exportId: id } })).isError,
-    true,
-    'Retired sharing route cannot restore a profile removed on the phone',
-  );
-  assert.equal(
-    pageSchema.parse((await request(`/api/dashboard/exports/${id}`, dashboardToken)).value).records
-      .length,
-    1,
-    'Owner can still read the original file',
-  );
+  assert.equal((await storedPage(id)).records.length, 1, 'The original file stays stored');
   assert.equal(
     (await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', catalog)).status,
     200,
@@ -1568,18 +1548,6 @@ try {
       /not found/,
     );
     await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', catalog);
-    await changeDuringCloudRead(
-      () =>
-        request('/api/dashboard/agents', dashboardToken, 'PUT', {
-          client: 'fixture-chat',
-          blocked: true,
-        }),
-      /blocked/,
-    );
-    await request('/api/dashboard/agents', dashboardToken, 'PUT', {
-      client: 'fixture-chat',
-      blocked: false,
-    });
   }
   const importPreview = await client.callTool({
     name: 'preview_phone_profile_import',
@@ -1969,10 +1937,11 @@ try {
       'Revocation discards queued, running and retained responses',
     );
   const partialHistory = z
-    .object({ event: z.object({ status: z.string() }) })
-    .parse((await request(`/api/dashboard/history/entry?id=${chosenId}`, dashboardToken)).value);
+    .object({ events: z.array(z.object({ id: z.string(), status: z.string() })) })
+    .parse((await request(historyPath, phoneToken)).value)
+    .events.find((event) => event.id === chosenId);
   assert.equal(
-    partialHistory.event.status,
+    partialHistory?.status,
     'partial',
     'Revocation preserves the completed partial-capture audit outcome',
   );
@@ -2170,39 +2139,6 @@ try {
   assert.equal(ready.recordCount, 1);
   await client.callTool({ name: 'get_phone_request', arguments: { requestId } });
   assert.equal((await readHistory()).find((event) => event.id === requestId)?.status, 'complete');
-  const pendingQuery = await client.callTool({
-    name: 'query_phone_data',
-    arguments: {
-      deviceId,
-      profileId: profile.id,
-      domain: 'health',
-      type: 'sleep',
-      source: 'native',
-      start: '2026-10-08T00:00:00.000Z',
-      end: '2026-10-09T00:00:00.000Z',
-    },
-  });
-  const pendingId = z
-    .object({ requestId: z.string() })
-    .parse(pendingQuery.structuredContent).requestId;
-  await request('/api/dashboard/agents', dashboardToken, 'PUT', {
-    client: 'fixture-chat',
-    blocked: true,
-  });
-  await assert.rejects(
-    client.callTool({ name: 'get_phone_debug_logs', arguments: { deviceId } }),
-    /blocked/,
-  );
-  await request('/api/dashboard/agents', dashboardToken, 'PUT', {
-    client: 'fixture-chat',
-    blocked: false,
-  });
-  assert.equal(
-    (await client.callTool({ name: 'get_phone_request', arguments: { requestId: pendingId } }))
-      .isError,
-    true,
-  );
-  assert.equal((await readHistory()).find((event) => event.id === pendingId)?.status, 'cancelled');
   // Consent changes discard retained response data, while preserving the successful audit.
   await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', {
     ...catalog,
@@ -2211,7 +2147,6 @@ try {
     ),
   });
   assert.equal((await readHistory()).find((event) => event.id === requestId)?.status, 'complete');
-  assert.equal((await request(`/api/cloud/exports/${id}`, bobToken, 'DELETE')).status, 404);
   const stamp = new Date().toISOString();
   const synced = {
     ...addArtifact(
@@ -2365,24 +2300,9 @@ try {
     ).status,
     400,
   );
-  assert.equal((await request('/api/dashboard/history', null)).status, 401);
-  assert.equal((await request('/api/dashboard/history', phoneToken)).status, 403);
-  assert.equal((await request('/api/dashboard/history?offset=-1', dashboardToken)).status, 400);
-  const audit = z
-    .object({ events: z.array(z.unknown()) })
-    .parse((await request('/api/dashboard/history', dashboardToken)).value)
-    .events.map(parseHistoryEvent);
+  const audit = await readHistory();
   assert.equal(audit.find((e) => e.id === synced.id)?.status, 'partial');
   assert.equal(audit.find((e) => e.id === synced.id)?.artifacts[0]?.uri, null);
-  const entryPath = '/api/dashboard/history/entry?id=phone-export';
-  assert.equal((await request(entryPath, bobDashboardToken)).status, 404);
-  assert.equal((await request(entryPath, dashboardToken)).status, 200);
-  assert.equal(
-    z
-      .object({ events: z.array(z.unknown()) })
-      .parse((await request('/api/dashboard/history', bobDashboardToken)).value).events.length,
-    0,
-  );
   assert.equal(
     (
       await request('/api/history', phoneToken, 'POST', {
@@ -2398,130 +2318,7 @@ try {
     ).status,
     200,
   );
-  assert.equal(
-    parseHistoryEvent(
-      z.object({ event: z.unknown() }).parse((await request(entryPath, dashboardToken)).value)
-        .event,
-    ).status,
-    'partial',
-  );
-  // A web denial must erase retained live results without waiting for the phone to acknowledge it.
-  const privacyPairing = await client.callTool({ name: 'create_phone_pairing', arguments: {} });
-  const privacyUrl = z.object({ pairingUrl: z.string() }).parse(privacyPairing.structuredContent);
-  const privacyDevice = z.object({ id: z.string() }).parse(
-    (
-      await request('/api/claim', phoneToken, 'POST', {
-        ticket: new URL(privacyUrl.pairingUrl).hash.slice(1),
-        name: 'Revocation fixture phone',
-      })
-    ).value,
-  ).id;
-  const privacyProfile = {
-    ...profile,
-    id: 'privacy-revoked',
-    agentAccess: true,
-    agentPermissions: { health: true, time: false, location: false, logs: false },
-  };
-  const privacyCatalog = {
-    ...catalog,
-    profiles: [privacyProfile, { ...privacyProfile, id: 'privacy-unaffected' }],
-    dispatch: true,
-    profileSync: { base: null },
-  };
-  const privacyPoll = () =>
-    request(`/api/phones/${privacyDevice}/poll`, phoneToken, 'POST', privacyCatalog);
-  assert.equal((await privacyPoll()).status, 200);
-  const privacyInput = { ...restInput, deviceId: privacyDevice, profileId: privacyProfile.id };
-  /** @param {string} key @param {string} [profileId] */
-  const privacyQuery = async (key, profileId = privacyProfile.id) => {
-    const response = await client.callTool({
-      name: 'query_phone_data',
-      arguments: { ...privacyInput, profileId, requestKey: key },
-    });
-    assert.ok(!response.isError);
-    return queryId(response.structuredContent);
-  };
-  const privacyComplete = await privacyQuery('privacy-complete');
-  assert.equal((await privacyPoll()).status, 200);
-  assert.equal(
-    (
-      await request(`/api/phones/${privacyDevice}/result`, phoneToken, 'POST', {
-        id: privacyComplete,
-        page: { records: [record], nextCursor: null, warnings: [], capture: 'synthetic' },
-      })
-    ).status,
-    200,
-  );
-  const privacyRunning = await privacyQuery('privacy-running');
-  await privacyPoll();
-  const privacyQueued = await privacyQuery('privacy-queued');
-  const privacyUnaffected = await privacyQuery('privacy-unaffected', 'privacy-unaffected');
-  const privacyStateResult = await client.callTool({
-    name: 'manage_phone_profiles',
-    arguments: { action: 'list', deviceId: privacyDevice },
-  });
-  const privacyState = z
-    .object({ revision: z.number(), state: z.object({ profiles: z.array(z.unknown()) }) })
-    .parse(privacyStateResult.structuredContent);
-  const deniedPrivacyProfile = {
-    ...privacyProfile,
-    selection: { health: [], time: ['native:applications'], location: [] },
-  };
-  /** @param {number} revision @param {unknown} updatedProfile */
-  const privacyUpdate = (revision, updatedProfile) =>
-    request('/api/dashboard/profiles', dashboardToken, 'PUT', {
-      deviceId: privacyDevice,
-      profileId: privacyProfile.id,
-      revision,
-      profile: updatedProfile,
-    });
-  assert.equal((await privacyUpdate(privacyState.revision, deniedPrivacyProfile)).status, 200);
-  // Do not poll the phone between the owner denial and these subsequent read attempts.
-  const privacyDeniedResults = await Promise.all(
-    [privacyComplete, privacyRunning, privacyQueued].map((privacyRequestId) =>
-      client.callTool({ name: 'get_phone_request', arguments: { requestId: privacyRequestId } }),
-    ),
-  );
-  for (const response of privacyDeniedResults)
-    assert.equal(
-      response.isError,
-      true,
-      'Deselecting on the dashboard immediately erases completed, running and queued responses',
-    );
-  await assert.rejects(() => sdk.query(privacyInput, 'privacy-complete'), /422/);
-  await assert.rejects(() => sdk.query(privacyInput, 'privacy-fresh-after-denial'), /422/);
-  assert.equal(
-    (
-      await request(`/api/phones/${privacyDevice}/result`, phoneToken, 'POST', {
-        id: privacyRunning,
-        page: { records: [record], nextCursor: null, warnings: [], capture: 'synthetic' },
-      })
-    ).status,
-    404,
-    'A late response cannot restore work revoked through the dashboard',
-  );
-  assert.ok(
-    !(
-      await client.callTool({
-        name: 'get_phone_request',
-        arguments: { requestId: privacyUnaffected },
-      })
-    ).isError,
-    'Dashboard revocation preserves another approved profile',
-  );
-  assert.equal((await privacyUpdate(privacyState.revision + 1, privacyProfile)).status, 200);
-  await assert.rejects(() => sdk.request(privacyComplete), /422/);
-  await assert.rejects(() => sdk.query(privacyInput, 'privacy-complete'), /422/);
-  assert.ok(
-    !(
-      await client.callTool({
-        name: 'get_phone_request',
-        arguments: { requestId: privacyUnaffected },
-      })
-    ).isError,
-    'Regranting without a phone acknowledgment cannot resurrect revoked results',
-  );
-  assert.equal((await request(`/api/devices/${privacyDevice}`, phoneToken, 'DELETE')).status, 200);
+  assert.equal((await readHistory()).find((e) => e.id === synced.id)?.status, 'partial');
   const syncCatalog = { ...catalog, profileSync: { base: null } };
   assert.equal(
     (await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', syncCatalog)).status,
@@ -2540,88 +2337,16 @@ try {
     );
   };
   const syncedProfiles = await readSynced();
-  const originalSynced = structuredClone(syncedProfiles.state);
-  const editedProfile = structuredClone(syncedProfiles.state.profiles[0]);
-  assert.ok(editedProfile);
-  editedProfile.name = 'Edited on web';
-  editedProfile.agentPermissions = {
-    health: false,
-    time: false,
-    location: false,
-    logs: editedProfile.agentPermissions?.logs === true,
-  };
-  editedProfile.agentAccess = true;
-  const proposedResult = await client.callTool({
-    name: 'manage_phone_profiles',
-    arguments: { action: 'propose', deviceId, profileId: editedProfile.id, profile: editedProfile },
-  });
-  assert.ok(!proposedResult.isError);
-  const proposed = /** @type {import('../server/profile-sync.js').ProfileRequest} */ (
-    JSON.parse(
-      /** @type {string} */ (proposedResult.content?.find((item) => item.type === 'text')?.text),
-    )
-  );
-  assert.equal(
-    (await readSynced()).state.profiles[0]?.name,
-    originalSynced.profiles[0]?.name,
-    'Agent cannot apply its own suggestion',
-  );
-  const payload = {
-    deviceId,
-    profileId: editedProfile.id,
-    revision: syncedProfiles.revision,
-    profile: editedProfile,
-    requestId: proposed.id,
-  };
-  assert.equal(
-    (await request('/api/dashboard/profiles', bobDashboardToken, 'PUT', payload)).status,
-    404,
-  );
-  assert.equal((await request('/api/dashboard/profiles', chatToken, 'PUT', payload)).status, 403);
-  assert.equal(
-    (await request('/api/dashboard/profiles', dashboardToken, 'PUT', payload)).status,
-    200,
-  );
-  assert.equal(
-    (await request('/api/dashboard/profiles', dashboardToken, 'PUT', payload)).status,
-    409,
-    'Stale revisions rejected',
-  );
-  const delivered = await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', {
-    ...catalog,
-    profileSync: { base: originalSynced },
-  });
-  const updatedState =
-    /** @type {{profileSync:{state:import('../core/profiles.js').ProfileState}}} */ (
-      delivered.value
-    ).profileSync.state;
-  assert.equal(updatedState.profiles[0]?.name, 'Edited on web');
-  assert.equal((await readSynced()).requests.find((r) => r.id === proposed.id)?.status, 'accepted');
+  assert.equal(syncedProfiles.state.profiles[0]?.id, profile.id);
+  // Agent suggestions were dropped with the old dashboard that reviewed them.
   assert.equal(
     (
-      await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', {
-        ...catalog,
-        profiles: updatedState.profiles,
-        profileSync: { base: updatedState },
+      await client.callTool({
+        name: 'manage_phone_profiles',
+        arguments: { action: 'propose', deviceId, profileId: profile.id, profile },
       })
-    ).status,
-    200,
-  );
-  assert.equal(
-    (await readSynced()).requests.find((r) => r.id === proposed.id)?.status,
-    'completed',
-    'Completion requires real phone acknowledgment',
-  );
-  // Restore synthetic profile state before the existing cloud and agent tests continue.
-  assert.equal(
-    (
-      await request(`/api/phones/${deviceId}/poll`, phoneToken, 'POST', {
-        ...catalog,
-        profiles: originalSynced.profiles,
-        profileSync: { base: updatedState },
-      })
-    ).status,
-    200,
+    ).isError,
+    true,
   );
   assert.equal(
     (await request('/api/cloud/access', phoneToken, 'PUT', { deviceId, profile, shared: true }))
@@ -2671,11 +2396,7 @@ try {
   const cloudSnapshot = await uploadMode('cloud-mode-first', 'new_file');
   await uploadMode('cloud-mode-second', 'new_file');
   const cloudAppend = await uploadMode('cloud-mode-append', 'append');
-  const appendedRecords = z
-    .object({ records: z.array(z.unknown()) })
-    .parse(
-      (await request(`/api/dashboard/exports/${cloudAppend.id}`, dashboardToken)).value,
-    ).records;
+  const appendedRecords = (await storedPage(cloudAppend.id)).records;
   assert.equal(appendedRecords.length, 2);
   const retryMode = await uploadMode('cloud-mode-append', 'append');
   assert.equal(retryMode.completed, true);
@@ -2685,44 +2406,19 @@ try {
       .isError,
   );
   const cloudReplace = await uploadMode('cloud-mode-replace', 'replace');
-  assert.equal(
-    (await request(`/api/dashboard/exports/${cloudAppend.id}`, dashboardToken)).status,
-    404,
-  );
-  assert.equal(
-    (await request(`/api/dashboard/exports/${cloudSnapshot.id}`, dashboardToken)).status,
-    200,
-  );
-  assert.equal(
-    z
-      .object({ records: z.array(z.unknown()) })
-      .parse((await request(`/api/dashboard/exports/${cloudReplace.id}`, dashboardToken)).value)
-      .records.length,
-    1,
-  );
-  assert.equal(
-    (await request(`/api/dashboard/exports/${cloudReplace.id}`, bobDashboardToken)).status,
-    404,
-  );
-  const modeListing = await request('/api/cloud/exports', phoneToken);
+  await assert.rejects(() => storedPage(cloudAppend.id), /not found/);
+  assert.equal((await storedPage(cloudSnapshot.id)).records.length, 1);
+  assert.equal((await storedPage(cloudReplace.id)).records.length, 1);
+  await assert.rejects(() => storedPage(cloudReplace.id, 0, 'bob'), /not found/);
   const modeFiles = z
     .array(z.object({ id: z.string(), day: z.string(), writeMode: z.string() }))
-    .parse(modeListing.value)
+    .parse(storedList())
     .filter((file) => file.day === cloudModeDay);
   assert.equal(modeFiles.length, 2);
-  await Promise.all(
-    modeFiles.map(async (file) => {
-      assert.equal(
-        (await request(`/api/dashboard/exports/${file.id}`, dashboardToken, 'DELETE')).status,
-        200,
-      );
-    }),
-  );
   console.log(
     'HTTP/MCP cloud file modes: snapshots, append counts, replacement, retry receipts, retained reads and tenant isolation passed.',
   );
   assert.equal((await request(`/api/devices/${deviceId}`, phoneToken, 'DELETE')).status, 200);
-  assert.equal((await request(entryPath, dashboardToken)).status, 200);
   const revoked = await fetch(`${origin}/api/cloud/uploads`, {
     method: 'POST',
     headers: {
@@ -2731,140 +2427,10 @@ try {
     body: '{}',
   });
   assert.equal(revoked.status, 404);
-  // Legacy sharing writes cannot change confirmed permission, even after disconnect.
-  assert.equal(
-    (
-      await request('/api/dashboard/permissions', bobDashboardToken, 'PUT', {
-        deviceId,
-        profileId: profile.id,
-        shared: false,
-      })
-    ).status,
-    404,
-  );
-  assert.equal(
-    (
-      await request('/api/dashboard/permissions', dashboardToken, 'PUT', {
-        deviceId,
-        profileId: profile.id,
-        shared: false,
-      })
-    ).status,
-    410,
-  );
   assert.ok(
     !(await client.callTool({ name: 'read_cloud_export', arguments: { exportId: id } })).isError,
   );
-  assert.equal(
-    (
-      await request('/api/dashboard/agents', bobDashboardToken, 'PUT', {
-        client: 'fixture-chat',
-        blocked: true,
-      })
-    ).status,
-    404,
-  );
-  assert.equal(
-    (
-      await request('/api/dashboard/agents', dashboardToken, 'PUT', {
-        client: 'fixture-chat',
-        blocked: true,
-      })
-    ).status,
-    200,
-  );
-  assert.equal(
-    (
-      await fetch(`${origin}/mcp`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${chatToken}` },
-      })
-    ).status,
-    403,
-  );
-  assert.equal(
-    dashboardSchema.parse((await request('/api/dashboard', dashboardToken)).value).agents[0]
-      ?.blocked,
-    true,
-  );
-  assert.equal(
-    (
-      await request('/api/dashboard/agents', dashboardToken, 'PUT', {
-        client: 'fixture-chat',
-        blocked: false,
-      })
-    ).status,
-    200,
-  );
   assert.ok(!(await client.callTool({ name: 'list_cloud_exports', arguments: {} })).isError);
-  const disconnectedSchema = z.object({
-    profiles: z.array(
-      z.object({
-        profileId: z.string(),
-        revision: z.number().optional(),
-        profile: z.unknown().optional(),
-      }),
-    ),
-  });
-  const readDisconnected = async () => {
-    const disconnectedResult = disconnectedSchema.parse(
-      (await request('/api/dashboard', dashboardToken)).value,
-    );
-    const entry = disconnectedResult.profiles.find((p) => p.profileId === profile.id);
-    assert.ok(entry?.revision);
-    return { ...entry, revision: entry.revision };
-  };
-  const disconnected = await readDisconnected();
-  const disconnectedProfile = parseProfileState({
-    profiles: [/** @type {import('../core/profiles.js').ExportProfile} */ (disconnected.profile)],
-  }).profiles[0];
-  assert.ok(disconnectedProfile);
-  const revokePayload = {
-    deviceId,
-    profileId: profile.id,
-    revision: disconnected.revision,
-    profile: {
-      ...disconnectedProfile,
-      selection: { health: [], time: ['native:applications'], location: [] },
-    },
-  };
-  const agentRecordCount = async () => {
-    const page = await client.callTool({ name: 'read_cloud_export', arguments: { exportId: id } });
-    assert.ok(!page.isError);
-    return pageSchema.parse(
-      JSON.parse(page.content.find((item) => item.type === 'text')?.text ?? '{}'),
-    ).records.length;
-  };
-  assert.equal(await agentRecordCount(), 1);
-  assert.equal(
-    (await request('/api/dashboard/profiles', bobDashboardToken, 'PUT', revokePayload)).status,
-    404,
-  );
-  assert.equal(
-    (await request('/api/dashboard/profiles', dashboardToken, 'PUT', revokePayload)).status,
-    200,
-  );
-  assert.equal(await agentRecordCount(), 0, 'Deselecting works while the phone is disconnected');
-  const revokedSnapshot = await readDisconnected();
-  assert.equal(
-    (
-      await request('/api/dashboard/profiles', dashboardToken, 'PUT', {
-        ...revokePayload,
-        revision: revokedSnapshot.revision,
-        profile: { ...disconnectedProfile, agentAccess: true },
-      })
-    ).status,
-    200,
-  );
-  assert.equal(await agentRecordCount(), 0, 'Selecting it again waits for the phone to confirm');
-  if (r2) {
-    r2.state.failDelete = true;
-    assert.equal((await request(recordsPath, dashboardToken, 'DELETE')).status, 503);
-    r2.state.failDelete = false;
-    assert.equal((await request(recordsPath, dashboardToken)).status, 200);
-  }
-  assert.equal((await request(recordsPath, dashboardToken, 'DELETE')).status, 200);
-  assert.equal((await request(recordsPath, dashboardToken)).status, 404);
   if (r2) {
     const garbageStore = new CloudStore(
       join(directory, 'cloud.sqlite'),
@@ -2873,15 +2439,15 @@ try {
     );
     try {
       await garbageStore.sweepObjects();
-      assert.equal(r2.files.size, 0, 'Replaced objects are collected by the durable garbage queue');
+      assert.equal(
+        r2.files.size,
+        storedList().length,
+        'Replaced objects are collected by the durable garbage queue; kept exports stay',
+      );
     } finally {
       garbageStore.db.close();
     }
   }
-  assert.equal(
-    dashboardSchema.parse((await request('/api/dashboard', dashboardToken)).value).exports.length,
-    0,
-  );
   const publicReads = await Promise.all(
     Array.from({ length: 125 }, () => fetch(`${origin}/v1/health`)),
   );
@@ -2895,7 +2461,7 @@ try {
   assert.equal((await fetch(`${origin}/mcp`)).status, 401);
   assert.ok(!(await client.callTool({ name: 'get_privacy_policy', arguments: {} })).isError);
   console.log(
-    'HTTP/MCP: paginated public catalog, SDK/browser tool calls, authenticated REST jobs, idempotent retries without duplicate billing, revoked-grant and cross-account denials, OAuth resource metadata, real SDK transport, lifetime-access handoff and verified claim completion, tenant isolation, upload-only credentials, explicit cloud sharing device revocation, dashboard client/tenant isolation, owner reads/deletion, profile sharing and agent blocking passed.',
+    'HTTP/MCP: paginated public catalog, SDK/browser tool calls, authenticated REST jobs, idempotent retries without duplicate billing, revoked-grant and cross-account denials, OAuth resource metadata, real SDK transport, lifetime-access handoff and verified claim completion, tenant isolation, upload-only credentials, explicit cloud sharing device revocation, dashboard client/tenant isolation, old exports kept in storage and the old dashboard routes gone passed.',
   );
 } finally {
   await accessClient.close();

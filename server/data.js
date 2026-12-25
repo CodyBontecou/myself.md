@@ -5,4 +5,4 @@ import { createDataService } from './data-service.js';
 const service = createDataService({ cloud, billing, refreshEntitlement, devices, history });
 const timer = setInterval(service.cleanup, 10000);
 timer.unref();
-export const { registerDataTools, phoneApi, cancelPhone, cancelAgent, revokeQueries } = service;
+export const { registerDataTools, phoneApi, cancelPhone } = service;

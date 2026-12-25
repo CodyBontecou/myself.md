@@ -42,13 +42,12 @@ export const beforeCloudPaths = /** @type {const} */ ([
   '/api/cloud/credential',
   '/api/cloud/credential/renew',
   '/api/cloud/access',
-  '/api/cloud/exports',
   '/api/cloud/uploads',
 ]);
 
 /** Whether a path's errors take the Cloud shape. The export download links
- * (/api/cloud/exports/<region>/<account>/<job>/part-N.zip) are Cloud; /api/cloud/exports/:id
- * (DELETE) and /api/cloud/uploads/:id are the hosted service's. @param {string} pathname */
+ * (/api/cloud/exports/<region>/<account>/<job>/part-N.zip) are Cloud; /api/cloud/uploads/:id is
+ * the hosted service's. @param {string} pathname */
 export function cloudShaped(pathname) {
   if (!pathname.startsWith('/api/cloud/')) return false;
   if (/^\/api\/cloud\/exports\/[^/]+\/[^/]+\/[^/]+\/part-\d+\.zip$/.test(pathname)) return true;

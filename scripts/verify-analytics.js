@@ -140,21 +140,6 @@ export async function verifyAnalytics({ request, token, mcp, origin }) {
         );
       }),
     );
-    assert.equal(
-      (
-        await request('/api/dashboard/agents', owner, 'PUT', {
-          client: 'analytics-owner-agent',
-          blocked: true,
-        })
-      ).status,
-      200,
-    );
-    await assert.rejects(() =>
-      operatorMcp.callTool({
-        name: 'get_product_analytics_report',
-        arguments: Object.fromEntries(range),
-      }),
-    );
   } finally {
     await operatorMcp.close();
   }

@@ -8,7 +8,6 @@ import { parseProfile } from '../core/profiles.js';
 export async function verifyHealthReviewWorker({ origin, request, token }) {
   const phone = await token('weekly-review-owner', 'myselfmd-phone');
   const agent = await token('weekly-review-owner', 'health-review-agent', '/mcp/chatgpt');
-  const intruder = await token('health-review-intruder', 'myselfmd-phone');
   const setup = new Client({ name: 'health-review-setup', version: '1' });
   let ticket;
   try {
@@ -313,34 +312,8 @@ export async function verifyHealthReviewWorker({ origin, request, token }) {
       uri: 'ui://myself-md/activity-sleep-review-v1.html',
     });
     assert.equal(resource.contents[0]?.mimeType, 'text/html;profile=mcp-app');
-    // The phone deletes its own hosted export (pre-Cloud `DELETE /api/cloud/exports/:id`): another
-    // account can't, and after it the export is gone from the list and can't be read.
-    /** @param {string} who */
-    const listed = async (who) =>
-      /** @type {{value:{id:string}[]}} */ (await request('/api/cloud/exports', who)).value.map(
-        (item) => item.id,
-      );
-    assert.ok((await listed(phone)).includes(id), 'the export is listed before');
-    assert.equal((await request(`/api/cloud/exports/${id}`, intruder, 'DELETE')).status, 404);
-    assert.ok((await listed(phone)).includes(id), 'still listed after a refused delete');
-    assert.equal((await request(`/api/cloud/exports/${id}`, phone, 'DELETE')).status, 200);
-    assert.ok(!(await listed(phone)).includes(id), 'gone from the list');
-    assert.equal(
-      (await request(`/api/cloud/exports/${id}`, phone, 'DELETE')).status,
-      404,
-      'a second delete finds nothing',
-    );
-    assert.equal(
-      (
-        await client.callTool({
-          name: 'review_activity_sleep',
-          arguments: { exportIds: [id], start: '2026-10-08', end: '2026-10-14', timezone: 'UTC' },
-        })
-      ).isError,
-      true,
-    );
     console.log(
-      'Health review Worker: restricted OAuth, real R2 reads, structured steps/sleep, unknown days, embedded resource and deleted-export denial passed.',
+      'Health review Worker: restricted OAuth, real R2 reads, structured steps/sleep, unknown days and embedded resource passed.',
     );
   } finally {
     await client.close();

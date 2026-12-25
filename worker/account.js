@@ -232,10 +232,7 @@ export class Account extends DurableObject {
     });
     const dashboard = createDashboardService({
       cloud: this.cloud,
-      history: this.history,
       devices: this.pairing.devices.bind(this.pairing),
-      cancelAgent: this.data.cancelAgent,
-      revokeQueries: this.data.revokeQueries,
       refreshEntitlement: billingService.refreshEntitlement,
       cloudSubscriptions: this.cloudSubscriptions,
     });

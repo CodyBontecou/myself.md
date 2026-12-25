@@ -44,14 +44,15 @@ for (const path of [
   '/api/cloud/delete',
   '/api/cloud/shares/abc',
   '/api/cloud/exports/us/acct/job_1/part-1.zip',
+  // The old phone export list and delete are gone; nothing there answers in the old shape.
+  '/api/cloud/exports',
+  '/api/cloud/exports/123',
 ])
   assert.equal(cloudShaped(path), true, path);
 for (const path of [
   '/api/cloud/status',
   '/api/cloud/uploads',
   '/api/cloud/uploads/0f0f',
-  '/api/cloud/exports',
-  '/api/cloud/exports/123',
   '/api/cloud/credential/renew',
   '/api/account',
   '/v1/ingest',

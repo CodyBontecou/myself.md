@@ -4,9 +4,8 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createDashboardService } from './dashboard-service.js';
 import { refreshEntitlement } from './billing.js';
-import { cloud, history, cloudSubscriptions } from './cloud.js';
+import { cloud, cloudSubscriptions } from './cloud.js';
 import { devices } from './store.js';
-import { cancelAgent, revokeQueries } from './data.js';
 import { assets, dashboardPolicy } from './dashboard-assets.js';
 /** @param {string} path @param {import('node:http').ServerResponse} res @param {string} issuer */
 export function dashboardAsset(path, res, issuer) {
@@ -38,10 +37,7 @@ export function dashboardAsset(path, res, issuer) {
 }
 export const { dashboardApi } = createDashboardService({
   cloud,
-  history,
   devices,
-  cancelAgent,
-  revokeQueries,
   refreshEntitlement,
   cloudSubscriptions,
 });

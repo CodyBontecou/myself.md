@@ -159,33 +159,11 @@ assert.equal(
 );
 const dashboard = createDashboardService({
   cloud,
-  history: new HistoryStore(':memory:', cloud),
   devices: () => [{ id: device, name: 'Fictional phone', created: 0 }],
-  cancelAgent: () => {},
-  revokeQueries: () => {},
 });
-const inventory = await dashboard.dashboardApi(
-  subject,
-  subject,
-  '/api/dashboard',
-  'GET',
-  new URLSearchParams(),
-  null,
-);
+const inventory = await dashboard.dashboardApi(subject, subject, '/api/dashboard', 'GET');
 assert.ok(inventory && 'profiles' in inventory);
 assert.equal(inventory.profiles[0]?.name, 'Phone conflict');
-await assert.rejects(
-  () =>
-    dashboard.dashboardApi(
-      'other',
-      'other',
-      '/api/dashboard/profiles',
-      'PUT',
-      new URLSearchParams(),
-      { deviceId: device, profileId: 'one', revision: after.revision, profile },
-    ),
-  /Update and open/,
-);
 assert.deepEqual(mergeProfileStates(original, original, original).state, original);
 const superseded = cloud.profileSync.propose(subject, device, 'one', after.state.profiles[0]);
 cloud.profileSync.update(subject, device, 'one', after.revision, superseded.profile, superseded.id);

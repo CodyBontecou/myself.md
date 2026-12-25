@@ -127,7 +127,6 @@
     "dashboard:auth": "node --env-file=.env.cloud scripts/setup-dashboard.js --cloud",
     "dashboard:build": "node scripts/build-dashboard.js",
     "verify:dashboard": "npm run dashboard:build && node scripts/verify-dashboard-login.js",
-    "verify:explorer": "node scripts/verify-explorer.js",
     "verify:cloud-web": "npm run dashboard:build && node scripts/verify-cloud-web.js",
     "verify:dataset-previews": "node scripts/verify-dataset-previews.js",
     "verify:native-sign-in": "node scripts/verify-native-sign-in.js",

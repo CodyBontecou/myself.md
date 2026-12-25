@@ -118,12 +118,6 @@ export class CloudQaStorage extends DurableObject {
             : undefined,
         });
       }
-      if (path === '/api/cloud/exports' && request.method === 'GET')
-        return json(this.cloud.list(this.subject));
-      if (path.startsWith('/api/cloud/exports/') && request.method === 'DELETE')
-        return json(
-          await this.cloud.delete(this.subject, path.slice('/api/cloud/exports/'.length)),
-        );
       if (path === '/qa/verify' && request.method === 'GET') {
         const files = this.cloud.list(this.subject);
         let bytes = 0;

@@ -12,7 +12,6 @@ import { parseProfile } from '../core/profiles.js';
 export async function verifyWeeklyReviewWorker({ origin, request, token }) {
   const phone = await token('weekly-review-owner', 'myselfmd-phone');
   const agent = await token('weekly-review-owner', 'weekly-review-agent', '/mcp/chatgpt');
-  const intruder = await token('weekly-review-intruder', 'myselfmd-phone');
   const setup = new Client({ name: 'weekly-review-setup', version: '1' });
   let ticket;
   try {
@@ -531,7 +530,6 @@ export async function verifyWeeklyReviewWorker({ origin, request, token }) {
       'text/html;profile=mcp-app',
     );
     assert.equal(resource.contents[0]?.mimeType, 'text/html;profile=mcp-app');
-    assert.equal((await request(`/api/cloud/exports/${id}`, intruder, 'DELETE')).status, 404);
     console.log(
       'Weekly review Worker: restricted OAuth, real R2 reads, experiments, coaching, durable reflections, chart context, readiness, month stories, annotated hour comparisons and versioned UI passed.',
     );

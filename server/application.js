@@ -1152,21 +1152,11 @@ export function createApplication(
       if (url.pathname === '/api/dashboard' || url.pathname.startsWith('/api/dashboard/')) {
         if (payload.azp !== 'myselfmd-dashboard')
           throw new PairingError(403, 'Dashboard OAuth client required.');
-        const body =
-          req.method === 'PUT' || req.method === 'POST'
-            ? JSON.parse(
-                (
-                  await bodyBytes(req, url.pathname === '/api/dashboard/profiles' ? 200000 : 16384)
-                ).toString(),
-              )
-            : null;
         const result = await dashboardApi(
           subject,
           String(payload.preferred_username ?? payload.sub),
           url.pathname,
           req.method ?? 'GET',
-          url.searchParams,
-          body,
         );
         const accountProfile =
           url.pathname === '/api/dashboard' && req.method === 'GET'
@@ -1300,18 +1290,6 @@ export function createApplication(
           );
           await registerTicket(input.token, subject, result.expiresAt + 86400000);
           json(res, 200, result);
-          return;
-        }
-        if (url.pathname === '/api/cloud/exports' && req.method === 'GET') {
-          json(res, 200, cloud.list(subject));
-          return;
-        }
-        if (url.pathname.startsWith('/api/cloud/exports/') && req.method === 'DELETE') {
-          json(
-            res,
-            200,
-            await cloud.delete(subject, url.pathname.slice('/api/cloud/exports/'.length)),
-          );
           return;
         }
         const input = z

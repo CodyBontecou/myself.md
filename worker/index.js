@@ -286,8 +286,7 @@ const worker = {
           : url.pathname === '/api/store/google/notifications'
             ? 'google'
             : null;
-      // Only Cloud's signed download links (region/account/job/part-N.zip). The hosted service's
-      // `DELETE /api/cloud/exports/:id` (the phone deleting an old export) goes on to its account.
+      // Cloud's signed download links (region/account/job/part-N.zip).
       if (/^\/api\/cloud\/exports\/[^/]+\/[^/]+\/[^/]+\/part-[0-9]+\.zip$/.test(url.pathname))
         return await cloudExportDownload(request, env);
       if (url.pathname === '/api/cloud/stripe/webhook') {

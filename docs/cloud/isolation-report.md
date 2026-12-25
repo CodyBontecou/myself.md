@@ -182,7 +182,7 @@ As found, before the fixes:
     at once over 54 days: 10 of 10 local runs failed before the fix, and 10 of 10 passed with it.
 
 12. The handler for Cloud's download links took every address under `/api/cloud/exports/`, so the
-    phone's `DELETE /api/cloud/exports/:id` always answered 404. Nobody else could see the files, and
+    phone's old-export delete (`/api/cloud/exports/:id`, removed on 25 December 2026) always answered 404. Nobody else could see the files, and
     production doesn't have the bug. Found by calling every route in `api-routes.md` as every kind of
     caller it isn't for, which is now a case.
 

@@ -176,75 +176,6 @@ export function normalizeRecord(record, provenance, id) {
     provenance: [provenance],
   };
 }
-/** @param {Scalar|undefined} actual @param {Filter} filter */
-function matchesFilter(actual, filter) {
-  const missing = actual === null || actual === undefined;
-  if (filter.operator === 'missing') return missing;
-  if (filter.operator === 'exists') return !missing;
-  if (missing) return false;
-  if (filter.operator === 'contains')
-    return String(actual).toLowerCase().includes(filter.value.toLowerCase());
-  let expected = /** @type {Scalar} */ (filter.value);
-  if (typeof actual === 'number') {
-    if (!filter.value.trim() || !Number.isFinite(Number(filter.value))) return false;
-    expected = Number(filter.value);
-  }
-  if (typeof actual === 'boolean') {
-    if (!['true', 'false'].includes(filter.value)) return false;
-    expected = filter.value === 'true';
-  }
-  if (filter.operator === 'eq') return actual === expected;
-  if (filter.operator === 'ne') return actual !== expected;
-  if (
-    typeof actual === 'string' &&
-    /^\d{4}-\d{2}-\d{2}T/.test(actual) &&
-    typeof expected === 'string' &&
-    Number.isFinite(Date.parse(actual)) &&
-    Number.isFinite(Date.parse(expected))
-  ) {
-    actual = Date.parse(actual);
-    expected = Date.parse(expected);
-  }
-  if (typeof actual !== 'number' || typeof expected !== 'number') return false;
-  switch (filter.operator) {
-    case 'gt':
-      return actual > expected;
-    case 'gte':
-      return actual >= expected;
-    case 'lt':
-      return actual < expected;
-    case 'lte':
-      return actual <= expected;
-    default:
-      return false;
-  }
-}
-/** @param {ExplorerRow} row @param {ExplorerQuery} query */
-export function matchesQuery(row, query) {
-  return (
-    (!query.domain || row.domain === query.domain) &&
-    (!query.metric || row.type === query.metric) &&
-    (!query.source || row.source === query.source) &&
-    (!query.start || (row.start !== null && row.start >= query.start)) &&
-    (!query.end || (row.start !== null && row.start < query.end)) &&
-    query.filters.every((filter) => matchesFilter(row.fields[filter.field], filter))
-  );
-}
-/** @param {ExplorerRow[]} rows @param {ExplorerQuery} query */
-export function sortRecords(rows, query) {
-  return sorted(rows, (a, b) => {
-    const left = a.fields[query.sort],
-      right = b.fields[query.sort];
-    if (left === null || left === undefined)
-      return right === null || right === undefined ? a.id.localeCompare(b.id) : 1;
-    if (right === null || right === undefined) return -1;
-    const comparison =
-      typeof left === 'number' && typeof right === 'number'
-        ? left - right
-        : String(left).localeCompare(String(right));
-    return (query.direction === 'asc' ? comparison : -comparison) || a.id.localeCompare(b.id);
-  });
-}
 /** @param {ExplorerRow} row */
 function additive(row) {
   return (
@@ -256,7 +187,7 @@ function additive(row) {
   );
 }
 /** @param {string} timezone @param {'day'|'hour'} bucket */
-export function createBucketKey(timezone, bucket) {
+function createBucketKey(timezone, bucket) {
   const formatter = new Intl.DateTimeFormat('en-CA', {
     timeZone: timezone,
     year: 'numeric',

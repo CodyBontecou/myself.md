@@ -107,7 +107,5 @@ Cloud replaces.
 | POST   | /api/cloud/credential/renew                          | before Cloud             | cloud-service.md      |
 | POST   | /api/cloud/access                                    | before Cloud             | cloud-service.md      |
 | PUT    | /api/cloud/access                                    | before Cloud             | cloud-service.md      |
-| GET    | /api/cloud/exports                                   | before Cloud             | cloud-service.md      |
-| DELETE | /api/cloud/exports/:id                               | before Cloud             | cloud-service.md      |
 | POST   | /api/cloud/uploads                                   | before Cloud             | cloud-service.md      |
 | PUT    | /api/cloud/uploads/:id                               | before Cloud             | cloud-service.md      |
