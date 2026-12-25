@@ -1332,7 +1332,9 @@ function Page() {
 // A provider that falls back to /dashboard (the sign-in's callbackURL) mid sign-in from /cloud
 // goes back to /cloud, keeping any error to show there.
 {
-  const back = location.pathname === '/dashboard' ? cloudReturn() : null;
+  // An hour covers a provider that took longer than the signed login query's 15 minutes; /cloud
+  // then restores the session from the cookie (prompt=none).
+  const back = location.pathname === '/dashboard' ? cloudReturn(3_600_000) : null;
   if (back) {
     const error = new URLSearchParams(location.search).get('error');
     const url = new URL(back, location.origin);

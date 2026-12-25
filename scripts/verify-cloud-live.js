@@ -413,6 +413,33 @@ async function check(browser, width) {
     null,
     `the dashboard sign-in card never shows when reopening at ${width}px`,
   );
+  // The provider's fallback after the signed login query expired (15 min): it lands on /dashboard
+  // with only the cookie session. A /cloud sign-in started 20 minutes ago must still end on /cloud.
+  visited.length = 0;
+  await page.evaluate(() =>
+    sessionStorage.setItem(
+      'myselfmd-dashboard-login',
+      JSON.stringify({
+        verifier: 'expired',
+        state: 'expired',
+        created: Date.now() - 20 * 60_000,
+        returnTo: '/cloud',
+      }),
+    ),
+  );
+  const fallbackStart = Date.now();
+  await page.goto(`${origin}/dashboard`);
+  await page.waitForURL(`${origin}/cloud`, { timeout: 30000 });
+  await page.getByRole('navigation', { name: 'myself.md' }).first().waitFor({ state: 'attached' });
+  await page.getByText('Signing in…').waitFor({ state: 'detached', timeout: 30000 });
+  console.log(
+    `Provider fallback to /dashboard signed in on /cloud at ${width}px: ${Date.now() - fallbackStart} ms.`,
+  );
+  assert.equal(
+    await page.evaluate(() => sessionStorage.getItem('verify-saw-dashboard-sign-in')),
+    null,
+    `the dashboard sign-in card never shows after the provider's fallback at ${width}px`,
+  );
   assert.equal(await page.getByText('Preview with synthetic data').count(), 0, 'live, not preview');
   // One page at a time, through the side menu.
   await pages.reduce(

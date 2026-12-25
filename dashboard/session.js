@@ -16,17 +16,19 @@ export function hasSession() {
 /** @param {string} path */
 const inCloud = (path) =>
   path === '/cloud' || path.startsWith('/cloud/') || path.startsWith('/cloud?');
-/** The /cloud page a sign-in under way (started in this tab in the last 10 minutes) returns to,
- * or null when there is none or it returns elsewhere. The callback and a provider's fallback to
- * /dashboard use it to stay on /cloud instead of showing the old dashboard while they finish. */
-export function cloudReturn() {
+/** The /cloud page a sign-in under way in this tab returns to, or null when there is none, it is
+ * older than `maxAge` ms, or it returns elsewhere. The callback uses the code exchange's 10 minutes.
+ * A provider's fallback to /dashboard can come later: the server's signed login query lasts 15
+ * minutes, and when it has expired the provider lands on /dashboard with only a cookie session.
+ * Both stay on /cloud instead of showing the old dashboard. @param {number} [maxAge] */
+export function cloudReturn(maxAge = 600000) {
   try {
     const login = /** @type {{created?:unknown,returnTo?:unknown}|null} */ (
       JSON.parse(sessionStorage.getItem('myselfmd-dashboard-login') ?? 'null')
     );
     return typeof login?.returnTo === 'string' &&
       typeof login.created === 'number' &&
-      Date.now() - login.created <= 600000 &&
+      Date.now() - login.created <= maxAge &&
       inCloud(login.returnTo)
       ? login.returnTo
       : null;
