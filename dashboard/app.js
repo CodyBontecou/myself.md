@@ -1,3 +1,4 @@
+import { brandLockup } from '../core/brand-mark.js';
 import { ProfileEditor } from './profile-editor.js';
 import { AccountError } from './account-error.js';
 import { AnalyticsReport } from './analytics-report.js';
@@ -309,9 +310,10 @@ function AppSidebar({ view, onNavigate, workspace, busy }) {
 }
 function BrandWordmark() {
   return (
-    <span className="dashboard-wordmark text-xl font-semibold tracking-[-0.8px] text-foreground">
-      myself<span className="text-muted-foreground">.md</span>
-    </span>
+    <span
+      className="dashboard-wordmark flex items-center gap-2.5"
+      dangerouslySetInnerHTML={{ __html: brandLockup }}
+    />
   );
 }
 /** @param {{title:string,busy:boolean,onRefresh:()=>void,workspace:Workspace|null,view:View}} props */
@@ -994,7 +996,7 @@ function LoginCard({ ready, notice = '' }) {
     }
   }
   return (
-    <div className="dashboard-sign-in flex min-h-full flex-1 flex-col bg-background">
+    <div className="dashboard-sign-in flex min-h-full flex-1 flex-col">
       {standalone && (
         <header className="flex min-h-14 shrink-0 items-center border-b bg-background px-5 sm:px-8">
           <BrandWordmark />
@@ -1003,9 +1005,9 @@ function LoginCard({ ready, notice = '' }) {
       <div
         className={`flex flex-1 flex-col items-center justify-start px-4 py-6 sm:justify-center sm:px-6 sm:py-12 ${standalone ? 'min-h-[calc(100svh-3.5rem)]' : ''}`}
       >
-        <Card className="w-full max-w-[440px] gap-5 rounded-[20px] border-border bg-card py-6 sm:gap-6 sm:py-8 text-card-foreground shadow-[0_4px_24px_rgb(0_0_0/0.03)]">
+        <Card className="w-full max-w-[440px] gap-5 rounded-xl border-border bg-card py-6 sm:gap-6 sm:py-8 text-card-foreground shadow-none">
           <CardHeader className="gap-2 px-5 sm:gap-3 sm:px-8">
-            <CardTitle className="text-2xl leading-tight tracking-[-0.8px] sm:text-[26px]">
+            <CardTitle className="text-2xl leading-tight tracking-[-0.02em] sm:text-[26px]">
               <h1>Sign in to myself.md</h1>
             </CardTitle>
             <CardDescription className="text-sm leading-relaxed text-muted-foreground sm:text-base">
