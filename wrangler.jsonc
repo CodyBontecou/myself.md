@@ -61,6 +61,11 @@
       "database_id": "4b6877ee-ce1a-4fab-a65e-d969fcb47f11",
     },
     {
+      "binding": "IDENTITY_EU",
+      "database_name": "myself-md-identity-eu",
+      "database_id": "37778640-ebcd-4466-a601-17047e7ca408",
+    },
+    {
       "binding": "DIRECTORY",
       "database_name": "myself-md-directory",
       "database_id": "9b949e26-bf7e-43de-b797-9d60fbb7cde8",
