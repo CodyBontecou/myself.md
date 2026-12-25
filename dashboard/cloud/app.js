@@ -298,7 +298,14 @@ export function CloudApp({ pathname }) {
       return sessionStorage.getItem(previewKey) === '1' ? 'preview' : 'checking';
     },
   );
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => {
+    // A provider sign-in that came back with an error (session.js sends it here from /dashboard).
+    const query = new URLSearchParams(location.search);
+    if (location.pathname === '/dashboard/callback' || !query.has('error')) return '';
+    query.delete('error');
+    history.replaceState(null, '', `${location.pathname}${query.size ? `?${query}` : ''}`);
+    return 'Sign-in didn’t finish. Please try again.';
+  });
   useEffect(() => {
     if (mode !== 'checking') return undefined;
     let active = true;
@@ -309,7 +316,16 @@ export function CloudApp({ pathname }) {
       })
       .catch((/** @type {unknown} */ reason) => {
         if (!active) return;
-        setError(reason instanceof Error ? reason.message : 'Sign-in could not start.');
+        // A silent restore (prompt=none) that needs the person answers login_required: that is
+        // simply signed out, not an error to show.
+        const code = /** @type {{code?:unknown}} */ (reason)?.code;
+        setError(
+          ['login_required', 'interaction_required', 'consent_required'].includes(String(code))
+            ? ''
+            : reason instanceof Error
+              ? reason.message
+              : 'Sign-in could not start.',
+        );
         setMode('signed_out');
       });
     return () => {

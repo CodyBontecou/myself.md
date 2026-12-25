@@ -392,13 +392,9 @@ export function FamilyPage({ source, insights }) {
   const plan = (
     <Panel id="plan" title="Family plan">
       <p className="m-0 text-[#bcbcbc]">
-        Everyone who bought one of the apps already has myself.md included. A Family plan adds
-        [FAMILY STORAGE] for up to 6 people.
+        Everyone who bought one of the apps already has myself.md included. A Family plan for up to
+        6 people comes later, with its price and storage on the plans page.
       </p>
-      <div className="flex justify-between border-t border-border py-2">
-        <span className="text-[#aaaaaa]">Price</span>
-        <span>[FAMILY PRICE]</span>
-      </div>
       <PrimaryLink href="/pricing">See plans</PrimaryLink>
     </Panel>
   );

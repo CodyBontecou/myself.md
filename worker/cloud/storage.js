@@ -5,7 +5,15 @@ import { z } from 'zod';
 import { includedQuotaAnnounced, includedQuotaBytes } from '../../core/cloud-apps.js';
 import { consentAgeReached } from '../../core/consent-age.js';
 import { parseDeleteSelection } from '../../core/data-share.js';
-import { bucketFor, deleteCloudAccount, existingAccount, planOf, storeIn } from './accounts.js';
+import {
+  bucketFor,
+  deleteCloudAccount,
+  existingAccount,
+  planOf,
+  quotaFor,
+  storeIn,
+} from './accounts.js';
+import { betaUntil } from './beta.js';
 import { digest } from '../tickets.js';
 
 /** Clients whose tokens act for the person at the web page; every other OAuth client is an agent. */
@@ -54,16 +62,37 @@ async function appsOverview(env, subject, now = Date.now()) {
         quota_bytes: 0,
         used_bytes: 0,
         apps: [],
+        beta_until: null,
       },
       apps: [],
       delete_jobs: [],
       manage_url: handoff,
     };
   const store = storeIn(env, account.accountId, account.region);
-  const [summary, plan] = await Promise.all([
+  const [summary, purchased, betaEnd, paid] = await Promise.all([
     store.appsSummary(),
     planOf(env, account.accountId, now),
+    betaUntil(/** @type {any} */ (env), { accountId: account.accountId }, now),
+    // An active store purchase: the plan then rests on it, not on the beta.
+    env.DIRECTORY.withSession('first-primary')
+      .prepare(
+        `SELECT 1 FROM cloud_purchases WHERE account_id=? AND revoked=0 AND store<>'beta'
+         AND (expires_at IS NULL OR expires_at>?) LIMIT 1`,
+      )
+      .bind(account.accountId, now)
+      .first(),
   ]);
+  // A family beta account has its plan before its first app connects (beta.js): the connect only
+  // records it, so the page shows the beta's quota instead of none.
+  const plan =
+    betaEnd !== null && !purchased.active
+      ? {
+          ...purchased,
+          tier: /** @type {const} */ ('included'),
+          active: true,
+          quota_bytes: quotaFor(env, true),
+        }
+      : purchased;
   return {
     account: { region: account.region, earliest_owner_date: summary.earliest_owner_date },
     plan: {
@@ -74,6 +103,9 @@ async function appsOverview(env, subject, now = Date.now()) {
           ? null
           : plan.quota_bytes,
       used_bytes: summary.used_bytes,
+      // The beta's last day (UTC) while the plan rests only on the family beta, else null.
+      beta_until:
+        betaEnd === null || paid ? null : new Date(betaEnd - 86_400_000).toISOString().slice(0, 10),
     },
     apps: summary.apps.map((app) => ({
       ...app,

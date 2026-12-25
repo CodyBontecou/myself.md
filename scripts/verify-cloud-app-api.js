@@ -254,6 +254,48 @@ try {
     '2100-01-01T00:00:00.000Z',
     'ends with the beta',
   );
+  // Listed, but with a store purchase too: the plan rests on the purchase, not on the beta.
+  const boughtPlan = (
+    await bearer('/api/cloud/apps', await dashboardToken('person-beta', 'myselfmd-dashboard'))
+  ).value.plan;
+  assert.deepEqual(
+    [boughtPlan.active, boughtPlan.source_app, boughtPlan.beta_until],
+    [true, 'health_md', null],
+    'a listed person who bought an app reads as included with that purchase',
+  );
+  // A listed account has the beta plan before any app connects (the owner's first sign-in on
+  // 2026-12-25 showed "0 MB of 0 MB"). Setting a name makes the account without a purchase.
+  const betaWeb = await dashboardToken('person-beta-web', 'myselfmd-dashboard');
+  const named = await fetch(`${origin}/api/cloud/profile`, {
+    method: 'PUT',
+    headers: { Authorization: betaWeb, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Beta Web' }),
+  });
+  assert.equal(named.status, 200, await named.text());
+  const unlisted = (await bearer('/api/cloud/apps', betaWeb)).value.plan;
+  assert.deepEqual(
+    [unlisted.active, unlisted.quota_bytes, unlisted.beta_until],
+    [false, 0, null],
+    'not listed: no plan',
+  );
+  await wrangler([
+    'd1',
+    'execute',
+    'myself-md-directory',
+    '--config',
+    configPath,
+    '--local',
+    '--persist-to',
+    state,
+    '--command',
+    `INSERT INTO beta_accounts(account_id, added) SELECT account_id, 0 FROM cloud_accounts WHERE subject='${namespace}|person-beta-web'`,
+  ]);
+  const listed = (await bearer('/api/cloud/apps', betaWeb)).value.plan;
+  assert.deepEqual(
+    [listed.tier, listed.active, listed.quota_bytes, listed.beta_until],
+    ['included', true, 600000, '2099-12-31'],
+    'listed: the beta plan and its quota before the first connect',
+  );
 
   // ------------------------------------------------------------ upload and promotion
   const day = syntheticHealthDay('2026-03-15', 1);

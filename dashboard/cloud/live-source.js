@@ -38,9 +38,20 @@ const scoped = (owner) => (owner ? `?owner=${encodeURIComponent(owner)}` : '');
 function planLabel(plan) {
   const names = { health_md: 'Health.md', whereday: 'Whereday', screentime_md: 'screentime.md' };
   if (plan.tier === 'plus') return 'myself.md Plus';
+  if (plan.beta_until) return 'Family beta';
   if (plan.tier === 'included' && plan.source_app) return `Included with ${names[plan.source_app]}`;
   return 'No plan';
 }
+
+/** GET /api/cloud/apps. An account before its first upload answers without
+ * `pending_connections`; the pages read it as an empty list. @param {string} path @param {string} [method]
+ * @returns {Promise<CloudApps>} */
+const overviewOf = async (path, method = 'GET') => {
+  const overview = /** @type {CloudApps} */ (
+    await call(path, method, method === 'GET' ? undefined : {})
+  );
+  return { ...overview, pending_connections: overview.pending_connections ?? [] };
+};
 
 /** @returns {Promise<FamilyState>} */
 const family = () => call('/api/cloud/family');
@@ -80,11 +91,24 @@ export function createLiveSource() {
         };
       const query = new URLSearchParams({ metric, start, end });
       for (const owner of owners) query.append('owner', owner ?? '');
-      return inPageUnit(await call(`/api/cloud/series?${query}`));
+      try {
+        return inPageUnit(await api(`/api/cloud/series?${query}`));
+      } catch (reason) {
+        // An account before its first upload has no store yet: 404 `not_found` (an unknown owner
+        // handle reads as empty instead). Its series are empty, like an app that sent nothing.
+        const failure = /** @type {{status?:number,response?:{error?:unknown}}} */ (reason);
+        if (failure?.status === 404 && failure.response?.error === 'not_found')
+          return {
+            metric_id: metric,
+            unit: null,
+            series: owners.map((owner) => ({ owner, days: [] })),
+          };
+        throw readable(reason);
+      }
     },
-    apps: () => call('/api/cloud/apps'),
+    apps: () => overviewOf('/api/cloud/apps'),
     disconnect: (connectionId) =>
-      call(`/api/cloud/connections/${encodeURIComponent(connectionId)}/disconnect`, 'POST', {}),
+      overviewOf(`/api/cloud/connections/${encodeURIComponent(connectionId)}/disconnect`, 'POST'),
     exportData: () => call('/api/cloud/export', 'POST', {}),
     deleteData: (selection, { disconnect = false } = {}) =>
       call('/api/cloud/delete', 'POST', {

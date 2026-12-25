@@ -36,6 +36,15 @@ function shortDate(instant) {
     timeZone: 'UTC',
   });
 }
+/** The beta's last day, `2027-01-31`, as "31 January 2027". @param {string} day */
+function betaDay(day) {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
 
 /** @type {AppId[]} */
 const noApps = [];
@@ -534,9 +543,11 @@ export function AppsPage({ source, insights }) {
             <p className="m-0 text-[#bcbcbc]">
               {plan.tier === 'plus'
                 ? 'myself.md Plus.'
-                : plan.tier === 'included' && source_app
-                  ? `Included with your ${source_app} purchase.`
-                  : 'No myself.md plan right now. Uploads are paused; your data stays readable and exportable for 60 days.'}{' '}
+                : plan.beta_until
+                  ? `Included in the family beta until ${betaDay(plan.beta_until)}.`
+                  : plan.tier === 'included' && source_app
+                    ? `Included with your ${source_app} purchase.`
+                    : 'No myself.md plan right now. Uploads are paused; your data stays readable and exportable for 60 days.'}{' '}
               A paid Health.md, Whereday or screentime.md purchase, on iPhone or Android, each
               includes myself.md.
             </p>
