@@ -1,7 +1,5 @@
 @import 'tailwindcss' source(none);
 @import './landing.css';
-@import './getting-started.css';
-@import './dashboard-theme.css';
 @import './cloud.css';
 @source "./**/*.js";
 @source "../packages/support-chat/support-web.js";
@@ -88,11 +86,6 @@
   [role='menuitem'] {
     cursor: pointer;
   }
-}
-
-.dashboard-layout {
-  --sidebar-width: 18rem;
-  --header-height: 3rem;
 }
 
 /* Keep single-value dropdown arrows inset consistently across browsers. */

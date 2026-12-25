@@ -728,7 +728,7 @@ async function statusBody(env, store, hash, now, route) {
     },
     backfill: { earliest_date: await historyFrom(env, route.accountId) },
     sharing,
-    open_url: `${env.PUBLIC_URL}/cloud/apps`,
+    open_url: `${env.PUBLIC_URL}/dashboard/apps`,
   };
 }
 

@@ -330,7 +330,7 @@ export function createSyntheticSource(options = {}) {
       },
     ],
     pending_connections: [],
-    manage_url: '/cloud/apps',
+    manage_url: '/dashboard/apps',
   };
   if (options.healthOnly) {
     overview.apps = overview.apps.filter((entry) => entry.app === 'health_md');

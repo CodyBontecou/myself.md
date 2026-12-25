@@ -132,11 +132,11 @@ export function InvitePage({ source }) {
       const name = preview.from.name ?? 'Someone';
       if (preview.kind === 'family') {
         setFlash(`You joined the ${preview.family.name}. You share nothing until you choose to.`);
-        navigate('/cloud/family');
+        navigate('/dashboard/family');
       } else {
         const on = preview.labels.filter((c) => preview.categories[c.id] !== 'off');
         setFlash(`${name} now shares ${on.map((c) => c.label.toLowerCase()).join(', ')} with you.`);
-        navigate(`/cloud/shared?person=${encodeURIComponent(preview.from.id)}`);
+        navigate(`/dashboard/shared?person=${encodeURIComponent(preview.from.id)}`);
       }
     } catch (reason) {
       setAccepting(false);
@@ -161,7 +161,7 @@ export function InvitePage({ source }) {
           >
             {error || 'Opening the invite…'}
           </p>
-          {error && <CloudLink href="/cloud">Back to myself.md</CloudLink>}
+          {error && <CloudLink href="/dashboard">Back to myself.md</CloudLink>}
         </>
       ) : (
         <>
@@ -176,7 +176,7 @@ export function InvitePage({ source }) {
             </p>
           )}
           <div className="flex flex-wrap items-center justify-end gap-3">
-            <CloudLink href="/cloud">Not now</CloudLink>
+            <CloudLink href="/dashboard">Not now</CloudLink>
             <button
               type="button"
               disabled={accepting || (child && !confirmed)}

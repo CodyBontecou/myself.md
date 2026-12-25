@@ -239,7 +239,7 @@ const codes = () =>
 assert.equal(codes().length, 4);
 const refused = await drop('parent_a', 'client-one', 'client-one');
 assert.deepEqual([refused.status, refused.body.error], [403, 'handoff_required']);
-assert.match(refused.body.manage_url, /\/cloud\/agents$/);
+assert.match(refused.body.manage_url, /\/dashboard\/agents$/);
 for (const [account, id] of [
   ['parent_a', 'client-unknown'],
   ['parent_b', 'client-unknown'],

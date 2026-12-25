@@ -152,7 +152,7 @@ export function createSyntheticFamily({ now }) {
       return Object.assign(state(), {
         invite: {
           invite_id: invite.invite_id,
-          link: `https://myself.md/cloud/invite#[INVITE CODE ${invite.invite_id}]`,
+          link: `https://myself.md/dashboard/invite#[INVITE CODE ${invite.invite_id}]`,
           expires: invite.expires,
         },
       });
@@ -228,7 +228,7 @@ export function createSyntheticFamily({ now }) {
       return {
         card_check: {
           id,
-          url: `/cloud/family?card_check=${id}&child=${encodeURIComponent(child)}`,
+          url: `/dashboard/family?card_check=${id}&child=${encodeURIComponent(child)}`,
           amount: 50,
           currency: 'usd',
           expires: new Date(now + 30 * 60000).toISOString(),

@@ -78,7 +78,7 @@ export async function cloudAgentPermissionRequest(request, env, caller) {
       {
         error: 'handoff_required',
         message: 'Only you can turn this on, on the myself.md website.',
-        manage_url: `${env.PUBLIC_URL}/cloud/agents`,
+        manage_url: `${env.PUBLIC_URL}/dashboard/agents`,
       },
       403,
     );
@@ -144,7 +144,7 @@ export function registerCloudAgentPermissionTools(env, mcp, subject, client) {
   tool(
     'myselfmd_agent_permission',
     `See if ${uses} are on`,
-    `Whether the person allowed myself.md to send data to an AI company for their ${uses}, which company, the text they agree to, and when. Only the person can turn it on, on the myself.md website at /cloud/agents.`,
+    `Whether the person allowed myself.md to send data to an AI company for their ${uses}, which company, the text they agree to, and when. Only the person can turn it on, on the myself.md website at /dashboard/agents.`,
     null,
   );
   tool(

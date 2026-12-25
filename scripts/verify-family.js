@@ -80,7 +80,7 @@ assert.equal((await call('alex', 'GET', '/api/cloud/family', undefined, 'claude-
 // A member joins.
 const memberInvite = (await call('alex', 'POST', '/api/cloud/family/invites', { role: 'member' }))
   .body.invite;
-assert.ok(memberInvite.link.startsWith('https://cloud.test/cloud/invite#'));
+assert.ok(memberInvite.link.startsWith('https://cloud.test/dashboard/invite#'));
 const preview = (await call('blair', 'GET', `/api/cloud/invites/${tokenOf(memberInvite.link)}`))
   .body;
 assert.deepEqual(
@@ -441,7 +441,10 @@ const collectionRow = () =>
     new Set(['child', 'consents', 'guardian', 'kind']),
   );
   assert.equal(sessions.get(id).metadata.consents, requested.body.consent.consent_id);
-  assert.match(sessions.get(id).success_url, /\/cloud\/family\?card_check=\{CHECKOUT_SESSION_ID\}/);
+  assert.match(
+    sessions.get(id).success_url,
+    /\/dashboard\/family\?card_check=\{CHECKOUT_SESSION_ID\}/,
+  );
 
   // Not paid, someone else's, a live session, the wrong amount, a failed refund: nothing counts.
   assert.equal((await complete('alex', id)).status, 409, 'not paid yet');
@@ -763,7 +766,7 @@ for (const [method, path, body] of /** @type {Array<[string, string, unknown]>} 
 ])) {
   // oxlint-disable-next-line eslint/no-await-in-loop -- ordered checks
   const refused = await call('alex', method, path, body, 'claude-ai');
-  assert.equal(refused.body.manage_url, 'https://cloud.test/cloud/family');
+  assert.equal(refused.body.manage_url, 'https://cloud.test/dashboard/family');
 }
 // Organizer removes the last member, then leaves: the family is gone.
 await call('alex', 'DELETE', `/api/cloud/family/members/${kit}`);

@@ -80,7 +80,7 @@ export function ConsentNeeded({ ward }) {
         {name} shares nothing until your consent to sharing {name}’s data is verified. Until then
         you can still narrow or stop any share.
       </p>
-      <CloudLink href={`/cloud/family#guardian-${ward.id}`}>
+      <CloudLink href={`/dashboard/family#guardian-${ward.id}`}>
         Give consent on the Family page
       </CloudLink>
     </Panel>
@@ -220,7 +220,7 @@ export function SharingPage({ source }) {
   const query = ownerQuery(owner);
   const header = (
     <>
-      {ward && <CloudLink href="/cloud/family">← Family</CloudLink>}
+      {ward && <CloudLink href="/dashboard/family">← Family</CloudLink>}
       <PageHeader
         title={name ? `${name}’s sharing` : 'Sharing'}
         description={
@@ -239,7 +239,7 @@ export function SharingPage({ source }) {
               Stop all sharing
             </button>
             {consented && (
-              <PrimaryLink href={`/cloud/sharing/new${query ? `?${query}` : ''}`}>
+              <PrimaryLink href={`/dashboard/sharing/new${query ? `?${query}` : ''}`}>
                 Share with someone
               </PrimaryLink>
             )}
@@ -352,7 +352,7 @@ export function SharingPage({ source }) {
                     </td>
                     <td className="px-4 py-3">
                       <CloudLink
-                        href={`/cloud/sharing/new?share=${share.share_id}${query ? `&${query}` : ''}`}
+                        href={`/dashboard/sharing/new?share=${share.share_id}${query ? `&${query}` : ''}`}
                       >
                         Edit<span className="sr-only"> what {label} sees</span>
                       </CloudLink>

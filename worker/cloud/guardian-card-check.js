@@ -139,7 +139,7 @@ export async function startCardCheck(env, db, input) {
   if (consents.length === 0)
     throw new CardCheckRefused('Start the consent first: there is nothing pending to verify.');
   const currency = checkCurrency(input.country);
-  const back = `${env.PUBLIC_URL}/cloud/family`;
+  const back = `${env.PUBLIC_URL}/dashboard/family`;
   const session = await stripe(env, 'POST', '/checkout/sessions', {
     mode: 'payment',
     'payment_method_types[0]': 'card',

@@ -18,6 +18,7 @@ const location = {
   origin: 'https://workspace.example',
   pathname: '/dashboard',
   search: '?view=explorer',
+  hash: '',
   assign: (/** @type {URL} */ url) => {
     destination = new URL(url);
   },
@@ -168,8 +169,8 @@ await verifyProvider('google');
 await verifyProvider('apple');
 assert.equal(exchangeCount, 6);
 // A fresh page has no in-memory tokens, but its HttpOnly identity cookie survives.
-location.pathname = '/dashboard';
-location.search = '?view=explorer';
+location.pathname = '/dashboard/apps';
+location.search = '?tab=1';
 cookieSession = true;
 const restoredExports = { exports: {} };
 runInNewContext(source.outputFiles[0].text, { ...context, module: restoredExports });
@@ -189,8 +190,72 @@ location.pathname = '/dashboard/callback';
 location.search = `?code=fixture&state=${destination.searchParams.get('state')}`;
 assert.equal(await restored.initializeSession(), true);
 assert.equal(restored.hasSession(), true);
-assert.equal(returnedTo, '/dashboard?view=explorer');
+assert.equal(returnedTo, '/dashboard/apps?tab=1');
 assert.equal(exchangeCount, 7);
+// The callback returns only to the web app and the signed-in pages on this origin.
+const plantedChallenge = Buffer.from(
+  await webcrypto.subtle.digest('SHA-256', new TextEncoder().encode('v')),
+).toString('base64url');
+for (const [planted, expected] of [
+  ['//evil.example/dashboard', '/dashboard'],
+  ['https://evil.example/dashboard', '/dashboard'],
+  ['/dashboardx', '/dashboard'],
+  ['/cloud/apps', '/dashboard'],
+  ['/dashboard/callback', '/dashboard'],
+  ['/claim?ticket=1', '/claim?ticket=1'],
+  ['/dashboard/family', '/dashboard/family'],
+  ['/dashboard/invite', '/dashboard/invite#planted-code'],
+  ['/dashboard/invite?fbclid=x', '/dashboard/invite#planted-code'],
+  ['/dashboard/invite/', '/dashboard/invite#planted-code'],
+]) {
+  storage.set(
+    'myselfmd-dashboard-login',
+    JSON.stringify({
+      verifier: 'v',
+      state: 'returns',
+      created: Date.now(),
+      returnTo: planted,
+      // Only the invite page gets a code back.
+      inviteCode: 'planted-code',
+    }),
+  );
+  destination = new URL(`https://identity.example/?code_challenge=${plantedChallenge}`);
+  location.pathname = '/dashboard/callback';
+  location.search = '?code=fixture&state=returns';
+  const page = { exports: {} };
+  runInNewContext(source.outputFiles[0].text, { ...context, module: page });
+  // oxlint-disable-next-line no-await-in-loop -- one callback at a time
+  assert.equal(await /** @type {typeof session} */ (page.exports).initializeSession(), true);
+  assert.equal(returnedTo, expected, planted);
+}
+// An invite opened in a fresh tab keeps its code through the silent restore (isolation,
+// 2026-12-25: the redirect dropped the fragment, so the page said the code was missing).
+for (const [pathname, search] of /** @type {[string, string][]} */ ([
+  ['/dashboard/invite', ''],
+  ['/dashboard/invite', '?fbclid=x'],
+  ['/dashboard/invite/', ''],
+])) {
+  location.pathname = pathname;
+  location.search = search;
+  location.hash = '#invite-code-1';
+  storage.delete('myselfmd-silent-restore');
+  const page = { exports: {} };
+  runInNewContext(source.outputFiles[0].text, { ...context, module: page });
+  const invited = /** @type {typeof session} */ (page.exports);
+  void invited.initializeSession();
+  // oxlint-disable-next-line no-await-in-loop -- one page at a time
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(destination.searchParams.get('prompt'), 'none');
+  assert.ok(!destination.href.includes('invite-code-1'), 'the code never goes to the provider');
+  location.pathname = '/dashboard/callback';
+  location.search = `?code=fixture&state=${destination.searchParams.get('state')}`;
+  location.hash = '';
+  // oxlint-disable-next-line no-await-in-loop -- as above
+  assert.equal(await invited.initializeSession(), true);
+  assert.equal(returnedTo, '/dashboard/invite#invite-code-1', `${pathname}${search}`);
+  assert.equal(storage.has('myselfmd-dashboard-login'), false, 'the code is used up');
+}
+exchangeCount = 7;
 // A restore that came back without a session isn't retried within 30 s: no loop.
 {
   location.pathname = '/dashboard';

@@ -1,7 +1,7 @@
 # myself.md Cloud: Apps and storage API
 
 Status: **in progress, owned by the ingest workstream** (branch `cloud`). The web page
-`/cloud/apps` (web workstream, [web-app.md](web-app.md)) and MCP read the same operations. Built
+`/dashboard/apps` (web workstream, [web-app.md](web-app.md)) and MCP read the same operations. Built
 parts are marked **Built**; the rest is the agreed design for the next PRs.
 
 ## Callers and authorization
@@ -11,7 +11,7 @@ The Worker verifies the caller's OAuth access token (issuer, audience `<PUBLIC_U
 
 - **Person:** a token from the web client (`myselfmd-dashboard`). May read and change.
 - **Agent:** any other OAuth client (MCP assistants). May read only. Changes return
-  `403 {"error":"handoff_required","message":…,"manage_url":"<PUBLIC_URL>/cloud/apps"}`: the
+  `403 {"error":"handoff_required","message":…,"manage_url":"<PUBLIC_URL>/dashboard/apps"}`: the
   agent links the owner to the web page (contract: an agent credential may only `read`).
 - Upload credentials (`mup_…`) never reach these routes.
 
@@ -61,7 +61,7 @@ Health-free: names, dates, counts, bytes. Never values.
     }
   ],
   "pending_connections": [],
-  "manage_url": "https://myself.md/cloud/apps"
+  "manage_url": "https://myself.md/dashboard/apps"
 }
 ```
 

@@ -104,7 +104,7 @@ async function disconnectRequest(request, env, caller, encoded) {
       {
         error: 'handoff_required',
         message: 'Only you can disconnect an assistant, on the myself.md website.',
-        manage_url: `${env.PUBLIC_URL}/cloud/agents`,
+        manage_url: `${env.PUBLIC_URL}/dashboard/agents`,
       },
       403,
     );
@@ -202,7 +202,7 @@ export function registerCloudAssistantTools(env, mcp, subject, client) {
     'myselfmd_list_assistants',
     '/api/cloud/assistants',
     'List your connected assistants',
-    'List the assistants you allowed to read your myself.md data over MCP, with when each last connected or renewed its access. Each assistant chose its own name. Only the person can disconnect one, on the myself.md website at /cloud/agents.',
+    'List the assistants you allowed to read your myself.md data over MCP, with when each last connected or renewed its access. Each assistant chose its own name. Only the person can disconnect one, on the myself.md website at /dashboard/agents.',
   );
   // Questions are all it counts, so there is nothing to see until they are offered.
   if (!agentEnabled(env)) return;

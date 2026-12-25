@@ -1,6 +1,12 @@
+## myself.md Cloud web app moves to /dashboard — 25 December 2026 (cloud branch)
+
+Owner decision: the old dashboard web app (Files, History, Explore, Profiles, Agents and the Cloud storage card) is removed and the Cloud web app moves from `/cloud` to `/dashboard`. `/cloud` and every `/cloud/*` path answer `301` to the same `/dashboard/*` path with its query (the apps open `/cloud/apps`; invite links use `/cloud/invite#…`), and the old dashboard's query routes go to their nearest page: files, records, Explore and `?view=exports` to `/dashboard/apps`, History to `/dashboard/access`, Profiles and Agents to `/dashboard/agents`, Start to `/dashboard` (`server/dashboard-assets.js` `movedPage`, in the Worker and the Node server). Every `manage_url`, `open_url`, `fix_url` and invite link the server sends now names `/dashboard/*`; MCP tools, their inputs and their authorization are unchanged. `/login` keeps only the OAuth client sign-in (assistants and the phone app); the web app signs in on its own pages, and a sign-in returns only to `/dashboard/*`, `/claim`, `/delete-account` or `/operator/analytics` on the same origin.
+
+The old account menu's items move to a Settings group in the web app's menu, signed in only: Connected logins (`/api/account-logins` handoff, MCP `get_account_logins`), Analytics preferences, Product analytics for operators (`/api/analytics/access`) and Delete account (`/delete-account`). The removed old-dashboard views had no MCP-only behaviour left behind; their server routes are removed separately. Verified by `npm run verify:cloud-web` (1440 and 375 px, synthetic data, redirect table), `npm run verify:dashboard` (sign-in return paths) and `npm run verify:worker` (the `301` in workerd, the account menu's Analytics preferences).
+
 ## myself.md Cloud web app: in-app Claude deferred — 24 December 2026 (cloud branch)
 
-Weekly insights and Ask your data are hidden on the web while the server's flag is off (`insights_enabled`, `ask_enabled` in `GET /api/cloud/agent/permission`, owner 2026-12-24). This removes web capabilities and adds none: `/cloud/agents` keeps the MCP address, the connected assistants (`myselfmd_list_assistants`) and disconnect (a `manage_url` handoff), both unchanged. Me's insights panel and the Anthropic line on New share show only while insights are on, as `myselfmd_list_insights` answers `not_available` while off. Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`, both with the flag off and with it on.
+Weekly insights and Ask your data are hidden on the web while the server's flag is off (`insights_enabled`, `ask_enabled` in `GET /api/cloud/agent/permission`, owner 2026-12-24). This removes web capabilities and adds none: `/dashboard/agents` keeps the MCP address, the connected assistants (`myselfmd_list_assistants`) and disconnect (a `manage_url` handoff), both unchanged. Me's insights panel and the Anthropic line on New share show only while insights are on, as `myselfmd_list_insights` answers `not_available` while off. Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`, both with the flag off and with it on.
 
 ## Daily numbers say their unit — 24 December 2026 (cloud branch)
 
@@ -8,11 +14,11 @@ Weekly insights and Ask your data are hidden on the web while the server's flag 
 
 ## myself.md Cloud web app: following a big delete — 25 December 2026 (cloud branch)
 
-| Web capability (`/cloud/apps`, `/cloud/family`)                         | MCP / handoff                                     | Notes                                                                                                                                                                                                                                                                                                    |
+| Web capability (`/dashboard/apps`, `/dashboard/family`)                 | MCP / handoff                                     | Notes                                                                                                                                                                                                                                                                                                    |
 | ----------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | See a delete that goes on in the background (queued, running, retrying) | `get_cloud_job`; `get_cloud_apps` (`delete_jobs`) | Same `GET /api/cloud/jobs/:id` and `GET /api/cloud/apps` bodies as the page. No dates or metric names in `delete_jobs`.                                                                                                                                                                                  |
-| "Try again now" on a retrying delete                                    | Handoff: `manage_url` (`/cloud/apps`)             | It re-posts the same delete (same job). Deleting is the person's only, like every delete.                                                                                                                                                                                                                |
-| A guardian follows a child's delete                                     | Handoff: `manage_url` (`/cloud/family`)           | `GET /api/cloud/family/children/:handle/jobs/:id`. Decided to stay web-only: no `child` argument on `get_cloud_job`. Family changes are person-only, and a guardian's outside assistant doesn't see a child's data activity. An agent sees the result only as the child's data no longer being returned. |
+| "Try again now" on a retrying delete                                    | Handoff: `manage_url` (`/dashboard/apps`)         | It re-posts the same delete (same job). Deleting is the person's only, like every delete.                                                                                                                                                                                                                |
+| A guardian follows a child's delete                                     | Handoff: `manage_url` (`/dashboard/family`)       | `GET /api/cloud/family/children/:handle/jobs/:id`. Decided to stay web-only: no `child` argument on `get_cloud_job`. Family changes are person-only, and a guardian's outside assistant doesn't see a child's data activity. An agent sees the result only as the child's data no longer being returned. |
 
 Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web` (running, retrying, Try again now, Deleted; Ava's delete followed through the family route), and on staging by `npm run verify:cloud-live` with a 202 answered in the browser (nothing deleted).
 
@@ -40,9 +46,9 @@ Verified with synthetic data by `npm run verify:sharing`, which compares each to
 
 ## myself.md Cloud: disconnect an assistant — 24 December 2026 (cloud branch)
 
-| Web capability (`/cloud/agents`) | MCP / handoff                         | Notes                                                                                                                                           |
-| -------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Disconnect an assistant          | Handoff: `manage_url` `/cloud/agents` | `DELETE /api/cloud/assistants/:client_id` is the person's only; agents get `403 handoff_required`. `myselfmd_list_assistants` shows the result. |
+| Web capability (`/dashboard/agents`) | MCP / handoff                             | Notes                                                                                                                                           |
+| ------------------------------------ | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Disconnect an assistant              | Handoff: `manage_url` `/dashboard/agents` | `DELETE /api/cloud/assistants/:client_id` is the person's only; agents get `403 handoff_required`. `myselfmd_list_assistants` shows the result. |
 
 Renewal stops at once; an access token already issued lasts at most 5 minutes. Verified on the real sign-in schema with synthetic data by `npm run verify:insights`.
 
@@ -60,41 +66,41 @@ The weekly run that writes them ([docs/cloud/agents.md](cloud/agents.md)) has no
 
 ## myself.md Cloud web app: sharing name — 22 December 2026 (cloud branch)
 
-| Web capability (`/cloud/sharing`) | MCP / handoff                                                                       | Notes                                                                 |
-| --------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| See your sharing name             | `myselfmd_get_sharing` (`your_name`)                                                | Only the person's own name; others' names come with the people tools. |
-| Change your sharing name          | Handoff: `PUT /api/cloud/profile` answers agents with `manage_url` `/cloud/sharing` | Person-only by the route (sharing).                                   |
+| Web capability (`/dashboard/sharing`) | MCP / handoff                                                                           | Notes                                                                 |
+| ------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| See your sharing name                 | `myselfmd_get_sharing` (`your_name`)                                                    | Only the person's own name; others' names come with the people tools. |
+| Change your sharing name              | Handoff: `PUT /api/cloud/profile` answers agents with `manage_url` `/dashboard/sharing` | Person-only by the route (sharing).                                   |
 
 Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`.
 
 ## myself.md Cloud web app: guardian notice, withdraw, delete a child's data — 22 December 2026 (cloud branch)
 
-| Web capability (`/cloud/family`) | MCP / handoff                                     | Notes                                            |
-| -------------------------------- | ------------------------------------------------- | ------------------------------------------------ |
-| Read the parental consent notice | `myselfmd_get_family` (notice included) (sharing) | Same text and version as `GET …/consent-notice`. |
-| Withdraw a consent               | Handoff: `manage_url` `/cloud/family`             | Human-only by contract (family actions).         |
-| Delete a child's data (guardian) | Handoff: `manage_url` `/cloud/family`             | Human-only by contract (deletion).               |
+| Web capability (`/dashboard/family`) | MCP / handoff                                     | Notes                                            |
+| ------------------------------------ | ------------------------------------------------- | ------------------------------------------------ |
+| Read the parental consent notice     | `myselfmd_get_family` (notice included) (sharing) | Same text and version as `GET …/consent-notice`. |
+| Withdraw a consent                   | Handoff: `manage_url` `/dashboard/family`         | Human-only by contract (family actions).         |
+| Delete a child's data (guardian)     | Handoff: `manage_url` `/dashboard/family`         | Human-only by contract (deletion).               |
 
 Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`.
 
 ## myself.md Cloud web app: Agents and insights (stub) — 22 December 2026 (cloud branch)
 
-| Web capability (`/cloud/agents`)           | MCP                                   | Notes                                                                                                         |
-| ------------------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Ask your data                              | None by design                        | An MCP client is itself the agent and reads the same Read API tools.                                          |
-| Weekly insights                            | `myselfmd_list_insights`              | Built; the page and the tool read the same `GET /api/cloud/insights`.                                         |
-| Connected assistants                       | `myselfmd_list_assistants`            | Built; same `GET /api/cloud/assistants`.                                                                      |
-| Questions used this month                  | `myselfmd_agent_use`                  | Built; same `GET /api/cloud/agent/use`.                                                                       |
-| See if it is on, and the text you agree to | `myselfmd_agent_permission`           | Built; same `GET /api/cloud/agent/permission`.                                                                |
-| Turn on insights and Ask your data         | Handoff: `manage_url` `/cloud/agents` | Only the person can agree to send their data to an AI company; agents get `403 handoff_required`.             |
-| Turn them off                              | `myselfmd_turn_off_agent`             | Built; same `POST /api/cloud/agent/permission`. Also ends the use of what they share in others' new insights. |
-| Copy the MCP address                       | Not needed                            | The agent is already connected to it.                                                                         |
+| Web capability (`/dashboard/agents`)       | MCP                                       | Notes                                                                                                         |
+| ------------------------------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Ask your data                              | None by design                            | An MCP client is itself the agent and reads the same Read API tools.                                          |
+| Weekly insights                            | `myselfmd_list_insights`                  | Built; the page and the tool read the same `GET /api/cloud/insights`.                                         |
+| Connected assistants                       | `myselfmd_list_assistants`                | Built; same `GET /api/cloud/assistants`.                                                                      |
+| Questions used this month                  | `myselfmd_agent_use`                      | Built; same `GET /api/cloud/agent/use`.                                                                       |
+| See if it is on, and the text you agree to | `myselfmd_agent_permission`               | Built; same `GET /api/cloud/agent/permission`.                                                                |
+| Turn on insights and Ask your data         | Handoff: `manage_url` `/dashboard/agents` | Only the person can agree to send their data to an AI company; agents get `403 handoff_required`.             |
+| Turn them off                              | `myselfmd_turn_off_agent`                 | Built; same `POST /api/cloud/agent/permission`. Also ends the use of what they share in others' new insights. |
+| Copy the MCP address                       | Not needed                                | The agent is already connected to it.                                                                         |
 
 The backend this needs is listed in [docs/cloud/web-app.md](cloud/web-app.md#agents-and-insights-backend). Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`.
 
 ## myself.md Cloud web app: Across apps — 22 December 2026 (cloud branch)
 
-| Web capability (`/cloud/across`)            | MCP                                                       | Notes                                                        |
+| Web capability (`/dashboard/across`)        | MCP                                                       | Notes                                                        |
 | ------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------ |
 | Two of your own daily measures over a range | `myselfmd_daily_series` (`people: ["me"]`), one call each | Same `series` route.                                         |
 | The comparison and trend                    | Computed from those series                                | Arithmetic on the agent's own reads; no extra data or route. |
@@ -103,11 +109,11 @@ Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:clo
 
 ## myself.md Cloud Apps and storage: export — 22 December 2026 (cloud branch)
 
-| Web capability (`/cloud/apps`)    | MCP / handoff                                           | Notes                                                                                                                                                                              |
-| --------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Export everything                 | `export_cloud_data`                                     | Same `POST /api/cloud/export` and job; agents may export the owner's own data, without `account/` (sign-in, purchases, family), which only the person's own export on the web has. |
-| Follow the export, download it    | `get_cloud_job` (status, parts, signed 15-minute links) | Links download without sign-in; read the job again for new ones. Kept 7 days.                                                                                                      |
-| Delete account (Apps and storage) | `get_account_deletion` handoff                          | `POST /api/cloud/account/delete` runs the same account deletion as `DELETE /api/account`; agents get `handoff_required`.                                                           |
+| Web capability (`/dashboard/apps`) | MCP / handoff                                           | Notes                                                                                                                                                                              |
+| ---------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Export everything                  | `export_cloud_data`                                     | Same `POST /api/cloud/export` and job; agents may export the owner's own data, without `account/` (sign-in, purchases, family), which only the person's own export on the web has. |
+| Follow the export, download it     | `get_cloud_job` (status, parts, signed 15-minute links) | Links download without sign-in; read the job again for new ones. Kept 7 days.                                                                                                      |
+| Delete account (Apps and storage)  | `get_account_deletion` handoff                          | `POST /api/cloud/account/delete` runs the same account deletion as `DELETE /api/account`; agents get `handoff_required`.                                                           |
 
 Verified in local workerd by `npm run verify:cloud-app-api`:
 
@@ -121,7 +127,7 @@ Verified in local workerd by `npm run verify:cloud-app-api`:
 
 ## myself.md Cloud web app: Who looked at my data — 22 December 2026 (cloud branch)
 
-| Web capability (`/cloud/access`)             | MCP                                              | Notes                                           |
+| Web capability (`/dashboard/access`)         | MCP                                              | Notes                                           |
 | -------------------------------------------- | ------------------------------------------------ | ----------------------------------------------- |
 | Read the log, filter by person or assistants | `myselfmd_access_log {person?, limit?, before?}` | Same route and body; the caller's own log only. |
 
@@ -129,34 +135,34 @@ The page's "assistants only" filter is `assistants_only=1` on the route and `ass
 
 ## myself.md Cloud web app: guardian card check — 22 December 2026 (cloud branch)
 
-| Web capability (`/cloud/family`)                   | MCP / handoff                         | Notes                                                                                            |
-| -------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Verify parental consent with a refunded card check | Handoff: `manage_url` `/cloud/family` | Payment and consent are the guardian's on Stripe's page; `myselfmd_get_family` shows the result. |
+| Web capability (`/dashboard/family`)               | MCP / handoff                             | Notes                                                                                            |
+| -------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Verify parental consent with a refunded card check | Handoff: `manage_url` `/dashboard/family` | Payment and consent are the guardian's on Stripe's page; `myselfmd_get_family` shows the result. |
 
 Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web` (a synthetic card check stands in for Stripe). Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
 
 ## myself.md Cloud web app: a ward's sharing — 22 December 2026 (cloud branch)
 
-| Web capability                                                          | MCP / handoff                                                                                           | Notes                                                                                                                                               |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A guardian views and manages a ward's sharing (`/cloud/sharing?owner=`) | Read: `myselfmd_get_sharing {owner}` (sharing #46); changes hand off to `/cloud/sharing?owner=<handle>` | The read is for the ward's guardian's assistant only, while the ward is under the age of digital consent. Share changes are human-only by contract. |
+| Web capability                                                              | MCP / handoff                                                                                               | Notes                                                                                                                                               |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A guardian views and manages a ward's sharing (`/dashboard/sharing?owner=`) | Read: `myselfmd_get_sharing {owner}` (sharing #46); changes hand off to `/dashboard/sharing?owner=<handle>` | The read is for the ward's guardian's assistant only, while the ward is under the age of digital consent. Share changes are human-only by contract. |
 
 Same routes as the guardian's own sharing, with `?owner=`. Verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
 
 ## myself.md Cloud Apps and storage: disconnect and delete one app — 24 December 2026 (cloud branch)
 
-| Web capability (`/cloud/apps`, delete dialog)              | MCP / handoff                              | Notes                                                                                                                                                                                                        |
+| Web capability (`/dashboard/apps`, delete dialog)          | MCP / handoff                              | Notes                                                                                                                                                                                                        |
 | ---------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Disconnect an app's devices and delete its data, in one go | Handoff: `manage_url` (`/cloud/apps`)      | `POST /api/cloud/delete` with an app selection and `"disconnect": true`: the app's devices are disconnected first, then its data deleted. Person only, like every delete; agents get `403 handoff_required`. |
+| Disconnect an app's devices and delete its data, in one go | Handoff: `manage_url` (`/dashboard/apps`)  | `POST /api/cloud/delete` with an app selection and `"disconnect": true`: the app's devices are disconnected first, then its data deleted. Person only, like every delete; agents get `403 handoff_required`. |
 | See the result                                             | `GET /api/cloud/jobs/:id` (agent can read) | Adds `disconnected_connections`. `may_resend` now looks only at the deleted app's own devices.                                                                                                               |
 
 Web: the delete dialog's "Also disconnect this app's devices" box (one app with a connected device; not on Family), verified in Chrome at 1440 and 375 px with synthetic data by `npm run verify:cloud-web`. Verified by `npm run verify:delete-store` (real CloudStore: devices disconnected, their next upload refused, the other app's data kept, the notes) and `npm run verify:cloud-app-api` (local workerd: the route, `disconnect` refused with a non-app selection, notes per app).
 
 ## myself.md Cloud Apps and storage: delete — 22 December 2026 (cloud branch)
 
-| Web capability (`/cloud/apps`)            | MCP / handoff                              | Notes                                                                                                                                                                                                                                                                                                            |
+| Web capability (`/dashboard/apps`)        | MCP / handoff                              | Notes                                                                                                                                                                                                                                                                                                            |
 | ----------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Delete data by all, dates, metrics or app | Handoff: `manage_url` (`/cloud/apps`)      | `POST /api/cloud/delete` needs the web client and `"confirm":"delete"`; agent tokens get `403 handoff_required`. By contract an agent credential may only read. A large delete answers 202 with a job; agents follow it with `get_cloud_job` (person's job ids) and must not call it deleted before `completed`. |
+| Delete data by all, dates, metrics or app | Handoff: `manage_url` (`/dashboard/apps`)  | `POST /api/cloud/delete` needs the web client and `"confirm":"delete"`; agent tokens get `403 handoff_required`. By contract an agent credential may only read. A large delete answers 202 with a job; agents follow it with `get_cloud_job` (person's job ids) and must not call it deleted before `completed`. |
 | See a delete's result                     | `GET /api/cloud/jobs/:id` (agent can read) | Counts and `notes` (`may_resend`, `undated_kept`); no values.                                                                                                                                                                                                                                                    |
 
 Verified in local workerd by `npm run verify:cloud-app-api`:
@@ -169,7 +175,7 @@ Verified in local workerd by `npm run verify:cloud-app-api`:
 
 ## myself.md Cloud web app: Family and family invites — 22 December 2026 (cloud branch)
 
-`/cloud/family` and family invites on `/cloud/invite` use the family routes in `docs/cloud/sharing-api.md`. Agents read the family with `myselfmd_get_family` (with `manage_url`). Starting a family, invites, removing members, leaving and recording parental consent are human-only by contract and hand off to `/cloud/family`; joining is done by the person on the invite link. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
+`/dashboard/family` and family invites on `/dashboard/invite` use the family routes in `docs/cloud/sharing-api.md`. Agents read the family with `myselfmd_get_family` (with `manage_url`). Starting a family, invites, removing members, leaving and recording parental consent are human-only by contract and hand off to `/dashboard/family`; joining is done by the person on the invite link. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
 
 ## myself.md Cloud sharing and family over MCP — 22 December 2026 (cloud branch)
 
@@ -177,48 +183,48 @@ Agents reach every sharing read through `worker/cloud/sharing-mcp.js`. These too
 
 | Web capability                                        | MCP / handoff                                                                                           | Notes                                                                                                                                  |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Shared with me (`/cloud/shared`)                      | `myselfmd_shared_with_me`                                                                               | Same body as the page.                                                                                                                 |
+| Shared with me (`/dashboard/shared`)                  | `myselfmd_shared_with_me`                                                                               | Same body as the page.                                                                                                                 |
 | Hide from my view                                     | `myselfmd_set_shared_hidden`                                                                            | Viewer-only; grants nothing.                                                                                                           |
 | Reading someone's data, and your own                  | `myselfmd_read_shared_data`                                                                             | Agent Data v1 through `readAs`; each read is in the owner's log as the OAuth client.                                                   |
-| Compare (`/cloud/compare`)                            | `myselfmd_daily_series`                                                                                 | Same `series` body.                                                                                                                    |
-| Sharing (`/cloud/sharing`): list                      | `myselfmd_get_sharing`                                                                                  | Read-only, with `manage_url`.                                                                                                          |
-| A ward's sharing (`/cloud/sharing?owner=`): list      | `myselfmd_get_sharing {owner}`                                                                          | The guardian's assistant only, while the ward is under the age of digital consent; changes hand off.                                   |
+| Compare (`/dashboard/compare`)                        | `myselfmd_daily_series`                                                                                 | Same `series` body.                                                                                                                    |
+| Sharing (`/dashboard/sharing`): list                  | `myselfmd_get_sharing`                                                                                  | Read-only, with `manage_url`.                                                                                                          |
+| A ward's sharing (`/dashboard/sharing?owner=`): list  | `myselfmd_get_sharing {owner}`                                                                          | The guardian's assistant only, while the ward is under the age of digital consent; changes hand off.                                   |
 | Stop one, stop all, narrow, withdraw an invite        | `myselfmd_stop_share`, `myselfmd_stop_all_sharing`, `myselfmd_narrow_share`, `myselfmd_withdraw_invite` | Owner decision 24 Dec 2026: own account, from the age of digital consent, never a ward. Checked in the store against the stored share. |
-| New share, wider change, invite links                 | Handoff: `manage_url` (`/cloud/sharing`)                                                                | Sharing more is the person's own; agent calls get `403 handoff_required`.                                                              |
-| Accept an invite (`/cloud/invite`)                    | Handoff (the page)                                                                                      | A consent step by the recipient.                                                                                                       |
-| Family (`/cloud/family`): view                        | `myselfmd_get_family`                                                                                   | Read-only, with `manage_url`.                                                                                                          |
-| Create, invite, join, leave, remove, guardian consent | Handoff: `manage_url` (`/cloud/family`)                                                                 | Owner-only (guardian consent is the guardian's legal act).                                                                             |
-| Guardian card check (Stripe)                          | Handoff: `manage_url` (`/cloud/family`)                                                                 | A card payment by the guardian on Stripe's page; `myselfmd_get_family` shows the result.                                               |
+| New share, wider change, invite links                 | Handoff: `manage_url` (`/dashboard/sharing`)                                                            | Sharing more is the person's own; agent calls get `403 handoff_required`.                                                              |
+| Accept an invite (`/dashboard/invite`)                | Handoff (the page)                                                                                      | A consent step by the recipient.                                                                                                       |
+| Family (`/dashboard/family`): view                    | `myselfmd_get_family`                                                                                   | Read-only, with `manage_url`.                                                                                                          |
+| Create, invite, join, leave, remove, guardian consent | Handoff: `manage_url` (`/dashboard/family`)                                                             | Owner-only (guardian consent is the guardian's legal act).                                                                             |
+| Guardian card check (Stripe)                          | Handoff: `manage_url` (`/dashboard/family`)                                                             | A card payment by the guardian on Stripe's page; `myselfmd_get_family` shows the result.                                               |
 | Parental consent notice                               | `myselfmd_get_family` (`consent_notice`)                                                                | The same text and version the page shows.                                                                                              |
-| Withdraw a guardian consent, delete a child's data    | Handoff: `manage_url` (`/cloud/family`)                                                                 | The guardian's legal act, and a destructive one; agent calls get `403 handoff_required`.                                               |
+| Withdraw a guardian consent, delete a child's data    | Handoff: `manage_url` (`/dashboard/family`)                                                             | The guardian's legal act, and a destructive one; agent calls get `403 handoff_required`.                                               |
 | Who looked at my data                                 | `myselfmd_access_log`                                                                                   | Filters by person, paging.                                                                                                             |
 
 Authorization: the token's own account. An MCP caller is always an agent, even with the web client's id. A child's assistant reads nothing until the child reaches the age of digital consent. Verified at runtime by `scripts/verify-sharing-routes.js`, which checks that MCP and the page return equal bodies, that a read is logged as an assistant (including the spoofed-client case), that hiding round-trips, the handoff URLs, the child refusal and input validation. Mutation-checked: dropping the spoof guard or blocking agents from hiding fails the suite.
 
 ## myself.md Cloud web app: Shared with me, Compare, invite links — 22 December 2026 (cloud branch)
 
-`/cloud/shared`, `/cloud/compare` and `/cloud/invite` use the step-1 sharing routes (`shared-with-me`, `series` with repeated `owner`, invite preview and accept). Agents read the same data through `myselfmd_shared_with_me`, `myselfmd_read_shared_data` and `myselfmd_daily_series`. Accepting an invite is a consent step: the person does it on the page. "Hide from my view" changes only the viewer's own view; agents use `myselfmd_set_shared_hidden`. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
+`/dashboard/shared`, `/dashboard/compare` and `/dashboard/invite` use the step-1 sharing routes (`shared-with-me`, `series` with repeated `owner`, invite preview and accept). Agents read the same data through `myselfmd_shared_with_me`, `myselfmd_read_shared_data` and `myselfmd_daily_series`. Accepting an invite is a consent step: the person does it on the page. "Hide from my view" changes only the viewer's own view; agents use `myselfmd_set_shared_hidden`. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
 
 ## myself.md Cloud web app: Sharing and New share — 22 December 2026 (cloud branch)
 
-`/cloud/sharing` and `/cloud/sharing/new` use the sharing routes in `docs/cloud/sharing-api.md` (contacts, shares, invites, stop all). Agents get the share view and may stop or narrow the person's own sharing and withdraw their invites; creating or widening a share and invite links are the person's own and hand off to these pages (`handoff_required` with `manage_url`). Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
+`/dashboard/sharing` and `/dashboard/sharing/new` use the sharing routes in `docs/cloud/sharing-api.md` (contacts, shares, invites, stop all). Agents get the share view and may stop or narrow the person's own sharing and withdraw their invites; creating or widening a share and invite links are the person's own and hand off to these pages (`handoff_required` with `manage_url`). Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
 
 ## myself.md Cloud web app: Apps and storage — 22 December 2026 (cloud branch)
 
-`/cloud/apps` shows the same body as MCP `get_cloud_apps` (`GET /api/cloud/apps`). Disconnect, delete and account deletion are owner-only by contract: agents get `handoff_required` with `manage_url` pointing at this page. Export gets `export_cloud_data`/`get_cloud_job` from the ingest workstream. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
+`/dashboard/apps` shows the same body as MCP `get_cloud_apps` (`GET /api/cloud/apps`). Disconnect, delete and account deletion are owner-only by contract: agents get `handoff_required` with `manage_url` pointing at this page. Export gets `export_cloud_data`/`get_cloud_job` from the ingest workstream. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
 
 ## myself.md Cloud Apps and storage: overview and disconnect — 22 December 2026 (cloud branch)
 
-| Web capability (`/cloud/apps`)                          | MCP / handoff                         | Notes                                                                                                                                 |
-| ------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Per-app storage, connections, last upload/failure, plan | `get_cloud_apps` (read-only)          | Same `appsOverview` body as `GET /api/cloud/apps`; health-free.                                                                       |
-| Disconnect a device                                     | Handoff: `manage_url` (`/cloud/apps`) | `POST /api/cloud/connections/:id/disconnect` needs the web client; agent tokens get `403 handoff_required` with the link. Data stays. |
+| Web capability (`/dashboard/apps`)                      | MCP / handoff                             | Notes                                                                                                                                 |
+| ------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Per-app storage, connections, last upload/failure, plan | `get_cloud_apps` (read-only)              | Same `appsOverview` body as `GET /api/cloud/apps`; health-free.                                                                       |
+| Disconnect a device                                     | Handoff: `manage_url` (`/dashboard/apps`) | `POST /api/cloud/connections/:id/disconnect` needs the web client; agent tokens get `403 handoff_required` with the link. Data stays. |
 
 Authorization: the same verified OAuth token as other `/api/*` routes; only `myselfmd-dashboard` tokens act as the person. Verified at runtime in local workerd by `npm run verify:cloud-app-api` (agent refusal, person disconnect stopping uploads, data kept, MCP and web bodies equal). Delete, export and account deletion follow in [storage-api.md](cloud/storage-api.md).
 
 ## myself.md Cloud web app: shell and Me — 22 December 2026 (cloud branch)
 
-The `/cloud` web app adds a side menu and the Me page, reading through one `CloudSource` that is synthetic until the Read API and app API land. Me is read-only: range switching and navigation. Its reads map to the sharing workstream's per-viewer agent-data tools and the ingest workstream's apps/storage tool; share changes, deletion and family actions stay human-only by contract and MCP hands off to the page. The full inventory lives in [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity) and is updated with each page.
+The `/dashboard` web app adds a side menu and the Me page, reading through one `CloudSource` that is synthetic until the Read API and app API land. Me is read-only: range switching and navigation. Its reads map to the sharing workstream's per-viewer agent-data tools and the ingest workstream's apps/storage tool; share changes, deletion and family actions stay human-only by contract and MCP hands off to the page. The full inventory lives in [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity) and is updated with each page.
 
 ## Debug touch recovery — 11 November 2026
 

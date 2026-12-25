@@ -7,22 +7,22 @@ Who looked at my data, Apps and storage) and the myself.md Cloud design doc.
 ## Routes
 
 The web app is part of the existing dashboard single-page app (`dashboard/cloud/`), mounted under
-`/cloud`. The Worker serves `dashboard/dist/index.html` for each route listed in
+`/dashboard`. The Worker serves `dashboard/dist/index.html` for each route listed in
 `server/dashboard-assets.js`; client-side links switch pages without a reload.
 
-| Path                 | Page                                                       | State |
-| -------------------- | ---------------------------------------------------------- | ----- |
-| `/cloud`             | Me                                                         | Built |
-| `/cloud/across`      | Across apps                                                | Built |
-| `/cloud/agents`      | Assistants (Agents and insights while in-app Claude is on) | Built |
-| `/cloud/shared`      | Shared with me                                             | Built |
-| `/cloud/compare`     | Compare                                                    | Built |
-| `/cloud/invite`      | Share invite (link)                                        | Built |
-| `/cloud/sharing`     | Sharing                                                    | Built |
-| `/cloud/sharing/new` | New share                                                  | Built |
-| `/cloud/family`      | Family                                                     | Built |
-| `/cloud/access`      | Who looked at my data                                      | Built |
-| `/cloud/apps`        | Apps and storage                                           | Built |
+| Path                     | Page                                                       | State |
+| ------------------------ | ---------------------------------------------------------- | ----- |
+| `/dashboard`             | Me                                                         | Built |
+| `/dashboard/across`      | Across apps                                                | Built |
+| `/dashboard/agents`      | Assistants (Agents and insights while in-app Claude is on) | Built |
+| `/dashboard/shared`      | Shared with me                                             | Built |
+| `/dashboard/compare`     | Compare                                                    | Built |
+| `/dashboard/invite`      | Share invite (link)                                        | Built |
+| `/dashboard/sharing`     | Sharing                                                    | Built |
+| `/dashboard/sharing/new` | New share                                                  | Built |
+| `/dashboard/family`      | Family                                                     | Built |
+| `/dashboard/access`      | Who looked at my data                                      | Built |
+| `/dashboard/apps`        | Apps and storage                                           | Built |
 
 The side menu groups pages as Your data, People and Account. Below 768 px it collapses behind a
 Menu button. Price and storage placeholders stay out of the pages: the Family plan says it comes later until pricing is set.
@@ -33,8 +33,8 @@ Menu button. Price and storage placeholders stay out of the pages: the Family pl
 Pages read only through one `CloudSource` (`dashboard/cloud/source.js`). There are two:
 
 - **Live** (`dashboard/cloud/live-source.js`): the signed-in account through the Worker's routes,
-  with the dashboard's own sign-in (`dashboard/session.js`; `/cloud` paths are allowed as the
-  return address after sign-in). Signed out, `/cloud` shows a sign-in screen (Apple, GitHub,
+  with the dashboard's own sign-in (`dashboard/session.js`; `/dashboard` paths are allowed as the
+  return address after sign-in). Signed out, `/dashboard` shows a sign-in screen (Apple, GitHub,
   Google, Reviewer sign-in). "Sign out" sits in the menu footer.
 - **Preview** (`createSyntheticSource()`): the canvas family (Jordan, Riley, Sam 15, Ava 9, Casey,
   Morgan) with deterministic made-up values. It is chosen with "Preview with synthetic data" on
@@ -142,7 +142,7 @@ Rules the pages keep, whatever the source:
   category can be added. Days with no record break the line instead of dropping to zero. The
   canvas's "Source" column (Apple Watch, Pixel Watch) is left out on purpose: device names are
   owner-only, so a viewer never learns which devices someone owns.
-- **Share invite:** `/cloud/invite#<token>`. The token stays in the fragment (out of server logs).
+- **Share invite:** `/dashboard/invite#<token>`. The token stays in the fragment (out of server logs).
   The page shows who is sharing and which categories, says their assistants can read it too, and
   accepts with `POST …/accept`. A refused or expired invite shows the server's message.
 - **Family:** the family's members with role (Organizer, Member, or Child when under the age of
@@ -193,7 +193,7 @@ Rules the pages keep, whatever the source:
 - **Your sharing name:** a panel on Sharing (your own, not a ward's) reads `GET /api/cloud/profile`
   and saves with `PUT {name}` (1–40 characters, trimmed). It says who sees the name and that the
   sign-in name and email never show. The menu re-reads the viewer after a save.
-- **A ward's sharing (guardian):** `/cloud/sharing?owner=<handle>` and `/cloud/sharing/new?owner=`
+- **A ward's sharing (guardian):** `/dashboard/sharing?owner=<handle>` and `/dashboard/sharing/new?owner=`
   call the same routes with `?owner=` (`sharing-api.md`, "Acting for a child"). The page reads
   the family to name the ward and check that you're their guardian; any other handle shows an
   error, as the routes answer 404. Titles and notices name the ward ("Ava’s sharing", "Share
@@ -259,7 +259,7 @@ The preview shows this family with the sessionStorage key `myselfmd-cloud-previe
 
 ### Agents and insights backend
 
-`/cloud/agents` is built against a stub (`dashboard/cloud/synthetic-agents.js`): the preview shows
+`/dashboard/agents` is built against a stub (`dashboard/cloud/synthetic-agents.js`): the preview shows
 the canvas's answer to every question, four insights and two assistants. The live source returns
 weekly insights from `GET /api/cloud/insights`, sends asks to `POST /api/cloud/agent/ask` and lists
 connected assistants from `GET /api/cloud/assistants`. Shapes not yet built
@@ -346,38 +346,38 @@ Every web capability maps to an MCP operation or a documented handoff. Share cha
 family membership and account actions are human-only by contract (an agent credential may only
 `read`), so MCP links to the web page for those instead of performing them.
 
-| Web capability                   | MCP                                                                                        | Status          |
-| -------------------------------- | ------------------------------------------------------------------------------------------ | --------------- |
-| Me: series by range              | `myselfmd_daily_series` (`people: ["me"]`) (sharing)                                       | Built (sharing) |
-| Me, Apps: uploads and storage    | `get_cloud_apps` (ingest)                                                                  | Built           |
-| Me: sharing summary              | `myselfmd_get_sharing`, `myselfmd_shared_with_me` (sharing)                                | Built (sharing) |
-| Shared with me                   | `myselfmd_shared_with_me`, `myselfmd_read_shared_data` (sharing)                           | Built (sharing) |
-| Compare                          | `myselfmd_daily_series` with up to 6 `people` (sharing)                                    | Built (sharing) |
-| Hide someone from my view        | `myselfmd_set_shared_hidden {person, hidden}` (sharing)                                    | Built (sharing) |
-| Accept a share invite            | Handoff: the person opens the link and accepts while signed in                             | By contract     |
-| Me, Agents: insights             | `myselfmd_list_insights`, off with the page ([agents.md](agents.md))                       | Deferred        |
-| Agents: ask your data            | None by design: an MCP client is the agent, reading the same tools                         | Deferred        |
-| Agents: connected assistants     | `myselfmd_list_assistants` (agents backend)                                                | Built (agents)  |
-| Apps and storage: agent use      | `myselfmd_agent_use`, off with the page                                                    | Deferred        |
-| Sharing grid, contacts           | `myselfmd_get_sharing` (read-only, `manage_url`) (sharing)                                 | Built (sharing) |
-| Stop or narrow a share, stop all | `myselfmd_stop_share`, `myselfmd_narrow_share`, `myselfmd_stop_all_sharing`                | Built           |
-| Create or widen a share          | Handoff: `manage_url` `/cloud/sharing`                                                     | By contract     |
-| Withdraw a sharing invite        | `myselfmd_withdraw_invite`                                                                 | Built           |
-| Create invite links              | Handoff: `manage_url` `/cloud/sharing/new`                                                 | By contract     |
-| Family                           | `myselfmd_get_family` (read-only, `manage_url`) (sharing)                                  | Built (sharing) |
-| Who looked at my data            | `myselfmd_access_log` (sharing)                                                            | Built (sharing) |
-| Export all my data               | `export_cloud_data`, `get_cloud_job` (ingest)                                              | Built (ingest)  |
-| Disconnect a device              | Handoff: `403 handoff_required` with `manage_url` (ingest)                                 | Built           |
-| Delete data, delete account      | Handoff: link to `/cloud/apps`; owner signs in                                             | By contract     |
-| Leave family, invites, guardian  | Handoff: `manage_url` `/cloud/family`                                                      | By contract     |
-| A ward's sharing (guardian)      | `myselfmd_get_sharing {owner}` (read); changes hand off to `/cloud/sharing?owner=<handle>` | Built (sharing) |
+| Web capability                   | MCP                                                                                            | Status          |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- | --------------- |
+| Me: series by range              | `myselfmd_daily_series` (`people: ["me"]`) (sharing)                                           | Built (sharing) |
+| Me, Apps: uploads and storage    | `get_cloud_apps` (ingest)                                                                      | Built           |
+| Me: sharing summary              | `myselfmd_get_sharing`, `myselfmd_shared_with_me` (sharing)                                    | Built (sharing) |
+| Shared with me                   | `myselfmd_shared_with_me`, `myselfmd_read_shared_data` (sharing)                               | Built (sharing) |
+| Compare                          | `myselfmd_daily_series` with up to 6 `people` (sharing)                                        | Built (sharing) |
+| Hide someone from my view        | `myselfmd_set_shared_hidden {person, hidden}` (sharing)                                        | Built (sharing) |
+| Accept a share invite            | Handoff: the person opens the link and accepts while signed in                                 | By contract     |
+| Me, Agents: insights             | `myselfmd_list_insights`, off with the page ([agents.md](agents.md))                           | Deferred        |
+| Agents: ask your data            | None by design: an MCP client is the agent, reading the same tools                             | Deferred        |
+| Agents: connected assistants     | `myselfmd_list_assistants` (agents backend)                                                    | Built (agents)  |
+| Apps and storage: agent use      | `myselfmd_agent_use`, off with the page                                                        | Deferred        |
+| Sharing grid, contacts           | `myselfmd_get_sharing` (read-only, `manage_url`) (sharing)                                     | Built (sharing) |
+| Stop or narrow a share, stop all | `myselfmd_stop_share`, `myselfmd_narrow_share`, `myselfmd_stop_all_sharing`                    | Built           |
+| Create or widen a share          | Handoff: `manage_url` `/dashboard/sharing`                                                     | By contract     |
+| Withdraw a sharing invite        | `myselfmd_withdraw_invite`                                                                     | Built           |
+| Create invite links              | Handoff: `manage_url` `/dashboard/sharing/new`                                                 | By contract     |
+| Family                           | `myselfmd_get_family` (read-only, `manage_url`) (sharing)                                      | Built (sharing) |
+| Who looked at my data            | `myselfmd_access_log` (sharing)                                                                | Built (sharing) |
+| Export all my data               | `export_cloud_data`, `get_cloud_job` (ingest)                                                  | Built (ingest)  |
+| Disconnect a device              | Handoff: `403 handoff_required` with `manage_url` (ingest)                                     | Built           |
+| Delete data, delete account      | Handoff: link to `/dashboard/apps`; owner signs in                                             | By contract     |
+| Leave family, invites, guardian  | Handoff: `manage_url` `/dashboard/family`                                                      | By contract     |
+| A ward's sharing (guardian)      | `myselfmd_get_sharing {owner}` (read); changes hand off to `/dashboard/sharing?owner=<handle>` | Built (sharing) |
 
 The sharing tools are listed with their routes in [sharing-api.md](sharing-api.md#mcp). They call
 the same routes as these pages, so validation, grants and the access log are the same on both.
 
 ## Verification
 
-`npm run verify:cloud-web` builds the dashboard and drives every `/cloud` route in Chrome at 1440
+`npm run verify:cloud-web` builds the dashboard and drives every `/dashboard` route in Chrome at 1440
 and 375 px: headings, current menu item, menu closing after navigation, range switching, no
 horizontal overflow and no console errors. On Apps and storage it also checks failure wording,
 disconnect (cancel and confirm), export, delete by app with date validation, disconnect and

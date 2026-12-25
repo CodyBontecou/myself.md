@@ -185,10 +185,10 @@ export function ComparePage({ source, today }) {
         </p>
       )}
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-[0_1_260px] flex-col gap-1.5">
+        <label className="flex min-w-0 flex-[0_1_260px] flex-col gap-1.5">
           <span className="text-xs text-[#aaaaaa]">Measure</span>
           <select
-            className="min-h-10 rounded-lg border border-[#454545] bg-card px-3 text-[#ededed]"
+            className="min-h-10 w-full min-w-0 rounded-lg border border-[#454545] bg-card px-3 text-[#ededed]"
             value={metricId}
             onChange={(event) => setMetricId(event.target.value)}
           >
@@ -200,10 +200,10 @@ export function ComparePage({ source, today }) {
             ))}
           </select>
         </label>
-        <label className="flex flex-[0_1_140px] flex-col gap-1.5">
+        <label className="flex min-w-0 flex-[0_1_140px] flex-col gap-1.5">
           <span className="text-xs text-[#aaaaaa]">Range</span>
           <select
-            className="min-h-10 rounded-lg border border-[#454545] bg-card px-3 text-[#ededed]"
+            className="min-h-10 w-full min-w-0 rounded-lg border border-[#454545] bg-card px-3 text-[#ededed]"
             value={range}
             onChange={(event) => setRange(event.target.value === '90' ? 90 : 30)}
           >

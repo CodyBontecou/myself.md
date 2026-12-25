@@ -20,7 +20,7 @@ import { readHealthMdPlaySubscription } from '../server/health-md-subscriptions.
 import { PairingError } from '../server/errors.js';
 import { handleStoreNotification, storeSubscriptions } from '../server/store-subscriptions.js';
 import { pairingPage } from '../server/pairing-page.js';
-import { assets, dashboardPolicy } from '../server/dashboard-assets.js';
+import { assets, dashboardPolicy, movedPage } from '../server/dashboard-assets.js';
 import { readBytes } from './request.js';
 import { migrationRequest } from './import.js';
 import { digest, findTicket, registerTicket } from './tickets.js';
@@ -258,6 +258,12 @@ const worker = {
         if (provider) return provider;
       }
       if (request.method === 'GET' || request.method === 'HEAD') {
+        const moved = movedPage(url.pathname, url.search);
+        if (moved)
+          return new Response(null, {
+            status: 301,
+            headers: { Location: moved, 'Cache-Control': 'no-store' },
+          });
         const asset = await publicAsset(request, env);
         if (asset) return asset;
       }

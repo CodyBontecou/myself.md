@@ -50,7 +50,7 @@ async function childAssistant(env, subject, client) {
 /** The owner's apps, connections, plan and storage. Health-free.
  * @param {Env} env @param {string} subject @param {number} [now] */
 async function appsOverview(env, subject, now = Date.now()) {
-  const handoff = `${env.PUBLIC_URL}/cloud/apps`;
+  const handoff = `${env.PUBLIC_URL}/dashboard/apps`;
   const account = await existingAccount(env, subject);
   if (!account)
     return {
@@ -182,7 +182,7 @@ export async function cloudStorageRequest(request, env, caller, collect = noAcco
         {
           error: 'handoff_required',
           message: 'Disconnecting a device needs the owner on the web.',
-          manage_url: `${env.PUBLIC_URL}/cloud/apps`,
+          manage_url: `${env.PUBLIC_URL}/dashboard/apps`,
         },
         403,
       );
@@ -203,7 +203,7 @@ export async function cloudStorageRequest(request, env, caller, collect = noAcco
         {
           error: 'handoff_required',
           message: 'Deleting data needs the owner on the web.',
-          manage_url: `${env.PUBLIC_URL}/cloud/apps`,
+          manage_url: `${env.PUBLIC_URL}/dashboard/apps`,
         },
         403,
       );

@@ -420,7 +420,7 @@ export function createSyntheticSharing({ now, disclosureVerified }) {
         ...list(handle),
         invite: {
           invite_id: invite.invite_id,
-          link: `https://myself.md/cloud/invite#[INVITE CODE ${invites.length}]`,
+          link: `https://myself.md/dashboard/invite#[INVITE CODE ${invites.length}]`,
           expires: invite.expires,
         },
       };

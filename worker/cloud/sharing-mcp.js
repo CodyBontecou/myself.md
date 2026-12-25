@@ -233,7 +233,7 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
       ...(status < 400 ? {} : { isError: true }),
     };
   };
-  const manage = `${env.PUBLIC_URL}/cloud/sharing`;
+  const manage = `${env.PUBLIC_URL}/dashboard/sharing`;
 
   mcp.registerTool(
     'myselfmd_shared_with_me',
@@ -437,7 +437,7 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
     'myselfmd_get_family',
     {
       title: 'See your myself.md family',
-      description: `Read your family: members by chosen name, roles, guardians and who is under the age of digital consent, plus open invites for the organizer and the parental consent notice. Creating a family, invites, leaving, removing members, guardian consent and its withdrawal, and deleting a child's data need the person on the web: ${env.PUBLIC_URL}/cloud/family.`,
+      description: `Read your family: members by chosen name, roles, guardians and who is under the age of digital consent, plus open invites for the organizer and the parental consent notice. Creating a family, invites, leaving, removing members, guardian consent and its withdrawal, and deleting a child's data need the person on the web: ${env.PUBLIC_URL}/dashboard/family.`,
       inputSchema: z.object({}).strict(),
       annotations: Object.assign({ title: 'See your myself.md family' }, readOnly),
     },
@@ -445,7 +445,7 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
       const result = await route('GET', '/api/cloud/family');
       if (!result.isError)
         Object.assign(result.structuredContent, {
-          manage_url: `${env.PUBLIC_URL}/cloud/family`,
+          manage_url: `${env.PUBLIC_URL}/dashboard/family`,
           // The parental consent notice a guardian is shown (draft, pending legal review).
           consent_notice: (await route('GET', '/api/cloud/family/consent-notice'))
             .structuredContent,

@@ -1,8 +1,4 @@
 /** @typedef {import('../core/explorer.js').ExplorerQuery} ExplorerQuery */
-/** @param {string} id @param {number} [offset] */
-export function recordRoute(id, offset = 0) {
-  return `?${new URLSearchParams({ export: id, offset: String(offset) })}`;
-}
 const defaultColumns = ['metric', 'value', 'unit', 'start', 'source'];
 /** @param {string} search */
 export function readExplorerRoute(search) {

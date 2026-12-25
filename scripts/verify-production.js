@@ -154,12 +154,23 @@ async function httpChecks() {
       const { status, value } = await send('/v1/connections', 'POST');
       assert.deepEqual([status, value?.error], [401, 'unauthorized']);
     }),
-    check('the Cloud pages are served', async () => {
-      for (const path of ['/cloud', '/cloud/apps', '/login']) {
+    check('the web app pages are served', async () => {
+      for (const path of ['/dashboard', '/dashboard/apps', '/login']) {
         // oxlint-disable-next-line no-await-in-loop -- three requests
         const { status, headers } = await send(path);
         assert.equal(status, 200, path);
         assert.match(headers.get('content-type') ?? '', /^text\/html/, path);
+      }
+    }),
+    check('the old /cloud links the apps open move to /dashboard', async () => {
+      for (const [from, to] of /** @type {const} */ ([
+        ['/cloud', '/dashboard'],
+        ['/cloud/apps', '/dashboard/apps'],
+        ['/cloud/invite', '/dashboard/invite'],
+      ])) {
+        // oxlint-disable-next-line no-await-in-loop -- three requests
+        const { status, headers } = await send(from);
+        assert.deepEqual([status, headers.get('location')], [301, to], from);
       }
     }),
     check('only the apps that are live can start a sign-in', async () => {

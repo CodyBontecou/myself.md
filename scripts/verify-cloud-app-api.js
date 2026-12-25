@@ -604,7 +604,7 @@ try {
     schema_version: 1,
     error: 'unauthorized',
     reason: 'wrong_app',
-    fix_url: `${origin}/cloud/apps`,
+    fix_url: `${origin}/dashboard/apps`,
   });
   const unknown = await upload(`mup_${'A'.repeat(43)}`, healthManifest(bad, '2026-03-16'), bad);
   assert.equal(unknown.status, 401);
@@ -680,7 +680,7 @@ try {
   assert.equal(tooOld.value.schema, 'myselfmd.transport_error');
   assert.equal(tooOld.value.error, 'history_limit');
   assert.equal(tooOld.value.reason, 'history_limit');
-  assert.equal(tooOld.value.fix_url, `${origin}/cloud/apps`);
+  assert.equal(tooOld.value.fix_url, `${origin}/dashboard/apps`);
   const edge = syntheticHealthDay(earliest, 2);
   assert.equal(
     (await upload(historyConnection.upload_credential, healthManifest(edge, earliest), edge)).value
@@ -795,7 +795,7 @@ try {
   assert.equal(overview.value.plan.quota_bytes, 600000);
   assert.equal(overview.value.plan.used_bytes, 600000);
   assert.equal(overview.value.account.region, 'us');
-  assert.equal(overview.value.manage_url, `${origin}/cloud/apps`);
+  assert.equal(overview.value.manage_url, `${origin}/dashboard/apps`);
   const byApp = Object.fromEntries(
     overview.value.apps.map((/** @type {any} */ app) => [app.app, app]),
   );
@@ -822,7 +822,7 @@ try {
   );
   assert.equal(refused.status, 403);
   assert.equal(refused.value.error, 'handoff_required');
-  assert.equal(refused.value.manage_url, `${origin}/cloud/apps`);
+  assert.equal(refused.value.manage_url, `${origin}/dashboard/apps`);
   assert.equal(
     (await bearer('/api/cloud/connections/c_unknown/disconnect', web, 'POST')).status,
     404,
@@ -1565,7 +1565,7 @@ try {
   assert.equal(childBlocked.status, 403, childBlocked.text);
   assert.equal(childBlocked.value.error, 'consent_required');
   assert.equal(childBlocked.value.reason, 'guardian_consent_required');
-  assert.equal(childBlocked.value.fix_url, `${origin}/cloud/family`);
+  assert.equal(childBlocked.value.fix_url, `${origin}/dashboard/family`);
   assert.equal(
     (await status(child.upload_credential)).value.storage.used_bytes,
     0,

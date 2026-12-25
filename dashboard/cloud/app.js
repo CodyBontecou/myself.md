@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createSyntheticSource } from './source.js';
 import { createLiveSource } from './live-source.js';
-import { hasSession, initializeSession, signIn, signOut } from '../session.js';
+import { api, hasSession, initializeSession, signIn, signOut } from '../session.js';
 import { primaryClass } from './dialog.js';
 import { MePage } from './me.js';
 import { AppsPage } from './apps.js';
@@ -21,7 +21,7 @@ import { claudeOff, featuresOf } from './features.js';
 /** @typedef {import('./features.js').ClaudeFeatures} ClaudeFeatures */
 /** @typedef {{id:string,label:string,path:string,description:string}} CloudPage */
 
-/** The side menu, grouped as in the web canvas. Paths stay under /cloud. */
+/** The side menu, grouped as in the web canvas. Paths stay under /dashboard. */
 const groups = /** @type {{label:string,pages:CloudPage[]}[]} */ ([
   {
     label: 'Your data',
@@ -29,19 +29,19 @@ const groups = /** @type {{label:string,pages:CloudPage[]}[]} */ ([
       {
         id: 'me',
         label: 'Me',
-        path: '/cloud',
+        path: '/dashboard',
         description: 'Everything your apps uploaded, in one place.',
       },
       {
         id: 'across',
         label: 'Across apps',
-        path: '/cloud/across',
+        path: '/dashboard/across',
         description: 'Line up your health, places and screen time on one timeline.',
       },
       {
         id: 'agents',
         label: 'Agents and insights',
-        path: '/cloud/agents',
+        path: '/dashboard/agents',
         description: 'Your agents read your own data, plus what people have shared with you.',
       },
     ],
@@ -52,25 +52,25 @@ const groups = /** @type {{label:string,pages:CloudPage[]}[]} */ ([
       {
         id: 'shared',
         label: 'Shared with me',
-        path: '/cloud/shared',
+        path: '/dashboard/shared',
         description: 'People who chose to share some of their data with you.',
       },
       {
         id: 'compare',
         label: 'Compare',
-        path: '/cloud/compare',
+        path: '/dashboard/compare',
         description: 'One measure, up to six people, on one chart.',
       },
       {
         id: 'sharing',
         label: 'Sharing',
-        path: '/cloud/sharing',
+        path: '/dashboard/sharing',
         description: 'What each person can see of your data.',
       },
       {
         id: 'family',
         label: 'Family',
-        path: '/cloud/family',
+        path: '/dashboard/family',
         description: 'Who is in your family, guardians and the Family plan.',
       },
     ],
@@ -81,13 +81,13 @@ const groups = /** @type {{label:string,pages:CloudPage[]}[]} */ ([
       {
         id: 'access',
         label: 'Who looked at my data',
-        path: '/cloud/access',
+        path: '/dashboard/access',
         description: 'Every read of something you share, by a person, their assistant or an agent.',
       },
       {
         id: 'apps',
         label: 'Apps and storage',
-        path: '/cloud/apps',
+        path: '/dashboard/apps',
         description: 'Connected apps and devices, your plan, export and deletion.',
       },
     ],
@@ -96,14 +96,14 @@ const groups = /** @type {{label:string,pages:CloudPage[]}[]} */ ([
 const newShare = {
   id: 'sharing',
   label: 'New share',
-  path: '/cloud/sharing/new',
+  path: '/dashboard/sharing/new',
   description: 'Share your data with a person or your whole family.',
 };
 
 const invite = {
   id: 'shared',
   label: 'Share invite',
-  path: '/cloud/invite',
+  path: '/dashboard/invite',
   description: 'Accept what someone wants to share with you.',
 };
 
@@ -116,7 +116,7 @@ function labelOf(page, features) {
 
 /** @param {string} pathname */
 function pageFor(pathname) {
-  const path = pathname.replace(/\/+$/, '') || '/cloud';
+  const path = pathname.replace(/\/+$/, '') || '/dashboard';
   if (path === newShare.path) return newShare;
   if (path === invite.path) return invite;
   return groups.flatMap((group) => group.pages).find((page) => page.path === path) ?? null;
@@ -136,6 +136,74 @@ function StrandsMark() {
   );
 }
 
+const accountLinkClass =
+  'flex min-h-[30px] items-center rounded-md px-2 text-left text-[13px] text-[#9a9a9a] no-underline hover:bg-[#1d1d1d] hover:text-[#fafafa]';
+
+/** The account's own settings, signed in only: sign-in methods, the analytics choice, product
+ * analytics for operators and account deletion (the old dashboard's account menu). */
+function AccountLinks() {
+  const [operator, setOperator] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    api('/api/analytics/access')
+      .then((result) => {
+        if (active) setOperator(/** @type {{operator:boolean}} */ (result).operator === true);
+        return undefined;
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+  return (
+    <div className="flex flex-col gap-0.5">
+      <div className="px-2 pb-1.5 font-mono text-[11px] tracking-[0.06em] text-[#8a8a8a] uppercase">
+        Settings
+      </div>
+      <button
+        type="button"
+        className={accountLinkClass}
+        onClick={() => {
+          setError('');
+          api('/api/account-logins')
+            .then((result) => {
+              location.assign(/** @type {{handoff:{url:string}}} */ (result).handoff.url);
+              return undefined;
+            })
+            .catch((/** @type {unknown} */ reason) =>
+              setError(
+                reason instanceof Error ? reason.message : 'Connected logins could not open.',
+              ),
+            );
+        }}
+      >
+        Connected logins
+      </button>
+      <button
+        type="button"
+        className={accountLinkClass}
+        onClick={() => window.dispatchEvent(new Event('myself-analytics-preferences'))}
+      >
+        Analytics preferences
+      </button>
+      {operator && (
+        <a href="/operator/analytics" className={accountLinkClass}>
+          Product analytics
+        </a>
+      )}
+      <a href="/delete-account" className={accountLinkClass}>
+        Delete account
+      </a>
+      {error && (
+        <p role="alert" className="px-2 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** @param {{active:string|null,viewer:Viewer|null,features:ClaudeFeatures,open:boolean,onToggle:()=>void,onNavigate:()=>void,onSignOut:(()=>void)|null}} props */
 function CloudNav({ active, viewer, features, open, onToggle, onNavigate, onSignOut }) {
   return (
@@ -145,7 +213,7 @@ function CloudNav({ active, viewer, features, open, onToggle, onNavigate, onSign
     >
       <div className="flex items-center justify-between gap-3">
         <CloudLink
-          href="/cloud"
+          href="/dashboard"
           className="flex items-center gap-2.5 px-2 py-1 text-[#fafafa] no-underline"
         >
           <StrandsMark />
@@ -187,6 +255,7 @@ function CloudNav({ active, viewer, features, open, onToggle, onNavigate, onSign
             ))}
           </div>
         ))}
+        {onSignOut && <AccountLinks />}
         {viewer && (
           <div className="mt-auto flex items-center gap-2.5 border-t border-[#262626] px-2 pt-3">
             <span
@@ -231,7 +300,7 @@ function CloudSignIn({ error, onPreview }) {
     signIn(provider).catch(() => setBusy(false));
   };
   return (
-    <main className="dashboard-layout cloud-app flex min-h-svh items-center justify-center px-4 text-[#ededed]">
+    <main className="cloud-app flex min-h-svh items-center justify-center px-4 text-[#ededed]">
       <section className="flex w-full max-w-sm flex-col gap-4 rounded-xl border border-border bg-card p-6">
         <div className="flex items-center gap-2.5">
           <StrandsMark />
@@ -286,7 +355,7 @@ function CloudSignIn({ error, onPreview }) {
 }
 
 /**
- * The myself.md Cloud web app, mounted at /cloud: the signed-in account through the live routes,
+ * The myself.md Cloud web app, mounted at /dashboard: the signed-in account through the live routes,
  * or the synthetic preview (`?preview=synthetic`, kept for the tab).
  * @param {{pathname:string}} props
  */
@@ -299,7 +368,7 @@ export function CloudApp({ pathname }) {
     },
   );
   const [error, setError] = useState(() => {
-    // A provider sign-in that came back with an error (session.js sends it here from /dashboard).
+    // A provider sign-in that came back to /dashboard with an error (the server's callbackURL).
     const query = new URLSearchParams(location.search);
     if (location.pathname === '/dashboard/callback' || !query.has('error')) return '';
     query.delete('error');
@@ -346,7 +415,7 @@ export function CloudApp({ pathname }) {
   );
   if (mode === 'checking')
     return (
-      <main className="dashboard-layout cloud-app flex min-h-svh items-center justify-center text-[#aaaaaa]">
+      <main className="cloud-app flex min-h-svh items-center justify-center text-[#aaaaaa]">
         <p role="status">Signing in…</p>
       </main>
     );
@@ -419,7 +488,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
     document.title = page ? `${labelOf(page, shown)} · myself.md` : 'Not found · myself.md';
   }, [page, shown]);
   return (
-    <div className="dashboard-layout cloud-app flex min-h-svh flex-col text-[#ededed] md:flex-row">
+    <div className="cloud-app flex min-h-svh flex-col text-[#ededed] md:flex-row">
       <CloudNav
         active={page?.id ?? null}
         viewer={viewer}
@@ -454,13 +523,13 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
           <p role="status" className="m-0 text-[#aaaaaa]">
             Loading…
           </p>
-        ) : page?.path === '/cloud' ? (
+        ) : page?.path === '/dashboard' ? (
           <MePage source={source} viewer={viewer} insights={features.insights} />
-        ) : page?.path === '/cloud/apps' ? (
+        ) : page?.path === '/dashboard/apps' ? (
           <AppsPage source={source} insights={features.insights} />
-        ) : page?.path === '/cloud/sharing' ? (
+        ) : page?.path === '/dashboard/sharing' ? (
           <SharingPage key={location.search} source={source} />
-        ) : page?.path === '/cloud/sharing/new' ? (
+        ) : page?.path === '/dashboard/sharing/new' ? (
           <SharePage
             key={pathname + location.search}
             source={source}
@@ -468,19 +537,19 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
             today={source.today}
             insights={features.insights}
           />
-        ) : page?.path === '/cloud/shared' ? (
+        ) : page?.path === '/dashboard/shared' ? (
           <SharedPage key={location.search} source={source} today={source.today} />
-        ) : page?.path === '/cloud/compare' ? (
+        ) : page?.path === '/dashboard/compare' ? (
           <ComparePage key={location.search} source={source} today={source.today} />
-        ) : page?.path === '/cloud/family' ? (
+        ) : page?.path === '/dashboard/family' ? (
           <FamilyPage source={source} insights={features.insights} />
-        ) : page?.path === '/cloud/agents' ? (
+        ) : page?.path === '/dashboard/agents' ? (
           <AgentsPage source={source} viewer={viewer} features={features} />
-        ) : page?.path === '/cloud/across' ? (
+        ) : page?.path === '/dashboard/across' ? (
           <AcrossPage source={source} today={source.today} />
-        ) : page?.path === '/cloud/access' ? (
+        ) : page?.path === '/dashboard/access' ? (
           <AccessPage source={source} />
-        ) : page?.path === '/cloud/invite' ? (
+        ) : page?.path === '/dashboard/invite' ? (
           <InvitePage source={source} />
         ) : page ? (
           <PageHeader title={page.label} description={`${page.description} This page is next.`} />
@@ -488,7 +557,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
           <PageHeader
             title="Page not found"
             description="This page doesn't exist in myself.md."
-            action={<CloudLink href="/cloud">Go to Me</CloudLink>}
+            action={<CloudLink href="/dashboard">Go to Me</CloudLink>}
           />
         )}
       </main>
