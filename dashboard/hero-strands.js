@@ -4,13 +4,13 @@ import { brandStrands } from '../core/brand-mark.js';
 const [orange, lime, blue] = brandStrands;
 
 /** Top to bottom. `from`, `center` and `to` are heights in the 1140 × 390 stage, where the strand
- * leaves the agent box, crosses the card and meets its tile. */
+ * leaves the agent box, crosses the card and meets its tile. `icon` is the app's own App Store icon. */
 const strands = /** @type {const} */ ([
   {
     source: 'screen-time',
     name: 'Screen time',
     via: 'screentime.md · iPhone and Mac',
-    icon: 'M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM12 8v4l2.5 1.5',
+    icon: 'screentime-md',
     color: blue.color,
     from: 137,
     center: 145,
@@ -20,7 +20,7 @@ const strands = /** @type {const} */ ([
     source: 'location',
     name: 'Location',
     via: 'Whereday · places you visit',
-    icon: 'M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+    icon: 'whereday',
     color: lime.color,
     from: 142,
     center: 161,
@@ -30,7 +30,7 @@ const strands = /** @type {const} */ ([
     source: 'health',
     name: 'Health',
     via: 'Health.md · HealthKit, Health Connect',
-    icon: 'M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z',
+    icon: 'health-md',
     color: orange.color,
     from: 147,
     center: 177,
@@ -160,13 +160,15 @@ export function HeroStrands({ story }) {
         </code>
       </div>
       <div className="flow-sources">
-        {strands.map(({ source, name, via, icon, color }) => (
+        {strands.map(({ source, name, via, icon }) => (
           <a key={source} className={`source-tile ${lit(source)}`} href={`/datasets/${source}`}>
-            <span className="source-icon" aria-hidden="true">
-              <svg width="17" height="17" viewBox="0 0 24 24" stroke={color}>
-                <path d={icon} />
-              </svg>
-            </span>
+            <img
+              className="source-icon"
+              src={`/dashboard/app-icons/${icon}.png`}
+              alt=""
+              width="40"
+              height="40"
+            />
             <span>
               <strong>{name}</strong>
               <span className="source-via">{via}</span>
