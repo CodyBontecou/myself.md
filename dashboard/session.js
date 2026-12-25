@@ -181,14 +181,21 @@ const restoreKey = 'myselfmd-silent-restore';
 /** A silent restore isn't started again within this time: if the last one came back without a
  * session, the page shows signed out instead of looping (owner, 2026-12-25). */
 const restorePause = 30000;
-/** @type {Promise<boolean>|null} */ let initializing = null;
-/** Start or finish sign-in for this page. Concurrent callers share one run, so a page never has
- * two sign-ins in flight that overwrite each other's state and PKCE verifier. */
+/** @type {{at:string,promise:Promise<boolean>}|null} */ let initializing = null;
+/** Start or finish sign-in for this page. Concurrent callers on the same address share one run,
+ * so a page never has two sign-ins in flight that overwrite each other's state and PKCE verifier.
+ * The callback is another address and gets its own run. */
 export function initializeSession() {
-  initializing ??= startSession().finally(() => {
-    initializing = null;
-  });
-  return initializing;
+  const at = `${location.pathname}${location.search}`;
+  if (initializing?.at === at) return initializing.promise;
+  const run = {
+    at,
+    promise: startSession().finally(() => {
+      if (initializing === run) initializing = null;
+    }),
+  };
+  initializing = run;
+  return run.promise;
 }
 async function startSession() {
   const response = await fetch('/dashboard/config', { cache: 'no-store' });
@@ -238,8 +245,11 @@ async function startSession() {
       const url = await authorizationUrl();
       url.searchParams.set('prompt', 'none');
       location.assign(url);
-      // Keep the page on "Signing in…" until the browser leaves; nothing else starts meanwhile.
-      return new Promise(() => {});
+      // Keep the page on "Signing in…" while the browser leaves; nothing else starts meanwhile.
+      // If the navigation was stopped, it shows signed out after 10 s.
+      return new Promise((done) => {
+        setTimeout(() => done(false), 10000);
+      });
     }
     return false;
   }

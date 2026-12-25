@@ -46,6 +46,9 @@ const context = {
   Map,
   Set,
   structuredClone,
+  // A restore's 10 s fallback must not keep the check running.
+  setTimeout: (/** @type {() => void} */ run, /** @type {number} */ ms) =>
+    setTimeout(run, ms).unref(),
   location,
   sessionStorage: {
     setItem: (/** @type {string} */ key, /** @type {string} */ value) => storage.set(key, value),
@@ -171,7 +174,14 @@ cookieSession = true;
 const restoredExports = { exports: {} };
 runInNewContext(source.outputFiles[0].text, { ...context, module: restoredExports });
 const restored = /** @type {typeof session} */ (restoredExports.exports);
-assert.equal(await restored.initializeSession(), false);
+// The silent restore keeps the page signing in while the browser leaves, and a second caller on
+// the same page shares it instead of starting another sign-in (production loop, 2026-12-25).
+const restoring = restored.initializeSession();
+assert.equal(restored.initializeSession(), restoring, 'one sign-in in flight per page');
+assert.equal(
+  await Promise.race([restoring, new Promise((done) => setTimeout(() => done('pending'), 50))]),
+  'pending',
+);
 assert.equal(destination.pathname, '/realm/protocol/openid-connect/auth');
 assert.equal(destination.searchParams.get('prompt'), 'none');
 assert.equal(destination.searchParams.get('client_id'), 'myselfmd-dashboard');
@@ -181,6 +191,19 @@ assert.equal(await restored.initializeSession(), true);
 assert.equal(restored.hasSession(), true);
 assert.equal(returnedTo, '/dashboard?view=explorer');
 assert.equal(exchangeCount, 7);
+// A restore that came back without a session isn't retried within 30 s: no loop.
+{
+  location.pathname = '/dashboard';
+  location.search = '';
+  storage.set('myselfmd-silent-restore', String(Date.now()));
+  const before = destination.href;
+  const again = { exports: {} };
+  runInNewContext(source.outputFiles[0].text, { ...context, module: again });
+  const fresh = /** @type {typeof session} */ (again.exports);
+  assert.equal(await fresh.initializeSession(), false, 'signed out instead of a second restore');
+  assert.equal(destination.href, before, 'no second authorization');
+  assert.equal(storage.get('myselfmd-silent-restore'), undefined, 'the next reload may restore');
+}
 await Promise.all([restored.api('/api/session-fixture'), restored.api('/api/session-fixture')]);
 assert.equal(refreshCount, 1, 'Concurrent web 401 responses share rotation');
 apiStatus = 403;
