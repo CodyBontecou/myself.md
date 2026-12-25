@@ -6,8 +6,8 @@ against staging.
 **Status, 24 December 2026: the isolation gate for the family beta is passed, for families outside the
 EU.** The build the production runbook ships, b71c642, passed the whole suite on staging: 143 of 143
 cases (Worker version 4ee14fb9-d7b7-4494-9afb-5daaa97b4ee7). No finding is open. The result counts for
-that build only: a change to the Worker, the dashboard or the settings needs a new run. EU families wait
-until family and sharing details are stored only in the EU.
+that build only: a change to the server code or the settings needs a new run, and a change only to browser
+code needs a review and a browser test on staging. EU families wait until family and sharing details are stored only in the EU.
 
 **25 December 2026:** the fixes after the first sign-in on production (#224) passed too: 144 of 144 on
 staging, on 4218a07 (Worker version 4a86cc4c-0999-4abf-832f-33517bb8184c). The merged version, 1be9b22,
@@ -44,8 +44,7 @@ stay in the person's own "export everything", which holds all we keep about them
 
 **The beta list** (#220, `scripts/isolation/beta.js`): an account the owner lists, and the members of the
 family it organizes, get a free plan until 31 January 2027. Seven cases check that nobody else gets it or is
-told they have it, that
-nothing in a request puts someone on the list, that leaving the family or coming off the list ends the
+told they have it, that nothing in a request puts someone on the list, that leaving the family or coming off the list ends the
 plan at once, and that a child who needs a guardian's consent is still refused. The list doesn't look at
 where people live: a member in the EU gets the plan too. Until the EU move, keeping EU families out is up
 to whoever adds accounts to the list.
