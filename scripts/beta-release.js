@@ -415,7 +415,6 @@ async function restorePeople() {
   return { users: users.length, sessions: sessions.length, accounts: accounts.length };
 }
 
-/** @type {Record<string, () => unknown>} */
 /** Rollback for a later app: takes the --apps clients back out (their grants and tokens too). */
 function removeApps() {
   assert.ok(!betaApps.has('healthmd-phone'), 'apps-remove never takes Health.md out');
@@ -437,6 +436,7 @@ function removeApps() {
   return { removed: [...betaApps] };
 }
 
+/** @type {Record<string, () => unknown>} */
 const steps = {
   'rehearsal-setup': () => {
     assert.ok(!production, 'rehearsal only');
@@ -766,7 +766,7 @@ const started = Date.now();
 let result;
 let error = null;
 try {
-  result = await steps[/** @type {keyof typeof steps} */ (step)]();
+  result = await steps[step]?.();
 } catch (caught) {
   error = /** @type {Error} */ (caught);
 }

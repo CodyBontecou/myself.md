@@ -115,7 +115,9 @@ About **50 s** of commands. Stop at the first failure; from A2 on, run A-R, then
 
 **A-R. Revert** `revert --yes --apps whereday-phone,screentime-phone,screentime-desktop`: takes the
 three clients out with their grants and tokens (never Health.md), then `wrangler rollback` to the
-version A1 saved (its code and assets). Rehearsed: 7.0 s, then 15/15 with Health.md only, then a
+version A1 saved (its code and assets). It closes sign-in for new devices only: a Whereday or
+screentime.md device that already connected keeps its own connection and can go on uploading its
+own data (the A1 version accepts these apps too). To stop one, disconnect it on Apps and storage. Rehearsed: 7.0 s, then 15/15 with Health.md only, then a
 second forward deploy (10.3 s) and A5 (4.4 s) passed 15/15.
 
 Rehearsal (2026-12-25, `myself-md-rehearsal-e`, torn down): set up like production today (the
