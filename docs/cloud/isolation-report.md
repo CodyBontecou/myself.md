@@ -18,13 +18,13 @@ doesn't run: they were reviewed here, and tested in a browser on staging by the 
 The build before b71c642, 4d755a3, had 156 cases. b71c642 has fewer because the in-app agent is off, so the
 cases for its answers and insights don't apply; six cases for the beta list are new.
 
-| Needed before the beta                             | Status                                                                                |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| The whole suite passes on the build that ships     | **Pass:** b71c642, 143 of 143                                                         |
-| No open finding                                    | **Pass:** all fourteen are fixed                                                      |
-| Guardian consent cases                             | **Pass**, with the store-held upload gate (#116) in place                             |
-| Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production needs the owner steps in `identity-eu-plan.md` |
-| Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")                   |
+| Needed before the beta                             | Status                                                                            |
+| -------------------------------------------------- | --------------------------------------------------------------------------------- |
+| The whole suite passes on the build that ships     | **Pass:** b71c642, 143 of 143                                                     |
+| No open finding                                    | **Pass:** all fourteen are fixed                                                  |
+| Guardian consent cases                             | **Pass**, with the store-held upload gate (#116) in place                         |
+| Sign-in names, emails and addresses only in the EU | **Pass** on staging (#142). Production has the EU database since the beta release |
+| Family and sharing details only in the EU          | **Not met:** needed before EU families join (see "Not covered yet")               |
 
 **No Claude inside the app or web until a later release** (owner decision, 24 December 2026): weekly
 insights as well as "Ask your data". A run with the real model is no longer needed for the beta. Outside
@@ -97,7 +97,8 @@ own count of requests per address.
   not signed in and in the Cloud error shape, the pages up, only the live apps able to start a
   sign-in, and no answer naming a `workers.dev` address. Only Health.md (`healthmd-phone`) is live at
   first; when Whereday and screentime.md join, add them to the default of `--apps` in the script.
-- From Cloudflare, with `wrangler` (it needs the operator's login): every test switch is off, and
+- From Cloudflare, with `wrangler` (it needs the operator's login): every test switch is off, people sign
+  in with the EU database (`IDENTITY_EU`; without it the Worker quietly uses the emptied global one), and
   variables, databases, buckets and stores are those in `wrangler.jsonc`. This is the only way to see that
   the store sweep and test purchases are off: from outside, the first answers 404 either way and the
   second needs a sign-in.
