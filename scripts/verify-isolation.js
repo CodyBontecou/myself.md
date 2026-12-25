@@ -156,9 +156,34 @@ async function runArea(area) {
   }
 }
 
+/**
+ * Now and then `wrangler dev` answers a write with its own 500, "Network connection lost", instead
+ * of passing it to the Worker. A resend could hide a real crash, so the case fails; this shows
+ * what the emulator logged about it, with the requests just before. Local runs only.
+ * @param {string} log */
+function emulatorErrors(log) {
+  // oxlint-disable-next-line no-control-regex -- the log is colored
+  const lines = log.replace(/\u001b\[[0-9;]*m/g, '').split('\n');
+  const shown = new Set();
+  for (const [index, line] of lines.entries())
+    if (/ProxyWorker|Network connection lost|failed after|kj\/|Fatal|Reloading/.test(line))
+      for (let near = Math.max(0, index - 8); near <= index + 4; near += 1) shown.add(near);
+  return [...shown]
+    .slice(0, 120)
+    .map((index) => `  ${index}: ${(lines[index] ?? '').slice(0, 300)}`);
+}
+
 try {
   await Promise.all(areas.map((area) => runArea(area)));
 } finally {
+  if (target.readLog && results.some((result) => !result.ok)) {
+    const errors = emulatorErrors(target.readLog());
+    console.log(
+      ['From the local Worker’s log:', ...(errors.length ? errors : ['  no emulator errors'])].join(
+        '\n',
+      ),
+    );
+  }
   await target.close();
 }
 const failed = results.filter((result) => !result.ok).length;
