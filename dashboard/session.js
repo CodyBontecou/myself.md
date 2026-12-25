@@ -109,6 +109,10 @@ async function authorizationUrl() {
       state,
       created: Date.now(),
       returnTo: `${location.pathname === '/login' || location.pathname === '/login/' ? '/dashboard' : location.pathname}${location.search}`,
+      // An invite's code lives in the fragment, which a redirect drops: keep it for the return.
+      ...(location.pathname === '/dashboard/invite' && location.hash.length > 1
+        ? { inviteCode: location.hash.slice(1) }
+        : {}),
     }),
   );
   const url = new URL(`${config.issuer}/protocol/openid-connect/auth`);
@@ -241,7 +245,7 @@ async function startSession() {
       { code: query.get('error') ?? 'oauth_error' },
     );
   const login = stored
-    ? /** @type {{verifier:string,state:string,created:number,returnTo?:string}} */ (
+    ? /** @type {{verifier:string,state:string,created:number,returnTo?:string,inviteCode?:unknown}} */ (
         JSON.parse(stored)
       )
     : null;
@@ -261,7 +265,13 @@ async function startSession() {
     redirect_uri: `${location.origin}/dashboard/callback`,
   });
   sessionStorage.removeItem(restoreKey);
-  history.replaceState(null, '', returnPath(login.returnTo ?? '/dashboard') ?? '/dashboard');
+  const back = returnPath(login.returnTo ?? '/dashboard') ?? '/dashboard';
+  // Only the invite page gets its code back, in the fragment again (never the query or a log).
+  const fragment =
+    back === '/dashboard/invite' && typeof login.inviteCode === 'string' && login.inviteCode
+      ? `#${login.inviteCode}`
+      : '';
+  history.replaceState(null, '', `${back}${fragment}`);
   window.dispatchEvent(new Event('popstate'));
   await connectWebAnalytics(api).catch(() => {});
   return true;
