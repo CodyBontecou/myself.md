@@ -17,17 +17,36 @@
   outline: 2px solid #8f8f8f;
   outline-offset: 5px;
 }
+/* Lies over the page, so showing it moves nothing. */
 .personal-header {
-  position: relative;
-  z-index: 2;
-  max-width: 1440px;
-  margin: auto;
-  min-height: 92px;
-  padding: 20px 48px;
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10;
+  min-height: 64px;
+  padding: 10px max(48px, calc(50% - 672px));
+  border-bottom: 1px solid var(--border);
+  background: #080808d9;
+  backdrop-filter: blur(12px);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
+}
+.personal-header:not(.is-shown, :focus-within) {
+  opacity: 0;
+  transform: translateY(-100%);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .personal-header {
+    transition:
+      opacity 200ms ease,
+      transform 200ms ease;
+  }
+}
+/* Keeps a focused link from ending up under the header. */
+html:has(.personal-header) {
+  scroll-padding-top: 80px;
 }
 .personal-brand {
   display: inline-flex;
@@ -61,6 +80,10 @@
   background: #d8d8d8;
   font-size: 13px;
   font-weight: 500;
+}
+/* The hero has the first screen to itself, up to a height that would leave it stranded. */
+.first-screen {
+  min-height: min(100svh, 1100px);
 }
 .personal-hero {
   position: relative;
@@ -1004,8 +1027,7 @@
 }
 @media (max-width: 800px) {
   .personal-header {
-    padding: 16px 24px;
-    min-height: 76px;
+    padding-inline: 24px;
   }
   .personal-header .personal-nav > a[href='/datasets'],
   .personal-header .personal-nav > .personal-social {

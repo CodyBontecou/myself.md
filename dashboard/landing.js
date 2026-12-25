@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   IconArrowUpRight,
   IconCheck,
@@ -280,6 +280,49 @@ function AgentPrompt() {
   );
 }
 
+/** @param {()=>void} listener */
+function subscribeScroll(listener) {
+  window.addEventListener('scroll', listener, { passive: true });
+  return () => window.removeEventListener('scroll', listener);
+}
+
+/** Out of sight at the top of the page, but still in the tab order: focus shows it, like scrolling. */
+function LandingHeader() {
+  const scrolled = useSyncExternalStore(subscribeScroll, () => window.scrollY > 8);
+  return (
+    <header className={`personal-header ${scrolled ? 'is-shown' : ''}`}>
+      <a
+        className="personal-brand"
+        href="/"
+        aria-label="myself.md home"
+        dangerouslySetInnerHTML={{ __html: brandLockup }}
+      />
+      <nav className="personal-nav" aria-label="Main navigation">
+        <a href="/datasets">Datasets</a>
+        <a href="/docs">Docs</a>
+        <a href="/pricing">Pricing</a>
+        <a
+          className="personal-social"
+          href="https://github.com/CodyBontecou/myself.md"
+          aria-label="GitHub repository"
+        >
+          <IconBrandGithub size={17} aria-hidden="true" />
+        </a>
+        <a
+          className="personal-social"
+          href={privacyPolicy.discordUrl}
+          aria-label="Discord community"
+        >
+          <IconBrandDiscord size={17} aria-hidden="true" />
+        </a>
+        <a className="personal-signin" href="/dashboard">
+          Sign in
+        </a>
+      </nav>
+    </header>
+  );
+}
+
 export function Landing() {
   const [active, setActive] = useState(0);
   const story = stories[active] ?? stories[0];
@@ -290,76 +333,49 @@ export function Landing() {
   );
   return (
     <div className="personal-site">
-      <header className="personal-header">
-        <a
-          className="personal-brand"
-          href="/"
-          aria-label="myself.md home"
-          dangerouslySetInnerHTML={{ __html: brandLockup }}
-        />
-        <nav className="personal-nav" aria-label="Main navigation">
-          <a href="/datasets">Datasets</a>
-          <a href="/docs">Docs</a>
-          <a href="/pricing">Pricing</a>
-          <a
-            className="personal-social"
-            href="https://github.com/CodyBontecou/myself.md"
-            aria-label="GitHub repository"
-          >
-            <IconBrandGithub size={17} aria-hidden="true" />
-          </a>
-          <a
-            className="personal-social"
-            href={privacyPolicy.discordUrl}
-            aria-label="Discord community"
-          >
-            <IconBrandDiscord size={17} aria-hidden="true" />
-          </a>
-          <a className="personal-signin" href="/dashboard">
-            Sign in
-          </a>
-        </nav>
-      </header>
+      <LandingHeader />
       <main>
-        <section className="personal-hero" aria-labelledby="personal-title">
-          <div className="personal-hero-heading">
-            <a className="personal-eyebrow" href="/datasets">
-              <span className="strand-dots" aria-hidden="true">
-                {brandStrands.map(({ color }) => (
-                  <span key={color} style={{ background: color }} />
-                ))}
-              </span>
-              Your phone. Your files. Your context.
-              <IconArrowUpRight size={12} />
-            </a>
-            <h1 id="personal-title">
-              Your agent.
-              <br className="mobile-break" /> Now with your context.
-            </h1>
-            <HeroContext key={active} start={active} />
-          </div>
-          <div className="story-picker" role="group" aria-label="Explore example workflows">
-            {stories.map((item, index) => (
-              <button
-                type="button"
-                key={item.label}
-                aria-pressed={active === index}
-                onClick={() => setActive(index)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-          <HeroStrands story={story} />
-          <AgentPrompt />
-          <InstallButtons />
-          <div className="hero-bottom">
-            <span>MCP · REST · JavaScript SDK · CLI</span>
-            <a href="/docs">
-              See how it works <IconArrowRight size={13} />
-            </a>
-          </div>
-        </section>
+        <div className="first-screen">
+          <section className="personal-hero" aria-labelledby="personal-title">
+            <div className="personal-hero-heading">
+              <a className="personal-eyebrow" href="/datasets">
+                <span className="strand-dots" aria-hidden="true">
+                  {brandStrands.map(({ color }) => (
+                    <span key={color} style={{ background: color }} />
+                  ))}
+                </span>
+                Your phone. Your files. Your context.
+                <IconArrowUpRight size={12} />
+              </a>
+              <h1 id="personal-title">
+                Your agent.
+                <br className="mobile-break" /> Now with your context.
+              </h1>
+              <HeroContext key={active} start={active} />
+            </div>
+            <div className="story-picker" role="group" aria-label="Explore example workflows">
+              {stories.map((item, index) => (
+                <button
+                  type="button"
+                  key={item.label}
+                  aria-pressed={active === index}
+                  onClick={() => setActive(index)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <HeroStrands story={story} />
+            <AgentPrompt />
+            <InstallButtons />
+            <div className="hero-bottom">
+              <span>MCP · REST · JavaScript SDK · CLI</span>
+              <a href="/docs">
+                See how it works <IconArrowRight size={13} />
+              </a>
+            </div>
+          </section>
+        </div>
         <section className="personal-use-cases personal-section" aria-labelledby="use-cases-title">
           <div className="section-intro">
             <h2 id="use-cases-title">{homepageOverview.question}</h2>
