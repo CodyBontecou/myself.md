@@ -38,10 +38,12 @@ const strands = /** @type {const} */ ([
   },
 ]);
 
-/** Example workflows. `word` completes the hero's sentence in `color`; `sources` are the strands lit. */
+/** Example workflows. `word` completes the hero's sentence in `color`; `sources` are the strands lit.
+ * Phones use `tab` and `summary` in place of `label` and `steps`. */
 export const stories = [
   {
     label: 'Understand my sleep',
+    tab: 'Sleep',
     word: 'health',
     color: orange.color,
     sources: ['health'],
@@ -51,10 +53,12 @@ export const stories = [
       'Read the selected date range',
       'Compare nights and daily activity',
     ],
+    summary: 'reads approved health types for the dates you pick',
     file: 'sleep-and-activity.jsonl',
   },
   {
     label: 'Find my focus',
+    tab: 'Focus',
     word: 'screen time',
     color: blue.color,
     sources: ['screen-time'],
@@ -64,10 +68,12 @@ export const stories = [
       'Find long stretches without pickups',
       'Compare weekdays and weekends',
     ],
+    summary: 'reads screen time by app category, hour by hour',
     file: 'focus-by-hour.jsonl',
   },
   {
     label: 'Connect the dots',
+    tab: 'Whole day',
     word: 'whole day',
     color: lime.color,
     sources: ['screen-time', 'location', 'health'],
@@ -77,6 +83,7 @@ export const stories = [
       'Read only the approved sources',
       'Flag the days that stand out',
     ],
+    summary: 'joins visits, sleep and screen time by day',
     file: 'days-joined.jsonl',
   },
 ];
@@ -180,6 +187,76 @@ export function HeroStrands({ story }) {
           Only what you approve. WHOOP connects optionally.
         </p>
       </div>
+    </div>
+  );
+}
+
+/** The colors of a story's strands, top to bottom.
+ * @param {(typeof stories)[number]} story */
+export function strandColors(story) {
+  return strands.filter(({ source }) => story.sources.includes(source)).map(({ color }) => color);
+}
+
+/** The same story as `HeroStrands`, in one card for narrow screens.
+ * @param {{story:(typeof stories)[number]}} props */
+export function HeroCard({ story }) {
+  /** @param {string} source */
+  const lit = (source) => (story.sources.includes(source) ? 'is-lit' : '');
+  return (
+    <div className="hero-card">
+      <div className="hero-card-question">
+        <img
+          src="/dashboard/agent-logos/claude-code.svg"
+          alt="Claude Code"
+          width="30"
+          height="30"
+        />
+        <div>
+          <span>Your agent asks</span>
+          <p>{story.question}</p>
+        </div>
+      </div>
+      <div className="hero-card-file">
+        <svg
+          className="card-strands"
+          viewBox="0 0 316 150"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          {strands.map(({ source, color }, index) => {
+            const y = 62 + index * 14;
+            return (
+              <path
+                key={source}
+                className={lit(source)}
+                stroke={color}
+                d={`M0 ${y} C40 ${y - 18} 80 ${y - 18} 118 ${y} S198 ${y + 18} 238 ${y} S290 ${y - 14} 316 ${y - 6}`}
+              />
+            );
+          })}
+        </svg>
+        <div className="hero-card-name" aria-hidden="true">
+          myself.md <strong>.md</strong>
+        </div>
+        <code>
+          <span aria-hidden="true">↳</span> {story.file} <IconCheck size={12} aria-hidden="true" />
+        </code>
+      </div>
+      <div className="hero-card-sources">
+        {strands.map(({ source, name, icon }) => (
+          <a key={source} className={`source-chip ${lit(source)}`} href={`/datasets/${source}`}>
+            <img
+              className="source-icon"
+              src={`/dashboard/app-icons/${icon}.png`}
+              alt=""
+              width="22"
+              height="22"
+            />
+            <span>{name}</span>
+          </a>
+        ))}
+      </div>
+      <p className="hero-card-note">Only what you approve · {story.summary}</p>
     </div>
   );
 }

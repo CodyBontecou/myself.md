@@ -444,40 +444,13 @@ html:has(.personal-header) {
 @media (prefers-reduced-motion: no-preference) {
   .flow-strands path,
   .card-strands path,
-  .source-tile > * {
+  .source-tile > *,
+  .source-chip > * {
     transition: opacity 350ms ease;
   }
-  .source-tile {
+  .source-tile,
+  .source-chip {
     transition: border-color 350ms ease;
-  }
-}
-/* Stacked: no room for the strands between columns, and phone-sized text. */
-@media (max-width: 999px) {
-  .personal-flow {
-    grid-template-columns: minmax(0, 590px);
-    justify-content: center;
-    row-gap: 32px;
-    height: auto;
-  }
-  .flow-strands {
-    display: none;
-  }
-  .flow-agent,
-  .flow-context,
-  .flow-sources {
-    padding-top: 0;
-  }
-  .context-card {
-    width: 207px;
-  }
-  .flow-agent > .flow-overline,
-  .agent-question p,
-  .flow-agent li,
-  .example-note,
-  .flow-receipt,
-  .source-via,
-  .source-permission {
-    font-size: 11px;
   }
 }
 .agent-prompt {
@@ -987,9 +960,6 @@ html:has(.personal-header) {
     font-size: 43px;
     letter-spacing: -0.03em;
   }
-  .agent-prompt {
-    margin-top: 30px;
-  }
   .personal-section {
     padding-block: 70px;
     margin-inline: 24px;
@@ -1034,47 +1004,20 @@ html:has(.personal-header) {
     padding-inline: 20px;
   }
   .personal-eyebrow {
-    font-size: 11px;
     gap: 8px;
+    padding-inline: 12px;
+    letter-spacing: 0;
   }
   .personal-hero h1 {
-    font-size: 39px;
-    letter-spacing: -0.03em;
+    margin: 22px 0 0;
+    font-size: min(42px, 10.7vw);
+    line-height: 1.06;
   }
   .mobile-break {
     display: initial;
   }
-  .hero-context {
-    font-size: 14px;
-    line-height: 1.7;
-  }
-  .story-picker {
-    gap: 3px;
-    margin-top: 20px;
-  }
-  .story-picker button {
-    font-size: 11px;
-    padding-inline: 9px;
-  }
   .flow-overline {
     font-size: 11px;
-  }
-  .agent-prompt-caption {
-    flex-wrap: wrap;
-    gap: 7px;
-    font-size: 11px;
-  }
-  .agent-prompt-caption > span {
-    font-size: 11px;
-  }
-  .agent-prompt-command code {
-    font-size: 11px;
-  }
-  .agent-prompt-command button {
-    padding-inline: 10px;
-  }
-  .agent-prompt-command button svg {
-    display: none;
   }
   .hero-bottom {
     font-size: 11px;
@@ -1156,30 +1099,6 @@ html:has(.personal-header) {
   .footer-wordmark {
     bottom: -15px;
     letter-spacing: -5px;
-  }
-}
-
-/* Keep the agent handoff close to the headline on narrow screens. */
-@media (max-width: 800px) {
-  .personal-hero {
-    display: flex;
-    flex-direction: column;
-  }
-  .personal-hero-heading {
-    order: 0;
-  }
-  .story-picker {
-    order: 1;
-  }
-  .agent-prompt {
-    order: 2;
-  }
-  .personal-flow {
-    order: 3;
-    margin-top: 32px;
-  }
-  .hero-bottom {
-    order: 5;
   }
 }
 
@@ -1275,6 +1194,218 @@ html:has(.personal-header) {
   transform: scale(1.18);
 }
 
+/* One column: the pitch and the command fill the first screen, then the story in one card. */
+@media (max-width: 999px) {
+  .hero-context {
+    height: 48px;
+    margin-top: 16px;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .agent-prompt,
+  .story-picker,
+  .hero-card {
+    width: min(100%, 590px);
+    margin-inline: auto;
+  }
+  .agent-prompt {
+    margin-top: 22px;
+    padding: 14px;
+    border-radius: 18px;
+    background: #0a0a0a;
+  }
+  .agent-prompt-caption {
+    flex-direction: column;
+    gap: 12px;
+    padding-bottom: 0;
+    font-size: 13px;
+  }
+  .agent-identities {
+    justify-content: space-between;
+    width: min(100%, 286px);
+    gap: 0;
+  }
+  .agent-identities img {
+    width: 22px;
+    height: 22px;
+  }
+  .agent-prompt button.agent-prompt-command {
+    width: 100%;
+    gap: 12px;
+    margin-top: 12px;
+    padding: 12px 12px 12px 14px;
+    border-color: #1f1f1f;
+    border-radius: 12px;
+    background: #050505;
+    text-align: left;
+  }
+  .agent-prompt-command code {
+    font-size: 13px;
+    line-height: 1.55;
+    color: #c8c8c8;
+  }
+  .agent-prompt-command code > span {
+    color: #7a7a7a;
+  }
+  .agent-prompt-command .agent-prompt-icon {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    color: #050505;
+    background: #ededed;
+  }
+  .agent-prompt-status {
+    padding-bottom: 0;
+    color: #d4d4d4;
+  }
+  .agent-prompt textarea {
+    color: #d4d4d4;
+  }
+  .personal-hero > .flow-overline {
+    margin-top: 44px;
+    text-align: center;
+    letter-spacing: 1.6px;
+  }
+  .story-picker {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    margin-top: 12px;
+    padding: 4px;
+    border: 1px solid #222;
+    border-radius: 14px;
+    background: #0a0a0a;
+  }
+  .story-picker button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 40px;
+    padding: 0;
+    border-radius: 10px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .story-picker button:focus-visible {
+    outline-offset: 1px;
+  }
+  .story-picker button[aria-pressed='true'] {
+    background: #1a1a1a;
+  }
+  .story-picker .strand-dots span {
+    width: 5px;
+    height: 5px;
+  }
+}
+.hero-card {
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid #262626;
+  border-radius: 20px;
+  background: #0b0b0b;
+}
+.hero-card-question {
+  display: flex;
+  gap: 12px;
+}
+.hero-card-question img {
+  flex-shrink: 0;
+}
+.hero-card-question span {
+  display: block;
+  font: 11px/1.4 var(--font-mono);
+  color: #8a8a8a;
+}
+.hero-card-question p {
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.hero-card-file {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 150px;
+  margin: 16px 0;
+  padding: 12px 14px;
+  border: 1px solid #2c2c2c;
+  border-radius: 16px;
+  background: #080808;
+  box-shadow: inset 0 1px #ffffff12;
+  overflow: hidden;
+}
+.hero-card-file .card-strands {
+  inset: 0;
+}
+.hero-card-name {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #b5b5b5;
+}
+.hero-card-name strong {
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--site-ink);
+}
+.hero-card-file code {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 11px var(--font-mono);
+  color: #c8c8c8;
+}
+.hero-card-file code > span {
+  color: #7a7a7a;
+}
+.hero-card-file code svg {
+  color: #c8e36a;
+}
+.hero-card-sources {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.source-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 64px;
+  border: 1px solid #1e1e1e;
+  border-radius: 12px;
+  background: #0f0f0f;
+  font-size: 12px;
+}
+.source-chip > * {
+  opacity: 0.55;
+}
+.source-chip.is-lit {
+  border-color: #3a3a3a;
+}
+.source-chip.is-lit > * {
+  opacity: 1;
+}
+.source-chip .source-icon {
+  border-radius: 5px;
+}
+.hero-card-note {
+  margin-top: 14px;
+  font: 11px/1.5 var(--font-mono);
+  color: #8a8a8a;
+}
+
 @media (min-width: 801px) {
   .story-section {
     grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
@@ -1294,12 +1425,6 @@ html:has(.personal-header) {
     color: #000;
   }
 }
-@media (max-width: 520px) {
-  .agent-prompt-caption {
-    gap: 12px;
-  }
-}
-
 .source-brand-logo {
   width: 28px;
   height: 28px;
