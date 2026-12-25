@@ -641,8 +641,9 @@ async function verifyInsightsOn(page, width) {
   assert.equal(await weekly.locator('article').count(), 4);
 }
 
-/** The family beta's first week (owner, 2026-12-24): everyone has Health.md data only. Whereday and
- * screentime.md say they're coming, nothing offers a measure with no data, and nothing overflows.
+/** Someone with Health.md data only. Whereday and screentime.md can send since 2026-12-25 (owner), so
+ * their empty states say how to connect them; nothing offers a measure with no data, and nothing
+ * overflows.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifyHealthOnly(page, width) {
   await page.evaluate(
@@ -651,8 +652,8 @@ async function verifyHealthOnly(page, width) {
   await page.goto(`${origin}/cloud`);
   await page.getByRole('heading', { name: 'Your last 30 days' }).waitFor();
   assert.equal(await page.getByText('Not connected', { exact: true }).count(), 2);
-  await page.getByText('Whereday joins soon').waitFor();
-  await page.getByText('screentime.md joins soon').waitFor();
+  assert.equal(await page.getByText('connect it in Apps and storage').count(), 2);
+  assert.equal(await page.getByText(/joins soon/).count(), 0);
   await page.getByRole('img', { name: /^Sleep each night/ }).waitFor();
   assert.equal(await page.getByRole('img', { name: /^Screen time/ }).count(), 0);
   assert.ok((await overflow(page)) <= 0, `/cloud overflows at ${width}px (Health.md only)`);
@@ -670,9 +671,9 @@ async function verifyHealthOnly(page, width) {
   await page.goto(`${origin}/cloud/apps`);
   await page.getByRole('heading', { level: 2, name: 'Health.md' }).waitFor();
   await page
-    .getByText('Not connected. Whereday can send to myself.md soon; there’s nothing to set up yet.')
+    .getByText('Not connected. In Whereday, add myself.md as a destination in an automation.')
     .waitFor();
-  assert.equal(await page.getByText('add myself.md as a destination').count(), 0);
+  assert.equal(await page.getByText(/can send to myself\.md soon/).count(), 0);
   await page.goto(`${origin}/cloud/shared`);
   await page.getByText('nothing uploaded in the last 14 days').first().waitFor();
   await page.goto(`${origin}/cloud/family`);

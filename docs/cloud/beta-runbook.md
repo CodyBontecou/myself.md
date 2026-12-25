@@ -87,8 +87,41 @@ assets can't be downloaded: a rollback would serve the 2026-11-11 ones.
 | 10  | verify:production | 14/14 (again after step 11)                                          | 4.8 s  |
 | 11  | scrub             | 12 global rows to stand-ins                                          | 8.2 s  |
 
+## Apps release: sign-in fixes, Whereday and screentime.md
+
+The owner brought Whereday and screentime.md forward (2026-12-25) and pre-approved one production
+release under the same gates: the sign-in fixes (#224), the site restyle (#227), the `IDENTITY_EU`
+binding (#229), and both apps (their app clients and their `destinationReady` flags in
+`dashboard/cloud/destinations.js`). It ships a frozen `cloud` commit once isolation's full suite
+passes on it on staging. Each step is `node scripts/beta-release.js <step> --target production
+--release apps`, previewed without `--yes` first.
+
+Production now runs a commit exactly: 3ef2aa3a was deployed from a clean checkout of 83e1d77,
+whose shipped code is b71c642's. So the release is `git diff b71c642 <frozen>`, all merged and
+reviewed PRs; live-diff (made for a production that matched no commit) doesn't apply. No secret
+changes and no Durable Object migration, so no copy or scrub step, and `wrangler rollback` works.
+
+| #   | Step                                                                     | Owner | What it does                                                                                                         | Rehearsed |
+| --- | ------------------------------------------------------------------------ | ----- | -------------------------------------------------------------------------------------------------------------------- | --------- |
+| A1  | `preflight --commit <frozen>`                                            |       | Reads only. The frozen code is checked out and clean; production runs **3ef2aa3a**, else **stop**; saves it for A-R. | 7.3 s     |
+| A2  | `deploy --yes`                                                           | Owner | Builds the dashboard and deploys the frozen build (no secrets file). Records the version.                            | 12.8 s    |
+| A3  | `smoke`                                                                  |       | The new version everywhere, sign-in still refused without a session, no sign-in rows left.                           | 18.6 s    |
+| A4  | `verify:production --apps healthmd-phone`                                |       | Isolation's check, before the new apps exist.                                                                        | 2.1 s     |
+| A5  | `schema --yes --apps whereday-phone,screentime-phone,screentime-desktop` | Owner | Registers the three app clients (and re-runs the `IF NOT EXISTS` schema, unchanged since b71c642).                   | 5.7 s     |
+| A6  | `verify:production`                                                      |       | All four apps can start a sign-in (the default since this release).                                                  | 2.9 s     |
+
+About **50 s** of commands. Stop at the first failure; from A2 on, run A-R, then
+`verify:production --apps healthmd-phone`.
+
+**A-R. Revert** `revert --yes --apps whereday-phone,screentime-phone,screentime-desktop`: takes the
+three clients out with their grants and tokens (never Health.md), then `wrangler rollback` to the
+version A1 saved (its code and assets). Rehearsed: 7.0 s, then 15/15 with Health.md only, then a
+second forward deploy (10.3 s) and A5 (4.4 s) passed 15/15.
+
+Rehearsal (2026-12-25, `myself-md-rehearsal-e`, torn down): set up like production today (the
+2026-11-14 bundle, then the beta from 83e1d77: 14/14), then A1–A6, A-R, A2, A5, A6.
+
 ## After
 
 - Port the 22 accepted sentences into `cloud` (purchase-privacy lines first), as a PR isolation
   reviews.
-- A week later, Whereday: its app client and destination flag (web), and its own runbook entry.
