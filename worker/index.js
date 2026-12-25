@@ -275,7 +275,7 @@ const worker = {
             'Cache-Control': 'no-store',
             'Referrer-Policy': 'no-referrer',
             'Content-Security-Policy':
-              "default-src 'none'; img-src 'self'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+              "default-src 'none'; img-src 'self'; font-src 'self'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
           },
         });
       if (env.MIGRATION_ENABLED === '1')

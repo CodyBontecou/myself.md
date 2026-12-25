@@ -134,6 +134,17 @@ export const assets = new Map([
       ]),
   ),
   ['/dashboard/favicon.png', ['favicon.png', 'image/png']],
+  ['/favicon.ico', ['icons/favicon.ico', 'image/x-icon']],
+  ['/favicon.svg', ['icons/favicon.svg', 'image/svg+xml']],
+  ['/apple-touch-icon.png', ['icons/apple-touch-icon.png', 'image/png']],
+  ['/site.webmanifest', ['icons/site.webmanifest', 'application/manifest+json']],
+  ...['icon-192', 'icon-512', 'social-card'].map(
+    (name) =>
+      /** @type {[string, [string, string]]} */ ([
+        `/dashboard/${name}.png`,
+        [`icons/${name}.png`, 'image/png'],
+      ]),
+  ),
   ['/dashboard/hero-portrait.png', ['hero-portrait.png', 'image/png']],
   ['/dashboard/store-badges/apple-icon.svg', ['store-badges/apple-icon.svg', 'image/svg+xml']],
   ['/dashboard/store-badges/github-icon.svg', ['store-badges/github-icon.svg', 'image/svg+xml']],
@@ -148,5 +159,5 @@ export const assets = new Map([
  * @param {string} nonce @param {string} issuerOrigin
  */
 export function dashboardPolicy(nonce, issuerOrigin) {
-  return `default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; font-src 'self'; connect-src 'self' ${issuerOrigin} https://cloudflareinsights.com; img-src 'self' https:; media-src 'self'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`;
+  return `default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; font-src 'self'; connect-src 'self' ${issuerOrigin} https://cloudflareinsights.com; img-src 'self' https:; media-src 'self'; frame-src https://www.youtube-nocookie.com; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`;
 }

@@ -19,7 +19,7 @@ export const projectSchema = {
     name: 'myself.md',
     url: 'https://myself.md/',
     sameAs: ['https://github.com/CodyBontecou/myself.md'],
-    logo: 'https://myself.md/dashboard/favicon.png',
+    logo: 'https://myself.md/dashboard/icon-512.png',
     contactPoint: {
       '@type': 'ContactPoint',
       contactType: 'customer support',

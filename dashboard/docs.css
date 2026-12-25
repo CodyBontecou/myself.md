@@ -1,28 +1,5 @@
-@font-face {
-  font-family: Geist;
-  src: url('/dashboard/geist-regular.ttf') format('truetype');
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: Geist;
-  src: url('/dashboard/geist-medium.ttf') format('truetype');
-  font-weight: 500;
-  font-display: swap;
-}
-@font-face {
-  font-family: Geist;
-  src: url('/dashboard/geist-semibold.ttf') format('truetype');
-  font-weight: 600;
-  font-display: swap;
-}
 .docs-page {
-  font-family:
-    Geist,
-    -apple-system,
-    BlinkMacSystemFont,
-    sans-serif;
-  background: var(--background);
+  font-family: var(--font-sans);
   color: var(--foreground);
   min-height: 100vh;
   font-size: 16px;
@@ -106,16 +83,8 @@
   width: 40px;
   height: 40px;
 }
-.docs-header nav a:hover,
-.docs-header a[aria-current='page'],
-.docs-sidebar a[aria-current='page'] {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-@media (prefers-color-scheme: dark) {
-  .site-mono-icon {
-    filter: invert(1);
-  }
+.site-mono-icon {
+  filter: invert(1);
 }
 .docs-brand {
   display: flex;
@@ -162,24 +131,27 @@
 }
 .docs-sidebar p {
   margin: 24px 0 8px;
-  font-size: 13px;
-  font-weight: 500;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 .docs-sidebar p:first-child {
   margin-top: 0;
 }
 .docs-sidebar a {
-  padding: 6px 10px;
-  color: var(--muted-foreground);
-  border-radius: 5px;
+  padding: 8px 10px;
+  color: var(--sidebar-foreground);
+  border-radius: 8px;
 }
 .docs-sidebar a:hover {
   color: var(--foreground);
-  background: var(--muted);
+  background: var(--sidebar-accent);
 }
 .docs-sidebar a[aria-current] {
-  color: var(--foreground);
-  background: var(--muted);
+  color: #fafafa;
+  background: var(--sidebar-primary);
   font-weight: 500;
 }
 .docs-content {
@@ -191,7 +163,7 @@
 .docs-content h1 {
   font-size: 36px;
   line-height: 1.2;
-  letter-spacing: -0.05em;
+  letter-spacing: -0.03em;
   font-weight: 600;
   text-wrap: balance;
   margin-bottom: 16px;
@@ -246,7 +218,7 @@
   text-decoration-color: currentColor;
 }
 .docs-content code {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.875em;
   background: var(--muted);
   border: 1px solid var(--border);
@@ -258,8 +230,8 @@
   max-width: 100%;
   padding: 18px 20px;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--muted);
+  border-radius: 8px;
+  background: var(--card);
   font-size: 14px;
   line-height: 1.7;
   margin: 18px 0;

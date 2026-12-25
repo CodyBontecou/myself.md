@@ -52,10 +52,6 @@
 :root:has(.dashboard-layout) [data-slot='sidebar'] .dashboard-wordmark {
   color: var(--foreground);
 }
-.dashboard-layout .dashboard-wordmark > span,
-:root:has(.dashboard-layout) [data-slot='sidebar'] .dashboard-wordmark > span {
-  color: var(--muted-foreground);
-}
 .dashboard-view-heading {
   display: flex;
   align-items: flex-start;

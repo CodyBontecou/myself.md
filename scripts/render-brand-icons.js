@@ -1,0 +1,77 @@
+// Renders every site icon and the social image from core/brand-mark.js.
+// Run `npm run brand:render` after changing the mark; the files are committed.
+import { Buffer } from 'node:buffer';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+import { brandIcon, brandMark } from '../core/brand-mark.js';
+import { brandPalette } from '../core/brand-theme.js';
+
+const output = 'dashboard/icons';
+const rounded = brandIcon({ padding: 3, radius: 6 });
+// iOS and Android apply their own corner shape; the mark stays inside the maskable safe zone.
+const square = brandIcon({ padding: 5, radius: 0 });
+writeFileSync(`${output}/favicon.svg`, `${rounded}\n`);
+
+const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true, headless: true });
+/** @param {string} html @param {number} width @param {number} height */
+async function render(html, width, height) {
+  const page = await browser.newPage({ viewport: { width, height } });
+  await page.setContent(`<style>*{margin:0}svg{display:block}</style>${html}`);
+  await page.evaluate('document.fonts.ready.then(() => null)');
+  const png = await page.screenshot({ omitBackground: true });
+  await page.close();
+  return png;
+}
+/** @param {string} svg @param {number} size */
+function icon(svg, size) {
+  return render(svg.replace('<svg ', `<svg width="${size}" height="${size}" `), size, size);
+}
+/** An .ico holding PNG images. @param {{size:number,png:Buffer}[]} images */
+function ico(images) {
+  const header = Buffer.alloc(6 + images.length * 16);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(images.length, 4);
+  let offset = header.length;
+  images.forEach(({ size, png }, index) => {
+    const entry = 6 + index * 16;
+    header.writeUInt8(size, entry);
+    header.writeUInt8(size, entry + 1);
+    header.writeUInt16LE(1, entry + 4);
+    header.writeUInt16LE(32, entry + 6);
+    header.writeUInt32LE(png.length, entry + 8);
+    header.writeUInt32LE(offset, entry + 12);
+    offset += png.length;
+  });
+  return Buffer.concat([header, ...images.map(({ png }) => png)]);
+}
+
+/** @param {string} file */
+const font = (file) => `data:font/ttf;base64,${readFileSync(`dashboard/${file}`, 'base64')}`;
+const social = `<style>@font-face{font-family:Geist;src:url(${font('geist-semibold.ttf')});font-weight:600}@font-face{font-family:Geist;src:url(${font('geist-regular.ttf')});font-weight:400}
+body{width:1200px;height:630px;background:${brandPalette.background} radial-gradient(circle,#ffffff14 1px,transparent 1.4px) 0 0/14px 14px;font-family:Geist;color:#fafafa;display:flex;flex-direction:column;justify-content:center;padding:0 96px;box-sizing:border-box}
+div{display:flex;align-items:center;gap:36px;font-size:112px;font-weight:600;letter-spacing:-.03em}p{margin-top:36px;font-size:40px;color:${brandPalette.muted}}</style><div>${brandMark(150)}myself.md</div><p>Your data. In your context.</p>`;
+
+const [small, medium, large, touch, android, store, card] = await Promise.all([
+  icon(rounded, 16),
+  icon(rounded, 32),
+  icon(rounded, 48),
+  icon(square, 180),
+  icon(square, 192),
+  icon(square, 512),
+  render(social, 1200, 630),
+]);
+writeFileSync(
+  `${output}/favicon.ico`,
+  ico([
+    { size: 16, png: small },
+    { size: 32, png: medium },
+    { size: 48, png: large },
+  ]),
+);
+writeFileSync(`${output}/apple-touch-icon.png`, touch);
+writeFileSync(`${output}/icon-192.png`, android);
+writeFileSync(`${output}/icon-512.png`, store);
+writeFileSync(`${output}/social-card.png`, card);
+// Published icon address used by the MCP server metadata and directory listings.
+writeFileSync('dashboard/favicon.png', await icon(rounded, 256));
+await browser.close();

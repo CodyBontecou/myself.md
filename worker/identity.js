@@ -15,7 +15,9 @@ import { readBytes } from './request.js';
 import { z } from 'zod';
 import { cloudAppClientIds } from '../server/cloud-app-clients.js';
 import { reviewerLoginPage, reviewerUserId } from '../server/reviewer.js';
-import { identityPageStyles } from '../server/identity-page-style.js';
+import { identityPageSources, identityPageStyles } from '../server/identity-page-style.js';
+import { brandLockup } from '../core/brand-mark.js';
+import { brandHead } from '../core/brand-theme.js';
 import { providerLogos } from '../server/provider-logos.js';
 
 /** @param {Env} env */
@@ -259,7 +261,7 @@ function escape(value) {
 function page(title, content, formDestinations = [], styles = '') {
   const nonce = styles ? crypto.randomUUID() : '';
   return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} · myself.md</title>${styles ? `<style nonce="${nonce}">${styles}</style>` : ''}</head><body>${styles ? '<header class="brand">myself<span>.md</span></header>' : ''}<main><h1>${escape(title)}</h1>${content}</main></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${brandHead}<title>${escape(title)} · myself.md</title>${styles ? `<style nonce="${nonce}">${styles}</style>` : ''}</head><body>${styles ? `<header class="brand">${brandLockup}</header>` : ''}<main><h1>${escape(title)}</h1>${content}</main></body></html>`,
     {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
@@ -267,7 +269,7 @@ function page(title, content, formDestinations = [], styles = '') {
         // Keep the Origin header on same-origin form POSTs without leaking OAuth queries externally.
         'Referrer-Policy': 'same-origin',
         'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': `default-src 'none'; ${nonce ? `style-src 'nonce-${nonce}'; ` : ''}form-action 'self' ${formDestinations.join(' ')}; base-uri 'none'; frame-ancestors 'none'`,
+        'Content-Security-Policy': `default-src 'none'; ${nonce ? `style-src 'nonce-${nonce}'; ${identityPageSources}; ` : ''}form-action 'self' ${formDestinations.join(' ')}; base-uri 'none'; frame-ancestors 'none'`,
       },
     },
   );
@@ -591,7 +593,7 @@ function logoutPage(response) {
   const headers = new Headers(response.headers);
   headers.set(
     'Content-Security-Policy',
-    `default-src 'none'; style-src 'nonce-${nonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+    `default-src 'none'; style-src 'nonce-${nonce}'; ${identityPageSources}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
   );
   headers.set('Referrer-Policy', 'same-origin');
   headers.delete('Content-Length');
@@ -611,7 +613,7 @@ function logoutPage(response) {
     .on('head', {
       element: (element) => {
         element.append(
-          `<meta name="viewport" content="width=device-width,initial-scale=1"><style nonce="${nonce}">${identityPageStyles}
+          `<meta name="viewport" content="width=device-width,initial-scale=1">${brandHead}<style nonce="${nonce}">${identityPageStyles}
         .logout-icon { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 24px; border: 1px solid var(--border); border-radius: 14px; background: var(--inset); }
         .logout-actions .action-link { margin: 0; }
         .logout-note { margin: 0 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--inset); color: var(--muted); font-size: 13px; line-height: 1.6; }
@@ -622,7 +624,7 @@ function logoutPage(response) {
     })
     .on('body', {
       element: (element) => {
-        element.prepend('<header class="brand">myself<span>.md</span></header>', { html: true });
+        element.prepend(`<header class="brand">${brandLockup}</header>`, { html: true });
       },
     })
     .on('main', {

@@ -1,6 +1,8 @@
 import { Buffer } from 'node:buffer';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { identityPageStyles } from './identity-page-style.js';
+import { identityPageSources, identityPageStyles } from './identity-page-style.js';
+import { brandLockup } from '../core/brand-mark.js';
+import { brandHead, brandMono } from '../core/brand-theme.js';
 
 /** Reserved application identity; never reuse or link a person's social identity. */
 export const reviewerUserId = 'myselfmd-directory-reviewer-v1';
@@ -40,8 +42,8 @@ export async function reviewerLoginPage(
   if (request.method === 'GET') {
     const nonce = randomUUID();
     return new Response(
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Reviewer sign-in · myself.md</title><style nonce="${nonce}">${identityPageStyles}
-        .reviewer-label { margin: 0 0 12px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 1.4px; text-transform: uppercase; }
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow">${brandHead}<title>Reviewer sign-in · myself.md</title><style nonce="${nonce}">${identityPageStyles}
+        .reviewer-label { margin: 0 0 12px; color: var(--muted); font-size: 11px; font-family: ${brandMono}; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; }
         .reviewer-form { gap: 20px; }
         .reviewer-form label { display: grid; gap: 8px; font-size: 13px; font-weight: 600; }
         .reviewer-form input { width: 100%; min-height: 48px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--foreground); font: inherit; font-size: 16px; font-weight: 400; }
@@ -49,11 +51,11 @@ export async function reviewerLoginPage(
         .reviewer-notice { margin-top: 24px; padding: 16px; border-radius: 10px; background: var(--inset); border: 1px solid var(--border); }
         .reviewer-notice strong { font-size: 13px; font-weight: 600; }
         .reviewer-notice p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
-      </style></head><body><header class="brand">myself<span>.md</span></header><main><p class="reviewer-label">Directory review</p><h1>Reviewer sign-in</h1><p class="intro">Access the separate review account with fictional data. Use the credentials supplied privately by the operator.</p><form class="reviewer-form" method="post"><input type="hidden" name="oauth_query" value="${query}"><label for="username">Username<input id="username" name="username" value="reviewer" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label for="password">Password<input id="password" name="password" type="password" autocomplete="current-password" minlength="16" maxlength="128" required></label><button class="primary" type="submit">Sign in as reviewer</button></form><aside class="reviewer-notice"><strong>Fictional data, separate account</strong><p>This account does not use Google, Apple or GitHub. Public signup and password reset are unavailable.</p></aside><nav class="sign-in-footer" aria-label="Other sign-in options"><a href="/login">Return to sign-in</a><a href="/">Back to myself.md</a></nav></main></body></html>`,
+      </style></head><body><header class="brand">${brandLockup}</header><main><p class="reviewer-label">Directory review</p><h1>Reviewer sign-in</h1><p class="intro">Access the separate review account with fictional data. Use the credentials supplied privately by the operator.</p><form class="reviewer-form" method="post"><input type="hidden" name="oauth_query" value="${query}"><label for="username">Username<input id="username" name="username" value="reviewer" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label for="password">Password<input id="password" name="password" type="password" autocomplete="current-password" minlength="16" maxlength="128" required></label><button class="primary" type="submit">Sign in as reviewer</button></form><aside class="reviewer-notice"><strong>Fictional data, separate account</strong><p>This account does not use Google, Apple or GitHub. Public signup and password reset are unavailable.</p></aside><nav class="sign-in-footer" aria-label="Other sign-in options"><a href="/login">Return to sign-in</a><a href="/">Back to myself.md</a></nav></main></body></html>`,
       {
         headers: {
           ...headers,
-          'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; form-action 'self'${formDestinations.length ? ` ${formDestinations.join(' ')}` : ''}; base-uri 'none'; frame-ancestors 'none'`,
+          'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; ${identityPageSources}; form-action 'self'${formDestinations.length ? ` ${formDestinations.join(' ')}` : ''}; base-uri 'none'; frame-ancestors 'none'`,
         },
       },
     );

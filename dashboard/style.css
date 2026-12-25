@@ -5,71 +5,43 @@
 @import './cloud.css';
 @source "./**/*.js";
 @source "../packages/support-chat/support-web.js";
-@custom-variant dark (@media (prefers-color-scheme: dark));
+@custom-variant dark (&);
+/* One dark palette for the web app and the public site; core/brand-theme.js holds the same values for
+   pages with their own stylesheet. */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --background: #080808;
+  --foreground: #ededed;
+  --card: #111111;
+  --card-foreground: #ededed;
+  --popover: #171717;
+  --popover-foreground: #ededed;
+  --primary: #ededed;
+  --primary-foreground: #111111;
+  --secondary: #1c1c1c;
+  --secondary-foreground: #dddddd;
+  --muted: #191919;
+  --muted-foreground: #aaaaaa;
+  --accent: #242424;
+  --accent-foreground: #f5f5f5;
+  --destructive: #f08484;
+  --border: #2b2b2b;
+  --input: #454545;
+  --ring: #969696;
+  --sidebar: #080808;
+  --sidebar-foreground: #bcbcbc;
+  --sidebar-primary: #242424;
+  --sidebar-primary-foreground: #fafafa;
+  --sidebar-accent: #1d1d1d;
+  --sidebar-accent-foreground: #fafafa;
+  --sidebar-border: #262626;
+  --sidebar-ring: #888888;
   --sidebar-width: 18rem;
   --sidebar-width-icon: 3rem;
   --header-height: 3rem;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-}
-/* Follow system appearance without a saved override or a JavaScript startup flash. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.922 0 0);
-    --sidebar-primary-foreground: oklch(0.205 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
-  }
+  --font-sans: Geist, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
 }
 @theme inline {
   --color-background: var(--background);
@@ -109,6 +81,8 @@
   }
   body {
     @apply bg-background text-foreground font-sans;
+    background-image: radial-gradient(circle, #ffffff0b 0.6px, transparent 0.9px);
+    background-size: 7px 7px;
   }
   button:not(:disabled),
   [role='menuitem'] {
@@ -183,22 +157,19 @@ select:not([multiple]):not([size]) {
 
 .export-calendar [data-level='1'],
 .export-calendar-swatch[data-level='1'] {
-  background: #9be9a8;
+  background: #0e4429;
 }
-
 .export-calendar [data-level='2'],
 .export-calendar-swatch[data-level='2'] {
-  background: #40c463;
+  background: #006d32;
 }
-
 .export-calendar [data-level='3'],
 .export-calendar-swatch[data-level='3'] {
-  background: #30a14e;
+  background: #26a641;
 }
-
 .export-calendar [data-level='4'],
 .export-calendar-swatch[data-level='4'] {
-  background: #216e39;
+  background: #39d353;
 }
 
 .export-calendar-day:hover,
@@ -206,25 +177,6 @@ select:not([multiple]):not([size]) {
 .export-calendar-day[aria-pressed='true'] {
   outline: 2px solid var(--foreground);
   outline-offset: 1px;
-}
-
-@media (prefers-color-scheme: dark) {
-  .export-calendar [data-level='1'],
-  .export-calendar-swatch[data-level='1'] {
-    background: #0e4429;
-  }
-  .export-calendar [data-level='2'],
-  .export-calendar-swatch[data-level='2'] {
-    background: #006d32;
-  }
-  .export-calendar [data-level='3'],
-  .export-calendar-swatch[data-level='3'] {
-    background: #26a641;
-  }
-  .export-calendar [data-level='4'],
-  .export-calendar-swatch[data-level='4'] {
-    background: #39d353;
-  }
 }
 
 .dataset-search-reveal {
@@ -392,7 +344,7 @@ summary.export-json-line:focus-visible {
   stroke: var(--border);
 }
 .hero-source-tile {
-  stroke: oklch(0.92 0 0);
+  stroke: var(--border);
   stroke-width: 1;
 }
 .hero-flow-labels {
@@ -450,45 +402,32 @@ summary.export-json-line:focus-visible {
 
 /* Browser account handoffs share the identity pages’ typography and materials. */
 .account-page {
-  --account-background: #f8f9fa;
-  --account-surface: #fff;
-  --account-text: #18181b;
-  --account-muted: #60616b;
-  --account-border: #e6e7eb;
-  --account-inset: #f8f9fa;
   min-height: 100svh;
   padding: 48px 24px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: var(--account-background);
-  color: var(--account-text);
+  color: var(--foreground);
   -webkit-font-smoothing: antialiased;
 }
 .account-brand {
   margin-bottom: 24px;
-  font-size: 20px;
-  font-weight: 650;
-  letter-spacing: -0.8px;
 }
 .account-brand a {
   display: inline-flex;
+  gap: 10px;
   min-height: 44px;
   align-items: center;
   text-decoration: none;
-}
-.account-brand span {
-  color: var(--account-muted);
 }
 .account-card {
   width: 100%;
   max-width: 480px;
   padding: 32px;
-  border: 1px solid var(--account-border);
-  border-radius: 20px;
-  background: var(--account-surface);
-  box-shadow: 0 4px 24px rgb(0 0 0 / 3%);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
   overflow-wrap: anywhere;
 }
 .account-card-wide {
@@ -496,23 +435,23 @@ summary.export-json-line:focus-visible {
 }
 .account-eyebrow {
   margin: 0 0 12px;
-  color: var(--account-muted);
+  color: var(--muted-foreground);
   font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 1.4px;
+  font-family: var(--font-mono);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 .account-card h1 {
   margin: 0;
   font-size: 26px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.25;
-  letter-spacing: -0.8px;
+  letter-spacing: -0.02em;
   text-wrap: balance;
 }
 .account-intro {
   margin: 14px 0 28px;
-  color: var(--account-muted);
+  color: var(--muted-foreground);
   font-size: 16px;
   line-height: 1.7;
 }
@@ -534,7 +473,7 @@ summary.export-json-line:focus-visible {
   min-height: 48px;
   height: auto;
   padding: 12px 16px;
-  border-radius: 9px;
+  border-radius: 8px;
   font-size: 14px;
   font-weight: 600;
   white-space: normal;
@@ -557,10 +496,10 @@ summary.export-json-line:focus-visible {
   min-height: 48px;
   height: auto;
   padding: 12px 18px;
-  border: 1px solid var(--account-border);
-  border-radius: 9px;
-  background: var(--account-surface);
-  color: var(--account-text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--foreground);
   font-size: 14px;
   font-weight: 600;
   box-shadow: none;
@@ -568,9 +507,9 @@ summary.export-json-line:focus-visible {
 }
 .account-notice {
   padding: 16px;
-  border: 1px solid var(--account-border);
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--account-inset);
+  background: var(--muted);
   font-size: 13px;
   line-height: 1.7;
 }
@@ -579,25 +518,25 @@ summary.export-json-line:focus-visible {
 }
 .account-notice p {
   margin: 6px 0 0;
-  color: var(--account-muted);
+  color: var(--muted-foreground);
 }
 .account-notice .account-identity {
-  color: var(--account-text);
+  color: var(--foreground);
   font-weight: 500;
 }
 .account-fine-print {
   margin: 0;
-  color: var(--account-muted);
+  color: var(--muted-foreground);
   font-size: 13px;
   line-height: 1.7;
 }
 .account-error {
   margin: 0 0 20px;
   padding: 14px;
-  border: 1px solid var(--account-border);
-  border-radius: 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   color: var(--destructive);
-  background: var(--account-inset);
+  background: var(--muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 12px;
@@ -617,20 +556,20 @@ summary.export-json-line:focus-visible {
   gap: 8px 20px;
   margin-top: 24px;
   padding-top: 16px;
-  border-top: 1px solid var(--account-border);
+  border-top: 1px solid var(--border);
 }
 .account-footer a {
   display: inline-flex;
   min-height: 44px;
   align-items: center;
-  color: var(--account-muted);
+  color: var(--muted-foreground);
   font-size: 13px;
   font-weight: 500;
   text-decoration: none;
 }
 .account-page a:focus-visible,
 .account-disclosure summary:focus-visible {
-  outline: 2px solid var(--account-text);
+  outline: 2px solid var(--foreground);
   outline-offset: 4px;
   border-radius: 3px;
 }
@@ -642,7 +581,7 @@ summary.export-json-line:focus-visible {
 }
 .account-deletion-notice {
   padding-right: 28px;
-  border-right: 1px solid var(--account-border);
+  border-right: 1px solid var(--border);
 }
 .account-consequences {
   display: grid;
@@ -658,10 +597,10 @@ summary.export-json-line:focus-visible {
 }
 .account-consequences p {
   margin: 4px 0 0;
-  color: var(--account-muted);
+  color: var(--muted-foreground);
 }
 .account-disclosure {
-  border-top: 1px solid var(--account-border);
+  border-top: 1px solid var(--border);
   font-size: 12px;
   line-height: 1.8;
 }
@@ -672,15 +611,15 @@ summary.export-json-line:focus-visible {
 }
 .account-disclosure p {
   margin: 0;
-  color: var(--account-muted);
+  color: var(--muted-foreground);
 }
 .account-confirmation {
   display: flex;
   gap: 12px;
   align-items: flex-start;
   padding: 16px;
-  border: 1px solid var(--account-border);
-  border-radius: 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   font-size: 13px;
   line-height: 1.7;
   cursor: pointer;
@@ -690,14 +629,14 @@ summary.export-json-line:focus-visible {
   width: 18px;
   height: 18px;
   margin-top: 3px;
-  accent-color: var(--account-text);
+  accent-color: var(--foreground);
 }
 @media (hover: hover) and (pointer: fine) {
   .account-provider[data-slot='button']:hover {
-    background: var(--account-inset);
+    background: var(--muted);
   }
   .account-footer a:hover {
-    color: var(--account-text);
+    color: var(--foreground);
     text-decoration: underline;
     text-underline-offset: 4px;
   }
@@ -708,7 +647,6 @@ summary.export-json-line:focus-visible {
   }
   .account-card {
     padding: 24px;
-    border-radius: 16px;
   }
   .account-card h1 {
     font-size: 24px;
@@ -720,17 +658,7 @@ summary.export-json-line:focus-visible {
   .account-deletion-notice {
     padding: 0 0 16px;
     border-right: 0;
-    border-bottom: 1px solid var(--account-border);
-  }
-}
-@media (prefers-color-scheme: dark) {
-  .account-page {
-    --account-background: #111113;
-    --account-surface: #1b1b1f;
-    --account-text: #f4f4f5;
-    --account-muted: #a7a7b1;
-    --account-border: #333338;
-    --account-inset: #222226;
+    border-bottom: 1px solid var(--border);
   }
 }
 
@@ -780,7 +708,7 @@ summary.export-json-line:focus-visible {
 .dataset-controls [data-slot='button'] {
   min-height: 44px;
   height: auto;
-  border-radius: 9px;
+  border-radius: 8px;
 }
 .dataset-option {
   padding: 10px 8px;
@@ -804,7 +732,7 @@ summary.export-json-line:focus-visible {
 .site-pricing [data-slot='button'] {
   min-height: 48px;
   height: auto;
-  border-radius: 9px;
+  border-radius: 8px;
   padding: 12px 16px;
   white-space: normal;
   text-align: center;

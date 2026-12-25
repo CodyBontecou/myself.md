@@ -1,3 +1,4 @@
+import { brandHead, brandSocial } from '../core/brand-theme.js';
 import { publicSiteHeaderStyles } from '../core/site-header.js';
 import { projectSchema } from '../core/project-identity.js';
 import { publicFAQs } from '../core/public-site.js';
@@ -117,6 +118,8 @@ writeFileSync(
 writeFileSync(
   'dashboard/dist/index.html',
   readFileSync('dashboard/index.html', 'utf8')
+    .replace('__BRAND_SOCIAL__', brandSocial)
+    .replace('__BRAND_HEAD__', brandHead)
     .replace('"__PROJECT_SCHEMA__"', JSON.stringify(projectSchema))
     .replace(
       '"__PUBLIC_FAQ_SCHEMA__"',
@@ -132,6 +135,7 @@ writeFileSync(
     ),
 );
 copyFileSync('dashboard/favicon.png', 'dashboard/dist/favicon.png');
+cpSync('dashboard/icons', 'dashboard/dist/icons', { recursive: true });
 copyFileSync('assets/myself-portrait.png', 'dashboard/dist/hero-portrait.png');
 cpSync('dashboard/store-badges', 'dashboard/dist/store-badges', { recursive: true });
 cpSync('dashboard/brand-icons', 'dashboard/dist/brand-icons', { recursive: true });

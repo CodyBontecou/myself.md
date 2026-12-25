@@ -4,13 +4,13 @@
   left: 1rem;
   z-index: 40;
   max-width: min(25rem, calc(100vw - 2rem));
-  border: 1px solid var(--border, var(--line, #ccc));
+  border: 1px solid var(--border, var(--line, #2b2b2b));
   border-radius: 0.75rem;
-  background: var(--background, var(--bg, #fff));
-  color: var(--foreground, var(--text, #171717));
+  background: var(--card, var(--surface, #111));
+  color: var(--foreground, var(--text, #ededed));
   padding: 0.75rem;
   font-size: 0.8125rem;
-  box-shadow: 0 4px 20px #0002;
+  box-shadow: 0 4px 20px #0008;
 }
 .analytics-consent-inline {
   position: static;
@@ -21,7 +21,12 @@
 .analytics-consent button {
   min-height: 44px;
   padding: 0.5rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
   text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
 .analytics-consent button:focus-visible {

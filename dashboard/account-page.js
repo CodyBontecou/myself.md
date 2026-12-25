@@ -1,3 +1,4 @@
+import { brandLockup } from '../core/brand-mark.js';
 import { providerLogos } from '../server/provider-logos.js';
 import { Button } from './components/ui/button.js';
 
@@ -6,9 +7,7 @@ export function AccountPage({ eyebrow, title, description, children, wide = fals
   return (
     <div className="account-page">
       <header className="account-brand">
-        <a href="/" aria-label="myself.md home">
-          myself<span>.md</span>
-        </a>
+        <a href="/" aria-label="myself.md home" dangerouslySetInnerHTML={{ __html: brandLockup }} />
       </header>
       <main className={`account-card${wide ? ' account-card-wide' : ''}`}>
         <p className="account-eyebrow">{eyebrow}</p>
