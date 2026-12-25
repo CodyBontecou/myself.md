@@ -159,7 +159,7 @@ function AccountLinks() {
   return (
     <div className="flex flex-col gap-0.5">
       <div className="px-2 pb-1.5 font-mono text-[11px] tracking-[0.06em] text-[#8a8a8a] uppercase">
-        Account
+        Settings
       </div>
       <button
         type="button"
