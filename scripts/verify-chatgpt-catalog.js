@@ -111,6 +111,12 @@ assert.equal(
   )?.status,
   503,
 );
+/** Runs in the browser: resolves once the document has painted. */
+const paint = () =>
+  new Promise((resolve) => {
+    const nextFrame = Reflect.get(globalThis, 'requestAnimationFrame');
+    nextFrame(() => nextFrame(() => setTimeout(resolve)));
+  });
 const denied = /** @type {string[]} */ ([]);
 // The fonts and icons the page itself loads; anything else is denied.
 const pageFiles = new Map(
@@ -310,6 +316,20 @@ try {
             );
           });
         };
+        // The host resizes the frame after its content changes, and Chrome drops a click aimed at the
+        // frame's old position. Settle and paint both documents before clicking inside a preview.
+        /** @param {string} id @param {import('playwright').Locator} target */
+        const press = async (id, target) => {
+          await checkFits(id);
+          await target.scrollIntoViewIfNeeded();
+          await page.evaluate(paint);
+          await page
+            .frames()
+            .find((f) => f.url().endsWith(`/examples/${id}`))
+            ?.evaluate(paint);
+          await page.evaluate(paint);
+          await target.click();
+        };
         for (const id of visualizationIds) {
           // oxlint-disable-next-line eslint/no-await-in-loop
           await page.goto(origin + '/apps/chatgpt?example=' + id);
@@ -325,7 +345,7 @@ try {
           assert.equal(await host.getAttribute('sandbox'), 'allow-scripts');
           if (id === 'experiment-hours') {
             // oxlint-disable-next-line eslint/no-await-in-loop
-            await frame.getByRole('button', { name: /^baseline 2026-10-05 21:00/ }).click();
+            await press(id, frame.getByRole('button', { name: /^baseline 2026-10-05 21:00/ }));
             assert.match(
               // oxlint-disable-next-line eslint/no-await-in-loop -- Browser interactions remain sequential within each recorded example.
               await frame.locator('.hour-map-readout').innerText(),
@@ -333,7 +353,7 @@ try {
             );
           } else if (id === 'monthly-attention') {
             // oxlint-disable-next-line eslint/no-await-in-loop
-            await frame.getByText('Apps & patterns', { exact: true }).click();
+            await press(id, frame.getByText('Apps & patterns', { exact: true }));
             assert.match(
               // oxlint-disable-next-line eslint/no-await-in-loop -- Read the example after its tab transition.
               await frame.locator('main').innerText(),
@@ -342,9 +362,9 @@ try {
           } else if (id === 'before-sleep' || id === 'sleep-performance') {
             if (id === 'sleep-performance')
               // oxlint-disable-next-line eslint/no-await-in-loop
-              await frame.getByText('Sessions · 7', { exact: true }).click();
+              await press(id, frame.getByText('Sessions · 7', { exact: true }));
             // oxlint-disable-next-line eslint/no-await-in-loop
-            await frame.getByRole('button', { name: /^Nap starting/ }).click();
+            await press(id, frame.getByRole('button', { name: /^Nap starting/ }));
             // oxlint-disable-next-line eslint/no-await-in-loop
             await frame.locator('.session-metrics').waitFor();
             // oxlint-disable-next-line eslint/no-await-in-loop
@@ -358,12 +378,12 @@ try {
             // oxlint-disable-next-line eslint/no-await-in-loop
             assert.equal(await map.locator('.dot').count(), 28);
             // oxlint-disable-next-line eslint/no-await-in-loop
-            await map.locator('.dot').first().click();
+            await press(id, map.locator('.dot').first());
             // oxlint-disable-next-line eslint/no-await-in-loop
             await frame.locator(id === 'locations' ? '.point-detail' : '.match-detail').waitFor();
           } else if (id === 'activity-sleep') {
             // oxlint-disable-next-line eslint/no-await-in-loop
-            await frame.getByRole('button', { name: /2026-10-12 · .* h/ }).click();
+            await press(id, frame.getByRole('button', { name: /2026-10-12 · .* h/ }));
             // oxlint-disable-next-line eslint/no-await-in-loop
             await frame.locator('.stage-breakdown').waitFor();
           } else if (id === 'heatmap') {
