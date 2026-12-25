@@ -220,6 +220,8 @@ export default {
     ['myself-md-directory', 'worker/directory.sql'],
     ['myself-md-analytics', 'worker/analytics-migrations/0001_events.sql'],
     ['myself-md-identity', 'worker/identity.sql'],
+    // As in production. Empty: the suite signs its own tokens, so nobody has sign-in details here.
+    ['myself-md-identity-eu', 'worker/identity-people.sql'],
   ]) {
     const child = spawn(
       binary,
