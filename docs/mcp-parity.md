@@ -2503,3 +2503,7 @@ The homepage opens on its hero without the header. The header slides in over the
 ## Homepage app icons — 25 December 2026
 
 The homepage hero's three source tiles show the Health.md, Whereday and screentime.md app icons instead of drawn symbols, and the disabled "Coming soon" App Store and Google Play buttons are gone. The tiles keep their links to the public dataset pages. This is presentation only, with no new action, data or MCP operation.
+
+## Homepage hero on narrow screens — 25 December 2026
+
+Below 1000 px the homepage hero puts the agent setup command straight after the headline, then the example workflows as a three-part control and one card with the question, file name and sources. The whole command is one copy button, and the three sources keep their links to the public dataset pages. Wider screens are unchanged. This is presentation only, with no new action, data or MCP operation.

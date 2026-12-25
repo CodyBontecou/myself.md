@@ -14,7 +14,10 @@ import { brandLockup, brandStrands } from '../core/brand-mark.js';
 import { publicFAQs, agentSetupPrompt, homepageOverview } from '../core/public-site.js';
 import { privacyPolicy } from '../core/privacy.js';
 import { datasets } from './dataset-catalog.js';
-import { HeroStrands, stories } from './hero-strands.js';
+import { HeroCard, HeroStrands, stories, strandColors } from './hero-strands.js';
+
+/** Where the hero becomes one column, as in landing.css. */
+const narrowScreen = '(max-width: 999px)';
 
 const catalog = [
   {
@@ -106,9 +109,10 @@ function AgentLogos() {
     </span>
   );
 }
-/** Types each story's word in turn, starting from the chosen one.
- * @param {{start:number}} props */
-function HeroContext({ start }) {
+/** Types each story's word in turn, starting from the chosen one. `narrow` sets it on two fixed lines,
+ * so the changing word never moves the page.
+ * @param {{start:number,narrow:boolean}} props */
+function HeroContext({ start, narrow }) {
   const [reducedMotion, setReducedMotion] = useState(
     () =>
       typeof window === 'undefined' ||
@@ -147,33 +151,44 @@ function HeroContext({ start }) {
     return () => window.clearTimeout(timer);
   }, [reducedMotion, typing]);
   const shown = stories[reducedMotion ? start : typing.index];
+  const example = (
+    <span className="hero-context-example">
+      <span style={{ color: shown?.color }}>
+        {reducedMotion ? shown?.word : shown?.word.slice(0, typing.length)}
+      </span>
+      <span className="hero-context-caret">|</span>
+    </span>
+  );
   return (
     <div className="hero-context">
       <p className="sr-only">
         Give your AI agent context from your health records, screen time and recorded locations. You
         choose what to share.
       </p>
-      <div className="hero-context-line" aria-hidden="true">
-        <span>Give</span>
-        <span className="hero-context-agents">
-          {['claude-code', 'grokbot', 'openclaw'].map((file) => (
-            <img
-              key={file}
-              src={`/dashboard/agent-logos/${file}.svg`}
-              alt=""
-              width="24"
-              height="24"
-            />
-          ))}
-        </span>
-        <span>context from your</span>
-        <span className="hero-context-example">
-          <span style={{ color: shown?.color }}>
-            {reducedMotion ? shown?.word : shown?.word.slice(0, typing.length)}
+      {narrow ? (
+        <div className="hero-context-lines" aria-hidden="true">
+          Give your agent context
+          <br />
+          from your {example}
+        </div>
+      ) : (
+        <div className="hero-context-line" aria-hidden="true">
+          <span>Give</span>
+          <span className="hero-context-agents">
+            {['claude-code', 'grokbot', 'openclaw'].map((file) => (
+              <img
+                key={file}
+                src={`/dashboard/agent-logos/${file}.svg`}
+                alt=""
+                width="24"
+                height="24"
+              />
+            ))}
           </span>
-          <span className="hero-context-caret">|</span>
-        </span>
-      </div>
+          <span>context from your</span>
+          {example}
+        </div>
+      )}
     </div>
   );
 }
@@ -216,7 +231,9 @@ function ShowcaseVideo({ clip, title, description }) {
     </figure>
   );
 }
-function AgentPrompt() {
+/** `narrow` makes the whole command one button.
+ * @param {{narrow:boolean}} props */
+function AgentPrompt({ narrow }) {
   const [status, setStatus] = useState('');
   const [manual, setManual] = useState(false);
   async function copy() {
@@ -229,19 +246,37 @@ function AgentPrompt() {
       setStatus('Select and copy the prompt below.');
     }
   }
+  const copied = status.startsWith('Copied');
   return (
     <div className="agent-prompt">
       <div className="agent-prompt-caption">
         Give this to your agent <AgentLogos />
       </div>
-      <div className="agent-prompt-command">
-        <span aria-hidden="true">$</span>
-        <code>{agentSetupPrompt}</code>
-        <button type="button" onClick={() => void copy()} aria-label="Copy agent setup prompt">
-          {status.startsWith('Copied') ? <IconCheck size={16} /> : <IconCopy size={16} />}
-          <span>{status.startsWith('Copied') ? 'Copied' : 'Copy'}</span>
+      {narrow ? (
+        <button
+          type="button"
+          className="agent-prompt-command"
+          onClick={() => void copy()}
+          aria-label={`Copy: ${agentSetupPrompt}`}
+        >
+          <code>
+            <span aria-hidden="true">$ </span>
+            {agentSetupPrompt}
+          </code>
+          <span className="agent-prompt-icon" aria-hidden="true">
+            {copied ? <IconCheck size={18} /> : <IconCopy size={18} />}
+          </span>
         </button>
-      </div>
+      ) : (
+        <div className="agent-prompt-command">
+          <span aria-hidden="true">$</span>
+          <code>{agentSetupPrompt}</code>
+          <button type="button" onClick={() => void copy()} aria-label="Copy agent setup prompt">
+            {copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+        </div>
+      )}
       <p className="agent-prompt-status" role="status">
         {status}
       </p>
@@ -255,6 +290,13 @@ function AgentPrompt() {
       )}
     </div>
   );
+}
+
+/** @param {()=>void} listener */
+function subscribeNarrow(listener) {
+  const narrow = window.matchMedia(narrowScreen);
+  narrow.addEventListener('change', listener);
+  return () => narrow.removeEventListener('change', listener);
 }
 
 /** @param {()=>void} listener */
@@ -302,12 +344,17 @@ function LandingHeader() {
 
 export function Landing() {
   const [active, setActive] = useState(0);
+  const narrow = useSyncExternalStore(
+    subscribeNarrow,
+    () => window.matchMedia(narrowScreen).matches,
+  );
   const story = stories[active] ?? stories[0];
   if (!story) throw new Error('A homepage workflow is required.');
   const typeCount = Object.values(datasets).reduce(
     (count, dataset) => count + new Set(dataset.groups.flatMap((group) => group.keys)).size,
     0,
   );
+  const prompt = <AgentPrompt key="prompt" narrow={narrow} />;
   return (
     <div className="personal-site">
       <LandingHeader />
@@ -328,22 +375,36 @@ export function Landing() {
                 Your agent.
                 <br className="mobile-break" /> Now with your context.
               </h1>
-              <HeroContext key={active} start={active} />
+              <HeroContext key={active} start={active} narrow={narrow} />
             </div>
+            {narrow && prompt}
+            {narrow && <span className="flow-overline">SEE IT WORK</span>}
             <div className="story-picker" role="group" aria-label="Explore example workflows">
               {stories.map((item, index) => (
                 <button
                   type="button"
                   key={item.label}
                   aria-pressed={active === index}
+                  aria-label={narrow ? item.label : undefined}
                   onClick={() => setActive(index)}
                 >
-                  {item.label}
+                  {narrow ? (
+                    <>
+                      <span className="strand-dots" aria-hidden="true">
+                        {strandColors(item).map((color) => (
+                          <span key={color} style={{ background: color }} />
+                        ))}
+                      </span>
+                      {item.tab}
+                    </>
+                  ) : (
+                    item.label
+                  )}
                 </button>
               ))}
             </div>
-            <HeroStrands story={story} />
-            <AgentPrompt />
+            {narrow ? <HeroCard story={story} /> : <HeroStrands story={story} />}
+            {!narrow && prompt}
             <div className="hero-bottom">
               <span>MCP · REST · JavaScript SDK · CLI</span>
               <a href="/docs">
