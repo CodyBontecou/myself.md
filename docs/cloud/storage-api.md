@@ -11,7 +11,7 @@ The Worker verifies the caller's OAuth access token (issuer, audience `<PUBLIC_U
 
 - **Person:** a token from the web client (`myselfmd-dashboard`). May read and change.
 - **Agent:** any other OAuth client (MCP assistants). May read only. Changes return
-  `403 {"error":"handoff_required","message":…,"manage_url":"<PUBLIC_URL>/cloud/apps"}`: the
+  `403 {"error":"handoff_required","message":…,"manage_url":"<PUBLIC_URL>/dashboard/apps"}`: the
   agent links the owner to the web page (contract: an agent credential may only `read`).
 - Upload credentials (`mup_…`) never reach these routes.
 

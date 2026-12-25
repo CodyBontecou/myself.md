@@ -144,7 +144,7 @@ for (const [method, path, body] of [
   );
   assert.equal(refused.status, 403);
   assert.equal(refused.body.error, 'handoff_required');
-  assert.equal(refused.body.manage_url, 'https://cloud.test/cloud/sharing');
+  assert.equal(refused.body.manage_url, 'https://cloud.test/dashboard/sharing');
 }
 // Family share; effective view names each person.
 shares = await call('parent_a', 'PUT', '/api/cloud/shares', {
@@ -173,7 +173,7 @@ assert.equal(familyless.body.message, 'Not in a family yet.');
 const invited = await call('parent_a', 'POST', '/api/cloud/shares/invites', { intent: intent({}) });
 assert.equal(invited.status, 200, JSON.stringify(invited.body));
 const token = String(invited.body.invite.link).split('#')[1];
-assert.ok(invited.body.invite.link.startsWith('https://cloud.test/cloud/invite#'));
+assert.ok(invited.body.invite.link.startsWith('https://cloud.test/dashboard/invite#'));
 assert.equal(invited.body.invites[0].status, 'open');
 // The stranger sees who invites them and what they'd see, then accepts.
 const preview = await call('stranger_g', 'GET', `/api/cloud/invites/${token}`);
@@ -540,14 +540,14 @@ await readRecords('parent_b', jordanForRiley, agent);
   // Own sharing, family and log: reads with the page to hand off to.
   const jordanTools = toolsFor('parent_a', agent);
   const sharing = (await jordanTools('myselfmd_get_sharing')).structuredContent;
-  assert.equal(sharing.manage_url, 'https://cloud.test/cloud/sharing');
+  assert.equal(sharing.manage_url, 'https://cloud.test/dashboard/sharing');
   assert.equal(sharing.your_name, 'Jordan', 'the person’s own sharing name');
   assert.deepEqual(
     sharing.shares,
     (await call('parent_a', 'GET', '/api/cloud/shares')).body.shares,
   );
   const family = (await jordanTools('myselfmd_get_family')).structuredContent;
-  assert.equal(family.manage_url, 'https://cloud.test/cloud/family');
+  assert.equal(family.manage_url, 'https://cloud.test/dashboard/family');
   assert.equal(
     (await jordanTools('myselfmd_access_log', { limit: 1 })).structuredContent.entries.length,
     1,
@@ -556,7 +556,7 @@ await readRecords('parent_b', jordanForRiley, agent);
   const ward = family.family.members.find((/** @type {any} */ m) => m.under_consent_age);
   const wardSharing = (await jordanTools('myselfmd_get_sharing', { owner: ward.id }))
     .structuredContent;
-  assert.equal(wardSharing.manage_url, `https://cloud.test/cloud/sharing?owner=${ward.id}`);
+  assert.equal(wardSharing.manage_url, `https://cloud.test/dashboard/sharing?owner=${ward.id}`);
   assert.deepEqual(
     wardSharing.shares,
     (await call('parent_a', 'GET', `/api/cloud/shares?owner=${ward.id}`)).body.shares,
@@ -617,7 +617,7 @@ await readRecords('parent_b', jordanForRiley, agent);
     });
     assert.deepEqual(
       [wider.isError, wider.structuredContent.error, wider.structuredContent.manage_url],
-      [true, 'handoff_required', 'https://cloud.test/cloud/sharing'],
+      [true, 'handoff_required', 'https://cloud.test/dashboard/sharing'],
     );
     assert.deepEqual(await current(), atFirst);
     const partial = { ...choice, detail: undefined };

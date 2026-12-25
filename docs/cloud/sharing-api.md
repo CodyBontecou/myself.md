@@ -58,7 +58,7 @@ named people first by name, then unnamed ones.
 
 - `POST /api/cloud/shares/invites` `{"intent"}` (person; the intent's audience is
   `{"type":"invite"}`) → the list below plus `{"invite":{"invite_id","link","expires"}}`. The
-  link is `<PUBLIC_URL>/cloud/invite#<token>` (the token stays in the fragment, out of server
+  link is `<PUBLIC_URL>/dashboard/invite#<token>` (the token stays in the fragment, out of server
   logs); the web page `/dashboard/invite` reads it and calls the two routes below. Single use, valid 7 days, stored as a
   hash. Shares nothing until accepted.
 - `GET /api/cloud/invites/:token` (signed in) →

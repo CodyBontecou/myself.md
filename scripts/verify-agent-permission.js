@@ -51,7 +51,7 @@ const agree = { allow: true, provider, version };
 // Only the person, for themself, to what they were shown.
 const byAssistant = await call('parent_a', agree, 'some-assistant');
 assert.deepEqual([byAssistant.status, byAssistant.body.error], [403, 'handoff_required']);
-assert.match(byAssistant.body.manage_url, /\/cloud\/agents$/);
+assert.match(byAssistant.body.manage_url, /\/dashboard\/agents$/);
 for (const shown of [
   { ...agree, provider: 'Another company' },
   { ...agree, version: '2020-01-01' },
