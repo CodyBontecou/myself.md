@@ -4,11 +4,18 @@
 // never printed.
 //
 //   node scripts/beta-release.js <step> --target rehearsal|production [--yes] [--commit <sha>]
+//                                [--release beta|apps] [--apps <ids>]
 //
 // Production: a step that writes runs only with --yes; without it, it prints what it would do.
 // Steps, in runbook order: rehearsal-setup (rehearsal only), preflight, live-diff, resources,
 // schema, secrets, copy, deploy, copy, smoke, scrub; rollback and teardown (rehearsal only) on
 // their own.
+//
+// --release apps (2026-12-25): the release after the beta, the sign-in fixes plus Whereday and
+// screentime.md. Production then runs a commit exactly (3ef2aa3a is b71c642), so the release is
+// that commit's reviewed git diff: preflight, deploy, smoke, schema --apps, verify; `revert` takes
+// the apps back out and rolls back to the version preflight saved (no Durable Object migration
+// in between, so `wrangler rollback` works). Its state is kept apart from the beta's.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
@@ -24,6 +31,7 @@ const { values: options, positionals } = parseArgs({
     target: { type: 'string' },
     yes: { type: 'boolean', default: false },
     commit: { type: 'string' },
+    release: { type: 'string', default: 'beta' },
     // App clients to register (schema) or take back (apps-remove); Health.md first (2026-12-24).
     apps: { type: 'string', default: 'healthmd-phone' },
     name: { type: 'string', default: 'myself-md-rehearsal' },
@@ -40,6 +48,8 @@ const { values: options, positionals } = parseArgs({
   },
 });
 const step = positionals[0];
+const release = String(options.release);
+assert.ok(release === 'beta' || release === 'apps', '--release beta|apps');
 const target = options.target;
 assert.ok(target === 'production' || target === 'rehearsal', '--target production|rehearsal');
 const production = target === 'production';
@@ -60,6 +70,8 @@ const statePath = join(directory, 'state.json');
 /** @type {Record<string, any>} */
 const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : {};
 const save = () => writeFileSync(statePath, JSON.stringify(state, null, 2), { mode: 0o600 });
+/** This release's own state: the beta's at the top level, as it ran; a later one under `runs`. */
+const run = release === 'beta' ? state : ((state.runs ??= {})[release] ??= {});
 
 /** A SQL literal. @param {unknown} value */
 function lit(value) {
@@ -106,14 +118,14 @@ function wrangler(args, opts = {}) {
 }
 
 /** Write steps on production need --yes; without it they only say what they'd do.
- * @param {string} what @param {() => unknown} run */
-function writes(what, run) {
+ * @param {string} what @param {() => unknown} action */
+function writes(what, action) {
   if (production && !options.yes) {
     console.log(`would: ${what}`);
     return null;
   }
   console.log(`do: ${what}`);
-  return run();
+  return action();
 }
 
 /** @param {string} database @param {string} sql */
@@ -403,6 +415,27 @@ async function restorePeople() {
   return { users: users.length, sessions: sessions.length, accounts: accounts.length };
 }
 
+/** Rollback for a later app: takes the --apps clients back out (their grants and tokens too). */
+function removeApps() {
+  assert.ok(!betaApps.has('healthmd-phone'), 'apps-remove never takes Health.md out');
+  const ids = [...betaApps].map((id) => `'${id}'`).join(',');
+  writes(`${names.identity}: remove the ${[...betaApps]} clients`, () =>
+    d1(
+      names.identity,
+      [
+        'oauthAccessToken',
+        'oauthRefreshToken',
+        'oauthConsent',
+        'oauthClientResource',
+        'oauthClient',
+      ]
+        .map((table) => `DELETE FROM "${table}" WHERE "clientId" IN (${ids});`)
+        .join('\n'),
+    ),
+  );
+  return { removed: [...betaApps] };
+}
+
 /** @type {Record<string, () => unknown>} */
 const steps = {
   'rehearsal-setup': () => {
@@ -476,7 +509,7 @@ const steps = {
     assert.match(whoami, /logged in/i, 'wrangler is signed in');
     writeConfig();
     const { live, versions } = liveVersion();
-    state.before = { live, versions, at: new Date().toISOString(), head };
+    run.before = { live, versions, at: new Date().toISOString(), head };
     save();
     if (production)
       assert.equal(
@@ -487,9 +520,10 @@ const steps = {
     // Read-only counts that decide two steps: stores to sweep, families to backfill.
     const cloudAccounts = count(names.directory, 'cloud_accounts');
     const familyMembers = count(names.directory, 'family_members');
-    state.before.counts = { cloudAccounts, familyMembers };
+    run.before.counts = { cloudAccounts, familyMembers };
     save();
-    assert.equal(familyMembers, 0, 'no family members yet: the consent-gate backfill is a no-op');
+    if (release === 'beta')
+      assert.equal(familyMembers, 0, 'no family members yet: the consent-gate backfill is a no-op');
     return { head, live, cloudAccounts, familyMembers };
   },
 
@@ -565,26 +599,7 @@ const steps = {
     };
   },
 
-  // Rollback for a later app: takes the --apps clients back out (their grants and tokens too).
-  'apps-remove': () => {
-    assert.ok(!betaApps.has('healthmd-phone'), 'apps-remove never takes Health.md out');
-    const ids = [...betaApps].map((id) => `'${id}'`).join(',');
-    writes(`${names.identity}: remove the ${[...betaApps]} clients`, () =>
-      d1(
-        names.identity,
-        [
-          'oauthAccessToken',
-          'oauthRefreshToken',
-          'oauthConsent',
-          'oauthClientResource',
-          'oauthClient',
-        ]
-          .map((table) => `DELETE FROM "${table}" WHERE "clientId" IN (${ids});`)
-          .join('\n'),
-      ),
-    );
-    return { removed: [...betaApps] };
-  },
+  'apps-remove': () => removeApps(),
 
   secrets: () => {
     const listed = new Set(
@@ -618,19 +633,25 @@ const steps = {
   deploy: () => {
     writeConfig();
     execFileSync('npm', ['run', '-s', 'dashboard:build'], { stdio: 'ignore' });
-    const secretsFile = production ? join(directory, 'new-secrets.json') : rehearsalSecrets();
+    // The beta added CLOUD_MASTER_KEY; a later release changes no secret.
+    const secretsFile =
+      release !== 'beta'
+        ? ''
+        : production
+          ? join(directory, 'new-secrets.json')
+          : rehearsalSecrets();
     return writes(
       `deploy ${base.name === 'myself-md' && production ? 'myself-md' : rehearsalName}`,
       () => {
         wrangler([
           'deploy',
-          ...(existsSync(secretsFile) ? ['--secrets-file', secretsFile] : []),
+          ...(secretsFile && existsSync(secretsFile) ? ['--secrets-file', secretsFile] : []),
           '--message',
-          `family beta ${state.before?.head?.slice(0, 7) ?? ''}`,
+          `${release === 'beta' ? 'family beta' : `${release} release`} ${run.before?.head?.slice(0, 7) ?? ''}`,
         ]);
-        state.deployed = liveVersion().live;
+        run.deployed = liveVersion().live;
         save();
-        return { version: state.deployed, rollbackTo: state.before?.live };
+        return { version: run.deployed, rollbackTo: run.before?.live };
       },
     );
   },
@@ -698,6 +719,20 @@ export { BetaRollbackCloudStore as CloudStore };
         return { restored, live: liveVersion().live };
       },
     ),
+
+  // A later release's way back: the --apps clients out, then the version preflight saved.
+  revert: () => {
+    assert.notEqual(release, 'beta', 'the beta goes back with rollback');
+    const to = run.before?.live;
+    assert.ok(to, 'preflight saved the version to go back to');
+    const removed = removeApps();
+    return writes(`roll ${production ? 'myself-md' : rehearsalName} back to ${to}`, () => {
+      wrangler(['rollback', to, '--message', `${release} release revert`, '--yes']);
+      const live = liveVersion().live;
+      assert.equal(live, to, 'the saved version serves again');
+      return { removed, live };
+    });
+  },
 
   teardown: () => {
     assert.ok(!production, 'rehearsal only');

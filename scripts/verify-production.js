@@ -24,8 +24,11 @@ const { values: options } = parseArgs({
   options: {
     base: { type: 'string', default: 'https://myself.md' },
     config: { type: 'string', default: 'wrangler.jsonc' },
-    // Health.md goes first (owner, 2026-12-24). Add the others when they join.
-    apps: { type: 'string', default: 'healthmd-phone' },
+    // Health.md went first (2026-12-24); Whereday and screentime.md joined 2026-12-25 (owner).
+    apps: {
+      type: 'string',
+      default: 'healthmd-phone,whereday-phone,screentime-phone,screentime-desktop',
+    },
     'skip-settings': { type: 'boolean', default: false },
   },
 });
