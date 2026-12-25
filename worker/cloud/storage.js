@@ -69,10 +69,18 @@ async function appsOverview(env, subject, now = Date.now()) {
       manage_url: handoff,
     };
   const store = storeIn(env, account.accountId, account.region);
-  const [summary, purchased, betaEnd] = await Promise.all([
+  const [summary, purchased, betaEnd, paid] = await Promise.all([
     store.appsSummary(),
     planOf(env, account.accountId, now),
     betaUntil(/** @type {any} */ (env), { accountId: account.accountId }, now),
+    // An active store purchase: the plan then rests on it, not on the beta.
+    env.DIRECTORY.withSession('first-primary')
+      .prepare(
+        `SELECT 1 FROM cloud_purchases WHERE account_id=? AND revoked=0 AND store<>'beta'
+         AND (expires_at IS NULL OR expires_at>?) LIMIT 1`,
+      )
+      .bind(account.accountId, now)
+      .first(),
   ]);
   // A family beta account has its plan before its first app connects (beta.js): the connect only
   // records it, so the page shows the beta's quota instead of none.
@@ -95,9 +103,9 @@ async function appsOverview(env, subject, now = Date.now()) {
           ? null
           : plan.quota_bytes,
       used_bytes: summary.used_bytes,
-      // The beta's last day (UTC) while the account is in the family beta, else null.
+      // The beta's last day (UTC) while the plan rests only on the family beta, else null.
       beta_until:
-        betaEnd === null ? null : new Date(betaEnd - 86_400_000).toISOString().slice(0, 10),
+        betaEnd === null || paid ? null : new Date(betaEnd - 86_400_000).toISOString().slice(0, 10),
     },
     apps: summary.apps.map((app) => ({
       ...app,

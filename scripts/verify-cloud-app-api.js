@@ -254,6 +254,15 @@ try {
     '2100-01-01T00:00:00.000Z',
     'ends with the beta',
   );
+  // Listed, but with a store purchase too: the plan rests on the purchase, not on the beta.
+  const boughtPlan = (
+    await bearer('/api/cloud/apps', await dashboardToken('person-beta', 'myselfmd-dashboard'))
+  ).value.plan;
+  assert.deepEqual(
+    [boughtPlan.active, boughtPlan.source_app, boughtPlan.beta_until],
+    [true, 'health_md', null],
+    'a listed person who bought an app reads as included with that purchase',
+  );
   // A listed account has the beta plan before any app connects (the owner's first sign-in on
   // 2026-12-25 showed "0 MB of 0 MB"). Setting a name makes the account without a purchase.
   const betaWeb = await dashboardToken('person-beta-web', 'myselfmd-dashboard');

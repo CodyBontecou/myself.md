@@ -71,7 +71,8 @@ Health-free: names, dates, counts, bytes. Never values.
   unannounced (`includedQuotaAnnounced` in `core/cloud-apps.js`); the page then shows the
   amount used with no bar. Uploads are still limited by the placeholder `includedQuotaBytes`.
 - `plan.beta_until` is the family beta's last day (`CLOUD_BETA_UNTIL`, UTC) while the account is
-  on the beta list ([app-api.md](app-api.md), `worker/cloud/beta.js`), else null. A listed account
+  on the beta list and has no active store purchase (a listed person who bought an app reads as
+  included with that purchase) ([app-api.md](app-api.md), `worker/cloud/beta.js`), else null. A listed account
   has the included plan (`active` true, its quota) before its first app connects; the connect
   records the beta purchase. The page says "Included in the family beta until 31 January 2027".
 - An artifact's bytes count once, under the app that first stored them. Per-app `used_bytes` add
