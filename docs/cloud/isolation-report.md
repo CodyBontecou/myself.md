@@ -15,6 +15,11 @@ has the same server code. Its later changes are to the sign-in code in the brows
 doesn't run: they were reviewed here, and tested in a browser on staging by the web workstream
 (`scripts/verify-cloud-live.js`).
 
+The next production release, 25eec23 (the sign-in fixes, the site restyle, and Whereday and
+screentime.md), passed as well: 144 of 144 on staging (Worker version
+ece5c4de-bfa6-4a10-bfbe-5324e1edca23). The suite doesn't show whether the released versions of those two
+apps can send to myself.md yet.
+
 The build before b71c642, 4d755a3, had 156 cases. b71c642 has fewer because the in-app agent is off, so the
 cases for its answers and insights don't apply; six cases for the beta list are new.
 
