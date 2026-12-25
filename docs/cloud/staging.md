@@ -50,6 +50,12 @@ staging would send its synthetic data to Anthropic and each run would cost money
 
 ## Operating
 
+- **Load and volume tests run on the Macs, not here** (owner decision, 25 December 2026). Durable
+  Objects bill every SQLite row written: a year of dense synthetic data (365 days of 10,000 samples)
+  writes about 7.3 million rows to upload and delete, about $7, and repeating it cost about $50 on
+  24 December. `npm run measure:delete` times deletes in local workerd and prints the rows a run
+  would have billed. Use staging for what only Cloudflare can show (limits, R2, network), with the
+  smallest data that shows it.
 - `npm run staging:deploy`: isolation check, dashboard build, the insights queue if missing, people
   copied to the EU sign-in database, deploy with the staging secrets, people copied again and the
   global sign-in rows scrubbed to id-only stand-ins (docs/cloud/identity-eu-plan.md),

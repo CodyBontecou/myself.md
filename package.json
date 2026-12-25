@@ -156,6 +156,7 @@
     "verify:export-chunks": "node scripts/verify-export-chunks.js",
     "verify:delete-store": "node scripts/verify-delete-store.js",
     "verify:delete-jobs": "node scripts/verify-delete-jobs.js",
+    "measure:delete": "node scripts/measure-delete.js",
     "verify:api-routes": "node scripts/verify-api-routes.js",
     "verify:error-shape": "node scripts/verify-error-shape.js",
     "verify:beta": "node scripts/verify-beta.js",
