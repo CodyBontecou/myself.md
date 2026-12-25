@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { brandStrands } from '../../core/brand-mark.js';
 import { createSyntheticSource } from './source.js';
 import { createLiveSource } from './live-source.js';
 import { api, hasSession, initializeSession, signIn, signOut } from '../session.js';
@@ -125,12 +126,15 @@ function pageFor(pathname) {
 function StrandsMark() {
   return (
     <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
-      {[
-        ['M3 15c3-6 6-6 8 0s5 6 8 0', '#FF7A45'],
-        ['M3 11c3-6 6-6 8 0s5 6 8 0', '#C8E36A'],
-        ['M3 7c3-6 6-6 8 0s5 6 8 0', '#7B93FF'],
-      ].map(([d, color]) => (
-        <path key={color} d={d} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" />
+      {brandStrands.map(({ path, color }) => (
+        <path
+          key={color}
+          d={path}
+          fill="none"
+          stroke={color}
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
       ))}
     </svg>
   );
