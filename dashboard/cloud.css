@@ -32,6 +32,10 @@
 .cloud-app {
   --font-mono: 'Geist Mono', ui-monospace, monospace;
   font-family: Geist, system-ui, sans-serif;
+  background: var(--background);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
 }
 .cloud-main {
   background-color: var(--background);

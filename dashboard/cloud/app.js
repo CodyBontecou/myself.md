@@ -300,7 +300,7 @@ function CloudSignIn({ error, onPreview }) {
     signIn(provider).catch(() => setBusy(false));
   };
   return (
-    <main className="dashboard-layout cloud-app flex min-h-svh items-center justify-center px-4 text-[#ededed]">
+    <main className="cloud-app flex min-h-svh items-center justify-center px-4 text-[#ededed]">
       <section className="flex w-full max-w-sm flex-col gap-4 rounded-xl border border-border bg-card p-6">
         <div className="flex items-center gap-2.5">
           <StrandsMark />
@@ -415,7 +415,7 @@ export function CloudApp({ pathname }) {
   );
   if (mode === 'checking')
     return (
-      <main className="dashboard-layout cloud-app flex min-h-svh items-center justify-center text-[#aaaaaa]">
+      <main className="cloud-app flex min-h-svh items-center justify-center text-[#aaaaaa]">
         <p role="status">Signing in…</p>
       </main>
     );
@@ -488,7 +488,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
     document.title = page ? `${labelOf(page, shown)} · myself.md` : 'Not found · myself.md';
   }, [page, shown]);
   return (
-    <div className="dashboard-layout cloud-app flex min-h-svh flex-col text-[#ededed] md:flex-row">
+    <div className="cloud-app flex min-h-svh flex-col text-[#ededed] md:flex-row">
       <CloudNav
         active={page?.id ?? null}
         viewer={viewer}
