@@ -39,6 +39,7 @@ import { routeCases } from './isolation/routes.js';
 import { shareCases } from './isolation/shares.js';
 import { signInEuCases } from './isolation/sign-in-eu.js';
 import { stagingTarget } from './isolation/staging.js';
+import { twoHostCases } from './isolation/two-hosts.js';
 import { createWorld } from './isolation/world.js';
 
 /** Everything after it in its area needs the people and data it sets up. */
@@ -90,6 +91,7 @@ async function runArea(area) {
       betaCases(cast);
       credentialCases(cast);
       routeCases(cast);
+      twoHostCases(cast);
       if (target.oauth) {
         oauthCases(cast, target.oauth);
         assistantCases(cast, target.oauth);

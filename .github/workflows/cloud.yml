@@ -64,6 +64,10 @@ jobs:
         run: node scripts/verify-native-sign-in.js && node scripts/verify-account-linking.js && npm run verify:identity
       - name: Sign-in flows, people data in a second database (local workerd, fixture data)
         run: npm run verify:identity-split
+      - name: Two hosts, links and tokens (local workerd, synthetic data)
+        run: npm run verify:hosts
+      - name: Two hosts, the sign-in server (local workerd, synthetic data)
+        run: node scripts/verify-two-host-sign-in.js
   # What people get: no "Ask your data" and no weekly insights. A job of its own, so it adds no wait.
   isolation-agent-off:
     runs-on: ubuntu-latest
