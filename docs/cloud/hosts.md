@@ -105,7 +105,8 @@ one of them. These refuse whatever the flags say:
 - the model (`worker/cloud/model.js`);
 - the staging isolation check (`scripts/staging.js check`): no production host in any staging name.
   The owner-approved second staging host, `staging-cloud.healthmd.app`, is a sibling of
-  `cloud.healthmd.app`, not a subdomain, so it passes. Staging still has no routes until B6.
+  `cloud.healthmd.app`, not a subdomain, so it passes. Staging serves it as a custom domain (B6;
+  staging.md, "The second host").
 
 ## No usage analytics on cloud.healthmd.app
 

@@ -10,6 +10,9 @@
   "compatibility_date": "2026-10-09",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
+  // The second staging host (owner, 2026-12-25): Health.md's brand on a sibling of
+  // cloud.healthmd.app, never a production name (scripts/staging.js check; docs/cloud/staging.md).
+  "routes": [{ "pattern": "staging-cloud.healthmd.app", "custom_domain": true }],
   "preview_urls": false,
   "observability": {
     "enabled": true,
@@ -102,7 +105,7 @@
     "PUBLIC_URL": "https://myself-md-staging.costream.workers.dev",
     "PUBLIC_URL_ALIASES": "",
     // More hostnames (server/hosts.js); none on a production host (verify:cloud-staging).
-    "HOSTS": "",
+    "HOSTS": "healthmd https://staging-cloud.healthmd.app",
     "OAUTH_ISSUER": "https://myself-md-staging.costream.workers.dev/auth/realms/myselfmd",
     "ACCOUNT_NAMESPACE": "https://myself-md-staging.costream.workers.dev/auth/realms/myselfmd",
     "AUTH_ORIGIN": "https://myself-md-staging.costream.workers.dev",

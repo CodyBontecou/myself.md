@@ -4,7 +4,9 @@
 // and next morning and the web reads screentime.late_phone_minutes from /api/cloud/series, then the
 // web reads Apps and storage, deletes those days and disconnects. App sessions share the test
 // account, so the check uses and deletes only the reserved days 1999-12-31 and 2000-01-01. Timings per step go to stdout (measure-first); no
-// values or credentials are printed.
+// values or credentials are printed. On a Health.md host (staging-cloud.healthmd.app) screentime.md
+// can't sign in (its app client stays on the first host), so that part is a refusal instead, and the
+// web app must carry the Health.md mark.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 
@@ -116,9 +118,11 @@ export async function signIn(target, client) {
   return follow(response, 0);
 }
 
-/** @param {{origin:string,issuer:string,password:string}} target */
+/** @param {{origin:string,issuer:string,password:string,brand?:string}} target */
 export async function stagingEndToEnd(target) {
   const { origin } = target;
+  const healthmd = target.brand === 'healthmd';
+  for (const key of Object.keys(timings)) delete timings[key];
   const run = `e2e-${Date.now().toString(36)}`;
   const appToken = await timed('sign_in_app', () =>
     signIn(target, {
@@ -127,13 +131,31 @@ export async function stagingEndToEnd(target) {
       scope: 'myselfmd.connect',
     }),
   );
-  const screenToken = await timed('sign_in_screentime', () =>
-    signIn(target, {
-      client: 'screentime-phone',
-      redirect: 'screentimemd://myself-md/oauth',
-      scope: 'myselfmd.connect',
-    }),
-  );
+  const screentime = {
+    client: 'screentime-phone',
+    redirect: 'screentimemd://myself-md/oauth',
+    scope: 'myselfmd.connect',
+  };
+  const screenToken = healthmd
+    ? await timed('screentime_refused', () =>
+        signIn(target, screentime).then(
+          () => assert.fail('screentime.md signed in on the Health.md host'),
+          (/** @type {unknown} */ error) => {
+            // Refused at authorize or with no code: never a token.
+            assert.ok(
+              error instanceof assert.AssertionError &&
+                /authorize|no code|sign-in hop/.test(error.message),
+              String(error),
+            );
+            return '';
+          },
+        ),
+      )
+    : await timed('sign_in_screentime', () => signIn(target, screentime));
+  if (healthmd) {
+    const page = await fetch(`${origin}/dashboard/apps`).then((response) => response.text());
+    assert.match(page, /<html lang="en" data-brand="healthmd">/, 'the web app says Health.md');
+  }
   const web = await timed('sign_in_web', () =>
     signIn(target, {
       client: 'myselfmd-dashboard',
@@ -242,25 +264,26 @@ export async function stagingEndToEnd(target) {
   };
   // Late phone use: 20 minutes from 23:00 on the evening and 15 minutes from 01:00 the next morning
   // make 35 minutes for 1999-12-31, final once both days are stored (core/late-phone-use.js).
-  const screen = await connectApp(origin, screenToken, 'screentime_md', run);
   const evening = '1999-12-31';
-  for (const [day, record] of /** @type {const} */ ([
-    [evening, usage(`${evening}T23:00:00Z`, `${date}T00:00:00Z`, 20)],
-    [date, usage(`${date}T01:00:00Z`, `${date}T02:00:00Z`, 15)],
-  ])) {
-    // oxlint-disable-next-line no-await-in-loop -- two days, in order
-    const sent = await ingest(origin, screen.credential, 'screentime_device_day', day, {
-      format: 'screentime.md.device-day.v1',
-      device: { id: 'staging-e2e-phone', name: 'Staging e2e', platform: 'ios', kind: 'phone' },
-      date: day,
-      timezone: 'Etc/UTC',
-      updatedAt: `${day}T23:59:00Z`,
-      partial: false,
-      run,
-      records: [record],
-    });
-    assert.equal(sent.outcome, 'accepted', JSON.stringify(sent));
-  }
+  const screen = healthmd ? null : await connectApp(origin, screenToken, 'screentime_md', run);
+  if (screen)
+    for (const [day, record] of /** @type {const} */ ([
+      [evening, usage(`${evening}T23:00:00Z`, `${date}T00:00:00Z`, 20)],
+      [date, usage(`${date}T01:00:00Z`, `${date}T02:00:00Z`, 15)],
+    ])) {
+      // oxlint-disable-next-line no-await-in-loop -- two days, in order
+      const sent = await ingest(origin, screen.credential, 'screentime_device_day', day, {
+        format: 'screentime.md.device-day.v1',
+        device: { id: 'staging-e2e-phone', name: 'Staging e2e', platform: 'ios', kind: 'phone' },
+        date: day,
+        timezone: 'Etc/UTC',
+        updatedAt: `${day}T23:59:00Z`,
+        partial: false,
+        run,
+        records: [record],
+      });
+      assert.equal(sent.outcome, 'accepted', JSON.stringify(sent));
+    }
   /** @param {number} attempt @returns {Promise<any>} */
   const poll = async (attempt) => {
     const series = await webCall(
@@ -272,8 +295,10 @@ export async function stagingEndToEnd(target) {
     await new Promise((done) => setTimeout(done, 1000));
     return poll(attempt + 1);
   };
-  const lateUse = await timed('late_use_series', () => poll(0));
-  assert.deepEqual(lateUse, { date: evening, value: 35, provisional: false }, 'late phone use');
+  if (screen) {
+    const lateUse = await timed('late_use_series', () => poll(0));
+    assert.deepEqual(lateUse, { date: evening, value: 35, provisional: false }, 'late phone use');
+  }
 
   const overview = await timed('apps_overview', () => webCall('/api/cloud/apps'));
   assert.equal(overview.status, 200, JSON.stringify(overview.value));
@@ -311,11 +336,13 @@ export async function stagingEndToEnd(target) {
   const refused = await upload();
   assert.equal(refused.status, 401);
   assert.equal(refused.value.reason, 'disconnected');
-  const screenOff = await webCall(
-    `/api/cloud/connections/${screen.connection_id}/disconnect`,
-    'POST',
-  );
-  assert.equal(screenOff.status, 200, JSON.stringify(screenOff.value));
+  if (screen) {
+    const screenOff = await webCall(
+      `/api/cloud/connections/${screen.connection_id}/disconnect`,
+      'POST',
+    );
+    assert.equal(screenOff.status, 200, JSON.stringify(screenOff.value));
+  }
 
   console.log(
     JSON.stringify({ origin, run, timings_ms: timings, first_ingest_server_timing: first.timing }),

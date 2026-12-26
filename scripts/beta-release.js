@@ -24,7 +24,7 @@ import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { cloudAppClients, cloudAppClientsSql } from '../server/cloud-app-clients.js';
 import { hostClientsSql } from '../server/host-clients.js';
-import { parseHosts } from '../server/hosts.js';
+import { namesProductionHost, parseHosts } from '../server/hosts.js';
 import { copyPeople, scrubGlobal, wranglerD1 } from './identity-split-data.js';
 
 const { values: options, positionals } = parseArgs({
@@ -199,6 +199,10 @@ function writeConfig() {
     for (const key of ['PUBLIC_URL', 'AUTH_ORIGIN']) config.vars[key] = origin;
     for (const key of ['OAUTH_ISSUER', 'ACCOUNT_NAMESPACE'])
       config.vars[key] = `${origin}/auth/realms/myselfmd`;
+    // No second host: production's HOSTS names cloud.healthmd.app, which a rehearsal never serves,
+    // and a production name would switch off its test gates (docs/cloud/hosts.md).
+    config.vars.HOSTS = '';
+    config.vars.PUBLIC_URL_ALIASES = '';
     config.vars.IOS_APP_ID = '';
     config.vars.ANALYTICS_OPERATOR_GITHUB_ID = '';
     config.vars.GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT = '';
@@ -217,6 +221,8 @@ function writeConfig() {
     database_name: names.people,
     database_id: state.ids?.[names.people] ?? 'not-created-yet',
   });
+  if (!production)
+    assert.ok(!namesProductionHost(config.vars), 'the rehearsal names no production host');
   writeFileSync(configPath, JSON.stringify(config, null, 2));
   return config;
 }
@@ -461,11 +467,17 @@ const steps = {
     for (const key of ['PUBLIC_URL', 'AUTH_ORIGIN']) live.vars[key] = origin;
     for (const key of ['OAUTH_ISSUER', 'ACCOUNT_NAMESPACE'])
       live.vars[key] = `${origin}/auth/realms/myselfmd`;
+    live.vars.HOSTS = '';
+    live.vars.PUBLIC_URL_ALIASES = '';
     for (const database of live.d1_databases) {
       database.database_name = named(database.database_name);
       database.database_id = state.ids[database.database_name];
     }
     for (const bucket of live.r2_buckets) bucket.bucket_name = named(bucket.bucket_name);
+    assert.ok(
+      !namesProductionHost(live.vars),
+      "the rehearsal's before state names no production host",
+    );
     const livePath = join(directory, 'live.json');
     writeFileSync(livePath, JSON.stringify(live, null, 2));
     wrangler(['deploy', '--secrets-file', rehearsalSecrets()], { config: livePath });
@@ -596,7 +608,7 @@ const steps = {
       d1(names.identity, sql),
     );
     // A second host's sign-in rows (server/host-clients.js), once production HOSTS lists it.
-    // The rehearsal has no second host: its HOSTS names production, which it never serves.
+    // The rehearsal has none: writeConfig blanks its HOSTS.
     if (production)
       for (const host of parseHosts(base.vars.HOSTS, new URL(base.vars.OAUTH_ISSUER).pathname)
         .hosts)
