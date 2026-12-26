@@ -129,7 +129,7 @@ export function SharedPage({ source, today }) {
         {header}
         <p
           role={error ? 'alert' : 'status'}
-          className={`m-0 ${error ? 'text-[#f08484]' : 'text-[#aaaaaa]'}`}
+          className={`m-0 ${error ? 'text-destructive' : 'text-muted-foreground'}`}
         >
           {error || 'Loading…'}
         </p>
@@ -148,13 +148,13 @@ export function SharedPage({ source, today }) {
     <>
       {header}
       {notice && (
-        <p role="status" className="m-0 rounded-lg border border-border bg-card px-3.5 py-2.5">
+        <p role="status" className="m-0 cl-card rounded-2xl px-3.5 py-2.5">
           {notice}
         </p>
       )}
       {visible.length === 0 && !selected ? (
         <Panel id="nobody" title="Nobody shares with you yet">
-          <p className="m-0 text-[#bcbcbc]">
+          <p className="m-0 text-secondary-foreground">
             When someone shares with you, or accepts your family invite, what they pick shows up
             here.
           </p>
@@ -170,15 +170,15 @@ export function SharedPage({ source, today }) {
                   type="button"
                   aria-pressed={on}
                   onClick={() => setPicked(owner.person.id)}
-                  className={`flex min-h-[60px] items-center gap-3 rounded-[10px] border px-3 py-2.5 text-left ${on ? 'border-[#ededed] bg-[#1c1c1c]' : 'border-border bg-card hover:border-[#5a5a5a]'}`}
+                  className={`flex min-h-[60px] items-center gap-3 rounded-2xl border px-3 py-2.5 text-left ${on ? 'border-primary bg-accent' : 'border-border bg-card hover:border-input'}`}
                 >
                   <Avatar initial={owner.person.initial} size="md" />
                   <span className="flex min-w-0 flex-col">
                     <span className="font-medium">
                       {owner.person.name ?? 'Someone'}
-                      {owner.hidden && <span className="text-[#9a9a9a]"> · hidden</span>}
+                      {owner.hidden && <span className="text-muted-foreground"> · hidden</span>}
                     </span>
-                    <span className="text-xs text-[#9a9a9a]">
+                    <span className="text-[13px] text-muted-foreground">
                       {sharedSummary(owner, categories)}
                     </span>
                   </span>
@@ -189,7 +189,7 @@ export function SharedPage({ source, today }) {
               <button
                 type="button"
                 aria-expanded={showHidden}
-                className="self-start text-[#bcbcbc] underline underline-offset-3 hover:text-white"
+                className="cl-link self-start"
                 onClick={() => setShowHidden((value) => !value)}
               >
                 {showHidden ? 'Hide' : 'Show'} {hidden.length} hidden
@@ -199,14 +199,14 @@ export function SharedPage({ source, today }) {
           {selected && (
             <section
               aria-labelledby="person"
-              className="flex min-w-0 flex-[999_1_560px] flex-col gap-[18px] rounded-xl border border-border bg-card p-5"
+              className="flex min-w-0 flex-[999_1_560px] flex-col gap-[18px] cl-card p-5"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex flex-col gap-0.5">
                   <h2 id="person" className="m-0 text-[20px] font-semibold">
                     {name}
                   </h2>
-                  <span className="text-[#9a9a9a]">{viaText(selected)}</span>
+                  <span className="text-muted-foreground">{viaText(selected)}</span>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <CloudLink
@@ -225,7 +225,7 @@ export function SharedPage({ source, today }) {
                 </div>
               </div>
               {!cards ? (
-                <p role="status" className="m-0 text-[#aaaaaa]">
+                <p role="status" className="m-0 text-muted-foreground">
                   Loading {name}’s data…
                 </p>
               ) : (
@@ -240,16 +240,18 @@ export function SharedPage({ source, today }) {
                     return (
                       <div
                         key={metric.metric}
-                        className="flex flex-col gap-2 rounded-[10px] border border-border p-3.5"
+                        className="flex flex-col gap-2 rounded-2xl border border-border p-3.5"
                       >
                         <div className="flex justify-between gap-2">
                           <span className="font-medium">{metric.label}</span>
-                          <span className="text-xs text-[#9a9a9a]">{apps[metric.app].name}</span>
+                          <span className="text-[13px] text-muted-foreground">
+                            {apps[metric.app].name}
+                          </span>
                         </div>
-                        <span className="font-mono text-[20px]">
+                        <span className="text-[24px] leading-tight font-bold tracking-[-0.02em]">
                           {mean === null ? 'No data' : formatValue(mean, metric.unit)}
                         </span>
-                        <span className="-mt-2 text-xs text-[#9a9a9a]">
+                        <span className="-mt-2 text-[13px] text-muted-foreground">
                           {mean === null
                             ? `nothing uploaded in the last ${days} days`
                             : `average a ${metric.per}, last ${days} days`}
@@ -270,14 +272,14 @@ export function SharedPage({ source, today }) {
                 </div>
               )}
               {unchartable.length > 0 && (
-                <p className="m-0 text-[#bcbcbc]">
+                <p className="m-0 text-secondary-foreground">
                   Also shared with you: {unchartable.map((c) => c.label.toLowerCase()).join(', ')}.
                   Ask your assistant about it; these have no daily chart yet.
                 </p>
               )}
               <div className="flex flex-col gap-1.5 border-t border-border pt-3">
-                <span className="text-xs text-[#aaaaaa]">Not shared with you</span>
-                <span className="text-[#bcbcbc]">
+                <span className="text-[13px] text-muted-foreground">Not shared with you</span>
+                <span className="text-secondary-foreground">
                   {off.length
                     ? `${off.map((c) => c.label).join(', ')}.`
                     : `${name} shares every category with you.`}

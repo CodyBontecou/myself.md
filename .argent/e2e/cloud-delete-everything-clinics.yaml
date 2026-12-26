@@ -1,0 +1,75 @@
+# Cloud web app, Apps and storage > Delete data dialog: with "All apps" and no dates it says that
+# deleting everything also clears the clinic connections phones reported; for a narrower delete
+# (one app, here Health.md) it doesn't. Cancels the dialog: nothing is deleted, even in the preview.
+# Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
+# port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 with
+# scripts/preview-dashboard.js (no API, no sign-in); the shutdown script stops it.
+# Side effects: none outside this computer. Synthetic preview data only. Chrome uses its own
+# incognito profile folder under /tmp.
+version: 3
+requires:
+  platform: chromium
+steps:
+  - script:
+      path: ../scripts/cloud-web-preview-start.mjs
+      timeout: 120000
+  - launch:
+      chromium:
+        path: /Applications/Google Chrome.app
+        args:
+          - --user-data-dir=/tmp/argent-e2e-cloud-web-chrome
+          - --incognito
+          - --no-first-run
+          - --no-default-browser-check
+          - --window-size=1440,1000
+          - about:blank
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard/apps?preview=synthetic'
+  - when:
+      visible:
+        role: button
+        text:
+          equals: Keep analytics off
+    steps:
+      - tap:
+          role: button
+          text:
+            equals: Keep analytics off
+  - tap:
+      role: button
+      text:
+        equals: By app or dates
+  - assert:
+      visible:
+        text:
+          equals: Everything also clears the clinic connections your phones reported here.
+            A phone still connected reports them again when they change.
+        id: delete-clears-clinics
+  - assert:
+      visible:
+        role: select
+        text:
+          equals: All apps
+  - tool: keyboard
+    args:
+      text: Health
+  - await:
+      visible:
+        role: select
+        text:
+          equals: Health.md
+  - assert:
+      hidden:
+        id: delete-clears-clinics
+  - tap:
+      role: button
+      text:
+        equals: Cancel
+  - await:
+      hidden:
+        text: Delete data
+        role: dialog
+shutdown:
+  - script:
+      path: ../scripts/cloud-web-preview-stop.mjs

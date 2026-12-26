@@ -7,8 +7,7 @@ import { Avatar, CloudLink, PageHeader, Panel, ago, shortDay } from './ui.js';
 /** @typedef {import('./synthetic-access.js').AccessEntry} AccessEntry */
 /** @typedef {import('./synthetic-sharing.js').Person} Person */
 
-const fieldClass =
-  'min-h-10 rounded-lg border border-[#454545] bg-[#080808] px-2.5 text-[#ededed] [color-scheme:dark]';
+const fieldClass = 'cl-field';
 const pageSize = 50;
 
 /** @param {number} count @param {string} one @param {string} many */
@@ -151,7 +150,7 @@ export function AccessPage({ source }) {
         <section aria-label="Reads" className="flex min-w-0 flex-col gap-4">
           <div className="flex flex-wrap items-end gap-3">
             <label className="flex min-w-[180px] flex-col gap-1.5">
-              <span className="text-[#aaaaaa]">Person</span>
+              <span className="text-muted-foreground">Person</span>
               <select
                 className={fieldClass}
                 value={viewer}
@@ -165,10 +164,10 @@ export function AccessPage({ source }) {
                 ))}
               </select>
             </label>
-            <label className="flex min-h-10 items-center gap-2.5">
+            <label className="flex min-h-11 items-center gap-3">
               <input
                 type="checkbox"
-                className="size-4 accent-[#ededed]"
+                className="cl-switch"
                 checked={assistantsOnly}
                 onChange={(event) => setAssistantsOnly(event.target.checked)}
               />
@@ -176,18 +175,18 @@ export function AccessPage({ source }) {
             </label>
           </div>
           {error && (
-            <p role="alert" className="m-0 text-[#f08484]">
+            <p role="alert" className="m-0 text-destructive">
               {error}
             </p>
           )}
           {!entries && !error && (
-            <p role="status" className="m-0 text-[#aaaaaa]">
+            <p role="status" className="m-0 text-muted-foreground">
               Loading the log…
             </p>
           )}
           {entries?.length === 0 && (
             <Panel id="empty" title="Nobody has read anything">
-              <p className="m-0 text-[#bcbcbc]">
+              <p className="m-0 text-secondary-foreground">
                 {viewer || assistantsOnly
                   ? 'No reads match these filters in the last year.'
                   : 'Nobody has read anything you share in the last year.'}
@@ -198,11 +197,11 @@ export function AccessPage({ source }) {
             <section
               key={group.key}
               aria-labelledby={`day-${group.key}`}
-              className="flex flex-col rounded-xl border border-border bg-card"
+              className="flex flex-col cl-card"
             >
               <h2
                 id={`day-${group.key}`}
-                className="m-0 border-b border-border px-4 py-2.5 text-xs font-medium text-[#9a9a9a]"
+                className="m-0 border-b border-border px-4 py-2.5 text-[13px] font-medium text-muted-foreground"
               >
                 {shortDay(`${group.key}T00:00:00Z`)}
               </h2>
@@ -216,9 +215,9 @@ export function AccessPage({ source }) {
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span>
                         <span className="font-medium">{reader(entry)}</span>
-                        <span className="text-[#9a9a9a]"> · {through(entry)}</span>
+                        <span className="text-muted-foreground"> · {through(entry)}</span>
                       </span>
-                      <span className="text-[#bcbcbc]">
+                      <span className="text-secondary-foreground">
                         {action(entry)}
                         {covered(entry) && ` · ${covered(entry)}`}
                       </span>
@@ -226,7 +225,7 @@ export function AccessPage({ source }) {
                     <time
                       dateTime={entry.at}
                       title={new Date(entry.at).toUTCString()}
-                      className="shrink-0 text-xs text-[#9a9a9a]"
+                      className="shrink-0 text-[13px] text-muted-foreground"
                     >
                       {ago(entry.at, source.now)}
                     </time>
@@ -248,13 +247,13 @@ export function AccessPage({ source }) {
         </section>
         <aside className="flex flex-col gap-4">
           <Panel id="kept" title="What the log keeps">
-            <p className="m-0 text-[#bcbcbc]">
+            <p className="m-0 text-secondary-foreground">
               Who read, how, which categories and dates, and how many records or files. Never the
               values. Reads are kept for a year. Your own reads aren’t listed.
             </p>
           </Panel>
           <Panel id="stop" title="Don’t want someone reading?">
-            <p className="m-0 text-[#bcbcbc]">
+            <p className="m-0 text-secondary-foreground">
               Stop or narrow what you share with them. Their assistants lose access at the same
               time. What they already read can’t be called back.
             </p>

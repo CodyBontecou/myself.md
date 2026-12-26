@@ -15,6 +15,7 @@ import {
   storeIn,
 } from './accounts.js';
 import { betaUntil } from './beta.js';
+import { clinicsOverview } from './clinics.js';
 import { digest } from '../tickets.js';
 
 /** Clients whose tokens act for the person at the web page; every other OAuth client is an agent. */
@@ -164,6 +165,7 @@ export async function cloudStorageRequest(request, env, caller, collect = noAcco
   const { pathname } = new URL(request.url);
   if (
     (pathname === '/api/cloud/apps' ||
+      pathname === '/api/cloud/clinics' ||
       pathname === '/api/cloud/export' ||
       pathname.startsWith('/api/cloud/jobs/')) &&
     (await childAssistant(env, caller.subject, caller.client))
@@ -172,6 +174,10 @@ export async function cloudStorageRequest(request, env, caller, collect = noAcco
   if (pathname === '/api/cloud/apps') {
     if (request.method !== 'GET') return json({ error: 'Use GET.' }, 405);
     return json(await appsOverview(env, caller.subject));
+  }
+  if (pathname === '/api/cloud/clinics') {
+    if (request.method !== 'GET') return json({ error: 'Use GET.' }, 405);
+    return json(await ownerClinics(env, caller.subject));
   }
   const disconnect = /^\/api\/cloud\/connections\/([A-Za-z0-9_-]{1,40})\/disconnect$/.exec(
     pathname,
@@ -440,6 +446,17 @@ export function deleteRequest(body) {
   }
 }
 
+/** The clinics the owner's connected Health.md phones report (docs/cloud/clinic-connections.md).
+ * @param {Env} env @param {string} subject */
+async function ownerClinics(env, subject) {
+  const account = await existingAccount(env, subject);
+  // Typed loosely: the store stub's inferred type is too deep for the checker.
+  const store = account
+    ? /** @type {any} */ (storeIn(env, account.accountId, account.region))
+    : null;
+  return clinicsOverview(store);
+}
+
 /** MCP: the read side of Apps and storage. Changes are handoffs to the web page.
  * @param {Env} env @param {import('@modelcontextprotocol/server').McpServer} mcp @param {string} subject @param {string|null} [client] */
 export function registerCloudAppTools(env, mcp, subject, client = null) {
@@ -461,6 +478,30 @@ export function registerCloudAppTools(env, mcp, subject, client = null) {
     async () => {
       if (await childAssistant(env, subject, client)) return refused();
       const overview = await appsOverview(env, subject);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(overview) }],
+        structuredContent: overview,
+      };
+    },
+  );
+  mcp.registerTool(
+    'get_cloud_clinics',
+    {
+      title: 'Check clinic daily connections',
+      description:
+        "Read the clinics the owner's Health.md phones send data to every day, as the phones report them to myself.md Cloud: clinic name, the clinic's server (endpoint_host), which data types, the daily time (send_at, the phone's local time), sharing on or paused, whether fresh data on request is on, the hour of the last send, the end of free access if the clinic ended it (grace_ends_on), the phone that reported it and when. Connection details only: the clinic's data goes straight from the phone to the clinic and is never in the cloud. Only phones the owner connected to the cloud report; an empty list doesn't prove there are no clinics. Changing or stopping a connection happens in the Health.md app on the phone.",
+      inputSchema: z.object({}).strict(),
+      annotations: {
+        title: 'Check clinic daily connections',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async () => {
+      if (await childAssistant(env, subject, client)) return refused();
+      const overview = await ownerClinics(env, subject);
       return {
         content: [{ type: 'text', text: JSON.stringify(overview) }],
         structuredContent: overview,
