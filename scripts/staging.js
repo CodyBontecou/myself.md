@@ -18,6 +18,7 @@ import { hashPassword } from 'better-auth/crypto';
 import { reviewerEmail, reviewerUserId } from '../server/reviewer.js';
 import { copyPeople, scrubGlobal, wranglerD1 } from './identity-split-data.js';
 import { cloudAppClientsSql } from '../server/cloud-app-clients.js';
+import { isProductionHostname, namesProductionHost, parseHosts } from '../server/hosts.js';
 import { stagingEndToEnd, stagingTesters } from './staging-e2e.js';
 
 const configPath = resolve('wrangler.staging.jsonc');
@@ -42,7 +43,14 @@ function checkIsolation() {
   assert.notEqual(staging.name, production.name);
   assert.equal(staging.routes, undefined, 'staging has no routes (workers.dev only)');
   assert.equal(staging.triggers, undefined, 'staging runs no crons');
-  assert.ok(!new URL(origin).hostname.endsWith('myself.md'), 'staging origin is not myself.md');
+  // No production host anywhere in its names (server/hosts.js productionHostnames).
+  assert.ok(!isProductionHostname(new URL(origin).hostname), 'staging origin is not production');
+  assert.ok(!namesProductionHost(staging.vars), 'staging names no production host');
+  assert.deepEqual(
+    parseHosts(staging.vars.HOSTS, new URL(staging.vars.OAUTH_ISSUER).pathname).errors,
+    [],
+    'staging HOSTS parse',
+  );
   for (const key of ['OAUTH_ISSUER', 'ACCOUNT_NAMESPACE', 'AUTH_ORIGIN'])
     assert.ok(String(staging.vars[key]).startsWith(origin), `${key} is on the staging origin`);
   const productionNames = new Set([

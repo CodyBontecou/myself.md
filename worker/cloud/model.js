@@ -3,6 +3,7 @@
 // touching them. myself.md pays, on its own Claude key (owner decision, 23 December 2026).
 import { permissionVersion } from '../../core/agent-permission.js';
 import { storeIn } from './accounts.js';
+import { namesProductionHost } from '../../server/hosts.js';
 
 /** @typedef {import('../../core/cloud-regions.js').Region} Region */
 
@@ -74,9 +75,9 @@ export async function modelFor(env, me) {
 
 /** @param {Env} env @param {{region:Region}} me @returns {Promise<Provider|null>} */
 async function providerFor(env, me) {
-  // Synthetic accounts only until the isolation tests pass with the real model. Turning it on for
-  // people is a change here, not a setting.
-  if (!agentEnabled(env) || isMyself(env) || !routes[me.region]) return null;
+  // Synthetic accounts only until the isolation tests pass with the real model, so never where the
+  // configuration names a production host. Turning it on for people is a change here, not a setting.
+  if (!agentEnabled(env) || namesProductionHost(env) || !routes[me.region]) return null;
   const { ANTHROPIC_API_KEY: key, MODEL_STAND_IN: standIn } =
     /** @type {{ANTHROPIC_API_KEY?:string, MODEL_STAND_IN?:string}} */ (env);
   // Before the key, so staging can hold a key without using it.
@@ -84,12 +85,6 @@ async function providerFor(env, me) {
   // Loaded on first use: the SDK would add about 90 ms to every cold start, uploads included.
   if (key) return (await import('./claude.js')).claudeModel(key);
   return null;
-}
-
-/** @param {Env} env */
-function isMyself(env) {
-  const origins = [env.PUBLIC_URL, ...(env.PUBLIC_URL_ALIASES ?? '').split(',')].filter(Boolean);
-  return origins.some((origin) => new URL(origin).hostname === 'myself.md');
 }
 
 /** One branch per caller: insights-job.js, and the two steps of ask.js.

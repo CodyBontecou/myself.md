@@ -5,6 +5,7 @@
 // this file maps signed-in callers, opaque per-viewer handles and snake_case JSON onto it.
 // People are never shown by account id, and nothing here can tell a stranger whether an account
 // exists.
+import { linkOrigin } from '../../server/hosts.js';
 import { z } from 'zod';
 import { dailyUnit } from '../../core/daily-units.js';
 import { combineDaily, dailyName, shiftDate } from '../../core/daily-names.js';
@@ -85,7 +86,7 @@ const invalid = (message) => json({ error: 'invalid_request', message }, 400);
 const notFound = () => json({ error: 'not_found' }, 404);
 /** @param {Env} env @param {string} page @param {string} message */
 function handoff(env, page, message) {
-  return json({ error: 'handoff_required', message, manage_url: `${env.PUBLIC_URL}${page}` }, 403);
+  return json({ error: 'handoff_required', message, manage_url: `${linkOrigin(env)}${page}` }, 403);
 }
 /** @param {unknown} error */
 function cardCheckRefusal(error) {
@@ -598,7 +599,7 @@ export async function cloudSharingRequest(request, env, caller) {
           ...(await sharesOut(env, account, result)),
           invite: {
             invite_id: result.invite.inviteId,
-            link: `${env.PUBLIC_URL}/dashboard/invite#${result.invite.token}`,
+            link: `${linkOrigin(env)}/dashboard/invite#${result.invite.token}`,
             expires: result.invite.expires,
           },
         });
@@ -1482,7 +1483,7 @@ async function familyChange(request, env, me, path, method) {
       ...(await familyState(env, me)),
       invite: {
         invite_id: inviteId,
-        link: `${env.PUBLIC_URL}/dashboard/invite#${token}`,
+        link: `${linkOrigin(env)}/dashboard/invite#${token}`,
         expires: new Date(expires).toISOString(),
       },
     });

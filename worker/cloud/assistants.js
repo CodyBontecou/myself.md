@@ -1,6 +1,7 @@
 // The person's connected assistants and this month's use of the in-app agent
 // (docs/cloud/agents.md). Same routes for the web page and MCP. Only the person, on the web, can
 // disconnect an assistant.
+import { linkOrigin } from '../../server/hosts.js';
 import { z } from 'zod';
 import { sorted } from '../../core/collections.js';
 import { isAssistantClient } from '../assistant-consent.js';
@@ -104,7 +105,7 @@ async function disconnectRequest(request, env, caller, encoded) {
       {
         error: 'handoff_required',
         message: 'Only you can disconnect an assistant, on the myself.md website.',
-        manage_url: `${env.PUBLIC_URL}/dashboard/agents`,
+        manage_url: `${linkOrigin(env)}/dashboard/agents`,
       },
       403,
     );
@@ -185,7 +186,7 @@ export function registerCloudAssistantTools(env, mcp, subject, client) {
       },
       async () => {
         const response = await cloudAssistantsRequest(
-          new Request(`${env.PUBLIC_URL}${path}`),
+          new Request(`${linkOrigin(env)}${path}`),
           env,
           // Never the web client: an MCP caller is always an agent, whatever it claims.
           { subject, client: client === 'myselfmd-dashboard' ? 'mcp' : (client ?? 'mcp') },
