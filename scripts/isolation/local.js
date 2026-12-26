@@ -41,6 +41,8 @@ import { fakeStripe } from './fake-stripe.js';
  * `outside` (local only) lists the hosts the Worker tried to reach beyond this computer.
  * `readLog` and `stored` (local only, for measure-delete.js) read the Worker's log so far, and
  * whether a stored file is still there.
+ * `secondHost` (local only) is the Worker's second hostname (docs/cloud/hosts.md): sign a token
+ * `on` it, and send `headers` with a request to have the Worker see it arrive there.
  * @typedef {{
  *   origin: string,
  *   local: boolean,
@@ -55,6 +57,7 @@ import { fakeStripe } from './fake-stripe.js';
  *   outside: (() => Promise<string[]>) | null,
  *   readLog?: () => string,
  *   stored?: (region: 'us' | 'eu', key: string) => Promise<boolean>,
+ *   secondHost: {origin:string, issuer:string, headers:Record<string,string>} | null,
  *   close(): Promise<void>,
  * }} Target
  */
@@ -171,6 +174,14 @@ globalThis.fetch = async (input, init) => {
 export default {
   ...worker,
   async fetch(request, ...rest) {
+    // A request for the second host (fetch can't set Host): the Worker sees it arrive there.
+    const routed = request.headers.get('x-isolation-host');
+    if (routed) {
+      const url = new URL(request.url);
+      url.hostname = routed;
+      url.port = '';
+      request = new Request(url, request);
+    }
     const { pathname } = new URL(request.url);
     if (pathname === '/isolation/outside') return Response.json(outside);
     if (pathname === '/isolation/stored') {
@@ -216,6 +227,8 @@ export default {
     ...(models
       ? { MODEL_STAND_IN: '1', IN_APP_AGENT_ENABLED: '1' }
       : { ANTHROPIC_API_KEY: 'not-a-key' }),
+    // A second hostname, as production will have cloud.healthmd.app (docs/cloud/hosts.md).
+    HOSTS: 'healthmd http://cloud.test',
     STRIPE_SECRET_KEY: 'sk_test_fake',
     STRIPE_WEBHOOK_SECRET: 'whsec_fake',
     ...vars,
@@ -281,6 +294,11 @@ export default {
   return {
     origin,
     local: true,
+    secondHost: {
+      origin: 'http://cloud.test',
+      issuer: 'http://cloud.test/auth/realms/myselfmd',
+      headers: { 'x-isolation-host': 'cloud.test' },
+    },
     close,
     enroll: () => {},
     forget: () => {},

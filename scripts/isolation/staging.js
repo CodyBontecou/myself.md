@@ -217,6 +217,7 @@ export async function stagingTarget(base) {
   return {
     origin,
     local: false,
+    secondHost: null,
     token,
     headers: () => ({}),
     close: async () => {},

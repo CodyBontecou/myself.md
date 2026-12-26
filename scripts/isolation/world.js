@@ -88,13 +88,16 @@ export function createWorld(target) {
     /**
      * One request as this person, with the leak detector on the answer.
      * @param {string} path
-     * @param {{method?:string, body?:unknown, as?:ClientKind, authorization?:string|null, raw?:Uint8Array<ArrayBuffer>, type?:string}} [options]
+     * `second`: on the Worker's second host (local only), signed in there.
+     * @param {{method?:string, body?:unknown, as?:ClientKind, authorization?:string|null, raw?:Uint8Array<ArrayBuffer>, type?:string, second?:boolean}} [options]
      * @returns {Promise<Answer>}
      */
     async call(path, options = {}) {
+      const second = options.second ? target.secondHost : null;
+      assert.ok(!options.second || second, 'a second host is local only');
       const authorization =
         options.authorization === undefined
-          ? `Bearer ${await target.token(this.subject, options.as ?? 'web')}`
+          ? `Bearer ${await target.token(this.subject, options.as ?? 'web', second ?? undefined)}`
           : options.authorization;
       const body =
         options.raw ?? (options.body === undefined ? undefined : JSON.stringify(options.body));
@@ -104,6 +107,7 @@ export function createWorld(target) {
         redirect: 'manual',
         headers: {
           ...target.headers(this.country),
+          ...second?.headers,
           ...(authorization === null ? {} : { Authorization: authorization }),
           ...(body === undefined ? {} : { 'Content-Type': options.type ?? 'application/json' }),
         },
@@ -113,7 +117,7 @@ export function createWorld(target) {
       // A sign-in the server doesn't accept would make every "gets nothing" case pass for nothing.
       if (options.authorization === undefined && response.status === 401)
         throw new Error(`${this.name}'s own sign-in was refused at ${method} ${path}: ${text}`);
-      observe(this.name, `${method} ${path.split('?')[0]}`, text);
+      observe(this.name, `${second ? 'second host ' : ''}${method} ${path.split('?')[0]}`, text);
       let value = null;
       try {
         value = JSON.parse(text);

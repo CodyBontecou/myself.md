@@ -149,6 +149,7 @@
     "verify:isolation": "npm run dashboard:build && node scripts/verify-isolation.js",
     "verify:cloud-staging": "node scripts/verify-cloud-staging.js",
     "verify:hosts": "npm run dashboard:build && node scripts/verify-hosts.js",
+    "verify:two-host-sign-in": "npm run dashboard:build && node scripts/verify-two-host-sign-in.js",
     "verify:artifact-redaction": "node scripts/verify-artifact-redaction.js",
     "verify:zip": "node scripts/verify-zip.js",
     "verify:late-phone-use": "node scripts/verify-late-phone-use.js",

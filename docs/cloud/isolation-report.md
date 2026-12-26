@@ -117,6 +117,14 @@ own count of requests per address.
   running.
 - Nothing imports the implementation, and a sign-in the server refuses fails its case, so "gets
   nothing" can't pass by accident.
+- **Two hosts** (`scripts/isolation/two-hosts.js`, local only; docs/cloud/hosts.md). The local Worker
+  also answers as `cloud.test`, a second host like cloud.healthmd.app, and signs tokens as either host's
+  sign-in server. Three cases: one person reads the same data, apps, family and name on both, and a
+  change on one is seen on the other; 24 tokens (web, MCP, ChatGPT, the app API; the other host's, and
+  ones mixing one host's issuer with the other's resource) are refused; someone else asking on the second
+  host gets what they get on the first, nothing. The sign-in server's own cross-host cases (codes and
+  refresh tokens redeemed on the other host, the other host's resource at authorize, one login per
+  provider identity) run against the real sign-in server in `npm run verify:two-host-sign-in`.
 
 ## Findings
 

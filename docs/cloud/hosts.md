@@ -132,5 +132,12 @@ client SQL (generated, idempotent, touches only `healthmd-phone` and the dashboa
 Worker as `127.0.0.1` and `cloud.test`. On that Worker: the 401 header, the sign-in metadata,
 `manage_url` from the apps and sharing routes on each host, analytics off on the Health.md host and
 on for the first host, and 18 cross-host tokens refused (MCP, ChatGPT and `/v1`; the other host's
-token, and tokens mixing one host's issuer with the other's resource). `npm run
-verify:cloud-staging` covers the host list.
+token, and tokens mixing one host's issuer with the other's resource). `npm run verify:two-host-sign-in` (about 7 s) runs the real sign-in server: in process, one GitHub identity
+signing in on both hosts stays one person with one login, each provider identity belongs to one
+person, and a provider callback can't be finished on the other host; then on a local Worker
+answering as 127.0.0.1 and localhost, per-host discovery, login page and provider redirect, the same
+person on both hosts, and 22 cross-host cases refused: the other host's resource at authorize, a
+code or refresh token from one host redeemed on the other (both ways; afterwards it still works on
+its own host, so the refusal spent nothing), tokens used on the other host, a login form posted
+from the other host. Whereday gets no sign-in on the second host. The isolation suite's two-host
+cases are in isolation-report.md. `npm run verify:cloud-staging` covers the host list.
