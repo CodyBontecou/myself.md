@@ -136,10 +136,9 @@ Not changed: the reviewer sign-in page (myself.md's directory review), the legac
 site. Until #246 lands, `emailBrand()` in `worker/cloud/access-ended.js` has no brand to take; a TODO
 in `server/email.js` says what to wire.
 
-**Owner steps for Health.md mail:** in Cloudflare Email Service, onboard `healthmd.app` as a sending
-domain (its DNS records go on the healthmd.app zone), then add `support@healthmd.app` to
-`send_email[0].allowed_sender_addresses` in `wrangler.jsonc` with the change that first sends from it.
-Nothing sends as Health.md before that.
+**Health.md mail:** `healthmd.app` is onboarded to Cloudflare Email Service (2026-12-26, DNS on the
+healthmd.app zone) and `support@healthmd.app` is in `send_email[0].allowed_sender_addresses` in
+`wrangler.jsonc`; mail to it forwards to the owner.
 
 ## The `https://myself.md` literals
 
