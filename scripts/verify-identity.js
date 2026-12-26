@@ -193,10 +193,14 @@ await Promise.all(
 db.exec(cloudAppClientsSql(origin));
 const session = await context.internalAdapter.createSession('original-user-id');
 assert.ok(session);
-assert.ok(
-  session.expiresAt.getTime() - Date.now() > 364 * 86400000,
-  'Identity cookies last one year',
-);
+{
+  // Privacy policy: sign-in sessions are kept 30 days (server/identity.js sessionDays).
+  const left = session.expiresAt.getTime() - Date.now();
+  assert.ok(
+    left > 29.9 * 86400000 && left <= 30 * 86400000,
+    `sessions last 30 days, not ${left} ms`,
+  );
+}
 const cookie = `${context.authCookies.sessionToken.name}=${encodeURIComponent(session.token + '.' + createHmac('sha256', secret).update(session.token).digest('base64'))}`;
 const agedSession = await context.internalAdapter.createSession('original-user-id');
 assert.ok(agedSession);

@@ -23,22 +23,22 @@ so their visibility rules stay in one place with the pages'.
 
 ## Sign-in (IDENTITY global, IDENTITY_EU people; identity-eu-plan.md)
 
-| Table                  | Where                       | Holds                                                                     | In the download                                        |
-| ---------------------- | --------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `user`                 | people (stand-in in global) | name, email, picture, created                                             | `account/sign-in.json`                                 |
-| `account`              | people                      | linked sign-in providers and their account ids; encrypted provider tokens | `account/sign-in.json` without tokens or password hash |
-| `session`              | people (stand-in in global) | sign-ins: created, expires, IP address, browser                           | `account/sign-in.json` without the token               |
-| `verification`         | people                      | sign-in codes valid for minutes                                           | no: secret                                             |
-| `oauthConsent`         | global                      | apps and assistants the person allowed, scopes, when                      | `account/authorized-apps.json`                         |
-| `oauthAccessToken`     | global                      | short-lived tokens of those apps                                          | no: secret (counted in `authorized-apps.json`)         |
-| `oauthRefreshToken`    | global                      | long-lived tokens of those apps                                           | no: secret (counted, with last use)                    |
-| `oauthClient`          | global                      | registered apps (dynamic registration is anonymous)                       | no: not the person's (named in `authorized-apps.json`) |
-| `oauthClientAssertion` | global                      | client assertion replay guard                                             | no: not the person's                                   |
-| `oauthClientResource`  | global                      | which resources a client may ask for                                      | no: not the person's                                   |
-| `oauthResource`        | global                      | the service's resources                                                   | no: not the person's                                   |
-| `jwks`                 | global                      | signing keys                                                              | no: secret                                             |
-| `rateLimit`            | global                      | keyed hashes and counts, not linkable to a person                         | no: not the person's                                   |
-| `reviewer_access`      | global                      | the app-review reviewer switch                                            | no: not the person's                                   |
+| Table                  | Where                       | Holds                                                                                               | In the download                                        |
+| ---------------------- | --------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `user`                 | people (stand-in in global) | name, email, picture, created                                                                       | `account/sign-in.json`                                 |
+| `account`              | people                      | linked sign-in providers and their account ids; encrypted provider tokens                           | `account/sign-in.json` without tokens or password hash |
+| `session`              | people (stand-in in global) | sign-ins: created, expires, IP address, browser; 30 days after last use, expired rows deleted daily | `account/sign-in.json` without the token               |
+| `verification`         | people                      | sign-in codes valid for minutes                                                                     | no: secret                                             |
+| `oauthConsent`         | global                      | apps and assistants the person allowed, scopes, when                                                | `account/authorized-apps.json`                         |
+| `oauthAccessToken`     | global                      | short-lived tokens of those apps                                                                    | no: secret (counted in `authorized-apps.json`)         |
+| `oauthRefreshToken`    | global                      | long-lived tokens of those apps                                                                     | no: secret (counted, with last use)                    |
+| `oauthClient`          | global                      | registered apps (dynamic registration is anonymous)                                                 | no: not the person's (named in `authorized-apps.json`) |
+| `oauthClientAssertion` | global                      | client assertion replay guard                                                                       | no: not the person's                                   |
+| `oauthClientResource`  | global                      | which resources a client may ask for                                                                | no: not the person's                                   |
+| `oauthResource`        | global                      | the service's resources                                                                             | no: not the person's                                   |
+| `jwks`                 | global                      | signing keys                                                                                        | no: secret                                             |
+| `rateLimit`            | global                      | keyed hashes and counts, not linkable to a person                                                   | no: not the person's                                   |
+| `reviewer_access`      | global                      | the app-review reviewer switch                                                                      | no: not the person's                                   |
 
 ## Cloud directory (DIRECTORY)
 
