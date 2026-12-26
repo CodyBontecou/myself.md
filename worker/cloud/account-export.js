@@ -22,8 +22,8 @@ const iso = (value) =>
  */
 export async function accountFiles(env, caller, account) {
   const userId = caller.subject.slice(caller.subject.indexOf('|') + 1);
-  const [directory, signIn, apps, purchases, analytics, sharing, before, ended] = await Promise.all(
-    [
+  const [directory, signIn, apps, purchases, analytics, sharing, before, ended, lastHost] =
+    await Promise.all([
       env.DIRECTORY.prepare(
         'SELECT account_id, region, created FROM cloud_accounts WHERE account_id=?',
       )
@@ -53,13 +53,18 @@ export async function accountFiles(env, caller, account) {
       )
         .bind(account.accountId)
         .first(),
-    ],
-  );
+      // The host the person last signed in on: their emails' brand (sign-in-hosts.js).
+      env.DIRECTORY.prepare('SELECT brand, at FROM sign_in_hosts WHERE subject=?')
+        .bind(caller.subject)
+        .first()
+        .catch(() => null),
+    ]);
   return {
     'account.json': {
       account_id: account.accountId,
       region: account.region,
       created_at: iso(directory?.created),
+      last_sign_in_host: lastHost ? { brand: lastHost.brand, at: iso(lastHost.at) } : null,
     },
     'sign-in.json': signIn,
     'authorized-apps.json': apps,

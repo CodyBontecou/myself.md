@@ -17,6 +17,7 @@ import { reviewerLoginPage, reviewerUserId } from '../server/reviewer.js';
 import { identityPageSources, identityPageStyles } from '../server/identity-page-style.js';
 import { brandLockupOf } from '../core/brand-mark.js';
 import { brandOf } from '../core/brands.js';
+import { recordSignInHost } from './cloud/sign-in-hosts.js';
 import { brandHead } from '../core/brand-theme.js';
 import { providerLogos } from '../server/provider-logos.js';
 import {
@@ -629,7 +630,9 @@ export async function identityRequest(request, env) {
   if (targetPath === '/oauth2/token') {
     const client = new URLSearchParams(new TextDecoder().decode(body)).get('client_id');
     if (client === 'myselfmd-phone') recordPhoneTokenExchange(response.status);
-    return onlyWithConsent(env, await onlyForHost(env, host, response), client);
+    const answer = await onlyForHost(env, host, response);
+    await rememberSignInHost(env, host, body, answer);
+    return onlyWithConsent(env, answer, client);
   }
   if (
     ['/oauth2/end-session', '/oauth2/end-session/confirm'].includes(targetPath) &&
@@ -904,6 +907,32 @@ function parseJson(value) {
   } catch {
     return null;
   }
+}
+
+/** A finished sign-in (a code redeemed for a token here): remember this host's brand for the
+ * person's emails (worker/cloud/sign-in-hosts.js). Refreshes don't count: they aren't a sign-in.
+ * @param {Env} env @param {Host} host @param {ArrayBuffer|Uint8Array|undefined} body @param {Response} answer */
+async function rememberSignInHost(env, host, body, answer) {
+  if (answer.status !== 200 || !body) return;
+  if (
+    new URLSearchParams(new TextDecoder().decode(body)).get('grant_type') !== 'authorization_code'
+  )
+    return;
+  const issued = /** @type {{access_token?:unknown}|null} */ (
+    await answer
+      .clone()
+      .json()
+      .catch(() => null)
+  );
+  if (typeof issued?.access_token !== 'string') return;
+  let sub;
+  try {
+    sub = decodeJwt(issued.access_token).sub;
+  } catch {
+    return;
+  }
+  if (typeof sub === 'string' && sub)
+    await recordSignInHost(env, `${env.ACCOUNT_NAMESPACE}|${sub}`, host.brand, Date.now());
 }
 
 /** The token endpoint's answer, or invalid_target when the access token in it isn't this host's

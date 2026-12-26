@@ -411,6 +411,13 @@ export class Account extends DurableObject {
       this.db.prepare('DELETE FROM upload_keys WHERE subject=?').run(subject);
       this.db.prepare('DELETE FROM pairings WHERE subject=?').run(subject);
       await this.env.DIRECTORY.prepare('DELETE FROM tickets WHERE subject=?').bind(subject).run();
+      // Its emails' brand (sign-in-hosts.js). A database without the table yet has no row to delete.
+      await this.env.DIRECTORY.prepare('DELETE FROM sign_in_hosts WHERE subject=?')
+        .bind(subject)
+        .run()
+        .catch((/** @type {unknown} */ error) => {
+          if (!/no such table/.test(String(error))) throw error;
+        });
       let receipt = this.ctx.storage.kv.get('deletionReceipt');
       if (typeof receipt !== 'string') {
         receipt = randomBytes(32).toString('base64url');

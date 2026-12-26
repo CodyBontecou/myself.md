@@ -134,8 +134,15 @@ On a `healthmd` host:
 
 Not changed: the reviewer sign-in page (myself.md's directory review), the legacy storage notices
 (`core/cloud-notices.js`, about the myself.md app's plan, sent from support@myself.md) and the public
-site. Until #246 lands, `emailBrand()` in `worker/cloud/access-ended.js` has no brand to take; a TODO
-in `server/email.js` says what to wire.
+site.
+
+Emails sent without a request (the access-ended notice and reminder, `worker/cloud/access-ended.js`)
+go out under the brand of the host the person **last signed in on** (lead decision, 2026-12-26): each
+code redeemed at the token endpoint records the host's brand in `sign_in_hosts` (DIRECTORY,
+`worker/cloud/sign-in-hosts.js`; refreshes don't count). The email's name, sender and apps link
+follow it; with no row (signed in before this, or the table not yet created) it is myself.md's. The
+row is in the person's download (`account/account.json`) and deleted with the account. For a child,
+the guardian's last sign-in decides, as the guardian gets the email.
 
 **Health.md mail:** `healthmd.app` is onboarded to Cloudflare Email Service (2026-12-26, DNS on the
 healthmd.app zone) and `support@healthmd.app` is in `send_email[0].allowed_sender_addresses` in
