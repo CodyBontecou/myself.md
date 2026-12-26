@@ -152,7 +152,7 @@ export function DeleteRuns({ runs, onFollow }) {
       {runs.map((run) => (
         <li
           key={run.job.job_id}
-          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-card px-3.5 py-2.5"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 cl-card rounded-2xl px-3.5 py-2.5"
         >
           <span className="min-w-0 flex-1">
             {[
@@ -203,7 +203,7 @@ function DeleteNotes({ notes }) {
   return notes.length ? (
     <ul
       role="note"
-      className="m-0 flex list-none flex-col gap-1.5 rounded-lg border border-[#5a4526] bg-[#1c160d] p-3 text-[#f0d3a8]"
+      className="m-0 flex list-none flex-col gap-1.5 rounded-2xl border border-cl-warning-border bg-cl-warning-bg p-3 text-cl-warning"
     >
       {notes.map((note) => (
         <li key={note}>{deleteNoteText[note]}</li>
@@ -244,8 +244,7 @@ export function DeleteData({
   const disconnect = offerDisconnect && unplug;
   const dated = Boolean(start || end);
   const ready = !dated || (Boolean(start) && Boolean(end) && start <= end);
-  const fieldClass =
-    'min-h-10 rounded-lg border border-[#454545] bg-[#080808] px-2.5 text-[#ededed] [color-scheme:dark]';
+  const fieldClass = 'cl-field';
   return (
     <Confirm
       title={title}
@@ -267,7 +266,7 @@ export function DeleteData({
       }}
     >
       <label className="flex flex-col gap-1.5">
-        <span className="text-[#aaaaaa]">From</span>
+        <span className="text-muted-foreground">From</span>
         <select
           className={fieldClass}
           value={app}
@@ -282,9 +281,11 @@ export function DeleteData({
         </select>
       </label>
       <fieldset className="m-0 flex flex-wrap gap-3 border-0 p-0">
-        <legend className="mb-1.5 p-0 text-[#aaaaaa]">Dates (leave empty for all dates)</legend>
+        <legend className="mb-1.5 p-0 text-muted-foreground">
+          Dates (leave empty for all dates)
+        </legend>
         <label className="flex flex-1 flex-col gap-1.5">
-          <span className="text-xs text-[#9a9a9a]">First day</span>
+          <span className="text-[13px] text-muted-foreground">First day</span>
           <input
             type="date"
             className={fieldClass}
@@ -293,7 +294,7 @@ export function DeleteData({
           />
         </label>
         <label className="flex flex-1 flex-col gap-1.5">
-          <span className="text-xs text-[#9a9a9a]">Last day</span>
+          <span className="text-[13px] text-muted-foreground">Last day</span>
           <input
             type="date"
             className={fieldClass}
@@ -302,9 +303,11 @@ export function DeleteData({
           />
         </label>
       </fieldset>
-      {!ready && <p className="m-0 text-xs text-[#f0b36a]">Pick a first and last day, in order.</p>}
+      {!ready && (
+        <p className="m-0 text-[13px] text-cl-warning">Pick a first and last day, in order.</p>
+      )}
       {app === 'all' && !dated && (
-        <p className="m-0 text-xs text-[#9a9a9a]" data-testid="delete-clears-clinics">
+        <p className="m-0 text-[13px] text-muted-foreground" data-testid="delete-clears-clinics">
           Everything also clears the clinic connections {whose ? `${whose}` : 'your'} phones
           reported here. A phone still connected reports them again when they change.
         </p>
@@ -313,13 +316,13 @@ export function DeleteData({
         <label className="flex items-start gap-2">
           <input
             type="checkbox"
-            className="mt-0.5 size-4 accent-[#ededed]"
+            className="mt-0.5 size-5 accent-primary"
             checked={unplug}
             onChange={(event) => setUnplug(event.target.checked)}
           />
           <span>
             Also disconnect this app’s devices
-            <span className="block text-xs text-[#9a9a9a]">
+            <span className="block text-[13px] text-muted-foreground">
               They stop sending {apps[app].name} data, so nothing comes back. To send again, connect
               them in {apps[app].name}.
             </span>
@@ -348,9 +351,9 @@ function DeleteAccount({ source, onDone, onClose }) {
       onConfirm={async () => onDone(await source.deleteAccount())}
     >
       <label className="flex flex-col gap-1.5">
-        <span className="text-[#aaaaaa]">Type “delete my account” to confirm</span>
+        <span className="text-muted-foreground">Type “delete my account” to confirm</span>
         <input
-          className="min-h-10 rounded-lg border border-[#454545] bg-[#080808] px-2.5 text-[#ededed]"
+          className="cl-field"
           value={typed}
           autoComplete="off"
           onChange={(event) => setTyped(event.target.value)}
@@ -369,10 +372,10 @@ function ConnectionRow({ connection, now, onDisconnect }) {
     <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
       <div className="flex min-w-0 flex-[1_1_220px] flex-col gap-0.5">
         <span className="font-medium">{connection.device_name}</span>
-        <span className="text-xs text-[#9a9a9a]">
+        <span className="text-[13px] text-muted-foreground">
           {[connection.profile_name, connection.schedule].filter(Boolean).join(' · ')}
         </span>
-        <span className={`text-xs ${problem ? 'text-[#f0b36a]' : 'text-[#9a9a9a]'}`}>
+        <span className={`text-[13px] ${problem ? 'text-cl-warning' : 'text-muted-foreground'}`}>
           {connection.disconnected_at
             ? `Disconnected ${shortDate(connection.disconnected_at)}. What it sent stays here.`
             : (problem ??
@@ -470,7 +473,7 @@ export function AppsPage({ source, insights }) {
     return (
       <>
         {header}
-        <p role="alert" className="m-0 text-[#f08484]">
+        <p role="alert" className="m-0 text-destructive">
           {error}
         </p>
       </>
@@ -479,7 +482,7 @@ export function AppsPage({ source, insights }) {
     return (
       <>
         {header}
-        <p role="status" className="m-0 text-[#aaaaaa]">
+        <p role="status" className="m-0 text-muted-foreground">
           Loading your apps…
         </p>
       </>
@@ -490,7 +493,7 @@ export function AppsPage({ source, insights }) {
     <>
       {header}
       {notice && (
-        <p role="status" className="m-0 rounded-lg border border-border bg-card px-3.5 py-2.5">
+        <p role="status" className="m-0 cl-card rounded-2xl px-3.5 py-2.5">
           {notice}
         </p>
       )}
@@ -506,18 +509,18 @@ export function AppsPage({ source, insights }) {
               <section
                 key={app}
                 aria-labelledby={`app-${app}`}
-                className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5"
+                className="flex flex-col gap-3 cl-card p-5"
               >
                 <div className="flex flex-wrap items-center gap-2.5">
                   <Dot color={apps[app].color} />
                   <h2 id={`app-${app}`} className="m-0 flex-1 text-[15px] font-semibold">
                     {apps[app].name}
                   </h2>
-                  <span className="font-mono text-xs text-[#bcbcbc]">
+                  <span className="font-mono text-[13px] text-secondary-foreground">
                     {formatBytes(entry?.used_bytes ?? 0)}
                   </span>
                 </div>
-                <span className="text-[#9a9a9a]">{what[app]}</span>
+                <span className="text-muted-foreground">{what[app]}</span>
                 {connections.length ? (
                   connections.map((connection) => (
                     <ConnectionRow
@@ -528,14 +531,14 @@ export function AppsPage({ source, insights }) {
                     />
                   ))
                 ) : (
-                  <p className="m-0 border-t border-border pt-3 text-[#bcbcbc]">
+                  <p className="m-0 border-t border-border pt-3 text-secondary-foreground">
                     {comingSoon(app)
                       ? `Not connected. ${apps[app].name} can send to myself.md soon; there’s nothing to set up yet.`
                       : `Not connected. In ${apps[app].name}, add myself.md as a destination in an automation.`}
                   </p>
                 )}
                 {connections.length > 0 && (
-                  <span className="text-xs text-[#9a9a9a]">
+                  <span className="text-[13px] text-muted-foreground">
                     To change what’s sent, edit the automation in {apps[app].name}. Removing the
                     destination there stops new uploads and keeps what’s already here.
                   </span>
@@ -546,7 +549,7 @@ export function AppsPage({ source, insights }) {
         </div>
         <div className="flex min-w-0 flex-col gap-4">
           <Panel id="plan" title="Your plan">
-            <p className="m-0 text-[#bcbcbc]">
+            <p className="m-0 text-secondary-foreground">
               {plan.tier === 'plus'
                 ? 'myself.md Plus.'
                 : plan.beta_until
@@ -561,8 +564,8 @@ export function AppsPage({ source, insights }) {
             {/* Questions only exist while Ask your data is offered (owner, 2026-12-24). */}
             {agentUse?.ask_enabled === true && (
               <div className="flex justify-between gap-3">
-                <span className="text-[#aaaaaa]">Agent use this month</span>
-                <span className="font-mono text-xs">
+                <span className="text-muted-foreground">Agent use this month</span>
+                <span className="font-mono text-[13px]">
                   {agentUse
                     ? `${agentUse.questions_used} ${agentUse.questions_used === 1 ? 'question' : 'questions'}`
                     : '[AGENT ALLOWANCE]'}
@@ -570,7 +573,7 @@ export function AppsPage({ source, insights }) {
               </div>
             )}
             {overview.account && (
-              <span className="text-xs text-[#9a9a9a]">
+              <span className="text-[13px] text-muted-foreground">
                 Stored in {overview.account.region === 'eu' ? 'the EU' : 'the US'}.
               </span>
             )}
@@ -579,7 +582,7 @@ export function AppsPage({ source, insights }) {
             </a>
           </Panel>
           <Panel id="export" title="Take it with you">
-            <p className="m-0 text-[#bcbcbc]">
+            <p className="m-0 text-secondary-foreground">
               Download everything you uploaded, exactly as the apps sent it, with your shares and
               access log.
             </p>
@@ -605,22 +608,22 @@ export function AppsPage({ source, insights }) {
                       ) : (
                         <span>Part {part.part}</span>
                       )}
-                      <span className="font-mono text-xs text-[#9a9a9a]">
+                      <span className="font-mono text-[13px] text-muted-foreground">
                         {formatBytes(part.bytes)} · {part.files.toLocaleString('en')} files
                       </span>
                     </li>
                   ))}
                 </ul>
                 {source.synthetic ? (
-                  <span className="text-xs text-[#9a9a9a]">
+                  <span className="text-[13px] text-muted-foreground">
                     This synthetic preview has no file to download.
                   </span>
                 ) : (
-                  <span className="text-xs text-[#9a9a9a]">
+                  <span className="text-[13px] text-muted-foreground">
                     Download links work for 15 minutes.{' '}
                     <button
                       type="button"
-                      className="underline underline-offset-3 hover:text-white"
+                      className="cl-link min-h-0"
                       onClick={() =>
                         void source
                           .job(exportJob.job_id)
@@ -656,16 +659,18 @@ export function AppsPage({ source, insights }) {
               </button>
             )}
             {exportJob?.status === 'expired' && (
-              <p className="m-0 text-[#bcbcbc]">That export was kept 7 days and has expired.</p>
+              <p className="m-0 text-secondary-foreground">
+                That export was kept 7 days and has expired.
+              </p>
             )}
             {exportJob?.status === 'failed' && (
-              <p role="alert" className="m-0 text-[#f08484]">
+              <p role="alert" className="m-0 text-destructive">
                 The export didn’t finish. Try again.
               </p>
             )}
           </Panel>
           <Panel id="delete" title="Delete data">
-            <p className="m-0 text-[#bcbcbc]">{deleteReach('your store', insights)}</p>
+            <p className="m-0 text-secondary-foreground">{deleteReach('your store', insights)}</p>
             <DeleteRuns runs={deletes.runs} onFollow={follow} />
             <div className="flex flex-wrap gap-2">
               <button
