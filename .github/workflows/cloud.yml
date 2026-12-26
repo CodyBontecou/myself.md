@@ -68,6 +68,8 @@ jobs:
         run: npm run verify:hosts
       - name: Two hosts, the sign-in server (local workerd, synthetic data)
         run: node scripts/verify-two-host-sign-in.js
+      - name: Two hosts, staging:e2e on both staging hosts (local workerd, synthetic data)
+        run: node scripts/verify-staging-two-host.js
   # What people get: no "Ask your data" and no weekly insights. A job of its own, so it adds no wait.
   isolation-agent-off:
     runs-on: ubuntu-latest

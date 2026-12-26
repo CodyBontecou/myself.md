@@ -3,7 +3,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { oauthRateLimits, signInBurstRule } from '../server/identity.js';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   signInRateLimit,
   syntheticLoginAllowed,
@@ -21,6 +23,47 @@ import {
 } from '../server/hosts.js';
 
 execFileSync('node', ['scripts/staging.js', 'check'], { stdio: 'inherit' });
+
+// The isolation check refuses a staging route to a production host, a route that isn't one of its
+// HOSTS, a HOSTS entry without its route, and a route that isn't a custom domain.
+{
+  const text = readFileSync('wrangler.staging.jsonc', 'utf8');
+  const scratch = mkdtempSync(join(tmpdir(), 'staging-check-'));
+  const route = '"routes": [{ "pattern": "staging-cloud.healthmd.app", "custom_domain": true }]';
+  const hosts = '"HOSTS": "healthmd https://staging-cloud.healthmd.app"';
+  assert.ok(text.includes(route) && text.includes(hosts), 'the staging second host');
+  /** @type {Array<[string, string]>} */
+  const refused = [
+    ['a production route', text.replace(route, route.replace('staging-cloud', 'cloud'))],
+    [
+      'a production host',
+      text
+        .replace(route, route.replace('staging-cloud', 'cloud'))
+        .replace(hosts, hosts.replace('staging-cloud', 'cloud')),
+    ],
+    ['a route not in HOSTS', text.replace(hosts, '"HOSTS": ""')],
+    ['a host without its route', text.replace(route, '"routes": []')],
+    ['a zone route', text.replace('"custom_domain": true', '"zone_name": "healthmd.app"')],
+    [
+      'myself.md',
+      text.replace(route, '"routes": [{ "pattern": "myself.md", "custom_domain": true }]'),
+    ],
+  ];
+  for (const [why, edited] of refused) {
+    assert.notEqual(edited, text, why);
+    const path = join(scratch, 'wrangler.staging.jsonc');
+    writeFileSync(path, edited);
+    assert.throws(
+      () =>
+        execFileSync('node', ['scripts/staging.js', 'check'], {
+          env: { ...process.env, STAGING_CONFIG: path },
+          stdio: 'ignore',
+        }),
+      `refused: ${why}`,
+    );
+  }
+  rmSync(scratch, { recursive: true });
+}
 
 /** @param {string} path */
 function vars(path) {

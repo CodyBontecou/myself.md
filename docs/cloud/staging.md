@@ -3,18 +3,20 @@
 A separate Worker running the `cloud` branch, for app end-to-end tests (simulator builds) and for
 measuring cost per active user. **Synthetic data only.** The owner approved it on 2026-12-22.
 
-|           |                                                                                            |
-| --------- | ------------------------------------------------------------------------------------------ |
-| URL       | `https://myself-md-staging.costream.workers.dev`                                           |
-| Issuer    | `https://myself-md-staging.costream.workers.dev/auth/realms/myselfmd`                      |
-| App API   | `https://myself-md-staging.costream.workers.dev/v1` (resource for app sign-in)             |
-| Sign-in   | Password login of the fictional test account only (`/auth/realms/myselfmd/reviewer-login`) |
-| Purchases | `{"store":"test","product_id","reference","expires_at"}` (see below)                       |
-| Config    | `wrangler.staging.jsonc`                                                                   |
+|             |                                                                                               |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| URL         | `https://myself-md-staging.costream.workers.dev`                                              |
+| Issuer      | `https://myself-md-staging.costream.workers.dev/auth/realms/myselfmd`                         |
+| App API     | `https://myself-md-staging.costream.workers.dev/v1` (resource for app sign-in)                |
+| Second host | `https://staging-cloud.healthmd.app` (Health.md brand; issuer `…/auth/realms/myselfmd` on it) |
+| Sign-in     | Password login of the fictional test account only (`/auth/realms/myselfmd/reviewer-login`)    |
+| Purchases   | `{"store":"test","product_id","reference","expires_at"}` (see below)                          |
+| Config      | `wrangler.staging.jsonc`                                                                      |
 
 ## Isolation from production
 
-- Its own Worker (`myself-md-staging`, workers.dev only: no route, no cron, no email binding),
+- Its own Worker (`myself-md-staging`: workers.dev plus one custom domain for its second host,
+  `staging-cloud.healthmd.app`, approved by the owner on 2026-12-25; no cron, no email binding),
   its own Durable Objects, D1 databases (`myself-md-staging-identity`, `-directory`, `-analytics`,
   and in the EU jurisdiction `-sharing-eu`, bound as `SHARING_DIRECTORY`, and `-identity-eu`, bound
   as `IDENTITY_EU` for names, emails, sign-in accounts and sessions; deploy checks both
@@ -23,7 +25,9 @@ measuring cost per active user. **Synthetic data only.** The owner approved it o
   (ignored, mode 0600). No production secret is reused; Apple, Google and GitHub sign-in are not
   set up there (the Apple key is a throwaway so the identity server starts).
 - `npm run verify:cloud-staging` (CI) fails if the staging config names any production database,
-  bucket, route or origin, and checks that test purchases can never be accepted on `myself.md`
+  bucket or origin, or has a route that is a production host, isn't a custom domain or isn't one
+  of its `HOSTS` (and if a `HOSTS` entry has no route). The rule is "no production host", not
+  "workers.dev only"; and checks that test purchases can never be accepted on `myself.md`
   (refused whatever `CLOUD_TEST_PURCHASES` or `ALLOW_HTTP_DEV` say, even as an alias).
 
 ## Pointing an app at staging
@@ -62,10 +66,13 @@ staging would send its synthetic data to Anthropic and each run would cost money
   identity/directory/analytics schemas, app clients for the staging origin, the test account, then
   a smoke test (health, discovery, unauthenticated connect refused, sign-in page up).
 - `npm run staging:smoke`: smoke test only.
-- `npm run staging:e2e`: smoke, then the app and web flow over HTTPS as the test account: reviewer
+- `npm run staging:e2e`: smoke on every host, then on each host in turn (workers.dev, then
+  `staging-cloud.healthmd.app`) the app and web flow over HTTPS as the test account: reviewer
   sign-in for the Health.md app client and the web dashboard, connect with a test purchase, upload,
   dedupe and `known`, Apps and storage, delete, web disconnect (`disconnected`), with per-step
-  timings. It also uploads a screentime.md evening and next morning and reads `screentime.late_phone_minutes` from `/api/cloud/series`. It uses and deletes only the reserved days 1999-12-31 and 2000-01-01; don't use those dates for app tests.
+  timings. It also uploads a screentime.md evening and next morning and reads `screentime.late_phone_minutes` from `/api/cloud/series`. It uses and deletes only the reserved days 1999-12-31 and 2000-01-01; don't use those dates for app tests. On the Health.md host, screentime.md's sign-in must be refused (its client stays on the first host) and the web app must carry the Health.md mark.
+- `npm run verify:staging-two-host` (CI, about 10 s): the same staging:e2e on both hosts against the
+  staging config in local workerd (127.0.0.1 and localhost), so it runs without a deploy.
 - The test account is shared by every app session. Delete only your own synthetic dates or
   connections; deleting an app or everything affects the others.
 - To wipe staging, delete its Worker, databases and buckets by name; production is unaffected.
@@ -73,6 +80,21 @@ staging would send its synthetic data to Anthropic and each run would cost money
   `GET <origin>/auth/realms/myselfmd/protocol/openid-connect/certs` before concurrent sign-ins, so
   only one first signing key is made (hosts.md, "A fresh database's first signing key"). A second
   staging host in `HOSTS` gets its sign-in rows on deploy (`server/host-clients.js`).
+
+## The second host: owner steps
+
+`staging-cloud.healthmd.app` is a Workers custom domain in `wrangler.staging.jsonc`. On the next
+`npm run staging:deploy`, wrangler creates its DNS record and certificate, which needs:
+
+1. The `healthmd.app` zone in the same Cloudflare account as the staging Worker
+   (`e4265f322e6380ee832b83ad45e3e8c0`), and no existing DNS record named `staging-cloud`.
+2. The deploy token allowed to edit Workers routes and DNS on that zone (`wrangler login` as the
+   owner has it).
+3. The zone's Configuration Rule that keeps Web Analytics off it
+   (`deploy/cloudflare/analytics-exclusions-healthmd.json`, hosts.md).
+4. Apple, Google and GitHub sign-in stay off on staging, so no provider console change is needed.
+
+Then deploy (`npm run staging:deploy`), and `npm run staging:e2e` checks both hosts.
 
 ## Synthetic testers (isolation tests)
 

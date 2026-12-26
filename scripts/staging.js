@@ -21,8 +21,14 @@ import { cloudAppClientsSql } from '../server/cloud-app-clients.js';
 import { hostClientsSql } from '../server/host-clients.js';
 import { isProductionHostname, namesProductionHost, parseHosts } from '../server/hosts.js';
 import { stagingEndToEnd, stagingTesters } from './staging-e2e.js';
+import { firstPartyClientsSql } from './staging-clients.js';
 
-const configPath = resolve('wrangler.staging.jsonc');
+// STAGING_CONFIG is for verify-cloud-staging's refused configs (`check` only).
+const configPath = resolve(
+  process.argv[2] === 'check' && process.env.STAGING_CONFIG
+    ? process.env.STAGING_CONFIG
+    : 'wrangler.staging.jsonc',
+);
 const directory = resolve('.local/staging');
 mkdirSync(directory, { recursive: true, mode: 0o700 });
 
@@ -42,16 +48,28 @@ const origin = staging.vars.PUBLIC_URL;
 function checkIsolation() {
   assert.match(staging.name, /staging/);
   assert.notEqual(staging.name, production.name);
-  assert.equal(staging.routes, undefined, 'staging has no routes (workers.dev only)');
   assert.equal(staging.triggers, undefined, 'staging runs no crons');
-  // No production host anywhere in its names (server/hosts.js productionHostnames).
+  // No production host anywhere in its names (server/hosts.js productionHostnames). Its routes are
+  // custom domains for its own second hosts only, each in HOSTS (owner, 2026-12-25).
   assert.ok(!isProductionHostname(new URL(origin).hostname), 'staging origin is not production');
   assert.ok(!namesProductionHost(staging.vars), 'staging names no production host');
-  assert.deepEqual(
-    parseHosts(staging.vars.HOSTS, new URL(staging.vars.OAUTH_ISSUER).pathname).errors,
-    [],
-    'staging HOSTS parse',
-  );
+  const parsed = parseHosts(staging.vars.HOSTS, new URL(staging.vars.OAUTH_ISSUER).pathname);
+  assert.deepEqual(parsed.errors, [], 'staging HOSTS parse');
+  const served = new Set(parsed.hosts.map((host) => new URL(host.origin).hostname));
+  for (const route of staging.routes ?? []) {
+    const pattern = typeof route === 'string' ? route : String(route.pattern);
+    assert.ok(
+      typeof route === 'object' && route.custom_domain === true,
+      `${pattern}: a custom domain`,
+    );
+    assert.ok(!isProductionHostname(pattern), `${pattern} is not a production host`);
+    assert.ok(served.has(pattern), `${pattern} is a staging host in HOSTS`);
+  }
+  for (const hostname of served)
+    assert.ok(
+      (staging.routes ?? []).some((/** @type {any} */ route) => route.pattern === hostname),
+      `${hostname} has a route`,
+    );
   for (const key of ['OAUTH_ISSUER', 'ACCOUNT_NAMESPACE', 'AUTH_ORIGIN'])
     assert.ok(String(staging.vars[key]).startsWith(origin), `${key} is on the staging origin`);
   const productionNames = new Set([
@@ -138,51 +156,6 @@ function secrets() {
   return value;
 }
 
-/** The first-party clients production registered before the Cloud work (the phone app and the web
- * dashboard), as verify-identity registers them, for the staging origin.
- * @returns {string} */
-function firstPartyClientsSql() {
-  const now = new Date().toISOString();
-  const resource = `${origin}/mcp`;
-  /** @type {{clientId:string,name:string,redirect:string,type:string}[]} */
-  const clients = [
-    { clientId: 'myselfmd-phone', name: 'myself.md', redirect: 'myselfmd://oauth', type: 'native' },
-    {
-      clientId: 'myselfmd-dashboard',
-      name: 'myself.md Dashboard',
-      redirect: `${origin}/dashboard/callback`,
-      type: 'web',
-    },
-  ];
-  return [
-    `INSERT OR IGNORE INTO "oauthResource" ("id","identifier","name","customClaims","dpopBoundAccessTokensRequired","disabled","createdAt","updatedAt","policyVersion") VALUES ('staging-resource-mcp',${quote(resource)},${quote(resource)},'null',0,0,${quote(now)},${quote(now)},1);`,
-    ...clients.flatMap((client) => [
-      `INSERT OR IGNORE INTO "oauthClient" ("id","clientId","name","disabled","skipConsent","enableEndSession","subjectType","scopes","clientCredentialsScopes","redirectUris","postLogoutRedirectUris","tokenEndpointAuthMethod","applicationType","grantTypes","responseTypes","requirePKCE","dpopBoundAccessTokens","createdAt","updatedAt") VALUES (${[
-        quote(`staging-${client.clientId}`),
-        quote(client.clientId),
-        quote(client.name),
-        '0',
-        '1',
-        '1',
-        quote('public'),
-        quote('["openid","profile","email","myselfmd","offline_access"]'),
-        quote('[]'),
-        quote(JSON.stringify([client.redirect])),
-        quote(JSON.stringify([`${origin}/dashboard`])),
-        quote('none'),
-        quote(client.type),
-        quote('["authorization_code","refresh_token"]'),
-        quote('["code"]'),
-        '1',
-        '0',
-        quote(now),
-        quote(now),
-      ].join(',')});`,
-      `INSERT OR IGNORE INTO "oauthClientResource" ("id","clientId","resourceId","createdAt") VALUES (${quote(`staging-${client.clientId}-mcp`)},${quote(client.clientId)},${quote(resource)},${quote(now)});`,
-    ]),
-  ].join('\n');
-}
-
 /** The deploy fails without its queues, so they come first. */
 function setUpQueues() {
   const listed = wrangler(['queues', 'list']);
@@ -231,7 +204,7 @@ async function setUpDatabases() {
   );
   d1(identity, readFileSync('worker/migrations/reviewer-access.sql', 'utf8'));
   d1(identity, cloudAppClientsSql(origin));
-  d1(identity, firstPartyClientsSql());
+  d1(identity, firstPartyClientsSql(origin));
   // Staging's second host, if HOSTS lists one (B6: staging-cloud.healthmd.app).
   for (const host of parseHosts(staging.vars.HOSTS, new URL(staging.vars.OAUTH_ISSUER).pathname)
     .hosts)
@@ -278,18 +251,30 @@ async function setUpDatabases() {
   wrangler(['d1', 'migrations', 'apply', 'myself-md-staging-analytics', '--remote']);
 }
 
+/** Every host staging answers on: workers.dev, then each HOSTS entry. */
+const stagingHosts = [
+  { origin, issuer: String(staging.vars.OAUTH_ISSUER), brand: 'myselfmd' },
+  ...parseHosts(staging.vars.HOSTS, new URL(staging.vars.OAUTH_ISSUER).pathname).hosts,
+];
+
 async function smoke() {
-  const health = await fetch(`${origin}/health`);
-  assert.equal(health.status, 200, `health ${health.status}`);
-  const discovery = await fetch(
-    `${staging.vars.OAUTH_ISSUER}/.well-known/openid-configuration`,
-  ).then((r) => /** @type {Promise<{issuer?:string}>} */ (r.json()));
-  assert.equal(discovery.issuer, staging.vars.OAUTH_ISSUER);
-  const unauthenticated = await fetch(`${origin}/v1/connections`, { method: 'POST' });
-  assert.equal(unauthenticated.status, 401, 'connect needs a sign-in token');
-  const reviewer = await fetch(`${staging.vars.OAUTH_ISSUER}/reviewer-login`);
-  assert.equal(reviewer.status, 200, 'synthetic sign-in page is up');
-  console.log(`staging smoke passed: ${origin}`);
+  for (const host of stagingHosts) {
+    // oxlint-disable-next-line no-await-in-loop -- one host at a time, in order
+    const health = await fetch(`${host.origin}/health`);
+    assert.equal(health.status, 200, `${host.origin} health ${health.status}`);
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const discovery = await fetch(`${host.issuer}/.well-known/openid-configuration`).then(
+      (r) => /** @type {Promise<{issuer?:string}>} */ (r.json()),
+    );
+    assert.equal(discovery.issuer, host.issuer);
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const unauthenticated = await fetch(`${host.origin}/v1/connections`, { method: 'POST' });
+    assert.equal(unauthenticated.status, 401, 'connect needs a sign-in token');
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const reviewer = await fetch(`${host.issuer}/reviewer-login`);
+    assert.equal(reviewer.status, 200, 'synthetic sign-in page is up');
+    console.log(`staging smoke passed: ${host.origin}`);
+  }
 }
 
 /** Synthetic testers' own password (docs/cloud/staging.md): added to the kept secrets if missing
@@ -379,7 +364,15 @@ if (command === 'deploy') {
 } else if (command === 'e2e') {
   await smoke();
   const reviewer = JSON.parse(readFileSync(join(directory, 'reviewer.json'), 'utf8'));
-  await stagingEndToEnd({ origin, issuer: staging.vars.OAUTH_ISSUER, password: reviewer.password });
+  // The same test account on each host, one after the other (they share the reserved days).
+  for (const host of stagingHosts)
+    // oxlint-disable-next-line no-await-in-loop -- the hosts share the reserved days
+    await stagingEndToEnd({
+      origin: host.origin,
+      issuer: host.issuer,
+      password: reviewer.password,
+      brand: host.brand,
+    });
 } else {
   console.error('usage: node scripts/staging.js deploy|smoke|e2e|check');
   process.exitCode = 2;
