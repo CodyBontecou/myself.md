@@ -25,7 +25,12 @@ import { assets, dashboardPolicy, movedPage } from '../server/dashboard-assets.j
 import { readBytes } from './request.js';
 import { migrationRequest } from './import.js';
 import { digest, findTicket, registerTicket } from './tickets.js';
-import { continueProviderLogin, identityRequest, reviewerActive } from './identity.js';
+import {
+  availableLogins,
+  continueProviderLogin,
+  identityRequest,
+  reviewerActive,
+} from './identity.js';
 import { reviewerUserId } from '../server/reviewer.js';
 import { cloudAppRequest } from './cloud/routes.js';
 import { cloudExportDownload, cloudStorageRequest } from './cloud/storage.js';
@@ -183,6 +188,13 @@ const worker = {
           );
         const mapTile = await catalogMapTileResponse(request, caches.default);
         if (mapTile) return mapTile;
+        // Another brand's host offers only the web sign-in providers that work there (identity.js).
+        if (url.pathname === '/dashboard/config' && host.brand !== 'myselfmd')
+          return json({
+            issuer: host.issuer,
+            clientId: 'myselfmd-dashboard',
+            providers: availableLogins(env, host),
+          });
         const page = publicResponse(
           url.pathname,
           request.headers.get('accept') ?? '',

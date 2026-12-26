@@ -3,7 +3,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { brandStrands } from '../../core/brand-mark.js';
 import { createSyntheticSource } from './source.js';
 import { createLiveSource } from './live-source.js';
-import { api, hasSession, initializeSession, signIn, signOut } from '../session.js';
+import {
+  api,
+  hasSession,
+  initializeSession,
+  signIn,
+  signInProviders,
+  signOut,
+} from '../session.js';
 import { MePage } from './me.js';
 import { AppsPage } from './apps.js';
 import { SharingPage, viewerChanged } from './sharing.js';
@@ -400,20 +407,27 @@ function CloudSignIn({ error, onPreview }) {
             ['apple', 'Apple'],
             ['github', 'GitHub'],
             ['google', 'Google'],
-          ]).map(([provider, label]) => (
-            <button
-              key={provider}
-              type="button"
-              className={`min-h-[52px] w-full ${
-                provider === 'apple' ? 'cl-btn-primary bg-black hover:bg-[#2b2b2b]' : 'cl-btn'
-              }`}
-              disabled={busy}
-              onClick={() => start(provider)}
-            >
-              Continue with {label}
-            </button>
-          ))
+          ])
+            .filter(([provider]) => signInProviders()?.includes(provider) ?? true)
+            .map(([provider, label]) => (
+              <button
+                key={provider}
+                type="button"
+                className={`min-h-[52px] w-full ${
+                  provider === 'apple' ? 'cl-btn-primary bg-black hover:bg-[#2b2b2b]' : 'cl-btn'
+                }`}
+                disabled={busy}
+                onClick={() => start(provider)}
+              >
+                Continue with {label}
+              </button>
+            ))
         }
+        {signInProviders()?.length === 0 && (
+          <p role="status" className="m-0 text-muted-foreground">
+            Signing in on this website isn’t available yet. Use the app in the meantime.
+          </p>
+        )}
         <div className="flex flex-wrap justify-between gap-3 text-sm">
           <button
             type="button"

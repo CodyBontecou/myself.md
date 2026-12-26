@@ -555,8 +555,31 @@ try {
     assert.equal(login.origin, host.origin, 'the login page is on the same host');
     // oxlint-disable-next-line no-await-in-loop -- in order
     const page = await ask(host, `${realm}/login${login.search}`);
+    // Google only where its redirect is registered: myself.md, and the Health.md host once
+    // HEALTHMD_GOOGLE_WEB_READY=1 (unset here, as at launch).
     for (const name of ['Apple', 'GitHub', 'Google'])
-      assert.match(page.text, new RegExp(`Continue with ${name}`), `${host.host}: ${name}`);
+      assert.equal(
+        page.text.includes(`Continue with ${name}`),
+        host === first || name !== 'Google',
+        `${host.host}: ${name}`,
+      );
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const webConfig = await ask(host, '/dashboard/config');
+    assert.deepEqual(
+      webConfig.value.providers,
+      host === first ? undefined : ['apple', 'github'],
+      `${host.host}: the web app's providers`,
+    );
+    if (host === cloud) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      const google = await ask(host, `${realm}/login`, {
+        form: { oauth_query: login.search.slice(1), provider: 'google' },
+        headers: { Origin: host.origin },
+      });
+      assert.notEqual(google.status, 302, 'Google is refused on the Health.md host until ready');
+      assert.ok(!google.location.includes('accounts.google.com'));
+      refusals += 1;
+    }
     // Each host's pages carry its own name (core/brands.js); myself.md's stay as they were.
     const words =
       host === first

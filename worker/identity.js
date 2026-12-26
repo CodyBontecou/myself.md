@@ -32,7 +32,7 @@ import {
 /** Health.md's own GitHub OAuth app and Apple Services ID (owner, 2026-12-25). Optional: until
  * they are set, cloud.healthmd.app offers Google (one client, a second callback) and the phone's
  * native Apple sign-in only (docs/cloud/hosts.md, "Owner console steps").
- * @typedef {{HEALTHMD_GITHUB_AUTH_CLIENT_ID?:string, HEALTHMD_GITHUB_AUTH_CLIENT_SECRET?:string, HEALTHMD_APPLE_AUTH_CLIENT_ID?:string}} HealthMdLogins */
+ * @typedef {{HEALTHMD_GITHUB_AUTH_CLIENT_ID?:string, HEALTHMD_GITHUB_AUTH_CLIENT_SECRET?:string, HEALTHMD_APPLE_AUTH_CLIENT_ID?:string, HEALTHMD_GOOGLE_WEB_READY?:string}} HealthMdLogins */
 
 /** The GitHub and Apple web sign-in clients of a host, or null where the host has none.
  * @param {Env} env @param {Host} host */
@@ -831,23 +831,34 @@ export async function deleteIdentity(env, subject) {
 }
 
 /** The sign-in providers a host offers on the web. @param {Env} env @param {Host} host */
-function availableLogins(env, host) {
+export function availableLogins(env, host) {
   const clients = webClients(env, host);
+  // Google is one web client for every host, but each host's redirect must be registered in the
+  // Google console first. Until the owner has done that for the Health.md host, it says so with
+  // HEALTHMD_GOOGLE_WEB_READY=1 (docs/cloud/hosts.md); myself.md's is registered.
+  const googleReady =
+    host.brand !== 'healthmd' ||
+    /** @type {HealthMdLogins} */ (env).HEALTHMD_GOOGLE_WEB_READY === '1';
   return [
     ...(clients.apple ? ['apple'] : []),
     ...(clients.github ? ['github'] : []),
-    ...(env.GOOGLE_AUTH_CLIENT_ID && env.GOOGLE_AUTH_CLIENT_SECRET ? ['google'] : []),
+    ...(env.GOOGLE_AUTH_CLIENT_ID && env.GOOGLE_AUTH_CLIENT_SECRET && googleReady
+      ? ['google']
+      : []),
   ];
 }
 
 /** The login page's provider buttons. myself.md keeps its three as before; another host shows
- * the providers it has clients for. @param {Env} env @param {Host} host */
+ * the providers it has clients for, or says web sign-in isn't open yet when it has none.
+ * @param {Env} env @param {Host} host */
 function loginButtons(env, host) {
   const names = /** @type {const} */ ({ apple: 'Apple', github: 'GitHub', google: 'Google' });
   const all = /** @type {const} */ (['apple', 'github', 'google']);
   const available = availableLogins(env, host);
   const shown =
     host.brand === 'myselfmd' ? all : all.filter((provider) => available.includes(provider));
+  if (!shown.length)
+    return '<p class="decision-note" role="status">Signing in on this website isn’t available yet. Use the app in the meantime.</p>';
   return shown
     .map(
       (provider) =>

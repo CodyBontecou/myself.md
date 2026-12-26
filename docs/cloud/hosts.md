@@ -75,6 +75,10 @@ Not applied anywhere yet.
 1. Google Cloud console, the existing OAuth web client: add the authorized redirect URI
    `https://cloud.healthmd.app/auth/realms/myselfmd/broker/google/endpoint` (and
    `https://staging-cloud.healthmd.app/...` only if staging gets real Google sign-in; it has none now).
+   Then set the production var `HEALTHMD_GOOGLE_WEB_READY=1`: until it is set, the Health.md host
+   doesn't offer Google web sign-in (login page, `/dashboard/config` `providers`, and a POST
+   choosing it is refused). myself.md is not affected. With none of steps 1–3 done, the Health.md
+   host's login page says web sign-in isn't available yet.
 2. GitHub: a new OAuth app "Health.md", homepage `https://cloud.healthmd.app`, callback
    `https://cloud.healthmd.app/auth/realms/myselfmd/broker/github/endpoint`. Store its id and a
    secret as `HEALTHMD_GITHUB_AUTH_CLIENT_ID` and `HEALTHMD_GITHUB_AUTH_CLIENT_SECRET`.

@@ -346,6 +346,8 @@ try {
     assert.deepEqual(dashboardConfig.value, {
       issuer: signer.issuer,
       clientId: 'myselfmd-dashboard',
+      // The Health.md host lists the web providers that work there: none here, no clients set.
+      ...(host === cloud ? { providers: [] } : {}),
     });
     // oxlint-disable-next-line no-await-in-loop -- in order
     const metadata = await ask(host, '/.well-known/oauth-protected-resource/mcp');
