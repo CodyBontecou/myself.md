@@ -39,6 +39,7 @@ import { cloudSharingRequest } from './cloud/sharing-routes.js';
 import { stripeWebhook } from './cloud/guardian-card-check.js';
 import { syntheticLoginAllowed } from './cloud/test-purchases.js';
 import { peopleDatabase } from './identity-people.js';
+import { hostFor, linkOrigin, withLinkOrigin } from '../server/hosts.js';
 export { Account as MyselfAccount } from './account.js';
 export { Purchase as MyselfPurchase } from './claims.js';
 export { CloudStore } from './cloud/store.js';
@@ -129,8 +130,10 @@ const worker = {
   async fetch(request, env) {
     return withErrorShape(request, await worker.serve(request, env));
   },
-  /** @param {Request} request @param {Env} env */
-  async serve(request, env) {
+  /** @param {Request} request @param {Env} configured */
+  async serve(request, configured) {
+    // Links in every answer follow the host the request came to (server/hosts.js).
+    const env = withLinkOrigin(configured, hostFor(configured, request).origin);
     try {
       const url = new URL(request.url);
       if (url.pathname.startsWith('/v1/')) {
@@ -189,10 +192,17 @@ const worker = {
         if (page && limit) Object.assign(page.headers, limit.headers);
         if (page) return new Response(request.method === 'HEAD' ? null : page.body, page);
       }
+      if (
+        request.method === 'POST' &&
+        ['/api/analytics/anonymous', '/api/analytics/events'].includes(url.pathname) &&
+        !hostFor(configured, request).analytics
+      )
+        // No usage analytics on this host (server/hosts.js): nothing is read or recorded.
+        return json({ enabled: false });
       if (url.pathname === '/api/analytics/anonymous') {
         if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
         const origin = request.headers.get('origin');
-        if (origin && origin !== new URL(env.PUBLIC_URL).origin && origin !== url.origin)
+        if (origin && origin !== linkOrigin(env) && origin !== url.origin)
           return json({ error: 'Origin denied.' }, 403);
         if (request.headers.get('sec-fetch-site') === 'cross-site')
           return json({ error: 'Origin denied.' }, 403);
@@ -311,6 +321,7 @@ const worker = {
             storeSource,
             await readBytes(request, 300000),
             request.headers.get('authorization'),
+            // The address registered with Apple and Google: always the first host.
             `${env.PUBLIC_URL}/api/store/${storeSource}/notifications`,
             {
               ownerOf: (key) => env.PURCHASES.getByName(digest(key)).owner(key),
@@ -330,7 +341,7 @@ const worker = {
         const purchase = digest(`${proof.source}|${proof.reference}`);
         const ticket = await env.PURCHASES.getByName(purchase).createClaim(proof);
         await registerTicket(env, ticket, null, purchase, Date.now() + 900000);
-        return json({ claimUrl: `${env.PUBLIC_URL}/claim#${ticket}` });
+        return json({ claimUrl: `${linkOrigin(env)}/claim#${ticket}` });
       }
       if (url.pathname === '/api/health-md/play-subscription' && request.method === 'POST') {
         const limit = limitPlayStatus(request.headers.get('cf-connecting-ip') ?? 'unknown');
@@ -472,7 +483,7 @@ const worker = {
   },
 };
 export default worker;
-/** @param {Env} env @param {boolean} [chatgpt] */
+/** @param {{PUBLIC_URL:string}} env @param {boolean} [chatgpt] */
 function unauthorized(env, chatgpt = false) {
   return Response.json(
     { error: 'OAuth sign-in required or token expired.' },
@@ -480,7 +491,7 @@ function unauthorized(env, chatgpt = false) {
       status: 401,
       headers: {
         'Cache-Control': 'no-store',
-        'WWW-Authenticate': `Bearer resource_metadata="${env.PUBLIC_URL}/.well-known/oauth-protected-resource${chatgpt ? chatgptMcpPath : '/mcp'}"`,
+        'WWW-Authenticate': `Bearer resource_metadata="${linkOrigin(env)}/.well-known/oauth-protected-resource${chatgpt ? chatgptMcpPath : '/mcp'}"`,
       },
     },
   );

@@ -1,0 +1,11 @@
+[
+  {
+    "action": "set_config",
+    "action_parameters": {
+      "disable_rum": true
+    },
+    "description": "No usage analytics on Health.md Cloud (owner, 2026-12-26)",
+    "enabled": true,
+    "expression": "(http.host eq \"cloud.healthmd.app\" or http.host eq \"staging-cloud.healthmd.app\")"
+  }
+]

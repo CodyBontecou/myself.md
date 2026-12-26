@@ -19,6 +19,7 @@ import { identityPageSources, identityPageStyles } from '../server/identity-page
 import { brandLockup } from '../core/brand-mark.js';
 import { brandHead } from '../core/brand-theme.js';
 import { providerLogos } from '../server/provider-logos.js';
+import { linkOrigin } from '../server/hosts.js';
 
 /** @param {Env} env */
 async function identity(env) {
@@ -399,7 +400,8 @@ export async function identityRequest(request, env) {
     }
     if (
       request.method !== 'POST' ||
-      request.headers.get('origin') !== new URL(env.PUBLIC_URL).origin
+      // The page's own host (server/hosts.js), so a form on one host can't post to the other.
+      request.headers.get('origin') !== linkOrigin(env)
     ) {
       return Response.json({ error: 'Invalid sign-in request.' }, { status: 403 });
     }

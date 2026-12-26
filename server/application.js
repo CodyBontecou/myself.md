@@ -22,6 +22,7 @@ import { existingCustomerGuide, lifetimePurchaseGuide } from '../core/billing.js
 import { parseHistoryEvent } from '../core/history.js';
 import { Buffer } from 'node:buffer';
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
+import { parseHosts } from './hosts.js';
 import { Client } from '@modelcontextprotocol/client';
 import { McpServer, createMcpHandler, InMemoryTransport } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
@@ -123,6 +124,11 @@ export function createApplication(
       throw new Error('Public service URLs must be exact HTTPS origins.');
   }
   const resources = publicUrls.map((origin) => `${origin}/mcp`);
+  // Hosts with their own name (server/hosts.js): links follow them, token audiences don't yet.
+  const linkOrigins = [
+    ...publicUrls,
+    ...parseHosts(config.HOSTS, new URL(issuer).pathname).hosts.map((host) => host.origin),
+  ];
   const iosAppId = config.IOS_APP_ID;
   if (iosAppId && !/^[A-Z0-9]{10}\.[A-Za-z0-9.-]+$/.test(iosAppId))
     throw new Error('Invalid IOS_APP_ID for Universal Links.');
@@ -151,8 +157,8 @@ export function createApplication(
             'Account deletion requires the hosted identity service. Contact the service operator to enable it.',
         };
   }
-  /** @param {string} subject @param {string|null} client @param {string} token @param {string[]} scopes @param {boolean} [chatgpt] */
-  async function makeMcp(subject, client, token, scopes, chatgpt = false) {
+  /** @param {string} subject @param {string|null} client @param {string} token @param {string[]} scopes @param {boolean} [chatgpt] @param {string} [linkTo] the request's host, for links */
+  async function makeMcp(subject, client, token, scopes, chatgpt = false, linkTo = publicUrl) {
     const mcp = new McpServer({
       name: 'myself.md',
       title: 'myself.md',
@@ -311,7 +317,7 @@ export function createApplication(
               status: deletion.state === 'active' ? 'awaiting_user' : deletion.state,
               url:
                 deletion.statusUrl ??
-                `${publicUrl}/delete-account?subject=${encodeURIComponent(subject)}`,
+                `${linkTo}/delete-account?subject=${encodeURIComponent(subject)}`,
               requiresUser: ['active', 'failed'].includes(deletion.state),
               verificationTool: 'get_account_deletion',
             },
@@ -655,6 +661,7 @@ export function createApplication(
           ctx.authInfo?.token ?? '',
           ctx.authInfo?.scopes ?? [],
           chatgpt,
+          typeof ctx.authInfo?.extra?.origin === 'string' ? ctx.authInfo.extra.origin : publicUrl,
         );
       }),
     );
@@ -665,6 +672,8 @@ export function createApplication(
       const url = new URL(req.url ?? '/', publicUrl);
       const requestOrigin =
         publicUrls.find((origin) => new URL(origin).host === req.headers.host) ?? publicUrl;
+      const linkTo =
+        linkOrigins.find((origin) => new URL(origin).host === req.headers.host) ?? publicUrl;
       const chatgpt = url.pathname === chatgptMcpPath;
       const requestResource = `${requestOrigin}${chatgpt ? chatgptMcpPath : '/mcp'}`;
       if (req.method === 'GET' || req.method === 'HEAD') {
@@ -925,7 +934,7 @@ export function createApplication(
       if (!token) {
         res.setHeader(
           'WWW-Authenticate',
-          `Bearer resource_metadata="${requestOrigin}/.well-known/oauth-protected-resource${chatgpt ? chatgptMcpPath : '/mcp'}"`,
+          `Bearer resource_metadata="${linkTo}/.well-known/oauth-protected-resource${chatgpt ? chatgptMcpPath : '/mcp'}"`,
         );
         json(res, 401, { error: 'OAuth sign-in required.' });
         return;
@@ -941,7 +950,7 @@ export function createApplication(
       } catch {
         res.setHeader(
           'WWW-Authenticate',
-          `Bearer error="invalid_token", resource_metadata="${requestOrigin}/.well-known/oauth-protected-resource${chatgpt ? chatgptMcpPath : '/mcp'}"`,
+          `Bearer error="invalid_token", resource_metadata="${linkTo}/.well-known/oauth-protected-resource${chatgpt ? chatgptMcpPath : '/mcp'}"`,
         );
         json(res, 401, { error: 'Invalid or expired access token.' });
         return;
@@ -1359,7 +1368,7 @@ export function createApplication(
               token,
               clientId: String(payload.azp),
               scopes: payload.scope.split(' '),
-              extra: { subject },
+              extra: { subject, origin: linkTo },
             },
           }),
           res,

@@ -186,6 +186,11 @@ const migrations = [
   `ALTER TABLE blobs ADD COLUMN first_seq INTEGER;
    UPDATE blobs SET first_seq=(SELECT MIN(seq) FROM revisions WHERE sha256=blobs.sha256);`,
   deleteJobsStepMigration,
+  // Clinic daily connections a Health.md phone reports (docs/cloud/clinic-connections.md):
+  // connection details only, replaced as a whole per connection and removed when it disconnects.
+  `CREATE TABLE clinic_connections(
+     connection_id TEXT NOT NULL, clinic_id TEXT NOT NULL, report TEXT NOT NULL,
+     reported_at INTEGER NOT NULL, PRIMARY KEY(connection_id, clinic_id)) WITHOUT ROWID;`,
 ];
 
 /** Files redacted at once in a delete (deleteRound): at most 8, and at most 8 MiB of stored
@@ -913,6 +918,10 @@ export class CloudStore extends DurableObject {
         now,
         credential.connectionId,
       );
+      this.sql.exec(
+        'DELETE FROM clinic_connections WHERE connection_id=?',
+        credential.connectionId,
+      );
       return credential.connectionId;
     });
   }
@@ -990,6 +999,7 @@ export class CloudStore extends DurableObject {
       for (const id of ids) {
         this.sql.exec('UPDATE credentials SET revoked=1 WHERE connection_id=?', id);
         this.sql.exec('UPDATE connections SET disconnected_at=? WHERE id=?', now, id);
+        this.sql.exec('DELETE FROM clinic_connections WHERE connection_id=?', id);
       }
       return ids.length;
     });
@@ -1012,8 +1022,51 @@ export class CloudStore extends DurableObject {
         now,
         connectionId,
       );
+      this.sql.exec('DELETE FROM clinic_connections WHERE connection_id=?', connectionId);
       return hashes;
     });
+  }
+
+  // ---------------------------------------------------------------- clinics (docs/cloud/clinic-connections.md)
+
+  /** Replace this connection's clinic report with `clinics` (an empty list removes it). Health-
+   * free: connection details only. Null when the credential isn't valid.
+   * @param {string} credentialHash @param {{clinic_id:string}[]} clinics @param {number} now */
+  replaceClinics(credentialHash, clinics, now) {
+    return this.ctx.storage.transactionSync(() => {
+      const credential = this.credential(credentialHash);
+      if (!credentialUsable(credential, now)) return null;
+      const { connectionId } = /** @type {NonNullable<typeof credential>} */ (credential);
+      this.sql.exec('UPDATE credentials SET last_used_at=? WHERE hash=?', now, credentialHash);
+      this.sql.exec('DELETE FROM clinic_connections WHERE connection_id=?', connectionId);
+      for (const clinic of clinics)
+        this.sql.exec(
+          'INSERT INTO clinic_connections(connection_id, clinic_id, report, reported_at) VALUES(?,?,?,?)',
+          connectionId,
+          clinic.clinic_id,
+          JSON.stringify(clinic),
+          now,
+        );
+      return { connection_id: connectionId, clinics: clinics.length };
+    });
+  }
+
+  /** Every clinic the owner's connected phones report, with the phone that reported it. */
+  clinicConnections() {
+    return this.sql
+      .exec(
+        `SELECT k.connection_id, k.report, k.reported_at, c.device_name
+         FROM clinic_connections k JOIN connections c ON c.id = k.connection_id
+         WHERE c.disconnected_at IS NULL ORDER BY c.created, k.clinic_id`,
+      )
+      .toArray()
+      .map((row) =>
+        Object.assign(JSON.parse(String(row.report)), {
+          connection_id: String(row.connection_id),
+          device_name: String(row.device_name),
+          reported_at: new Date(Number(row.reported_at)).toISOString(),
+        }),
+      );
   }
 
   // ---------------------------------------------------------------- delete (docs/cloud/storage-api.md)
@@ -1165,11 +1218,14 @@ export class CloudStore extends DurableObject {
   }
 
   /** At a delete's acceptance (inside its transaction), derived values that would show hidden
-   * data: the person's findings (for `all`; others are checked against the index on every read)
+   * data: the person's findings and clinic reports (for `all`; findings otherwise are checked against the index on every read)
    * and late phone use of a hidden day; then old cursors stop.
    * @param {DeleteRequest['type']} type @param {string} accountId */
   hideAccepted(type, accountId) {
     if (type === 'all') deleteInsightsOfMissingRecords(this.sql, accountId, true);
+    // Deleting everything clears the clinic reports too (owner, 2026-12-26); a still-connected
+    // phone reports again on its next change (docs/cloud/clinic-connections.md).
+    if (type === 'all') this.sql.exec('DELETE FROM clinic_connections');
     for (const row of this.sql
       .exec(
         `SELECT DISTINCT connection_id, artifact_kind, owner_date FROM revisions WHERE ${fileHidden('revisions.sha256')}`,

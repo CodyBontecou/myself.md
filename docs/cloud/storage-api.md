@@ -116,7 +116,8 @@ It covers every stored revision, not only the readable one (history is deleted t
 
 **As a job** (worker/cloud/delete-jobs.js). A delete is accepted first, in one Durable Object
 transaction: the job is written (`delete_jobs`, plus its `jobs` row), `revision()` changes,
-for `all` the person's insights go, and late phone use of an affected evening is cleared. From
+for `all` the person's insights and clinic connection reports go
+([clinic-connections.md](clinic-connections.md)), and late phone use of an affected evening is cleared. From
 then on **every reader leaves out what it selects**: Read API runs, records by id, the catalog
 and coverage, raw files (refused as not stored while any part of them is selected), exports
 (the file is left out, counted in the job's `withheld`, and the manifest says so), the overview's
@@ -282,6 +283,8 @@ with `202` and the job. The store's alarm writes it in steps (about 15 s or 48 M
     (sharing's `sharingExport`).
   - `assistants.json`: the in-web assistant permission, questions per month, weekly findings runs.
   - `jobs.json`: earlier deletes and exports, and how many deleted uploads are kept deleted.
+  - `clinics.json`: the clinic daily connections the person's phones reported, as
+    `GET /api/cloud/clinics` shows them ([clinic-connections.md](clinic-connections.md)).
   - Before Cloud (the phone app's account, `MyselfAccount personalExport`): `devices.json`
     (phones, watches, export profiles and schedules), `history.json` (the last 90 days of
     activity and phone request receipts), `experiments.json`, `purchases-before-cloud.json`,
