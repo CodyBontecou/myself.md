@@ -141,7 +141,7 @@ printed; `CLOUD_MASTER_KEY` is never in it or touched). Each step is
 
 | #   | Step                                 | Owner | What it does                                                                                                                                                                   |
 | --- | ------------------------------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| H1  | `preflight --commit <frozen>`        |       | Reads only. Production runs 9eb683a5, else stop; saves it for H-R.                                                                                                             |
+| H1  | `preflight --commit <frozen>`        |       | Reads only. Production runs d5600959 (first hosts release, 2026-12-26), else stop; saves it for H-R.                                                                           |
 | H2  | `schema --yes`                       | Owner | `directory.sql` and `identity-people.sql` (`IF NOT EXISTS`), the Health.md app client (`INSERT OR IGNORE`), and the sign-in rows for cloud.healthmd.app. Harmless to 9eb683a5. |
 | H3  | `deploy --yes --secrets-file <file>` | Owner | Deploys the frozen build with the Health.md sign-in secrets (additive); creates the custom domain and its certificate.                                                         |
 | H4  | `smoke`                              |       | Both hosts: the new version, sign-in refused without a session, Health.md's app client can start a sign-in on cloud.healthmd.app; no sign-in rows left.                        |
