@@ -211,18 +211,42 @@ isolation area "access ended" (local).
   start and job. Ids and times only. It is in the person's download (`account/purchases.json`,
   `access_ended`) and goes with account deletion.
 - **The daily run** (the Worker's cron, `sweepAccessEnded`), only when `CLOUD_ACCESS_ENDED` is
-  `on` (production: not set yet, so it does nothing; the owner turns it on). In order:
+  `on` (owner, 2026-12-26: **off at launch**; it may be turned on once the store re-check below
+  is in, which it now is, and its credentials are confirmed in production). In order: 0. Re-check: purchases that still count are asked again at Apple or Google at most weekly each
+  (up to 200 per run, least recently asked first), so a refund, including of a lifetime purchase,
+  is recorded (`revoked`) and ends access.
   1. Cancel: a row whose account has access again goes. A connect or `PUT /v1/connection/purchase`
      also removes it at once.
-  2. Record: an account that had access and has none now gets `delete_at` = now + 90 days. The 90
-     days count from when the run sees it, never from earlier.
+  2. Record: an account whose stored purchases say access ended is **confirmed with the stores
+     first** (below). A renewal the app never reported is recorded instead, and nothing starts. If
+     any store can't be asked, the account waits: no 90 days, no email, no deletion. Once
+     confirmed it gets `delete_at` = now + 90 days, counted from the confirmation.
   3. Notice: the first email ("now read-only", with the deletion date and the link to download).
   4. Reminder: from 7 days before `delete_at`, never on the notice's run. A late reminder moves
      `delete_at` to 7 days after it.
-  5. Delete: once `delete_at` has passed and both emails are done, the row is claimed in one
+  5. Delete: once `delete_at` has passed and both emails are done, the stores are asked once more
+     (a renewal during the 90 days cancels; an unavailable store makes it wait), the row is claimed in one
      statement that also checks access again, and the store runs the owner's own delete everything
      (`{"type":"all"}`, above): hidden at once, removed in steps. A failed start gives the claim
      back for the next run. Each deletion starts once; a repeat returns the same job.
+- **Asking the stores again** (`worker/cloud/purchase-recheck.js`; `npm run verify:access-ended`
+  against fake stores). Same credentials as connect (`APPLE_IAP_*`, the Google service account).
+  - Apple: a subscription's latest status (`getAllSubscriptionStatuses` on the original
+    transaction; Family Sharing uses the organizer's original). Active (1) and billing grace (4)
+    count, with the grace period's end; expired (2), billing retry (3) and revoked (5) end it, 5 as
+    a refund. A lifetime purchase: `getTransactionInfo`, whose `revocationDate` is a refund. A paid
+    download (`app:` reference) never ends and isn't asked.
+  - Google: the Play Developer API with the purchase token, which connect and `PUT
+/v1/connection/purchase` now keep, sealed with `CLOUD_MASTER_KEY` and bound to the purchase
+    (`cloud_purchase_checks.token`). Subscriptions: active, in grace or cancelled-but-paid count until
+    their expiry; any other state ends it; `410` (a long-ended subscription's token) ends it. One-time
+    products: `purchaseState` 1 is a refund. Purchases recorded before tokens were kept have none, so
+    they **wait until the app refreshes its purchase**.
+  - Unavailable (no key, an outage, any other HTTP error, no token, a pending purchase): wait.
+  - The family beta and test purchases (local and staging only) are their own record; test
+    purchases are refused as proof on myself.md.
+  - Each answer is kept in `cloud_purchase_checks` (when, and `ok`, `revoked` or why it was
+    unavailable) and shown in the download's `account/purchases.json`.
 - **What is deleted:** every upload and revision and everything derived from them (records,
   insights, R2 objects). The account, sharing, family and purchase records stay until the account
   itself is deleted, as the privacy policy says. A later upload (after access came back) is new.

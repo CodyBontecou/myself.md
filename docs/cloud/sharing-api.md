@@ -193,7 +193,7 @@ Agents use the same reads through MCP (see [MCP](#mcp)).
 
 `GET /api/cloud/access-log?viewer=<handle>&assistants_only=1&before=<id>&limit=50` →
 `{"entries":[{"id","at","viewer": person, "principal":"person|agent", "client":{"kind","name"}, "operation", "categories":[…], "first_date","last_date","records","artifacts"}], "next_before"}`.
-Kept 365 days. Agents may read the owner's own log.
+Kept one year (privacy policy): an entry is deleted when it turns 365 days old, by the next read or write of the log or, if none comes, by the store's alarm set for that moment (`pruneAccessLog`, `worker/cloud/sharing-store.js`). Agents may read the owner's own log.
 
 ## Family
 

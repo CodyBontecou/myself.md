@@ -73,7 +73,8 @@ export function refusalThrown(result) {
   return answer.value;
 }
 
-const accessLogDays = 365;
+/** The access log ("Who looked at my data") is kept one year, then deleted (privacy policy). */
+export const accessLogDays = 365;
 const day = 86_400_000;
 const inviteDays = 7;
 /** What the owner's own agent may change: stopping and narrowing, never sharing more. */
@@ -750,6 +751,7 @@ export async function manageShares(store, actorInput, actionInput) {
     }
     case 'access_log': {
       if (!allowed('share_narrow')) throw denied();
+      pruneAccessLog(host.sql, nowMs);
       return {
         entries: readAccessLog(host.sql, action, nowMs),
         // Everyone who appears in the kept log, so the Worker can name them and filter by them.
@@ -833,7 +835,19 @@ export function logAccess(sql, entry, nowMs) {
     entry.artifacts,
     JSON.stringify(sorted(entry.shareIds)),
   );
-  sql.exec('DELETE FROM sharing_access_log WHERE at<?', nowMs - accessLogDays * day);
+  pruneAccessLog(sql, nowMs);
+}
+
+/**
+ * Delete access log entries older than a year. Returns when the next one turns a year old (the
+ * store's alarm runs this again then, so a log nobody reads or adds to is still deleted on time),
+ * or null when the log is empty.
+ * @param {SqlLike} sql @param {number} nowMs @returns {number|null}
+ */
+export function pruneAccessLog(sql, nowMs) {
+  sql.exec('DELETE FROM sharing_access_log WHERE at<=?', nowMs - accessLogDays * day);
+  const oldest = sql.exec('SELECT MIN(at) at FROM sharing_access_log').toArray()[0]?.at;
+  return oldest === null || oldest === undefined ? null : Number(oldest) + accessLogDays * day;
 }
 
 /**

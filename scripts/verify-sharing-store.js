@@ -6,7 +6,9 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { d1Of } from './fake-d1.js';
 import {
+  accessLogDays,
   logAccess,
+  pruneAccessLog,
   manageShares,
   sharingCatalogChanged,
   sharingSummary,
@@ -425,6 +427,29 @@ const next = await manageShares(a, person('parent_a'), {
 });
 assert.equal(/** @type {any} */ (next).entries.length, 1);
 await refused(manageShares(a, person('parent_b'), { owner: 'parent_a', type: 'access_log' }), 403);
+// Kept one year (privacy policy), then deleted, even if nobody reads or adds to the log: the
+// store's alarm runs pruneAccessLog when the oldest entry turns a year old.
+{
+  /** @param {number} at */
+  const stored = (at) =>
+    Number(a.sql.exec('SELECT COUNT(*) n FROM sharing_access_log WHERE at=?', at).toArray()[0]?.n);
+  const yearOld = now - 364 * day;
+  logAccess(a.sql, entry({ viewer: 'stranger_g' }), yearOld);
+  assert.equal(stored(now - 400 * day), 0, 'over a year: deleted');
+  assert.equal(stored(yearOld), 1, 'under a year: kept');
+  const due = pruneAccessLog(a.sql, now);
+  assert.equal(due, yearOld + 365 * day, 'the alarm is due when the oldest entry turns a year old');
+  assert.equal(pruneAccessLog(a.sql, Number(due) - 1), due, 'kept until then');
+  assert.equal(stored(yearOld), 1);
+  const after = pruneAccessLog(a.sql, Number(due));
+  assert.equal(stored(yearOld), 0, 'deleted at one year, with nothing else happening');
+  assert.equal(after, now - 2 * day + 365 * day, 'the next oldest is due next');
+  const kept = /** @type {any} */ (
+    await manageShares(a, person('parent_a'), { owner: 'parent_a', type: 'access_log' })
+  );
+  assert.equal(kept.entries.length, 3, 'the other entries are kept');
+  assert.equal(accessLogDays, 365);
+}
 // No column can hold a value: the log's columns are fixed and health-free.
 const columns = a.db
   .prepare('PRAGMA table_info(sharing_access_log)')

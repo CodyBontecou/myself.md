@@ -23,6 +23,7 @@ import {
 import { indexArtifact, recordIdentity } from '../../core/agent-data-records.js';
 import { accountOf, bucketFor, planOf, quotaFor, storeIn } from './accounts.js';
 import { accessEndedOf, accessRegained } from './access-ended.js';
+import { rememberPurchaseToken } from './purchase-recheck.js';
 import { betaUntil, purchaseCountsSql } from './beta.js';
 import { storeSweep } from './store-sweep.js';
 import { encryptArtifact, sha256Hex, unwrapDataKey } from './crypto.js';
@@ -346,6 +347,13 @@ async function connect(request, env) {
       'purchase_required',
       'This purchase is already connected to another myself.md account.',
       402,
+    );
+  if (input.purchase.store === 'google_play' && evidence.store === 'google_play')
+    await rememberPurchaseToken(
+      env,
+      evidence.reference,
+      account.accountId,
+      input.purchase.purchase_token,
     );
   await accessRegained(env, account.accountId);
   timer.mark('directory');
@@ -832,6 +840,8 @@ async function refreshPurchase(request, env, timer) {
       now,
     )
     .run();
+  if (proof.store === 'google_play' && evidence.store === 'google_play')
+    await rememberPurchaseToken(env, evidence.reference, route.accountId, proof.purchase_token);
   await accessRegained(env, route.accountId);
   const body = await statusBody(env, authorized.store, authorized.hash, now, {
     ...route,

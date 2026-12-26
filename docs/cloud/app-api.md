@@ -396,8 +396,11 @@ too). Apps call it after a renewal, restore or upgrade. The stored purchase take
 kind and expiry, so an upgrade or a change from lifetime to subscription is recorded as sent.
 Returns `200` with the connection status; `402 purchase_required` if the proof isn't an active
 paid plan of this app. The server
-also re-checks stored purchases with Apple and Google itself (store notifications where it gets
-them, otherwise at most daily), so a lapse is noticed without the app.
+also re-checks stored purchases with Apple and Google itself (`worker/cloud/purchase-recheck.js`,
+from the daily run once `CLOUD_ACCESS_ENDED` is on: a purchase that still counts weekly, and
+before access is treated as ended or data deleted), so a renewal or a refund is noticed without
+the app. For Google this needs the purchase token: the server keeps the one sent here and with
+connect, sealed. Store notifications aren't used yet.
 
 ## 6. Disconnect: `DELETE /v1/connection`
 

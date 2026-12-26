@@ -19,6 +19,7 @@ import { createEmailSender } from '../../server/email.js';
 import { peopleDatabase } from '../identity-people.js';
 import { storeIn } from './accounts.js';
 import { betaEnd, betaListedSql, purchaseCountsSql } from './beta.js';
+import { recheckAccount, refreshPurchases, storeClients } from './purchase-recheck.js';
 
 const dayMs = 86_400_000;
 /** How long the data stays read-only after access ends. */
@@ -213,20 +214,37 @@ async function notify(env, accountId, region, kind, deleteAt, now) {
 }
 
 /**
- * The daily step (worker/index.js scheduled). In order: cancel for everyone whose access is back;
- * record everyone whose access ended; send due notices and reminders; delete what is due. Each
+ * The daily step (worker/index.js scheduled). In order: ask the stores again about purchases that
+ * still count (refunds, weekly per purchase); cancel for everyone whose access is back; record
+ * everyone whose access ended, once Apple or Google confirm it; send due notices and reminders;
+ * delete what is due, after asking the stores once more. When a store can't be asked, that
+ * account waits: its 90 days don't start, and nothing of it is deleted. Each
  * step re-reads access, and the deletion claims its row with the access check in the same
  * statement, so nobody with access now is ever deleted, and each deletion starts exactly once.
  * Returns counts for the log (no ids). `only` limits it to some accounts: local isolation runs
  * only, where other cases' people share the directory; the cron never passes it.
  * @param {Env} env @param {number} now @param {string[]|null} [only]
+ * @param {import('./purchase-recheck.js').StoreClients} [clients] the stores (tests pass fakes)
  */
-export async function sweepAccessEnded(env, now, only = null) {
-  const counts = { cancelled: 0, ended: 0, notices: 0, reminders: 0, deleted: 0, waiting: 0 };
+export async function sweepAccessEnded(env, now, only = null, clients = storeClients) {
+  const counts = {
+    rechecked: 0,
+    refunded: 0,
+    cancelled: 0,
+    renewed: 0,
+    ended: 0,
+    notices: 0,
+    reminders: 0,
+    deleted: 0,
+    waiting: 0,
+  };
   if (/** @type {AccessEndedVars} */ (env).CLOUD_ACCESS_ENDED !== 'on') return counts;
   const db = env.DIRECTORY.withSession('first-primary');
   const beta = betaOn(/** @type {any} */ (env), now);
   const scope = only === null ? null : JSON.stringify(only);
+  const refreshed = await refreshPurchases(env, now, pageSize, only, clients);
+  counts.rechecked = refreshed.asked;
+  counts.refunded = refreshed.refunded;
   counts.cancelled =
     (
       await db
@@ -239,25 +257,49 @@ export async function sweepAccessEnded(env, now, only = null) {
     ).meta.changes ?? 0;
   // Only an account that had access: one with a recorded purchase or beta plan. Accounts made by
   // sharing alone (viewers, family members who never connected an app) never had any, and can't
-  // have uploads. The 90 days count from when this run sees it, so never fewer than 90.
-  counts.ended =
-    (
-      await db
-        .prepare(
-          `INSERT INTO cloud_access_ended(account_id, ended_at, delete_at)
-           SELECT a.account_id,
-             MIN(?1, COALESCE((SELECT MAX(p.expires_at) FROM cloud_purchases p WHERE p.account_id=a.account_id), ?1)),
-             ?1 + ?3
-           FROM cloud_accounts a
-           WHERE EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=a.account_id)
-             AND NOT ${accessSql('a.account_id')}
-             AND NOT EXISTS(SELECT 1 FROM cloud_access_ended e WHERE e.account_id=a.account_id)
-             AND ${within('a.account_id')}
-           ORDER BY a.account_id LIMIT ?4`,
-        )
-        .bind(now, beta, retentionDays * dayMs, pageSize, scope)
-        .run()
-    ).meta.changes ?? 0;
+  // have uploads. The stored purchases say access ended; the stores must confirm it (a renewal the
+  // app never reported is found here and recorded). Least recently asked first, so accounts that
+  // keep waiting don't hold up the rest.
+  const candidates = /** @type {Array<{account_id:string}>} */ (
+    /** @type {unknown} */ (
+      (
+        await db
+          .prepare(
+            `SELECT a.account_id FROM cloud_accounts a
+             WHERE EXISTS(SELECT 1 FROM cloud_purchases p WHERE p.account_id=a.account_id)
+               AND NOT ${accessSql('a.account_id')}
+               AND NOT EXISTS(SELECT 1 FROM cloud_access_ended e WHERE e.account_id=a.account_id)
+               AND ${within('a.account_id')}
+             ORDER BY (SELECT COALESCE(MAX(c.checked_at), 0) FROM cloud_purchase_checks c
+               WHERE c.account_id=a.account_id), a.account_id LIMIT ?4`,
+          )
+          .bind(now, beta, null, pageSize, scope)
+          .all()
+      ).results
+    )
+  );
+  for (const { account_id: accountId } of candidates) {
+    // oxlint-disable-next-line no-await-in-loop -- one account's stores at a time
+    if (!(await recheckAccount(env, accountId, now, clients))) {
+      counts.waiting += 1;
+      continue;
+    }
+    // The 90 days count from when the store confirmed it, so never fewer than 90.
+    // oxlint-disable-next-line no-await-in-loop
+    const inserted = await db
+      .prepare(
+        `INSERT INTO cloud_access_ended(account_id, ended_at, delete_at)
+         SELECT ?3,
+           MIN(?1, COALESCE((SELECT MAX(p.expires_at) FROM cloud_purchases p WHERE p.account_id=?3), ?1)),
+           ?1 + ?4
+         WHERE NOT ${accessSql('?3')}
+         ON CONFLICT(account_id) DO NOTHING`,
+      )
+      .bind(now, beta, accountId, retentionDays * dayMs)
+      .run();
+    if (inserted.meta.changes) counts.ended += 1;
+    else counts.renewed += 1;
+  }
 
   /** @param {string} where @returns {Promise<Array<{account_id:string, region:Region, delete_at:number}>>} */
   const due = async (where) =>
@@ -316,6 +358,12 @@ export async function sweepAccessEnded(env, now, only = null) {
   }
 
   for (const row of await due('e.reminder IS NOT NULL AND e.delete_at <= ?1')) {
+    // Ask the stores once more (a renewal during the 90 days); wait if they can't be asked.
+    // oxlint-disable-next-line no-await-in-loop
+    if (!(await recheckAccount(env, row.account_id, now, clients))) {
+      counts.waiting += 1;
+      continue;
+    }
     // Claim it: only while still due, unclaimed and without access, in one statement.
     // oxlint-disable-next-line no-await-in-loop
     const claimed = await db

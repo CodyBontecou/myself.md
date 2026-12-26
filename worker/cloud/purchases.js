@@ -66,11 +66,13 @@ export async function verifyPurchase(env, app, proof) {
   return proof.store === 'google_play' ? googlePurchase(app, proof) : applePurchase(app, proof);
 }
 
-/** @param {CloudApp} app @param {Extract<PurchaseProof,{store:'app_store'}>} proof @returns {Promise<PurchaseEvidence>} */
-async function applePurchase(app, proof) {
+/** The App Store Server API client and signed-data verifier for an app, from the configured key
+ * (APPLE_IAP_PRIVATE_KEY, APPLE_IAP_KEY_ID, APPLE_IAP_ISSUER_ID, root certificates, app ids).
+ * Throws PurchaseUnavailable when any is missing. Shared by connect and the re-check
+ * (purchase-recheck.js). @param {CloudApp} app */
+export async function appleClients(app) {
   const library = await import('@apple/app-store-server-library');
-  const { SignedDataVerifier, AppStoreServerAPIClient, Environment, VerificationException } =
-    library;
+  const { SignedDataVerifier, AppStoreServerAPIClient, Environment } = library;
   const roots = appleRoots();
   const appId = appleAppIds[app]();
   const environment =
@@ -93,6 +95,13 @@ async function applePurchase(app, proof) {
     bundleId,
     environment,
   );
+  return { library, client, verifier };
+}
+
+/** @param {CloudApp} app @param {Extract<PurchaseProof,{store:'app_store'}>} proof @returns {Promise<PurchaseEvidence>} */
+async function applePurchase(app, proof) {
+  const { library, client, verifier } = await appleClients(app);
+  const { VerificationException } = library;
   try {
     if ('app_transaction' in proof) {
       const supplied = await verifier.verifyAndDecodeAppTransaction(proof.app_transaction);
@@ -151,13 +160,7 @@ async function googlePurchase(app, proof) {
     ? config.products[proof.product_id]
     : undefined;
   if (!kind) throw new PurchaseRejected("Not this app's paid plan.");
-  const credentials = googleCredentials();
-  if (!credentials) throw new PurchaseUnavailable('Google Play verification is not configured.');
-  const { GoogleAuth } = await import('google-auth-library');
-  const client = await new GoogleAuth({
-    scopes: ['https://www.googleapis.com/auth/androidpublisher'],
-    credentials,
-  }).getClient();
+  const client = await googleClient();
   const base = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(config.packageName)}/purchases`;
   const token = encodeURIComponent(proof.purchase_token);
   /** @type {unknown} */
@@ -215,6 +218,21 @@ async function googlePurchase(app, proof) {
     expiresAt: null,
     familyShared: false,
   };
+}
+
+/** The Play Developer API client from the configured service account (googleCredentials). Throws
+ * PurchaseUnavailable when it isn't configured. Shared with the re-check (purchase-recheck.js).
+ * @returns {Promise<{request:(options:{url:string,timeout:number})=>Promise<{data:unknown}>}>} */
+export async function googleClient() {
+  const credentials = googleCredentials();
+  if (!credentials) throw new PurchaseUnavailable('Google Play verification is not configured.');
+  const { GoogleAuth } = await import('google-auth-library');
+  return /** @type {any} */ (
+    await new GoogleAuth({
+      scopes: ['https://www.googleapis.com/auth/androidpublisher'],
+      credentials,
+    }).getClient()
+  );
 }
 
 /** Purchase tokens are long and secret-ish; bind by their hash. @param {string} token */

@@ -77,3 +77,26 @@ export async function sha256Hex(bytes) {
   const digest = new Uint8Array(await subtle.digest('SHA-256', bytes));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
+
+/** @param {string} store @param {string} reference */
+const tokenContext = (store, reference) => `myselfmd-cloud:purchase-token:v1:${store}:${reference}`;
+
+/** A store purchase token sealed with the master key (base64), bound to its purchase, so the
+ * re-check (purchase-recheck.js) can ask the store again. Store only this form.
+ * @param {string} masterHex @param {string} store @param {string} reference @param {string} token */
+export async function sealPurchaseToken(masterHex, store, reference, token) {
+  const sealed = await seal(
+    await masterKey(masterHex),
+    encoder.encode(token),
+    tokenContext(store, reference),
+  );
+  return btoa(String.fromCharCode(...sealed));
+}
+
+/** @param {string} masterHex @param {string} store @param {string} reference @param {string} sealed */
+export async function openPurchaseToken(masterHex, store, reference, sealed) {
+  const bytes = Uint8Array.from(atob(sealed), (char) => char.charCodeAt(0));
+  return new TextDecoder().decode(
+    await open(await masterKey(masterHex), bytes, tokenContext(store, reference)),
+  );
+}

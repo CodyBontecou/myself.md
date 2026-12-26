@@ -31,4 +31,7 @@ CREATE TABLE IF NOT EXISTS consent_gates(account_id TEXT PRIMARY KEY);
 -- The family beta allowlist (worker/cloud/beta.js): accounts the owner added with scripts/beta-allow.js. Members of their families are on it too.
 CREATE TABLE IF NOT EXISTS beta_accounts(account_id TEXT PRIMARY KEY, added INTEGER NOT NULL);
 -- Accounts whose paid access ended (worker/cloud/access-ended.js): read-only until delete_at, then their uploads are deleted. notice/reminder: each email's outcome (sent, nothing_stored, no_address, failed:<code>); deleted_at/delete_job: the deletion started. Ids and times only.
+-- Re-checks of store purchases (worker/cloud/purchase-recheck.js): when each was last asked and the answer; for Google, the purchase token sealed with CLOUD_MASTER_KEY.
+CREATE TABLE IF NOT EXISTS cloud_purchase_checks(store TEXT NOT NULL, reference TEXT NOT NULL, account_id TEXT NOT NULL, token TEXT, checked_at INTEGER, outcome TEXT, PRIMARY KEY(store, reference));
+CREATE INDEX IF NOT EXISTS cloud_purchase_checks_account ON cloud_purchase_checks(account_id);
 CREATE TABLE IF NOT EXISTS cloud_access_ended(account_id TEXT PRIMARY KEY, ended_at INTEGER NOT NULL, delete_at INTEGER NOT NULL, notice TEXT, notice_at INTEGER, reminder TEXT, reminder_at INTEGER, deleted_at INTEGER, delete_job TEXT);
