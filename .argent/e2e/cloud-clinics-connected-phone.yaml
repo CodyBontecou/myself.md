@@ -1,0 +1,77 @@
+# Cloud web app, Clinics at phone width (390 x 844 viewport), synthetic preview as the mocked login.
+# Chrome on macOS can't make a window narrower than 500 px, so chromium-phone-viewport.mjs holds a
+# DevTools device-metrics override (390 x 844, mobile) for the run; the shutdown script ends it.
+# Opens Me, uses the Menu button to go to Clinics, checks the menu closed and the card's content.
+# Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
+# port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 with
+# scripts/preview-dashboard.js (no API, no sign-in); the shutdown script stops it.
+# Side effects: none outside this computer. Fictional data only (the synthetic preview, "Example
+# Clinic" at intake.clinic.example). Chrome uses its own incognito profile folder under /tmp.
+version: 3
+requires:
+  platform: chromium
+steps:
+  - script:
+      path: ../scripts/cloud-web-preview-start.mjs
+      timeout: 120000
+  - launch:
+      chromium:
+        path: /Applications/Google Chrome.app
+        args:
+          - --user-data-dir=/tmp/argent-e2e-cloud-web-chrome-phone
+          - --incognito
+          - --no-first-run
+          - --no-default-browser-check
+          - --window-size=500,1000
+          - about:blank
+  - script:
+      path: ../scripts/chromium-phone-viewport.mjs
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard?preview=synthetic'
+  - when:
+      visible:
+        role: button
+        text:
+          equals: Keep analytics off
+    steps:
+      - tap:
+          role: button
+          text:
+            equals: Keep analytics off
+  - tap:
+      role: button
+      text:
+        equals: Menu
+  - tap:
+      text:
+        equals: Clinics
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Clinics
+  - assert:
+      hidden:
+        id: cloud-menu
+  - await:
+      visible:
+        id: clinic-clinic_example
+  - assert:
+      visible:
+        text:
+          equals: Since Dec 2 · paid by Example Clinic
+  - assert:
+      visible:
+        text:
+          equals: Sleep, Heart rate, HRV, Steps, Workouts
+  - assert:
+      visible:
+        text:
+          equals: Fresh data on request
+  - assert:
+      visible:
+        text: Your phone sends this straight to intake.clinic.example
+shutdown:
+  - script:
+      path: ../scripts/cloud-web-preview-stop.mjs

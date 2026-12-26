@@ -15,6 +15,7 @@ import { FamilyPage } from './family.js';
 import { AccessPage } from './access.js';
 import { AcrossPage } from './across.js';
 import { AgentsPage } from './agents.js';
+import { ClinicsPage } from './clinics.js';
 import { CloudLink, PageHeader } from './ui.js';
 import { claudeOff, featuresOf } from './features.js';
 
@@ -73,6 +74,12 @@ const groups = /** @type {{label:string,pages:CloudPage[]}[]} */ ([
         label: 'Family',
         path: '/dashboard/family',
         description: 'Who is in your family, guardians and the Family plan.',
+      },
+      {
+        id: 'clinics',
+        label: 'Clinics',
+        path: '/dashboard/clinics',
+        description: 'Clinics your phone sends data to every day.',
       },
     ],
   },
@@ -294,6 +301,8 @@ const previewKey = 'myselfmd-cloud-preview';
 const previewInsightsKey = 'myselfmd-cloud-preview-insights';
 /** sessionStorage key: the preview family has only Health.md data, as in the family beta's first week. */
 const previewHealthOnlyKey = 'myselfmd-cloud-preview-health-only';
+/** sessionStorage key: the preview has no clinic connections (`?preview=synthetic&clinics=none`). */
+const previewNoClinicsKey = 'myselfmd-cloud-preview-no-clinics';
 
 /** @param {{error:string,onPreview:()=>void}} props */
 function CloudSignIn({ error, onPreview }) {
@@ -366,8 +375,12 @@ function CloudSignIn({ error, onPreview }) {
 export function CloudApp({ pathname }) {
   const [mode, setMode] = useState(
     /** @returns {'checking'|'live'|'signed_out'|'preview'} */ () => {
-      if (new URLSearchParams(location.search).get('preview') === 'synthetic')
+      const query = new URLSearchParams(location.search);
+      if (query.get('preview') === 'synthetic') {
         sessionStorage.setItem(previewKey, '1');
+        if (query.get('clinics') === 'none') sessionStorage.setItem(previewNoClinicsKey, '1');
+        else sessionStorage.removeItem(previewNoClinicsKey);
+      }
       return sessionStorage.getItem(previewKey) === '1' ? 'preview' : 'checking';
     },
   );
@@ -411,6 +424,7 @@ export function CloudApp({ pathname }) {
         ? createSyntheticSource({
             insights: sessionStorage.getItem(previewInsightsKey) === '1',
             healthOnly: sessionStorage.getItem(previewHealthOnlyKey) === '1',
+            noClinics: sessionStorage.getItem(previewNoClinicsKey) === '1',
           })
         : mode === 'live'
           ? createLiveSource()
@@ -553,6 +567,8 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
           <AcrossPage source={source} today={source.today} />
         ) : page?.path === '/dashboard/access' ? (
           <AccessPage source={source} />
+        ) : page?.path === '/dashboard/clinics' ? (
+          <ClinicsPage source={source} />
         ) : page?.path === '/dashboard/invite' ? (
           <InvitePage source={source} />
         ) : page ? (

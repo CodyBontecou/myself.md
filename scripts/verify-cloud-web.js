@@ -51,6 +51,7 @@ const pages = [
   ['/dashboard/compare', 'Compare'],
   ['/dashboard/sharing', 'Sharing'],
   ['/dashboard/family', 'Family'],
+  ['/dashboard/clinics', 'Clinics'],
   ['/dashboard/access', 'Who looked at my data'],
   ['/dashboard/apps', 'Apps and storage'],
   ['/dashboard', 'Me'],
