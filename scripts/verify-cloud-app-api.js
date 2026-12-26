@@ -1458,6 +1458,10 @@ try {
   );
   const accountFiles = /** @type {Record<string, any>} */ (personalListing.account);
   assert.deepEqual(new Set(Object.keys(accountFiles)), new Set(personalListing.manifest.account));
+  assert.ok(
+    Array.isArray(accountFiles['account/clinics.json']?.clinics),
+    'clinics.json in the download',
+  );
   for (const name of [
     'account/account.json',
     'account/purchases.json',
@@ -1465,6 +1469,7 @@ try {
     'account/family.json',
     'account/assistants.json',
     'account/jobs.json',
+    'account/clinics.json',
     'account/devices.json',
     'account/history.json',
     'account/experiments.json',

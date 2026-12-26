@@ -223,6 +223,8 @@ with `202` and the job. The store's alarm writes it in steps (about 15 s or 48 M
     (sharing's `sharingExport`).
   - `assistants.json`: the in-web assistant permission, questions per month, weekly findings runs.
   - `jobs.json`: earlier deletes and exports, and how many deleted uploads are kept deleted.
+  - `clinics.json`: the clinic daily connections the person's phones reported, as
+    `GET /api/cloud/clinics` shows them ([clinic-connections.md](clinic-connections.md)).
   - Before Cloud (the phone app's account, `MyselfAccount personalExport`): `devices.json`
     (phones, watches, export profiles and schedules), `history.json` (the last 90 days of
     activity and phone request receipts), `experiments.json`, `purchases-before-cloud.json`,
