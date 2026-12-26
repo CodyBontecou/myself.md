@@ -304,7 +304,7 @@ export function DeleteData({
       </fieldset>
       {!ready && <p className="m-0 text-xs text-[#f0b36a]">Pick a first and last day, in order.</p>}
       {app === 'all' && !dated && (
-        <p className="m-0 text-xs text-[#9a9a9a]">
+        <p className="m-0 text-xs text-[#9a9a9a]" data-testid="delete-clears-clinics">
           Everything also clears the clinic connections {whose ? `${whose}` : 'your'} phones
           reported here. A phone still connected reports them again when they change.
         </p>
