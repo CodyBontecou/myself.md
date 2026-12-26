@@ -25,7 +25,9 @@ The web app is part of the existing dashboard single-page app (`dashboard/cloud/
 | `/dashboard/access`      | Who looked at my data                                      | Built |
 | `/dashboard/apps`        | Apps and storage                                           | Built |
 
-The side menu groups pages as Your data, People and Account. Below 768 px it collapses behind a
+The look follows the Health.md iPhone app (light theme, 2026-12-26): grey grouped background, white
+cards with small labels above them, purple pill buttons, iOS switches and segmented controls. Pages
+use the tokens and `cl-*` classes in `dashboard/cloud.css`, not their own colours. The side menu groups pages as Your data, People and Account. Below 768 px it collapses behind a
 Menu button. Price and storage placeholders stay out of the pages: the Family plan says it comes later until pricing is set.
 "See myself.md Plus" appears only on the web.
 
