@@ -35,3 +35,5 @@ CREATE TABLE IF NOT EXISTS beta_accounts(account_id TEXT PRIMARY KEY, added INTE
 CREATE TABLE IF NOT EXISTS cloud_purchase_checks(store TEXT NOT NULL, reference TEXT NOT NULL, account_id TEXT NOT NULL, token TEXT, checked_at INTEGER, outcome TEXT, PRIMARY KEY(store, reference));
 CREATE INDEX IF NOT EXISTS cloud_purchase_checks_account ON cloud_purchase_checks(account_id);
 CREATE TABLE IF NOT EXISTS cloud_access_ended(account_id TEXT PRIMARY KEY, ended_at INTEGER NOT NULL, delete_at INTEGER NOT NULL, notice TEXT, notice_at INTEGER, reminder TEXT, reminder_at INTEGER, deleted_at INTEGER, delete_job TEXT);
+-- The host each sign-in subject last signed in on (worker/cloud/sign-in-hosts.js): the brand of emails sent without a request. Subject, brand and time only.
+CREATE TABLE IF NOT EXISTS sign_in_hosts(subject TEXT PRIMARY KEY, brand TEXT NOT NULL, at INTEGER NOT NULL);
