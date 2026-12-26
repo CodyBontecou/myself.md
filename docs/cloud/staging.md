@@ -69,6 +69,10 @@ staging would send its synthetic data to Anthropic and each run would cost money
 - The test account is shared by every app session. Delete only your own synthetic dates or
   connections; deleting an app or everything affects the others.
 - To wipe staging, delete its Worker, databases and buckets by name; production is unaffected.
+- After a wipe, the identity database is empty: send one
+  `GET <origin>/auth/realms/myselfmd/protocol/openid-connect/certs` before concurrent sign-ins, so
+  only one first signing key is made (hosts.md, "A fresh database's first signing key"). A second
+  staging host in `HOSTS` gets its sign-in rows on deploy (`server/host-clients.js`).
 
 ## Synthetic testers (isolation tests)
 

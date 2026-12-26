@@ -65,6 +65,11 @@ What the rehearsal can't prove: real Apple, Google and GitHub sign-in, App Store
 uses the allowlist, app-api.md "Family beta"), email, the cron, the custom domain, and production's
 real row counts (copy time grows with them).
 
+A rehearsal starts with an empty identity database, so its first signing key is made by whichever
+request needs one first. Send one `GET <origin>/auth/realms/myselfmd/protocol/openid-connect/certs`
+before any concurrent sign-in or key-set comparison: two concurrent first requests can each make a
+key (hosts.md, "A fresh database's first signing key").
+
 ## Production run (2026-12-25 UTC)
 
 Preflight first stopped: production ran 8998c751 (a 2026-11-14 deploy), not the 8d528aa1 the runbook

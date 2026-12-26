@@ -270,7 +270,7 @@ export class Account extends DurableObject {
           action === 'status'
             ? Promise.resolve(this.deletionStatus(subject))
             : this.deleteAccount(subject),
-        accountLoginsApi: (subject) => identityLogins(this.env, subject),
+        accountLoginsApi: (subject) => identityLogins(this.linkEnv(), subject),
         exportSchedules: this.exportSchedules,
         cloudSubscriptions: this.cloudSubscriptions,
         qrPng,

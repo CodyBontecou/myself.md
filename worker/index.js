@@ -38,7 +38,7 @@ import { cloudSharingRequest } from './cloud/sharing-routes.js';
 import { stripeWebhook } from './cloud/guardian-card-check.js';
 import { syntheticLoginAllowed } from './cloud/test-purchases.js';
 import { peopleDatabase } from './identity-people.js';
-import { hostFor, linkOrigin, withLinkOrigin } from '../server/hosts.js';
+import { hostFor, linkOrigin, tokenCheck, withLinkOrigin } from '../server/hosts.js';
 export { Account as MyselfAccount } from './account.js';
 export { Purchase as MyselfPurchase } from './claims.js';
 export { CloudStore } from './cloud/store.js';
@@ -61,7 +61,7 @@ async function publicAsset(request, env) {
     Vary: 'Accept',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
-    'Content-Security-Policy': dashboardPolicy(nonce, new URL(env.OAUTH_ISSUER).origin),
+    'Content-Security-Policy': dashboardPolicy(nonce, new URL(hostFor(env, request).issuer).origin),
   });
   const body =
     request.method === 'HEAD'
@@ -129,7 +129,8 @@ const worker = {
   /** @param {Request} request @param {Env} configured */
   async serve(request, configured) {
     // Links in every answer follow the host the request came to (server/hosts.js).
-    const env = withLinkOrigin(configured, hostFor(configured, request).origin);
+    const host = hostFor(configured, request);
+    const env = withLinkOrigin(configured, host.origin);
     try {
       const url = new URL(request.url);
       if (url.pathname.startsWith('/v1/')) {
@@ -160,15 +161,15 @@ const worker = {
         const page = publicResponse(
           url.pathname,
           request.headers.get('accept') ?? '',
-          env.OAUTH_ISSUER,
-          `${publicOrigin(request, env)}/mcp`,
+          host.issuer,
+          `${host.origin}/mcp`,
           url.searchParams,
         );
         if (
           page?.status === 302 &&
           env.IDENTITY_ENABLED === '1' &&
           'Location' in page.headers &&
-          page.headers.Location?.startsWith(`${env.OAUTH_ISSUER}/.well-known/`)
+          page.headers.Location?.startsWith(`${host.issuer}/.well-known/`)
         ) {
           // RFC 8414 discovery clients may not follow metadata redirects.
           const discovery = await identityRequest(
@@ -241,16 +242,16 @@ const worker = {
       if (url.pathname === '/health') return json({ ok: true, platform: 'cloudflare' });
       if (url.pathname === '/config')
         return json({
-          issuer: env.OAUTH_ISSUER,
+          issuer: host.issuer,
           clientId: 'myselfmd-phone',
-          resource: `${publicOrigin(request, env)}/mcp`,
+          resource: `${host.origin}/mcp`,
         });
       if (url.pathname === '/dashboard/config')
-        return json({ issuer: env.OAUTH_ISSUER, clientId: 'myselfmd-dashboard' });
+        return json({ issuer: host.issuer, clientId: 'myselfmd-dashboard' });
       if (url.pathname.startsWith('/.well-known/oauth-protected-resource'))
         return json({
-          resource: `${publicOrigin(request, env)}/mcp`,
-          authorization_servers: [env.OAUTH_ISSUER],
+          resource: `${host.origin}/mcp`,
+          authorization_servers: [host.issuer],
           scopes_supported: ['myselfmd', 'offline_access'],
           bearer_methods_supported: ['header'],
         });
@@ -389,17 +390,12 @@ const worker = {
       if (!token) return unauthorized(env, url.pathname === chatgptMcpPath);
       let payload;
       try {
-        ({ payload } = await verifyAccessToken(env, token, {
-          issuer: env.OAUTH_ISSUER,
-          audience: [
-            `${env.PUBLIC_URL}${url.pathname === chatgptMcpPath ? chatgptMcpPath : '/mcp'}`,
-            ...env.PUBLIC_URL_ALIASES.split(',')
-              .filter(Boolean)
-              .map(
-                (origin) => `${origin}${url.pathname === chatgptMcpPath ? chatgptMcpPath : '/mcp'}`,
-              ),
-          ],
-        }));
+        // Paired: this host's issuer and this host's audience only (docs/cloud/hosts.md, "Sign-in").
+        ({ payload } = await verifyAccessToken(
+          env,
+          token,
+          tokenCheck(env, host, url.pathname === chatgptMcpPath ? chatgptMcpPath : '/mcp'),
+        ));
       } catch {
         return unauthorized(env, url.pathname === chatgptMcpPath);
       }
@@ -490,15 +486,5 @@ function unauthorized(env, chatgpt = false) {
         'WWW-Authenticate': `Bearer resource_metadata="${linkOrigin(env)}/.well-known/oauth-protected-resource${chatgpt ? chatgptMcpPath : '/mcp'}"`,
       },
     },
-  );
-}
-
-/** @param {Request} request @param {Env} env */
-function publicOrigin(request, env) {
-  const host = new URL(request.url).host;
-  return (
-    [env.PUBLIC_URL, ...env.PUBLIC_URL_ALIASES.split(',')].find(
-      (origin) => origin && new URL(origin).host === host,
-    ) ?? env.PUBLIC_URL
   );
 }

@@ -8,8 +8,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { request } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { localTarget } from './isolation/local.js';
 import { literalFiles } from './host-literals.js';
+import { foreignResources, hostTable, tokenCheck, tokenFits } from '../server/hosts.js';
+import { hostClientsSql } from '../server/host-clients.js';
+import { cloudAppClientsSql } from '../server/cloud-app-clients.js';
 
 const started = performance.now();
 
@@ -38,11 +43,139 @@ assert.deepEqual(
 );
 const literals = [...found.values()].reduce((sum, count) => sum + count, 0);
 
+// The paired rule (docs/cloud/hosts.md, "Sign-in"): on host H, only H's issuer and H's resources.
+const productionEnv = {
+  PUBLIC_URL: 'https://myself.md',
+  OAUTH_ISSUER: 'https://myself.md/auth/realms/myselfmd',
+  PUBLIC_URL_ALIASES: '',
+  HOSTS: 'healthmd https://cloud.healthmd.app',
+};
+const [myself, health] = hostTable(productionEnv);
+assert.ok(myself && health);
+assert.deepEqual(tokenCheck(productionEnv, health, '/v1'), {
+  issuer: 'https://cloud.healthmd.app/auth/realms/myselfmd',
+  audience: ['https://cloud.healthmd.app/v1'],
+});
+assert.deepEqual(tokenCheck(productionEnv, myself, '/mcp'), {
+  issuer: 'https://myself.md/auth/realms/myselfmd',
+  audience: ['https://myself.md/mcp'],
+});
+assert.deepEqual(
+  foreignResources(productionEnv, health, [
+    'https://cloud.healthmd.app/v1',
+    'https://myself.md/v1',
+    'https://cloud.healthmd.app/mcp/chatgpt',
+  ]),
+  ['https://myself.md/v1'],
+);
+assert.deepEqual(foreignResources(productionEnv, myself, ['https://cloud.healthmd.app/mcp']), [
+  'https://cloud.healthmd.app/mcp',
+]);
+// What the sign-in server issued in the B1 spike: each mixed token is refused on both hosts.
+/** @type {Array<[{iss?:string, aud?:string|string[]}, boolean, boolean]>} */
+const issued = [
+  [{ iss: myself.issuer, aud: 'https://myself.md/v1' }, true, false],
+  [
+    {
+      iss: health.issuer,
+      aud: ['https://cloud.healthmd.app/mcp', `${health.issuer}/oauth2/userinfo`],
+    },
+    false,
+    true,
+  ],
+  [{ iss: myself.issuer, aud: 'https://cloud.healthmd.app/v1' }, false, false],
+  [{ iss: health.issuer, aud: 'https://myself.md/v1' }, false, false],
+  [
+    { iss: health.issuer, aud: ['https://myself.md/mcp', `${health.issuer}/oauth2/userinfo`] },
+    false,
+    false,
+  ],
+  [
+    { iss: myself.issuer, aud: ['https://myself.md/mcp', `${health.issuer}/oauth2/userinfo`] },
+    false,
+    false,
+  ],
+  [{ iss: myself.issuer }, false, false],
+];
+for (const [payload, fitsMyself, fitsHealth] of issued)
+  assert.deepEqual(
+    [tokenFits(productionEnv, myself, payload), tokenFits(productionEnv, health, payload)],
+    [fitsMyself, fitsHealth],
+    JSON.stringify(payload),
+  );
+
+// The second host's sign-in rows: the file is the generator's, it runs twice cleanly, and it
+// touches only Health.md's app client and the web dashboard.
+let begin = performance.now();
+const hostSql = readFileSync('worker/migrations/host-cloud-healthmd.sql', 'utf8');
+assert.equal(
+  hostSql,
+  hostClientsSql('https://cloud.healthmd.app'),
+  'regenerate worker/migrations/host-cloud-healthmd.sql from server/host-clients.js',
+);
+const db = new DatabaseSync(':memory:');
+db.exec(readFileSync('worker/identity.sql', 'utf8'));
+db.exec('PRAGMA foreign_keys = ON');
+db.exec(cloudAppClientsSql('https://myself.md'));
+db.exec(
+  `INSERT INTO "oauthClient" ("id","clientId","name","disabled","skipConsent","enableEndSession","subjectType","scopes","clientCredentialsScopes","redirectUris","postLogoutRedirectUris","tokenEndpointAuthMethod","applicationType","grantTypes","responseTypes","requirePKCE","dpopBoundAccessTokens","createdAt","updatedAt") VALUES ('dashboard','myselfmd-dashboard','myself.md Dashboard',0,1,1,'public','["openid"]','[]','["https://myself.md/dashboard/callback"]','["https://myself.md/"]','none','web','["authorization_code","refresh_token"]','["code"]',1,0,'now','now')`,
+);
+const before = db.prepare('SELECT clientId, redirectUris FROM oauthClient ORDER BY clientId').all();
+db.exec(hostSql);
+db.exec(hostSql);
+const dashboard = db
+  .prepare(
+    "SELECT redirectUris, postLogoutRedirectUris FROM oauthClient WHERE clientId='myselfmd-dashboard'",
+  )
+  .get();
+assert.deepEqual(JSON.parse(String(dashboard?.redirectUris)), [
+  'https://myself.md/dashboard/callback',
+  'https://cloud.healthmd.app/dashboard/callback',
+]);
+assert.deepEqual(JSON.parse(String(dashboard?.postLogoutRedirectUris)), [
+  'https://myself.md/',
+  'https://cloud.healthmd.app/',
+]);
+assert.deepEqual(
+  db
+    .prepare('SELECT clientId, redirectUris FROM oauthClient WHERE clientId<>? ORDER BY clientId')
+    .all('myselfmd-dashboard'),
+  before.filter((row) => row.clientId !== 'myselfmd-dashboard'),
+  'no other client changes',
+);
+assert.deepEqual(
+  db
+    .prepare(
+      "SELECT clientId, resourceId FROM oauthClientResource WHERE resourceId LIKE 'https://cloud.healthmd.app/%' ORDER BY clientId",
+    )
+    .all()
+    .map((row) => `${row.clientId} ${row.resourceId}`),
+  [
+    'healthmd-phone https://cloud.healthmd.app/v1',
+    'myselfmd-dashboard https://cloud.healthmd.app/mcp',
+  ],
+  'Whereday and screentime.md stay on myself.md',
+);
+assert.equal(
+  Number(
+    db
+      .prepare(
+        "SELECT COUNT(*) n FROM oauthResource WHERE identifier LIKE 'https://cloud.healthmd.app/%'",
+      )
+      .get()?.n,
+  ),
+  3,
+);
+/** @type {Record<string, number>} */
+const timings = { sql: performance.now() - begin };
+
 const cloud = 'cloud.test';
 const target = await localTarget(false, { HOSTS: `healthmd http://${cloud}` });
 const first = new URL(target.origin).host;
-/** @type {Record<string, number>} */
-const timings = {};
+/** How the cloud host's sign-in server would sign (local.js `token`). */
+const cloudSigner = { origin: `http://${cloud}`, issuer: `http://${cloud}/auth/realms/myselfmd` };
+/** @param {string} host */
+const signerOf = (host) => (host === cloud ? cloudSigner : undefined);
 
 /** A request to the local Worker as `host`. @param {string} host @param {string} path
  * @param {{method?:string, body?:string, token?:string}} [options] */
@@ -85,7 +218,7 @@ function ask(host, path, options = {}) {
 }
 
 try {
-  let begin = performance.now();
+  begin = performance.now();
   // The 401 that starts an assistant's sign-in names the request's own host.
   for (const host of [first, cloud]) {
     // oxlint-disable-next-line no-await-in-loop -- two hosts, in order
@@ -100,16 +233,18 @@ try {
 
   // A person's manage_url (Apps and storage) stays on the host they used.
   begin = performance.now();
-  const token = await target.token('synthetic-hosts-person', 'web');
   for (const host of [first, cloud]) {
+    // oxlint-disable-next-line no-await-in-loop -- two hosts, in order
+    const token = await target.token('synthetic-hosts-person', 'web', signerOf(host));
     // oxlint-disable-next-line no-await-in-loop -- two hosts, in order
     const apps = await ask(host, '/api/cloud/apps', { token });
     assert.equal(apps.status, 200, JSON.stringify(apps.value));
     assert.equal(apps.value.manage_url, `http://${host}/dashboard/apps`);
   }
   // A handoff from the sharing routes (an assistant can't create a family).
-  const assistant = await target.token('synthetic-hosts-person', 'assistant');
   for (const host of [first, cloud]) {
+    // oxlint-disable-next-line no-await-in-loop -- two hosts, in order
+    const assistant = await target.token('synthetic-hosts-person', 'assistant', signerOf(host));
     // oxlint-disable-next-line no-await-in-loop -- two hosts, in order
     const handoff = await ask(host, '/api/cloud/family', {
       method: 'POST',
@@ -129,12 +264,75 @@ try {
   const signedIn = await ask(cloud, '/api/analytics/events', {
     method: 'POST',
     body: '{}',
-    token,
+    token: await target.token('synthetic-hosts-person', 'web', cloudSigner),
   });
   assert.deepEqual([signedIn.status, signedIn.value], [200, { enabled: false }]);
   const on = await ask(first, '/api/analytics/anonymous', { method: 'POST', body: anonymous });
   assert.notDeepEqual(on.value, { enabled: false }, 'the first host still records');
   timings.analytics = performance.now() - begin;
+
+  // Sign-in metadata names the request's host and its issuer.
+  begin = performance.now();
+  const firstConfig = await ask(first, '/config');
+  const firstSigner = { origin: `http://${first}`, issuer: String(firstConfig.value.issuer) };
+  for (const signer of [firstSigner, cloudSigner]) {
+    const host = new URL(signer.origin).host;
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const config = await ask(host, '/config');
+    assert.deepEqual(config.value, {
+      issuer: signer.issuer,
+      clientId: 'myselfmd-phone',
+      resource: `${signer.origin}/mcp`,
+    });
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const dashboardConfig = await ask(host, '/dashboard/config');
+    assert.deepEqual(dashboardConfig.value, {
+      issuer: signer.issuer,
+      clientId: 'myselfmd-dashboard',
+    });
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const metadata = await ask(host, '/.well-known/oauth-protected-resource/mcp');
+    assert.equal(metadata.value.resource, `${signer.origin}/mcp`);
+    assert.deepEqual(metadata.value.authorization_servers, [signer.issuer]);
+  }
+  assert.notEqual(firstSigner.issuer, cloudSigner.issuer);
+
+  // Paired: a token works only on the host whose sign-in server issued it. Each kind of token
+  // (MCP, ChatGPT, the app API) from one host is refused on the other, and a token mixing one
+  // host's issuer with the other's resource is refused on both.
+  /** @param {string} host @param {'web'|'chatgpt'|'health_md'} kind @param {string} token */
+  const tryOn = (host, kind, token) =>
+    kind === 'health_md'
+      ? ask(host, '/v1/connections', { method: 'POST', body: '{}', token })
+      : ask(host, kind === 'chatgpt' ? '/mcp/chatgpt' : '/mcp', {
+          method: 'POST',
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+          token,
+        });
+  let refused = 0;
+  for (const kind of /** @type {const} */ (['web', 'chatgpt', 'health_md']))
+    for (const [own, other] of /** @type {const} */ ([
+      [firstSigner, cloudSigner],
+      [cloudSigner, firstSigner],
+    ])) {
+      const host = new URL(own.origin).host;
+      const person = `synthetic-paired-${kind}`;
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      const accepted = await tryOn(host, kind, await target.token(person, kind, own));
+      assert.notEqual(accepted.status, 401, `${kind} on its own host ${host}`);
+      for (const signer of [
+        other,
+        { origin: other.origin, issuer: own.issuer },
+        { origin: own.origin, issuer: other.issuer },
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        const answer = await tryOn(host, kind, await target.token(person, kind, signer));
+        assert.equal(answer.status, 401, `${kind} from ${JSON.stringify(signer)} on ${host}`);
+        refused += 1;
+      }
+    }
+  timings.paired = performance.now() - begin;
+  console.log(`paired: ${refused} cross-host tokens refused`);
 } finally {
   await target.close();
 }

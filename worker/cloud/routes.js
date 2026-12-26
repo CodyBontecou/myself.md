@@ -1,7 +1,7 @@
 // myself.md Cloud app API: /v1/connections, /v1/connection, /v1/ingest (docs/cloud/app-api.md).
 // Apps sign in with a per-app OAuth client, exchange the short-lived access token for an
 // upload-only credential, and upload one artifact per request with it.
-import { linkOrigin } from '../../server/hosts.js';
+import { hostFor, linkOrigin, tokenCheck } from '../../server/hosts.js';
 import { verifyAccessToken } from '../identity-keys.js';
 import { z } from 'zod';
 import {
@@ -210,12 +210,12 @@ async function connectToken(request, env) {
   const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
   if (!token || token.startsWith('mup_')) return null;
   try {
-    const { payload } = await verifyAccessToken(env, token, {
-      issuer: env.OAUTH_ISSUER,
-      audience: [env.PUBLIC_URL, ...env.PUBLIC_URL_ALIASES.split(',').filter(Boolean)].map(
-        (origin) => `${origin}/v1`,
-      ),
-    });
+    // Paired: this host's issuer and its /v1 only (docs/cloud/hosts.md, "Sign-in").
+    const { payload } = await verifyAccessToken(
+      env,
+      token,
+      tokenCheck(env, hostFor(env, request), '/v1'),
+    );
     const app = appOfClient(payload.azp);
     if (
       !payload.sub ||

@@ -18,6 +18,7 @@ import { hashPassword } from 'better-auth/crypto';
 import { reviewerEmail, reviewerUserId } from '../server/reviewer.js';
 import { copyPeople, scrubGlobal, wranglerD1 } from './identity-split-data.js';
 import { cloudAppClientsSql } from '../server/cloud-app-clients.js';
+import { hostClientsSql } from '../server/host-clients.js';
 import { isProductionHostname, namesProductionHost, parseHosts } from '../server/hosts.js';
 import { stagingEndToEnd, stagingTesters } from './staging-e2e.js';
 
@@ -231,6 +232,10 @@ async function setUpDatabases() {
   d1(identity, readFileSync('worker/migrations/reviewer-access.sql', 'utf8'));
   d1(identity, cloudAppClientsSql(origin));
   d1(identity, firstPartyClientsSql());
+  // Staging's second host, if HOSTS lists one (B6: staging-cloud.healthmd.app).
+  for (const host of parseHosts(staging.vars.HOSTS, new URL(staging.vars.OAUTH_ISSUER).pathname)
+    .hosts)
+    d1(identity, hostClientsSql(host.origin));
   // The fictional reviewer is the only account that can sign in.
   const credentialsPath = join(directory, 'reviewer.json');
   if (!existsSync(credentialsPath)) {
