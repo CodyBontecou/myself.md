@@ -1034,6 +1034,164 @@ try {
     assert.equal((await bearer(String(path), String(authorization))).status, 401, path);
   await mcp.close();
 
+  // ------------------------------------------------------------ clinics (clinic-connections.md)
+  // A connected Health.md phone reports its clinic daily connections: replace-all, strict, sized,
+  // per connection, gone when it disconnects; the web page and get_cloud_clinics read the same list.
+  {
+    const phone = await connected201(await accessToken('person-clinic', 'healthmd-phone'), {
+      ...healthConnect(),
+      device: { id: 'fixture-clinic-phone', name: 'Clinic test iPhone', platform: 'apple' },
+      purchase: testPurchase('com.codybontecou.obsidianhealth.unlock', 'k1'),
+    });
+    const clinicWeb = await dashboardToken('person-clinic', 'myselfmd-dashboard');
+    const clinicAgent = await dashboardToken('person-clinic', 'fixture-assistant');
+    const clinic = {
+      clinic_id: 'clinic_example',
+      clinic_name: 'Example Clinic',
+      endpoint_host: 'intake.clinic.example',
+      joined_on: '2026-12-02',
+      data: ['sleep', 'heart_rate', 'steps'],
+      send_at: '07:00',
+      sharing: 'on',
+      fresh_data_on_request: true,
+      last_sent_hour: '2026-12-21T07:00:00Z',
+      grace_ends_on: null,
+      return_url: 'https://app.clinic.example/',
+    };
+    const put = (/** @type {unknown} */ body, credential = phone.upload_credential) =>
+      request('/v1/connection/clinics', credential, 'PUT', body);
+    assert.deepEqual((await bearer('/api/cloud/clinics', clinicWeb)).value.clinics, []);
+    assert.equal((await put({ clinics: [clinic] }, 'mup_' + 'x'.repeat(43))).status, 401);
+    const firstReport = await put({ clinics: [clinic] });
+    assert.equal(firstReport.status, 200, JSON.stringify(firstReport.value));
+    assert.equal(firstReport.value.clinics, 1);
+    // Idempotent: the same report again leaves the same list.
+    assert.equal((await put({ clinics: [clinic] })).status, 200);
+    const read = (await bearer('/api/cloud/clinics', clinicWeb)).value;
+    assert.equal(read.clinics.length, 1);
+    const { connection_id, device_name, reported_at, ...reported } = read.clinics[0];
+    assert.deepEqual(reported, clinic, 'stored exactly as reported');
+    assert.equal(device_name, 'Clinic test iPhone');
+    assert.equal(connection_id, phone.status.connection.id);
+    assert.ok(Date.parse(reported_at) > 0);
+    // Strict: unknown fields (a health value), bad values and too many clinics are refusal, and
+    // a refusal report changes nothing.
+    for (const [why, body] of /** @type {[string, unknown][]} */ ([
+      ['a health value', { clinics: [{ ...clinic, resting_heart_rate: 61 }] }],
+      ['an extra top-level field', { clinics: [clinic], note: 'x' }],
+      ['an unknown data type', { clinics: [{ ...clinic, data: ['blood_glucose'] }] }],
+      ['a repeated data type', { clinics: [{ ...clinic, data: ['sleep', 'sleep'] }] }],
+      ['no data types', { clinics: [{ ...clinic, data: [] }] }],
+      [
+        'an http return link',
+        { clinics: [{ ...clinic, return_url: 'http://app.clinic.example/' }] },
+      ],
+      [
+        'a return link with a password',
+        { clinics: [{ ...clinic, return_url: 'https://a:b@app.clinic.example/' }] },
+      ],
+      [
+        'an endpoint with a port',
+        { clinics: [{ ...clinic, endpoint_host: 'intake.clinic.example:8443' }] },
+      ],
+      [
+        'a minute in last_sent_hour',
+        { clinics: [{ ...clinic, last_sent_hour: '2026-12-21T07:05:00Z' }] },
+      ],
+      ['a bad time', { clinics: [{ ...clinic, send_at: '24:00' }] }],
+      ['a repeated clinic', { clinics: [clinic, clinic] }],
+      [
+        'nine clinics',
+        { clinics: Array.from({ length: 9 }, (_, i) => ({ ...clinic, clinic_id: `c${i}` })) },
+      ],
+      ['no list', {}],
+    ])) {
+      // oxlint-disable-next-line no-await-in-loop -- one Worker, in turn
+      const refusal = await put(body);
+      assert.equal(refusal.status, 400, why);
+      assert.equal(refusal.value.error, 'invalid_request', why);
+    }
+    const huge = await put({ clinics: [{ ...clinic, clinic_name: 'x'.repeat(20_000) }] });
+    assert.equal(huge.status, 413, 'more than 16 KiB');
+    assert.equal(
+      (await bearer('/api/cloud/clinics', clinicWeb)).value.clinics.length,
+      1,
+      'refusals change nothing',
+    );
+    // Only Health.md reports clinics.
+    const otherApp = await connected201(await accessToken('person-clinic', 'whereday-phone'), {
+      app: 'whereday',
+      device: { id: 'fixture-clinic-phone', name: 'Clinic test iPhone', platform: 'apple' },
+      profile: { id: 'visits', name: 'Daily to myself.md', schedule: 'Every day' },
+      purchase: testPurchase('com.bontecou.isome.individual.yearly', 'k2', Date.now() + 86400000),
+    });
+    const notHealth = await put({ clinics: [clinic] }, otherApp.upload_credential);
+    assert.equal(notHealth.status, 403);
+    assert.equal(notHealth.value.error, 'wrong_app');
+    // A paused clinic in its free-access grace, replacing the list.
+    const ending = { ...clinic, sharing: 'paused', grace_ends_on: '2027-01-15', return_url: null };
+    assert.equal((await put({ clinics: [ending] })).status, 200);
+    // The owner's assistant reads the same list; another person sees none of it.
+    const clinicMcp = new Client({ name: 'cloud-clinics-fixture', version: '1' });
+    await clinicMcp.connect(
+      new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
+        requestInit: { headers: { Authorization: clinicAgent } },
+      }),
+    );
+    const viaMcp = await clinicMcp.callTool({ name: 'get_cloud_clinics', arguments: {} });
+    assert.deepEqual(
+      viaMcp.structuredContent,
+      (await bearer('/api/cloud/clinics', clinicWeb)).value,
+    );
+    assert.equal(
+      /** @type {any} */ (viaMcp.structuredContent).clinics[0].grace_ends_on,
+      '2027-01-15',
+    );
+    // "Delete everything" clears the reports too (owner, 2026-12-26), on the web and for the
+    // assistant; the phone, still connected, reports them again on its next change.
+    const everything = await fetch(`${origin}/api/cloud/delete`, {
+      method: 'POST',
+      headers: { Authorization: clinicWeb, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selection: { type: 'all' }, confirm: 'delete' }),
+    });
+    assert.ok([200, 202].includes(everything.status), `delete everything: ${everything.status}`);
+    assert.deepEqual(
+      (await bearer('/api/cloud/clinics', clinicWeb)).value.clinics,
+      [],
+      'delete everything clears clinic reports',
+    );
+    const afterDelete = await clinicMcp.callTool({ name: 'get_cloud_clinics', arguments: {} });
+    assert.deepEqual(/** @type {any} */ (afterDelete.structuredContent).clinics, []);
+    assert.equal((await put({ clinics: [ending] })).status, 200, 'the phone reports again');
+    assert.equal((await bearer('/api/cloud/clinics', clinicWeb)).value.clinics.length, 1);
+    await clinicMcp.close();
+    assert.deepEqual(
+      (await bearer('/api/cloud/clinics', await dashboardToken('person-a', 'myselfmd-dashboard')))
+        .value.clinics,
+      [],
+      "another person's clinics stay theirs",
+    );
+    // An empty report removes the list; so does disconnecting the phone.
+    assert.equal((await put({ clinics: [] })).value.clinics, 0);
+    assert.deepEqual((await bearer('/api/cloud/clinics', clinicWeb)).value.clinics, []);
+    assert.equal((await put({ clinics: [clinic] })).status, 200);
+    const unplugged = await fetch(`${origin}/v1/connection`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${phone.upload_credential}` },
+    });
+    assert.equal(unplugged.status, 204);
+    assert.deepEqual(
+      (await bearer('/api/cloud/clinics', clinicWeb)).value.clinics,
+      [],
+      'gone with the connection',
+    );
+    assert.equal(
+      (await put({ clinics: [clinic] })).status,
+      401,
+      'a disconnected phone reports nothing',
+    );
+  }
+
   // ------------------------------------------------------------ export (storage-api.md)
   // Person and agent may export; one export of each kind at a time; signed, short-lived download
   // links; the zip holds every stored artifact byte-for-byte plus manifest.json.
@@ -1300,6 +1458,10 @@ try {
   );
   const accountFiles = /** @type {Record<string, any>} */ (personalListing.account);
   assert.deepEqual(new Set(Object.keys(accountFiles)), new Set(personalListing.manifest.account));
+  assert.ok(
+    Array.isArray(accountFiles['account/clinics.json']?.clinics),
+    'clinics.json in the download',
+  );
   for (const name of [
     'account/account.json',
     'account/purchases.json',
@@ -1307,6 +1469,7 @@ try {
     'account/family.json',
     'account/assistants.json',
     'account/jobs.json',
+    'account/clinics.json',
     'account/devices.json',
     'account/history.json',
     'account/experiments.json',

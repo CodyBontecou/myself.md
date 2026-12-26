@@ -42,8 +42,7 @@ const purposes = /** @type {const} */ ([
       `Every share of ${child}’s data stops at once, and nothing of theirs can be shared until you consent again. Nothing is deleted.`,
   },
 ]);
-const fieldClass =
-  'min-h-10 rounded-lg border border-[#454545] bg-[#080808] px-2.5 text-[#ededed] [color-scheme:dark]';
+const fieldClass = 'cl-field';
 
 /** @param {string} text @param {string} child */
 const forChild = (text, child) => text.replaceAll('{child}', child);
@@ -90,7 +89,7 @@ function InviteQr({ link }) {
         <rect width="100%" height="100%" fill="white" />
         <path d={qr.path} fill="black" />
       </svg>
-      <p className="m-0 max-w-[26ch] text-xs text-[#9a9a9a]">
+      <p className="m-0 max-w-[26ch] text-[13px] text-muted-foreground">
         Or let them scan it with their phone’s camera. Anyone who scans it can use it, so show it
         only to them.
       </p>
@@ -131,10 +130,10 @@ function InviteSomeone({ source, state, onState }) {
     <Panel id="invite" title="Invite someone">
       {link ? (
         <div className="flex flex-col gap-2">
-          <p className="m-0 text-[#bcbcbc]">
+          <p className="m-0 text-secondary-foreground">
             Send this link yourself. It works for one person and expires {shortDay(link.expires)}.
           </p>
-          <code className="rounded-lg border border-border bg-[#080808] px-3 py-2 break-all">
+          <code className="rounded-2xl border border-border bg-background px-3 py-2 break-all">
             {link.link}
           </code>
           <InviteQr link={link.link} />
@@ -160,7 +159,7 @@ function InviteSomeone({ source, state, onState }) {
           }}
         >
           <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
-            <legend className="mb-1.5 p-0 text-[#aaaaaa]">Invite as</legend>
+            <legend className="mb-1.5 p-0 text-muted-foreground">Invite as</legend>
             {[
               ['member', 'A member', 'An adult, or a teen past the age of digital consent.'],
               ['child', 'A child', 'Under the age of digital consent. You become their guardian.'],
@@ -169,13 +168,13 @@ function InviteSomeone({ source, state, onState }) {
                 <input
                   type="radio"
                   name="role"
-                  className="mt-1 size-4 accent-[#ededed]"
+                  className="mt-1 size-5 accent-primary"
                   checked={role === value}
                   onChange={() => setRole(value === 'child' ? 'child' : 'member')}
                 />
                 <span className="flex flex-col">
                   <span>{label}</span>
-                  <span className="text-xs text-[#9a9a9a]">{help}</span>
+                  <span className="text-[13px] text-muted-foreground">{help}</span>
                 </span>
               </label>
             ))}
@@ -183,7 +182,7 @@ function InviteSomeone({ source, state, onState }) {
           {role === 'child' && (
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(150px,100%),1fr))] gap-3">
               <label className="flex flex-col gap-1.5">
-                <span className="text-[#aaaaaa]">Birth month</span>
+                <span className="text-muted-foreground">Birth month</span>
                 <input
                   type="month"
                   className={fieldClass}
@@ -192,7 +191,7 @@ function InviteSomeone({ source, state, onState }) {
                 />
               </label>
               <label className="flex flex-col gap-1.5">
-                <span className="text-[#aaaaaa]">Country (2 letters)</span>
+                <span className="text-muted-foreground">Country (2 letters)</span>
                 <input
                   className={`${fieldClass} uppercase`}
                   maxLength={2}
@@ -202,13 +201,13 @@ function InviteSomeone({ source, state, onState }) {
                   onChange={(event) => setCountry(event.target.value)}
                 />
               </label>
-              <span className="col-span-full text-xs text-[#9a9a9a]">
+              <span className="col-span-full text-[13px] text-muted-foreground">
                 Used only to work out when they reach the age of digital consent, then deleted.
               </span>
             </div>
           )}
           {error && (
-            <p role="alert" className="m-0 text-[#f08484]">
+            <p role="alert" className="m-0 text-destructive">
               {error}
             </p>
           )}
@@ -224,13 +223,13 @@ function InviteSomeone({ source, state, onState }) {
               key={invite.invite_id}
               className="flex flex-wrap items-center justify-between gap-2"
             >
-              <span className="text-[#bcbcbc]">
+              <span className="text-secondary-foreground">
                 {invite.role === 'child' ? 'Child' : 'Member'} invite · expires{' '}
                 {shortDay(invite.expires)}
               </span>
               <button
                 type="button"
-                className="underline underline-offset-3 hover:text-white"
+                className="cl-link"
                 onClick={() => void withdraw(invite.invite_id)}
               >
                 Withdraw<span className="sr-only"> {invite.role} invite</span>
@@ -341,7 +340,7 @@ export function FamilyPage({ source, insights }) {
         />
         <p
           role={error ? 'alert' : 'status'}
-          className={`m-0 ${error ? 'text-[#f08484]' : 'text-[#aaaaaa]'}`}
+          className={`m-0 ${error ? 'text-destructive' : 'text-muted-foreground'}`}
         >
           {error || 'Loading your family…'}
         </p>
@@ -351,27 +350,27 @@ export function FamilyPage({ source, insights }) {
   const noticeLine = (
     <>
       {notice && (
-        <p role="status" className="m-0 rounded-lg border border-border bg-card px-3.5 py-2.5">
+        <p role="status" className="m-0 cl-card rounded-2xl px-3.5 py-2.5">
           {notice}
         </p>
       )}
       <DeleteRuns runs={deleting} onFollow={followDelete} />
       {cardReturn?.kind === 'verified' && (
-        <p role="status" className="m-0 rounded-lg border border-border bg-card px-3.5 py-2.5">
+        <p role="status" className="m-0 cl-card rounded-2xl px-3.5 py-2.5">
           Verified. The 0.50 charge was refunded.
         </p>
       )}
       {cardReturn?.kind === 'cancelled' && (
-        <p role="status" className="m-0 rounded-lg border border-border bg-card px-3.5 py-2.5">
+        <p role="status" className="m-0 cl-card rounded-2xl px-3.5 py-2.5">
           You cancelled the card check, so nothing was charged. Your consent still waits for it.
         </p>
       )}
       {(cardReturn?.kind === 'refused' || cardReturn?.kind === 'retry') && (
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-3 rounded-lg border border-[#5a2a2a] bg-card px-3.5 py-2.5"
+          className="flex flex-wrap items-center gap-3 rounded-2xl border border-cl-danger-border bg-card px-3.5 py-2.5"
         >
-          <span className="text-[#f08484]">
+          <span className="text-destructive">
             {cardReturn.kind === 'refused'
               ? 'The card check didn’t go through, so nothing was verified.'
               : 'The card check couldn’t be finished just now. Nothing was recorded, so it’s safe to try again.'}
@@ -391,7 +390,7 @@ export function FamilyPage({ source, insights }) {
   );
   const plan = (
     <Panel id="plan" title="Family plan">
-      <p className="m-0 text-[#bcbcbc]">
+      <p className="m-0 text-secondary-foreground">
         Everyone who bought one of the apps already has myself.md included. A Family plan for up to
         6 people comes later, with its price and storage on the plans page.
       </p>
@@ -416,7 +415,7 @@ export function FamilyPage({ source, insights }) {
               }}
             >
               <label className="flex flex-col gap-1.5">
-                <span className="text-[#aaaaaa]">Family name</span>
+                <span className="text-muted-foreground">Family name</span>
                 <input
                   className={fieldClass}
                   maxLength={60}
@@ -432,7 +431,7 @@ export function FamilyPage({ source, insights }) {
                 Start a family
               </button>
             </form>
-            <p className="m-0 text-xs text-[#9a9a9a]">
+            <p className="m-0 text-[13px] text-muted-foreground">
               You can be in one family. To join someone else’s, open the invite link they send you.
             </p>
           </Panel>
@@ -469,11 +468,11 @@ export function FamilyPage({ source, insights }) {
         role="region"
         aria-label="Family members"
         tabIndex={0}
-        className="relative overflow-x-auto rounded-xl border border-border bg-card"
+        className="relative overflow-x-auto cl-card"
       >
         <table className="w-full min-w-[560px] border-collapse text-left">
           <thead>
-            <tr className="border-b border-border text-[#aaaaaa]">
+            <tr className="border-b border-border text-muted-foreground">
               <th scope="col" className="px-4 py-3 font-medium">
                 Person
               </th>
@@ -505,17 +504,17 @@ export function FamilyPage({ source, insights }) {
                       ? 'Child'
                       : 'Member'}
                 </td>
-                <td className="px-4 py-3 text-[#bcbcbc]">
+                <td className="px-4 py-3 text-secondary-foreground">
                   {member.under_consent_age
                     ? `${member.guardian?.id === me?.id ? 'You' : (member.guardian?.name ?? 'Someone')}, as guardian`
                     : member.you
                       ? 'You'
                       : nameOf(member)}
                 </td>
-                <td className="px-4 py-3 text-right font-mono text-xs whitespace-nowrap">
+                <td className="px-4 py-3 text-right font-mono text-[13px] whitespace-nowrap">
                   {/* Only your own and your child's (under the consent age); others stay private. */}
                   {member.storage_bytes === null ? (
-                    <span className="text-[#9a9a9a]">
+                    <span className="text-muted-foreground">
                       <span aria-hidden="true">—</span>
                       <span className="sr-only">Not shown</span>
                     </span>
@@ -527,7 +526,7 @@ export function FamilyPage({ source, insights }) {
                   {canRemove(member) && (
                     <button
                       type="button"
-                      className="underline underline-offset-3 hover:text-white"
+                      className="cl-link-danger"
                       onClick={() => setDialog({ kind: 'remove', member })}
                     >
                       Remove<span className="sr-only"> {nameOf(member)}</span>
@@ -547,7 +546,7 @@ export function FamilyPage({ source, insights }) {
             id={`guardian-${ward.id}`}
             title={`You’re ${nameOf(ward)}’s guardian`}
           >
-            <p className="m-0 text-[#bcbcbc]">
+            <p className="m-0 text-secondary-foreground">
               You decide what {nameOf(ward)}’s devices upload and who in the family sees it.{' '}
               {nameOf(ward)} can only receive shares from this family, and no outside assistants can
               connect to {nameOf(ward)}’s account. When {nameOf(ward)} reaches the age of digital
@@ -567,7 +566,7 @@ export function FamilyPage({ source, insights }) {
                     <li key={purpose.id} className="flex flex-col gap-1.5">
                       <span className="font-medium">{purpose.title}</span>
                       {given ? (
-                        <span className="text-xs text-[#9a9a9a]">
+                        <span className="text-[13px] text-muted-foreground">
                           Parental consent verified
                           {verified?.verified ? ` ${shortDay(verified.verified)}` : ''}
                           {verified?.method ? ` · ${verified.method.replaceAll('_', ' ')}` : ''}
@@ -577,7 +576,7 @@ export function FamilyPage({ source, insights }) {
                       {given ? null : latest?.status === 'pending' &&
                         ward.guardian_consent?.verification === 'card_check' ? (
                         <>
-                          <span className="text-xs text-[#f0b36a]">
+                          <span className="text-[13px] text-cl-warning">
                             Requested {shortDay(latest.requested)}. Waiting for your card check.
                             Until then, {purpose.without}.
                           </span>
@@ -591,13 +590,13 @@ export function FamilyPage({ source, insights }) {
                           </button>
                         </>
                       ) : latest?.status === 'pending' ? (
-                        <span className="text-xs text-[#f0b36a]">
+                        <span className="text-[13px] text-cl-warning">
                           Requested {shortDay(latest.requested)}. Verification isn’t available yet,
                           so until it is, {purpose.without}.
                         </span>
                       ) : (
                         <>
-                          <span className="text-xs text-[#f0b36a]">
+                          <span className="text-[13px] text-cl-warning">
                             Needs your verified consent. Until then, {purpose.without}.
                           </span>
                           <button
@@ -616,7 +615,7 @@ export function FamilyPage({ source, insights }) {
                       {given || latest?.status === 'pending' ? (
                         <button
                           type="button"
-                          className="self-start text-xs text-[#bcbcbc] underline underline-offset-3 hover:text-white"
+                          className="cl-link self-start text-sm"
                           onClick={() =>
                             setDialog({ kind: 'withdraw', member: ward, purpose: purpose.id })
                           }
@@ -651,12 +650,12 @@ export function FamilyPage({ source, insights }) {
             id="your-guardian"
             title={`${state.you.guardian.name ?? 'Someone'} is your guardian`}
           >
-            <p className="m-0 text-[#bcbcbc]">
+            <p className="m-0 text-secondary-foreground">
               Until you reach the age of digital consent, your guardian decides what your devices
               upload and who in the family sees it. After that, you manage it yourself.
             </p>
             {me?.guardian_consent?.required && !me.guardian_consent.collection && (
-              <span className="text-xs text-[#f0b36a]">
+              <span className="text-[13px] text-cl-warning">
                 Your guardian hasn’t verified consent to storing your data yet, so your apps can’t
                 upload.
               </span>
@@ -721,20 +720,20 @@ export function FamilyPage({ source, insights }) {
             <div
               role="document"
               aria-label="Consent notice"
-              className="flex max-h-[40vh] flex-col gap-3 overflow-auto rounded-lg border border-border bg-[#080808] p-3.5"
+              className="flex max-h-[40vh] flex-col gap-3 overflow-auto rounded-2xl border border-border bg-background p-3.5"
             >
               {legalNotice.sections.map((section) => (
                 <section key={section.heading} className="flex flex-col gap-1">
                   <h3 className="m-0 text-[13px] font-semibold">
                     {forChild(section.heading, nameOf(dialog.member))}
                   </h3>
-                  <p className="m-0 leading-relaxed text-[#bcbcbc]">
+                  <p className="m-0 leading-relaxed text-secondary-foreground">
                     {forChild(section.body, nameOf(dialog.member))}
                   </p>
                 </section>
               ))}
               {legalNotice.status === 'draft_pending_legal_review' && (
-                <p className="m-0 text-xs text-[#9a9a9a]">
+                <p className="m-0 text-[13px] text-muted-foreground">
                   Draft, pending legal review · version {legalNotice.version}
                 </p>
               )}
@@ -743,14 +742,14 @@ export function FamilyPage({ source, insights }) {
           <label className="flex min-h-10 items-center gap-2.5">
             <input
               type="checkbox"
-              className="size-4 accent-[#ededed]"
+              className="size-5 accent-primary"
               checked={agreed}
               onChange={(event) => setAgreed(event.target.checked)}
             />
             I’m {nameOf(dialog.member)}’s parent or legal guardian and I’ve read this notice
           </label>
           {dialog.member.guardian_consent?.verification === 'card_check' && (
-            <p className="m-0 text-[#bcbcbc]">
+            <p className="m-0 text-secondary-foreground">
               Next, a card check confirms you’re an adult: a 0.50 charge that is refunded right
               away. Stripe handles your card on its own page; we never see or keep card details.
             </p>

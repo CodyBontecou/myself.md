@@ -7,8 +7,7 @@ import { CloudLink, PageHeader, apps, formatValue, shortDay } from './ui.js';
 /** @typedef {(typeof metrics)[number]} Metric */
 /** @typedef {{date:string,x:number,y:number,provisional:boolean}} Pair */
 
-const fieldClass =
-  'min-h-10 rounded-lg border border-[#454545] bg-[#111111] px-3 text-[#ededed] [color-scheme:dark]';
+const fieldClass = 'cl-field';
 const ranges = /** @type {const} */ ([
   { days: 30, label: 'Last 30 days' },
   { days: 90, label: 'Last 90 days' },
@@ -98,7 +97,7 @@ function Timeline({ lines, label }) {
   const last = lines[0]?.days.at(-1)?.date;
   return (
     <svg viewBox="0 0 600 240" role="img" aria-label={label} className="h-auto w-full">
-      <g stroke="#262626">
+      <g stroke="#E4E3EA">
         {[top, (top + bottom) / 2, bottom].map((y) => (
           <line key={y} x1="0" y1={y} x2={width} y2={y} />
         ))}
@@ -127,7 +126,7 @@ function Timeline({ lines, label }) {
           />
         );
       })}
-      <g fill="#9a9a9a" fontSize="11" className="font-mono">
+      <g fill="#5E5A6E" fontSize="11" className="font-mono">
         {first && (
           <text x="0" y="232">
             {shortDay(`${first}T00:00:00Z`)}
@@ -164,11 +163,11 @@ function Scatter({ pairs, compare, against, label }) {
   const trend = trendOf(pairs);
   return (
     <svg viewBox="0 0 600 240" role="img" aria-label={label} className="h-auto w-full">
-      <g stroke="#262626">
+      <g stroke="#E4E3EA">
         <line x1={left} y1={top} x2={left} y2={bottom} />
         <line x1={left} y1={bottom} x2={right} y2={bottom} />
       </g>
-      <g fill="#ededed" fillOpacity="0.75">
+      <g fill="#6A3FE0" fillOpacity="0.75">
         {pairs.map((p) =>
           p.provisional ? (
             <circle
@@ -177,7 +176,7 @@ function Scatter({ pairs, compare, against, label }) {
               cy={sy(p.y)}
               r="4"
               fill="none"
-              stroke="#ededed"
+              stroke="#6A3FE0"
               strokeWidth="1.5"
             />
           ) : (
@@ -196,7 +195,7 @@ function Scatter({ pairs, compare, against, label }) {
           strokeDasharray="6 5"
         />
       )}
-      <g fill="#9a9a9a" fontSize="11" className="font-mono">
+      <g fill="#5E5A6E" fontSize="11" className="font-mono">
         <text x={left} y="222">
           {axisValue(xMin, against)}
         </text>
@@ -248,7 +247,7 @@ export function AcrossPage({ source, today }) {
           title="Across apps"
           description="Line up your health, places and screen time on one timeline. Pick two things to compare; each night or day becomes one point."
         />
-        <p role="status" className="m-0 text-[#aaaaaa]">
+        <p role="status" className="m-0 text-muted-foreground">
           Loading…
         </p>
       </>
@@ -336,7 +335,7 @@ function AcrossView({ source, today, stored }) {
           title="Across apps"
           description="Line up your health, places and screen time on one timeline. Pick two things to compare; each night or day becomes one point."
         />
-        <p className="m-0 rounded-xl border border-border bg-card p-5 text-[#bcbcbc]">
+        <p className="m-0 cl-card p-5 text-secondary-foreground">
           Not available yet. Comparing needs two daily numbers, and so far only{' '}
           {usable.map((item) => item.label.toLowerCase()).join(', ') || 'none'} can be shown. Sleep,
           steps, time away from home and total screen time are coming.
@@ -351,7 +350,7 @@ function AcrossView({ source, today, stored }) {
       />
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex min-w-[220px] flex-[1_1_240px] flex-col gap-1.5">
-          <span className="text-xs text-[#aaaaaa]">Compare</span>
+          <span className="text-[13px] text-muted-foreground">Compare</span>
           <select
             className={fieldClass}
             value={compareId}
@@ -370,7 +369,7 @@ function AcrossView({ source, today, stored }) {
           </select>
         </label>
         <label className="flex min-w-[220px] flex-[1_1_240px] flex-col gap-1.5">
-          <span className="text-xs text-[#aaaaaa]">Against</span>
+          <span className="text-[13px] text-muted-foreground">Against</span>
           <select
             className={fieldClass}
             value={againstId}
@@ -389,7 +388,7 @@ function AcrossView({ source, today, stored }) {
           </select>
         </label>
         <label className="flex min-w-[160px] flex-[0_1_180px] flex-col gap-1.5">
-          <span className="text-xs text-[#aaaaaa]">Range</span>
+          <span className="text-[13px] text-muted-foreground">Range</span>
           <select
             className={fieldClass}
             value={days}
@@ -404,27 +403,24 @@ function AcrossView({ source, today, stored }) {
         </label>
       </div>
       {error && (
-        <p role="alert" className="m-0 text-[#f08484]">
+        <p role="alert" className="m-0 text-destructive">
           {error}
         </p>
       )}
       {!current && !error && (
-        <p role="status" className="m-0 text-[#aaaaaa]">
+        <p role="status" className="m-0 text-muted-foreground">
           Loading…
         </p>
       )}
       {current && (
         <>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] gap-4">
-            <section
-              aria-labelledby="timeline"
-              className="flex flex-col gap-3.5 rounded-xl border border-border bg-card p-5"
-            >
+            <section aria-labelledby="timeline" className="flex flex-col gap-3.5 cl-card p-5">
               <div className="flex flex-wrap justify-between gap-2">
                 <h2 id="timeline" className="m-0 text-[15px] font-semibold">
                   Timeline
                 </h2>
-                <div className="flex flex-wrap gap-3.5 text-xs text-[#bcbcbc]">
+                <div className="flex flex-wrap gap-3.5 text-[13px] text-secondary-foreground">
                   {[compare, against].map((item) => (
                     <span key={item.metric} className="flex items-center gap-1.5">
                       <span
@@ -444,14 +440,11 @@ function AcrossView({ source, today, stored }) {
                 ]}
                 label={`${compare.label} and ${against.label.toLowerCase()} over ${days} days, each on its own scale. Missing days are gaps.`}
               />
-              <span className="text-xs text-[#9a9a9a]">
+              <span className="text-[13px] text-muted-foreground">
                 Each line on its own scale. Missing days are gaps.
               </span>
             </section>
-            <section
-              aria-labelledby="scatter"
-              className="flex flex-col gap-3.5 rounded-xl border border-border bg-card p-5"
-            >
+            <section aria-labelledby="scatter" className="flex flex-col gap-3.5 cl-card p-5">
               <h2 id="scatter" className="m-0 text-[15px] font-semibold">
                 Each {per}
               </h2>
@@ -464,12 +457,12 @@ function AcrossView({ source, today, stored }) {
                 />
               ) : null}
               {enough && pairs.some((p) => p.provisional) ? (
-                <span className="text-xs text-[#9a9a9a]">
+                <span className="text-[13px] text-muted-foreground">
                   Hollow dots may still change: the next morning’s data hasn’t arrived yet.
                 </span>
               ) : null}
               {enough ? null : (
-                <p className="m-0 text-[#bcbcbc]">
+                <p className="m-0 text-secondary-foreground">
                   {pairs.length === 0
                     ? `No ${per}s have both numbers in this range.`
                     : `Only ${pairs.length} ${pairs.length === 1 ? `${per} has` : `${per}s have`} both numbers in this range.`}{' '}
@@ -480,7 +473,7 @@ function AcrossView({ source, today, stored }) {
           </div>
           <section
             aria-labelledby="pattern"
-            className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-5 rounded-xl border border-border bg-card p-5"
+            className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-5 cl-card p-5"
           >
             <div className="flex flex-col gap-2">
               <h2 id="pattern" className="m-0 text-[15px] font-semibold">
@@ -490,7 +483,7 @@ function AcrossView({ source, today, stored }) {
                 {summary ??
                   `Not enough ${per}s with data from both apps to compare yet: ${pairs.length} so far.`}
               </p>
-              <p className="m-0 text-[#9a9a9a]">
+              <p className="m-0 text-muted-foreground">
                 A pattern in your own data, not a diagnosis. Days with missing data from either app
                 are left out, never counted as zero.
               </p>
@@ -498,15 +491,12 @@ function AcrossView({ source, today, stored }) {
             <div className="flex flex-col justify-end gap-2.5">
               {askEnabled && (
                 <div className="flex flex-wrap gap-2">
-                  <CloudLink
-                    href="/dashboard/agents"
-                    className="flex min-h-10 items-center rounded-lg bg-[#ededed] px-3.5 font-medium text-[#111111] no-underline hover:bg-white"
-                  >
+                  <CloudLink href="/dashboard/agents" className="cl-btn-primary">
                     Ask about this
                   </CloudLink>
                 </div>
               )}
-              <span className="text-xs text-[#9a9a9a]">
+              <span className="text-[13px] text-muted-foreground">
                 {pairs.length} {per}s with both · Sources: {apps[compare.app].name}{' '}
                 {compare.label.toLowerCase()} · {apps[against.app].name}{' '}
                 {against.label.toLowerCase()}

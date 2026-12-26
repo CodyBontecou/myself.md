@@ -58,6 +58,9 @@ yarn-error.*
 !.argent/flows/qa-profile-create-cancel.yaml
 !.argent/flows/qa-source-selection.yaml
 !.argent/flows/qa-history.yaml
+# Recorded Argent e2e tests and their setup scripts are reviewed like code.
+!.argent/e2e/
+!.argent/scripts/
 !.argent/flows/qa-settings-navigation.yaml
 !.argent/flows/qa-fixture-states.yaml
 !.argent/flows/qa-cloud-included-catalog-ios.yaml

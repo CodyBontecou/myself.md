@@ -21,10 +21,13 @@ The web app is part of the existing dashboard single-page app (`dashboard/cloud/
 | `/dashboard/sharing`     | Sharing                                                    | Built |
 | `/dashboard/sharing/new` | New share                                                  | Built |
 | `/dashboard/family`      | Family                                                     | Built |
+| `/dashboard/clinics`     | Clinics (clinic daily connection, read-only)               | Built |
 | `/dashboard/access`      | Who looked at my data                                      | Built |
 | `/dashboard/apps`        | Apps and storage                                           | Built |
 
-The side menu groups pages as Your data, People and Account. Below 768 px it collapses behind a
+The look follows the Health.md iPhone app (light theme, 2026-12-26): grey grouped background, white
+cards with small labels above them, purple pill buttons, iOS switches and segmented controls. Pages
+use the tokens and `cl-*` classes in `dashboard/cloud.css`, not their own colours. The side menu groups pages as Your data, People and Account. Below 768 px it collapses behind a
 Menu button. Price and storage placeholders stay out of the pages: the Family plan says it comes later until pricing is set.
 "See myself.md Plus" appears only on the web.
 
@@ -46,6 +49,9 @@ Gaps in the live source, for the owning sessions:
 - Whereday and screentime.md have no daily numeric metric yet, so "Away from home" and "Screen
   time" (placeholder ids without `#`) show no data and aren't requested.
 - Insights: no backend yet, so the live source returns none.
+- Clinics: only Health.md phones the person already connected to the cloud report their clinic
+  connections ([clinic-connections.md](clinic-connections.md)); otherwise the page shows "No
+  clinics yet".
 - Without a sharing name (`GET /api/cloud/profile` returns `null`) the menu shows "You"; it's set
   on Sharing.
 
@@ -72,6 +78,7 @@ Gaps in the live source, for the owning sessions:
 | `startCardCheck(child)`, `completeCardCheck(session)`   | `POST /api/cloud/family/consents/card-check`, `…/complete` (sharing #44)                                 |
 | `accessLog({viewer, assistantsOnly, before, limit})`    | `GET /api/cloud/access-log` (sharing)                                                                    |
 | `insights({limit})`                                     | `GET /api/cloud/insights?limit` → `{insights, note}` ([agents.md](agents.md))                            |
+| `clinics()`                                             | `GET /api/cloud/clinics` ([clinic-connections.md](clinic-connections.md))                                |
 
 The synthetic sharing source (`dashboard/cloud/synthetic-sharing.js`) returns the same JSON as
 `sharing-api.md`, with per-viewer handles and no account ids. It keeps intents like the owner store
@@ -85,6 +92,25 @@ Rules the pages keep, whatever the source:
   its own and holds no data beyond the open page.
 - Metric ids in the stub (`sleep_duration`, `time_away_from_home`, `screen_time_total`) are
   placeholders until the metric registry names them.
+
+### Clinics
+
+A clinic can pay for a person's Health.md access; their phone then sends a fixed set of data
+straight to the clinic's own server every day (Health.md clinic sponsorship v1, revision 2,
+"Daily connection"). The data never passes through the cloud. `/dashboard/clinics` shows each
+connection read-only: clinic name, since date, paid by the clinic, an On/Paused pill, and rows
+Sends, When, Last sent and Fresh data on request, with the note that the phone sends it straight to
+the clinic's server and that it is changed or stopped in the Health.md app. With none it shows
+"No clinics yet". When present, the card adds "Example Clinic ended its access. Free access ends
+Jan 15." (`grace_ends_on`) and a "Back to <clinic>" link (`return_url`, https only).
+
+Data: `GET /api/cloud/clinics`, which Health.md phones fill with `PUT /v1/connection/clinics`
+([clinic-connections.md](clinic-connections.md)): connection details only, and only from phones
+the person already connected to the cloud. "Delete everything" (all apps, all dates) clears them
+too, and its dialog says so; a still-connected phone reports them again on its next change. The
+preview shows one fictional clinic (Example Clinic,
+`intake.clinic.example`); `?preview=synthetic&clinics=none` shows the empty state and
+`&clinics=ending` a paused clinic whose free access ends.
 
 ### What each page needs
 
@@ -371,6 +397,7 @@ family membership and account actions are human-only by contract (an agent crede
 | Delete data, delete account      | Handoff: link to `/dashboard/apps`; owner signs in                                             | By contract     |
 | Leave family, invites, guardian  | Handoff: `manage_url` `/dashboard/family`                                                      | By contract     |
 | A ward's sharing (guardian)      | `myselfmd_get_sharing {owner}` (read); changes hand off to `/dashboard/sharing?owner=<handle>` | Built (sharing) |
+| Clinics: daily connections       | `get_cloud_clinics` (read-only); changes are in the Health.md app on the phone                 | Built           |
 
 The sharing tools are listed with their routes in [sharing-api.md](sharing-api.md#mcp). They call
 the same routes as these pages, so validation, grants and the access log are the same on both.
@@ -386,6 +413,13 @@ now, Deleted) on Apps and on Family, and the typed
 account-deletion confirmation. Screenshots go to ignored `.local/cloud-web/`.
 It serves the pages with the dashboard's real Content-Security-Policy, so a blocked font or image
 fails it, and it starts signed out: the sign-in screen, then the preview.
+
+`npm run dashboard:preview` builds the dashboard and serves it on `http://127.0.0.1:4317`
+(`PORT`, `HOST` to change) with the server's Content-Security-Policy and no API, for looking at the
+synthetic preview: open `/dashboard?preview=synthetic`. Recorded Argent e2e tests for Clinics run
+on it (`.argent/e2e/cloud-clinics-*.yaml`, on port 4318):
+`argent e2e run <name> --platform chromium --device <chromium id>`. The phone-width test needs a
+Chrome window booted at `--window-size=500,1000`; its script sets a 390 × 844 viewport.
 
 `npm run verify:cloud-live` checks the live source on a Worker read-only: it serves this checkout's
 pages on the Worker's origin, signs in as the reviewer, opens every page at 1440 and 375 px and
