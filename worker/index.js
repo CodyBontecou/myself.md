@@ -40,6 +40,7 @@ import { stripeWebhook } from './cloud/guardian-card-check.js';
 import { syntheticLoginAllowed } from './cloud/test-purchases.js';
 import { peopleDatabase } from './identity-people.js';
 import { brandOf } from '../core/brands.js';
+import { brandPublicRedirect } from '../server/brand-redirects.js';
 import { hostFor, linkOrigin, tokenCheck, withLinkOrigin } from '../server/hosts.js';
 export { Account as MyselfAccount } from './account.js';
 export { Purchase as MyselfPurchase } from './claims.js';
@@ -160,6 +161,15 @@ const worker = {
     const env = withLinkOrigin(configured, host.origin);
     try {
       const url = new URL(request.url);
+      if (request.method === 'GET' || request.method === 'HEAD') {
+        // myself.md's public site doesn't show on another brand's host (server/brand-redirects.js).
+        const elsewhere = brandPublicRedirect(brandOf(host.brand), url.pathname);
+        if (elsewhere)
+          return new Response(null, {
+            status: 302,
+            headers: { Location: elsewhere, 'Cache-Control': 'no-store' },
+          });
+      }
       if (url.pathname.startsWith('/v1/')) {
         const cloud = await cloudAppRequest(request, env);
         if (cloud) return cloud;

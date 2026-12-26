@@ -195,9 +195,9 @@ const healthDocs = chatgptDocumentation('https://cloud.healthmd.app', brandOf('h
 for (const text of [
   '# Health.md for ChatGPT',
   'Connect https://cloud.healthmd.app/mcp/chatgpt through OAuth',
-  'review https://healthmd.app/privacy-policy/ before sharing',
+  'review https://healthmd.app/privacy-policy.html before sharing',
   'For Health.md Cloud (data that',
-  'Terms: https://healthmd.app/terms-of-service/. Support: mailto:support@healthmd.app.',
+  'Terms: https://healthmd.app/terms-of-service.html. Support: mailto:support@healthmd.app.',
 ])
   assert.ok(healthDocs.includes(text), `Health.md's ChatGPT text: ${text}`);
 assert.ok(
@@ -405,6 +405,29 @@ try {
       assert.match(page.value, /<html lang="en" data-brand="healthmd">/);
       assert.match(page.value, /<title>Health\.md Cloud<\/title>/);
     } else assert.doesNotMatch(page.value, /data-brand/);
+    // myself.md's public site shows only on myself.md; on cloud.healthmd.app it goes elsewhere.
+    for (const [path, to] of /** @type {const} */ ([
+      ['/', '/dashboard'],
+      ['/privacy', 'https://healthmd.app/privacy-policy.html'],
+      ['/terms', 'https://healthmd.app/terms-of-service.html'],
+      ['/pricing', 'https://healthmd.app/'],
+      ['/faq', 'https://healthmd.app/'],
+      ['/docs/reference', 'https://healthmd.app/'],
+      ['/blog', 'https://healthmd.app/'],
+      ['/pricing.md', 'https://healthmd.app/'],
+      ['/llms.txt', 'https://healthmd.app/'],
+    ])) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      const answer = await ask(host, path);
+      if (brand) {
+        assert.equal(answer.status, 302, `${host}${path}`);
+        assert.equal(answer.headers.location, to, `${host}${path}`);
+      } else
+        assert.ok(
+          answer.status === 200 || answer.status === 308,
+          `${host}${path}: ${answer.status}`,
+        );
+    }
     // The apps' sign-in page (/login, the same web app) carries the host's brand too.
     // oxlint-disable-next-line no-await-in-loop -- in order
     const login = await ask(host, '/login?client_id=healthmd-phone');
