@@ -189,5 +189,8 @@ export function createLiveSource() {
     agentUse: () => call('/api/cloud/agent/use'),
     agentPermission: () => call('/api/cloud/agent/permission'),
     setAgentPermission: (choice) => call('/api/cloud/agent/permission', 'POST', choice),
+    // Reported by Health.md phones the person connected to the cloud; connection details only
+    // (docs/cloud/clinic-connections.md). Phones not connected report nothing.
+    clinics: () => call('/api/cloud/clinics'),
   };
 }

@@ -1,4 +1,5 @@
-// myself.md Cloud app API: /v1/connections, /v1/connection, /v1/ingest (docs/cloud/app-api.md).
+// myself.md Cloud app API: /v1/connections, /v1/connection, /v1/ingest (docs/cloud/app-api.md),
+// and a Health.md phone's clinic report, /v1/connection/clinics (docs/cloud/clinic-connections.md).
 // Apps sign in with a per-app OAuth client, exchange the short-lived access token for an
 // upload-only credential, and upload one artifact per request with it.
 import { verifyAccessToken } from '../identity-keys.js';
@@ -35,6 +36,7 @@ import { refusalThrown } from './sharing-store.js';
 import { historyDays } from './test-purchases.js';
 import { readBytes } from '../request.js';
 import { peopleDatabase } from '../identity-people.js';
+import { clinicLimits, clinicReportBody } from './clinics.js';
 
 /** @typedef {import('../../core/cloud-apps.js').CloudApp} CloudApp */
 /** @typedef {import('./accounts.js').Region} Region */
@@ -112,6 +114,7 @@ export async function cloudAppRequest(request, env) {
     'GET /v1/connection': statusRoute,
     'DELETE /v1/connection': disconnect,
     'PUT /v1/connection/purchase': refreshPurchase,
+    'PUT /v1/connection/clinics': reportClinics,
   };
   const handler = /** @type {Record<string, typeof ingest>} */ (routes)[
     `${request.method} ${url.pathname}`
@@ -828,6 +831,37 @@ async function refreshPurchase(request, env, timer) {
     appPlanActive: true,
   });
   return body ? json(body, 200, timer) : transport(env, 'unauthorized', 'signed_out', timer);
+}
+
+/** Replace this connection's clinic report (docs/cloud/clinic-connections.md). Health.md only;
+ * connection details, never health values. Idempotent: the same body leaves the same list.
+ * @param {Request} request @param {Env} env @param {Timer} timer */
+async function reportClinics(request, env, timer) {
+  const authorized = await credentialStore(request, env);
+  if (!authorized) return transport(env, 'unauthorized', 'signed_out', timer);
+  if (authorized.route.app !== 'health_md')
+    return apiError('wrong_app', 'Only Health.md reports clinic connections.', 403);
+  let input;
+  try {
+    input = clinicReportBody.parse(
+      JSON.parse(new TextDecoder().decode(await readBytes(request, clinicLimits.bytes))),
+    );
+  } catch (error) {
+    if (/** @type {{status?:number}} */ (error)?.status === 413)
+      return apiError('too_large', `Send at most ${clinicLimits.bytes} bytes.`, 413);
+    return apiError(
+      'invalid_request',
+      `Send {"clinics": [...]}: at most ${clinicLimits.clinics} clinics, each with exactly the fields in docs/cloud/clinic-connections.md.`,
+      400,
+    );
+  }
+  const stored = await authorized.store.replaceClinics(
+    authorized.hash,
+    input.clinics,
+    authorized.now,
+  );
+  if (!stored) return transport(env, 'unauthorized', 'signed_out', timer);
+  return json({ ...stored, reported_at: new Date(authorized.now).toISOString() }, 200, timer);
 }
 
 /** Local fixtures only (ALLOW_HTTP_DEV=1, CLOUD_TEST_ROUTES=1, and the import secret): seed a
