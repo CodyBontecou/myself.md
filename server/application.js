@@ -22,7 +22,7 @@ import { existingCustomerGuide, lifetimePurchaseGuide } from '../core/billing.js
 import { parseHistoryEvent } from '../core/history.js';
 import { Buffer } from 'node:buffer';
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
-import { parseHosts } from './hosts.js';
+import { hostTable, tokenCheck } from './hosts.js';
 import { Client } from '@modelcontextprotocol/client';
 import { McpServer, createMcpHandler, InMemoryTransport } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
@@ -123,12 +123,15 @@ export function createApplication(
     if (parsed.origin !== origin || (parsed.protocol !== 'https:' && config.ALLOW_HTTP_DEV !== '1'))
       throw new Error('Public service URLs must be exact HTTPS origins.');
   }
-  const resources = publicUrls.map((origin) => `${origin}/mcp`);
-  // Hosts with their own name (server/hosts.js): links follow them, token audiences don't yet.
-  const linkOrigins = [
-    ...publicUrls,
-    ...parseHosts(config.HOSTS, new URL(issuer).pathname).hosts.map((host) => host.origin),
-  ];
+  // Every host (server/hosts.js). Links, the sign-in metadata and the token check follow the host
+  // a request came to; a token is accepted only on the host that issued it (paired).
+  const hostEnv = {
+    PUBLIC_URL: publicUrl,
+    OAUTH_ISSUER: issuer,
+    PUBLIC_URL_ALIASES: config.PUBLIC_URL_ALIASES ?? '',
+    HOSTS: config.HOSTS ?? '',
+  };
+  const hosts = hostTable(hostEnv);
   const iosAppId = config.IOS_APP_ID;
   if (iosAppId && !/^[A-Z0-9]{10}\.[A-Za-z0-9.-]+$/.test(iosAppId))
     throw new Error('Invalid IOS_APP_ID for Universal Links.');
@@ -192,7 +195,7 @@ export function createApplication(
       },
       async () => {
         const result = await readAccountProfile(
-          issuer ?? '',
+          (hosts.find((one) => one.origin === linkTo) ?? hosts[0])?.issuer ?? issuer ?? '',
           token,
           subject.slice(accountNamespace.length + 1),
           scopes,
@@ -670,10 +673,11 @@ export function createApplication(
   return async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', publicUrl);
-      const requestOrigin =
-        publicUrls.find((origin) => new URL(origin).host === req.headers.host) ?? publicUrl;
-      const linkTo =
-        linkOrigins.find((origin) => new URL(origin).host === req.headers.host) ?? publicUrl;
+      const host =
+        hosts.find((one) => new URL(one.origin).host === req.headers.host) ??
+        /** @type {import('./hosts.js').Host} */ (hosts[0]);
+      const requestOrigin = host.origin;
+      const linkTo = host.origin;
       const chatgpt = url.pathname === chatgptMcpPath;
       const requestResource = `${requestOrigin}${chatgpt ? chatgptMcpPath : '/mcp'}`;
       if (req.method === 'GET' || req.method === 'HEAD') {
@@ -704,7 +708,7 @@ export function createApplication(
         const page = publicResponse(
           url.pathname,
           req.headers.accept ?? '',
-          issuer,
+          host.issuer,
           requestResource,
           url.searchParams,
         );
@@ -753,7 +757,11 @@ export function createApplication(
         return;
       }
       if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) {
-        json(res, 200, { ...metadata, resource: requestResource });
+        json(res, 200, {
+          ...metadata,
+          resource: requestResource,
+          authorization_servers: [host.issuer],
+        });
         return;
       }
       if (url.pathname === '/api/migration/proof' && req.method === 'POST') {
@@ -797,7 +805,7 @@ export function createApplication(
       }
       if (
         (req.method === 'GET' || req.method === 'HEAD') &&
-        (await dashboardAsset(url.pathname, res, issuer))
+        (await dashboardAsset(url.pathname, res, host.issuer))
       )
         return;
       if (unknownPublicPath(url.pathname)) {
@@ -807,11 +815,15 @@ export function createApplication(
         return;
       }
       if (url.pathname === '/dashboard/config') {
-        json(res, 200, { issuer, clientId: 'myselfmd-dashboard' });
+        json(res, 200, { issuer: host.issuer, clientId: 'myselfmd-dashboard' });
         return;
       }
       if (url.pathname === '/config') {
-        json(res, 200, { issuer, clientId: 'myselfmd-phone', resource: requestResource });
+        json(res, 200, {
+          issuer: host.issuer,
+          clientId: 'myselfmd-phone',
+          resource: requestResource,
+        });
         return;
       }
       if (url.pathname === '/.well-known/apple-app-site-association') {
@@ -941,10 +953,11 @@ export function createApplication(
       }
       let payload;
       try {
-        ({ payload } = await jwtVerify(token, jwks, {
-          issuer,
-          audience: chatgpt ? publicUrls.map((origin) => `${origin}${chatgptMcpPath}`) : resources,
-        }));
+        ({ payload } = await jwtVerify(
+          token,
+          jwks,
+          tokenCheck(hostEnv, host, chatgpt ? chatgptMcpPath : '/mcp'),
+        ));
         // Keycloak used azp; RFC 9068 OAuth access tokens use client_id.
         payload.azp ??= payload.client_id;
       } catch {
@@ -1065,7 +1078,14 @@ export function createApplication(
           json(res, 405, { error: 'Method not allowed.' });
           return;
         }
-        const server = await makeMcp(subject, payload.azp, token, payload.scope.split(' '));
+        const server = await makeMcp(
+          subject,
+          payload.azp,
+          token,
+          payload.scope.split(' '),
+          false,
+          host.origin,
+        );
         const agent = new Client({ name: 'myself-rest-adapter', version: '1.0.0' });
         const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
         try {
@@ -1162,7 +1182,12 @@ export function createApplication(
         json(
           res,
           200,
-          await readAccountProfile(issuer, token, payload.sub, payload.scope.split(' ')),
+          await readAccountProfile(
+            String(payload.iss),
+            token,
+            payload.sub,
+            payload.scope.split(' '),
+          ),
         );
         return;
       }
@@ -1187,9 +1212,12 @@ export function createApplication(
         );
         const accountProfile =
           url.pathname === '/api/dashboard' && req.method === 'GET'
-            ? await readAccountProfile(issuer, token, payload.sub, payload.scope.split(' ')).catch(
-                () => null,
-              )
+            ? await readAccountProfile(
+                String(payload.iss),
+                token,
+                payload.sub,
+                payload.scope.split(' '),
+              ).catch(() => null)
             : undefined;
         json(res, 200, accountProfile === undefined ? result : { ...result, accountProfile });
         return;

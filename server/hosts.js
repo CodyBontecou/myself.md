@@ -9,6 +9,8 @@
 // (test purchases, synthetic testers, the model guard, the staging isolation check) refuse any
 // configuration that names a production host, whichever field names it.
 
+import { chatgptMcpPath } from './chatgpt-tools.js';
+
 /** Hosts that are production, whatever the configuration says. A subdomain counts too. */
 export const productionHostnames = /** @type {const} */ (['myself.md', 'cloud.healthmd.app']);
 
@@ -56,7 +58,7 @@ export function parseHosts(value, realmPath) {
 
 /** Every host, the first one first.
  * @param {HostEnv} env @returns {Host[]} */
-function hostTable(env) {
+export function hostTable(env) {
   const issuer = env.OAUTH_ISSUER || `${env.PUBLIC_URL}/auth/realms/myselfmd`;
   const realmPath = new URL(issuer).pathname;
   /** @type {Host[]} */
@@ -128,4 +130,53 @@ export function namesProductionHost(env) {
         return true;
       }
     });
+}
+
+/** The OAuth resources of a host: MCP, the ChatGPT connection and the app API. */
+const resourcePaths = ['/mcp', chatgptMcpPath, '/v1'];
+
+/** @param {Host} host */
+export function resourcesOf(host) {
+  return resourcePaths.map((path) => `${host.origin}${path}`);
+}
+
+/** The hosts that share this host's issuer: the first host and its aliases, or one `HOSTS` entry.
+ * @param {HostEnv} env @param {Host} host */
+function issuerGroup(env, host) {
+  return hostTable(env).filter((other) => other.issuer === host.issuer);
+}
+
+/** What a token must carry on this host (docs/cloud/hosts.md, "Sign-in", "paired"): this host's
+ * issuer, and an audience of a host with that same issuer. A token issued for the other host, or
+ * mixing the two, is refused.
+ * @param {HostEnv} env @param {Host} host @param {string} path e.g. /mcp, /mcp/chatgpt, /v1 */
+export function tokenCheck(env, host, path) {
+  return {
+    issuer: host.issuer,
+    audience: issuerGroup(env, host).map((one) => `${one.origin}${path}`),
+  };
+}
+
+/** The `resource` values a sign-in request on this host may not ask for: any that isn't one of
+ * this host's (or its aliases'). @param {HostEnv} env @param {Host} host @param {string[]} values */
+export function foreignResources(env, host, values) {
+  const own = new Set(issuerGroup(env, host).flatMap(resourcesOf));
+  return values.filter((value) => !own.has(value));
+}
+
+/** Whether an access token this host's sign-in server just issued belongs to this host: its
+ * issuer, and audiences of this host only (plus its own userinfo endpoint). A code or refresh
+ * token from the other host would otherwise come back with a mixed token.
+ * @param {HostEnv} env @param {Host} host @param {{iss?:unknown, aud?:unknown}} payload */
+export function tokenFits(env, host, payload) {
+  const own = new Set([
+    ...issuerGroup(env, host).flatMap(resourcesOf),
+    `${host.issuer}/oauth2/userinfo`,
+  ]);
+  const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  return (
+    payload.iss === host.issuer &&
+    audiences.length > 0 &&
+    audiences.every((value) => typeof value === 'string' && own.has(value))
+  );
 }

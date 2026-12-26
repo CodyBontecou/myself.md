@@ -2,8 +2,8 @@
 
 Phase 1 of the plan "Health.md Cloud: move to cloud.healthmd.app" (owner, 2026-12-25). The
 production Worker will answer on `myself.md` and `cloud.healthmd.app`, one account per person.
-This page covers the host table and links (B2). Sign-in per host is B3
-([two-host-sign-in.md](two-host-sign-in.md)).
+This page covers the host table and links (B2) and sign-in per host (B3). The sign-in spike and
+its measurements are in [two-host-sign-in.md](two-host-sign-in.md) (B1).
 
 ## The host table (`server/hosts.js`)
 
@@ -14,7 +14,7 @@ This page covers the host table and links (B2). Sign-in per host is B3
 | `brand`     | `myselfmd`     | `myselfmd`           | `myselfmd` or `healthmd`              |
 | `analytics` | on             | on                   | on for `myselfmd`, off for `healthmd` |
 
-Production will have `"HOSTS": "healthmd https://cloud.healthmd.app"`. Until B3 and B7, it's empty,
+Production will have `"HOSTS": "healthmd https://cloud.healthmd.app"`. Until B7, it's empty,
 and nothing changes on myself.md. A malformed entry is left out (verify:cloud-staging fails on one).
 
 ## Links follow the request's host
@@ -30,8 +30,69 @@ and nothing changes on myself.md. A malformed entry is left out (verify:cloud-st
 - MCP tool descriptions that name a page.
 
 Still on the first host on purpose: the store notification address registered with Apple and
-Google, the operator's analytics page, and, until B3, token audiences, sign-in resources, the
-sign-in callback and the issuer in discovery.
+Google, and the operator's analytics page. Sign-in follows the host too (next section).
+
+## Sign-in
+
+Each host has its own sign-in server (`worker/identity.js` `identity(env, host)`, option A of the
+spike): its issuer `https://<host>/auth/realms/myselfmd`, its resources `/mcp`, `/mcp/chatgpt` and
+`/v1`, its provider callbacks and its login and consent pages. Both read the same identity
+database and signing keys, so a person is one account (`ACCOUNT_NAMESPACE|sub`) on both. `/config`,
+`/dashboard/config`, `/.well-known/oauth-protected-resource` and discovery name the request's host.
+
+**Paired rule** (owner, 2026-12-26): on host H, only H's issuer and H's resources.
+
+- Tokens: `tokenCheck(env, host, path)` is what MCP (`worker/index.js`), the app API
+  (`worker/cloud/routes.js`) and the account object (`server/application.js`) verify: H's issuer
+  and H's audience (aliases of the first host count as the first host).
+- Sign-in routes refuse another host's `resource` with `invalid_target`: authorize, the login and
+  consent forms, the provider shortcut, native sign-in and the token endpoint.
+- The token endpoint reads the resources a code or refresh token was issued for before redeeming
+  it, so one from the other host is refused without being spent or rotated (`grantResources`).
+  Behind that, `onlyForHost` drops any answer whose access token isn't H's own and deletes the
+  refresh token that came with it.
+
+The spike showed why: the sign-in server checks resources against database rows shared by both
+hosts, so without these checks a myself.md code or refresh token redeemed on cloud.healthmd.app came
+back as a token mixing both hosts.
+
+**Providers.** Google uses the same client on both hosts, with a second callback. GitHub and Apple
+web sign-in on cloud.healthmd.app use Health.md's own GitHub app and Apple Services ID (owner,
+2026-12-25), from the optional secrets `HEALTHMD_GITHUB_AUTH_CLIENT_ID`,
+`HEALTHMD_GITHUB_AUTH_CLIENT_SECRET` and `HEALTHMD_APPLE_AUTH_CLIENT_ID` (same team, key and
+private key as `APPLE_AUTH_*`). Until they're set, the cloud login page offers only the providers
+it has a client for; the phone's native Apple sign-in doesn't need a Services ID. Deleting an
+account revokes a web Apple grant with myself.md's Services ID, then Health.md's.
+
+**Client rows** (`server/host-clients.js`, `worker/migrations/host-cloud-healthmd.sql`): the host's
+three resources, `healthmd-phone` on its `/v1`, and the web dashboard's callback, sign-out page and
+`/mcp` on it. Whereday and screentime.md stay on myself.md. `beta-release.js schema` applies them to
+production once production `HOSTS` lists the host (B7); `staging.js` does for staging's `HOSTS`.
+Not applied anywhere yet.
+
+### Owner console steps
+
+1. Google Cloud console, the existing OAuth web client: add the authorized redirect URI
+   `https://cloud.healthmd.app/auth/realms/myselfmd/broker/google/endpoint` (and
+   `https://staging-cloud.healthmd.app/...` only if staging gets real Google sign-in; it has none now).
+2. GitHub: a new OAuth app "Health.md", homepage `https://cloud.healthmd.app`, callback
+   `https://cloud.healthmd.app/auth/realms/myselfmd/broker/github/endpoint`. Store its id and a
+   secret as `HEALTHMD_GITHUB_AUTH_CLIENT_ID` and `HEALTHMD_GITHUB_AUTH_CLIENT_SECRET`.
+3. Apple Developer, the same team: a new Services ID named "Health.md" with Sign in with Apple on,
+   primary App ID as for myself.md's Services ID, domain `cloud.healthmd.app`, return URL
+   `https://cloud.healthmd.app/auth/realms/myselfmd/broker/apple/endpoint`. Store the identifier as
+   `HEALTHMD_APPLE_AUTH_CLIENT_ID`. The existing key (`APPLE_AUTH_KEY_ID`) signs for it if that key
+   has Sign in with Apple enabled for the primary App ID; otherwise add it to the key.
+4. With B7: set production `HOSTS`, add the route, then `beta-release.js schema`.
+
+### A fresh database's first signing key
+
+The sign-in server makes its signing key on the first request that needs one. On an empty identity
+database, two concurrent first requests can each make one (seen in the spike). Both keys are
+published and stay valid, and the Worker's verifier refetches the key set once on an unknown key
+id, so nothing fails; but a check that compares key sets fetched in parallel sees different sets.
+Production and staging have their keys already. On a fresh database (a rehearsal, a local fixture),
+send one `GET /auth/realms/myselfmd/protocol/openid-connect/certs` before anything concurrent.
 
 ## Production checks use the host list
 
@@ -66,6 +127,10 @@ gains or loses one.
 
 ## Checks
 
-`npm run verify:hosts` (about 6 s): a local Worker as `127.0.0.1` and `cloud.test`. It checks the
-401 header, `manage_url` from the apps and sharing routes on each host, and analytics off on the
-Health.md host and on for the first host. `npm run verify:cloud-staging` covers the host list.
+`npm run verify:hosts` (about 7 s): the paired rule on token payloads from the spike, the host
+client SQL (generated, idempotent, touches only `healthmd-phone` and the dashboard), and a local
+Worker as `127.0.0.1` and `cloud.test`. On that Worker: the 401 header, the sign-in metadata,
+`manage_url` from the apps and sharing routes on each host, analytics off on the Health.md host and
+on for the first host, and 18 cross-host tokens refused (MCP, ChatGPT and `/v1`; the other host's
+token, and tokens mixing one host's issuer with the other's resource). `npm run
+verify:cloud-staging` covers the host list.

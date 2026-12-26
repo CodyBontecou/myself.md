@@ -23,6 +23,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { cloudAppClients, cloudAppClientsSql } from '../server/cloud-app-clients.js';
+import { hostClientsSql } from '../server/host-clients.js';
+import { parseHosts } from '../server/hosts.js';
 import { copyPeople, scrubGlobal, wranglerD1 } from './identity-split-data.js';
 
 const { values: options, positionals } = parseArgs({
@@ -593,6 +595,14 @@ const steps = {
     writes(`${names.identity}: the /v1 resource and the ${[...betaApps]} client`, () =>
       d1(names.identity, sql),
     );
+    // A second host's sign-in rows (server/host-clients.js), once production HOSTS lists it.
+    // The rehearsal has no second host: its HOSTS names production, which it never serves.
+    if (production)
+      for (const host of parseHosts(base.vars.HOSTS, new URL(base.vars.OAUTH_ISSUER).pathname)
+        .hosts)
+        writes(`${names.identity}: sign-in rows for ${host.origin}`, () =>
+          d1(names.identity, hostClientsSql(host.origin)),
+        );
     return {
       consentGates: hasTable(names.directory, 'consent_gates'),
       betaAccounts: hasTable(names.directory, 'beta_accounts'),
