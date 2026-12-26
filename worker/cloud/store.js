@@ -12,7 +12,7 @@ import {
 } from './sharing.js';
 import * as ownerIndex from './owner-index.js';
 import { sharingSchema } from './sharing-schema.js';
-import { bindOwner, refusalAsData } from './sharing-store.js';
+import { bindOwner, pruneAccessLog, refusalAsData } from './sharing-store.js';
 import { gateRefuses, writeGate } from './consent-gate.js';
 import {
   agentPermission,
@@ -1965,6 +1965,7 @@ export class CloudStore extends DurableObject {
     if (seriesBackfillPending(this.sql))
       await backfillSeries(this.sql, (text) => sha256Hex(new TextEncoder().encode(text)));
     const nextExpiry = await expireExports(host, now);
+    const nextPrune = pruneAccessLog(this.sql, now);
     const nextDelete = this.nextDeleteTry();
     if (runningExports(this.sql).length || (nextDelete !== null && nextDelete <= Date.now()))
       await this.ctx.storage.setAlarm(Date.now());
@@ -1974,9 +1975,13 @@ export class CloudStore extends DurableObject {
       seriesBackfillPending(this.sql)
     )
       await this.ctx.storage.setAlarm(Date.now());
-    else if (nextExpiry !== null || nextDelete !== null)
+    else if (nextExpiry !== null || nextDelete !== null || nextPrune !== null)
       await this.ctx.storage.setAlarm(
-        Math.min(nextExpiry ?? Number.POSITIVE_INFINITY, nextDelete ?? Number.POSITIVE_INFINITY),
+        Math.min(
+          nextExpiry ?? Number.POSITIVE_INFINITY,
+          nextDelete ?? Number.POSITIVE_INFINITY,
+          nextPrune ?? Number.POSITIVE_INFINITY,
+        ),
       );
   }
 
@@ -2103,7 +2108,21 @@ export class CloudStore extends DurableObject {
 
   /** Per-viewer read, delegated to sharing. @param {unknown} viewer @param {unknown} operation */
   async readAs(viewer, operation) {
-    return refusalAsData(() => readAs(this, viewer, operation));
+    return this.logged(await refusalAsData(() => readAs(this, viewer, operation)));
+  }
+
+  /** After a read that may have added to the access log: make sure the alarm deletes its oldest
+   * entry when that turns a year old, even if nothing else wakes this store. Not fatal.
+   * @template T @param {T} result @returns {Promise<T>} */
+  async logged(result) {
+    try {
+      const due = pruneAccessLog(this.sql, Date.now());
+      const alarm = await this.ctx.storage.getAlarm();
+      if (due !== null && (alarm === null || alarm > due)) await this.ctx.storage.setAlarm(due);
+    } catch (error) {
+      console.error('cloud access log alarm failed', String(/** @type {Error} */ (error)?.name));
+    }
+    return result;
   }
 
   /** Store sweep (store-sweep.js): waking runs the migrations; a pending backfill gets its alarm.
@@ -2122,18 +2141,18 @@ export class CloudStore extends DurableObject {
   /** Late phone use per evening as a viewer may see it, delegated to sharing (read.js).
    * @param {unknown} viewer @param {unknown} input */
   async lateUseAs(viewer, input) {
-    return refusalAsData(() => lateUseAs(this, viewer, input));
+    return this.logged(await refusalAsData(() => lateUseAs(this, viewer, input)));
   }
 
   /** Whether a viewer may read all these records now (insights), delegated to sharing.
    * @param {unknown} viewer @param {{owner:string, recordIds:readonly string[]}} input */
   async citedVisible(viewer, input) {
-    return citedVisible(this, viewer, input);
+    return this.logged(await citedVisible(this, viewer, input));
   }
   /** What those records are, or null unless the viewer may read all of them now.
    * @param {unknown} viewer @param {{owner:string, recordIds:readonly string[]}} input */
   async citedSources(viewer, input) {
-    return citedSources(this, viewer, input);
+    return this.logged(await citedSources(this, viewer, input));
   }
 
   // ---------------------------------------------------------------- insights (docs/cloud/agents.md)
