@@ -1,3 +1,4 @@
+import { brand } from './brand.js';
 import { useEffect, useState } from 'react';
 import { Confirm, buttonClass, dangerClass, primaryClass } from './dialog.js';
 import { addDays } from './source.js';
@@ -7,8 +8,7 @@ import { CloudLink, navigate, setFlash, shortDay } from './ui.js';
 /** The other person's insights and answers may send what's shared to Anthropic (owner decision,
  * core/privacy.js "Insights and Ask your data"). Never for a child below the age of digital consent,
  * whose data is never sent. */
-const sentToAnthropic =
-  'Their myself.md weekly insights can also send what you share to Anthropic, which makes the Claude AI models.';
+const sentToAnthropic = `Their ${brand.service} weekly insights can also send what you share to Anthropic, which makes the Claude AI models.`;
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./source.js').Shares} Shares */

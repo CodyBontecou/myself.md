@@ -4,7 +4,15 @@
  * and record the email as not sent. Cloudflare's REST send endpoint would be the Node equivalent but needs
  * an account API token and an onboarded sending domain, which self-hosted installs do not have. */
 
-const emailSender = { email: 'support@myself.md', name: 'myself.md' };
+import { brandOf } from '../core/brands.js';
+
+// The sender is the brand's (core/brands.js): support@myself.md, or support@healthmd.app for Health.md
+// (owner, 2026-12-26). Both are in the EMAIL binding's allowed_sender_addresses (wrangler.jsonc),
+// and both domains are onboarded to Cloudflare Email Service (healthmd.app on 2026-12-26).
+// The legacy storage notices (core/cloud-notices.js) are about the myself.md app's plan and stay
+// myself.md's.
+// TODO(two hosts): worker/cloud/access-ended.js `emailBrand()` (#246, open when this landed) should
+// give its notices the brand of the host the person uses and pass it here, with its name in the text.
 
 /** Structural subset of the Workers `SendEmail` binding used here.
  * @typedef {{send(message:{to:string,from:{email:string,name:string},replyTo:string,subject:string,text:string,html:string}):Promise<{messageId:string}>}} EmailBinding */
@@ -74,8 +82,10 @@ function validate(message) {
 }
 
 /** @param {{EMAIL?:unknown}|null|undefined} env Worker env (or any object carrying the `EMAIL` binding).
+ * @param {import('../core/brands.js').Brand} [brand] whose name and address the mail comes from
  * @returns {EmailSender} */
-export function createEmailSender(env) {
+export function createEmailSender(env, brand = brandOf('myselfmd')) {
+  const emailSender = brand.sender;
   const candidate = /** @type {{send?:unknown}|undefined} */ (env?.EMAIL);
   const binding =
     typeof candidate?.send === 'function' ? /** @type {EmailBinding} */ (candidate) : null;

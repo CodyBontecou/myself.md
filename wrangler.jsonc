@@ -74,7 +74,7 @@
   "send_email": [
     {
       "name": "EMAIL",
-      "allowed_sender_addresses": ["support@myself.md"],
+      "allowed_sender_addresses": ["support@myself.md", "support@healthmd.app"],
     },
   ],
   "durable_objects": {

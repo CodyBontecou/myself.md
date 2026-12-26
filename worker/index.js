@@ -39,6 +39,7 @@ import { cloudSharingRequest } from './cloud/sharing-routes.js';
 import { stripeWebhook } from './cloud/guardian-card-check.js';
 import { syntheticLoginAllowed } from './cloud/test-purchases.js';
 import { peopleDatabase } from './identity-people.js';
+import { brandOf } from '../core/brands.js';
 import { hostFor, linkOrigin, tokenCheck, withLinkOrigin } from '../server/hosts.js';
 export { Account as MyselfAccount } from './account.js';
 export { Purchase as MyselfPurchase } from './claims.js';
@@ -62,13 +63,21 @@ async function publicAsset(request, env) {
     Vary: 'Accept',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
-    'Content-Security-Policy': dashboardPolicy(nonce, new URL(hostFor(env, request).issuer).origin),
+    'Content-Security-Policy': dashboardPolicy(
+      nonce,
+      new URL(hostFor(env, request).issuer).origin,
+      hostFor(env, request).analytics,
+    ),
   });
   const body =
     request.method === 'HEAD'
       ? null
       : asset[1] === 'text/html'
-        ? datasetDocument(await response.text(), new URL(request.url).pathname)
+        ? brandDocument(
+            env,
+            request,
+            datasetDocument(await response.text(), new URL(request.url).pathname),
+          )
             .replace('__STYLE_NONCE__', nonce)
             .replace(
               '__PUBLIC_CONTENT__',
@@ -84,6 +93,18 @@ async function publicAsset(request, env) {
     if (value && asset[1] !== 'text/html') headers.set(name, value);
   }
   return new Response(body, { status: response.status, headers });
+}
+/** The web app on a host with another brand (core/brands.js): the page says so, and the app reads
+ * it from `data-brand` (dashboard/cloud/brand.js). Public pages and myself.md stay as they are.
+ * @param {Env} env @param {Request} request @param {string} html */
+function brandDocument(env, request, html) {
+  const host = hostFor(env, request);
+  if (host.brand === 'myselfmd' || !new URL(request.url).pathname.startsWith('/dashboard'))
+    return html;
+  const brand = brandOf(host.brand);
+  return html
+    .replace('<html lang="en">', `<html lang="en" data-brand="${brand.key}">`)
+    .replace(/<title>[^<]*<\/title>/, `<title>${brand.cloud}</title>`);
 }
 /** @param {Request} request @param {number} limit */
 async function boundedJson(request, limit) {

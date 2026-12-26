@@ -15,6 +15,9 @@ import { literalFiles } from './host-literals.js';
 import { foreignResources, hostTable, tokenCheck, tokenFits } from '../server/hosts.js';
 import { hostClientsSql } from '../server/host-clients.js';
 import { cloudAppClientsSql } from '../server/cloud-app-clients.js';
+import { brandOf } from '../core/brands.js';
+import { chatgptDocumentation } from '../server/chatgpt-tools.js';
+import { createEmailSender } from '../server/email.js';
 
 const started = performance.now();
 
@@ -42,6 +45,13 @@ assert.deepEqual(
   'sort the new https://myself.md literals into scripts/host-literals.js',
 );
 const literals = [...found.values()].reduce((sum, count) => sum + count, 0);
+assert.deepEqual(
+  Object.entries(literalFiles)
+    .filter(([, literal]) => literal.keep === 'per host')
+    .map(([file]) => file),
+  [],
+  'a literal shown on both hosts follows the host (core/brands.js)',
+);
 
 // The paired rule (docs/cloud/hosts.md, "Sign-in"): on host H, only H's issuer and H's resources.
 const productionEnv = {
@@ -169,6 +179,52 @@ assert.equal(
 /** @type {Record<string, number>} */
 const timings = { sql: performance.now() - begin };
 
+// Brand per host (core/brands.js): myself.md's words stay as they were; Health.md gets its own.
+begin = performance.now();
+const myselfDocs = chatgptDocumentation('https://myself.md', brandOf('myselfmd'));
+for (const text of [
+  '# myself.md for ChatGPT',
+  'Connect https://myself.md/mcp/chatgpt through OAuth',
+  'review https://myself.md/privacy before sharing',
+  'For myself.md Cloud (data that',
+  'at https://myself.md/cloud.',
+  'Terms: https://myself.md/terms. Support: https://myself.md/contact.',
+])
+  assert.ok(myselfDocs.includes(text), `myself.md's ChatGPT text keeps: ${text}`);
+const healthDocs = chatgptDocumentation('https://cloud.healthmd.app', brandOf('healthmd'));
+for (const text of [
+  '# Health.md for ChatGPT',
+  'Connect https://cloud.healthmd.app/mcp/chatgpt through OAuth',
+  'review https://healthmd.app/privacy-policy/ before sharing',
+  'For Health.md Cloud (data that',
+  'Terms: https://healthmd.app/terms-of-service/. Support: mailto:support@healthmd.app.',
+])
+  assert.ok(healthDocs.includes(text), `Health.md's ChatGPT text: ${text}`);
+assert.ok(
+  !/myself\.md\/(privacy|terms|contact|mcp)/.test(healthDocs),
+  'no myself.md links for Health.md',
+);
+/** @type {Array<{from:{email:string,name:string}, replyTo:string}>} */
+const sent = [];
+const binding = {
+  /** @param {any} message */
+  send: async (message) => {
+    sent.push(message);
+    return { messageId: 'synthetic' };
+  },
+};
+const mail = { to: 'synthetic@example.test', subject: 'Synthetic', text: 'x', html: '<p>x</p>' };
+await createEmailSender({ EMAIL: binding }).send(mail);
+await createEmailSender({ EMAIL: binding }, brandOf('healthmd')).send(mail);
+assert.deepEqual(
+  sent.map((message) => [message.from, message.replyTo]),
+  [
+    [{ email: 'support@myself.md', name: 'myself.md' }, 'support@myself.md'],
+    [{ email: 'support@healthmd.app', name: 'Health.md' }, 'support@healthmd.app'],
+  ],
+);
+timings.brand = performance.now() - begin;
+
 const cloud = 'cloud.test';
 const target = await localTarget(false, { HOSTS: `healthmd http://${cloud}` });
 const first = new URL(target.origin).host;
@@ -178,7 +234,7 @@ const cloudSigner = { origin: `http://${cloud}`, issuer: `http://${cloud}/auth/r
 const signerOf = (host) => (host === cloud ? cloudSigner : undefined);
 
 /** A request to the local Worker as `host`. @param {string} host @param {string} path
- * @param {{method?:string, body?:string, token?:string}} [options] */
+ * @param {{method?:string, body?:string, token?:string, headers?:Record<string,string>}} [options] */
 function ask(host, path, options = {}) {
   const url = new URL(target.origin);
   return /** @type {Promise<{status:number, headers:import('node:http').IncomingHttpHeaders, value:any}>} */ (
@@ -193,6 +249,7 @@ function ask(host, path, options = {}) {
             Host: host,
             ...(options.body ? { 'Content-Type': 'application/json' } : {}),
             ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+            ...options.headers,
           },
         },
         (response) => {
@@ -332,6 +389,46 @@ try {
       }
     }
   timings.paired = performance.now() - begin;
+
+  // The web app and the MCP server say which product they are.
+  begin = performance.now();
+  for (const [host, brand] of /** @type {const} */ ([
+    [first, null],
+    [cloud, 'healthmd'],
+  ])) {
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const page = await ask(host, '/dashboard/apps');
+    assert.equal(page.status, 200);
+    const policy = String(page.headers['content-security-policy']);
+    assert.equal(policy.includes('cloudflareinsights.com'), !brand, `${host}: beacon in CSP`);
+    if (brand) {
+      assert.match(page.value, /<html lang="en" data-brand="healthmd">/);
+      assert.match(page.value, /<title>Health\.md Cloud<\/title>/);
+    } else assert.doesNotMatch(page.value, /data-brand/);
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const token = await target.token('synthetic-hosts-person', 'assistant', signerOf(host));
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const hello = await ask(host, '/mcp', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'verify-hosts', version: '1' },
+        },
+      }),
+      headers: { Accept: 'application/json, text/event-stream' },
+    });
+    const text = typeof hello.value === 'string' ? hello.value : JSON.stringify(hello.value);
+    const info = brandOf(brand);
+    assert.match(text, new RegExp(`"name":"${info.name.replace('.', '\\.')}"`), text.slice(0, 300));
+    assert.ok(text.includes(`"websiteUrl":"${info.site}"`), text.slice(0, 400));
+  }
+  timings.brandPages = performance.now() - begin;
   console.log(`paired: ${refused} cross-host tokens refused`);
 } finally {
   await target.close();
