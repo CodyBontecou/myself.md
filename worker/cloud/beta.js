@@ -18,7 +18,7 @@
 /** SQL: whether the account in `column` is on the list now (listed, or in a listed organizer's
  * family). Every read of a beta purchase uses it, so leaving the family or being taken off the
  * list ends the plan at once, connected phones included. @param {string} column */
-const betaListedSql = (column) =>
+export const betaListedSql = (column) =>
   `(EXISTS(SELECT 1 FROM beta_accounts bl WHERE bl.account_id=${column})
     OR EXISTS(SELECT 1 FROM family_members bm JOIN families bf ON bf.family_id=bm.family_id
       JOIN beta_accounts bo ON bo.account_id=bf.organizer WHERE bm.account_id=${column}))`;
@@ -29,7 +29,7 @@ export const purchaseCountsSql = (alias) =>
   `(${alias}.store<>'beta' OR ${betaListedSql(`${alias}.account_id`)})`;
 
 /** The end of the beta in ms, or null when it's off or over. @param {BetaEnv} env @param {number} now */
-function betaEnd(env, now) {
+export function betaEnd(env, now) {
   const day = env.CLOUD_BETA_UNTIL ?? '';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
   const end = Date.parse(`${day}T00:00:00Z`) + 86_400_000;

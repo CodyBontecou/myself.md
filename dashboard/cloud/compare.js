@@ -9,7 +9,7 @@ import { PageHeader, apps, formatValue, shortDay } from './ui.js';
 /** @typedef {{key:string,lines:Line[]}} Loaded */
 
 /** @type {[string, ...string[]]} */
-const colors = ['#ededed', '#FF7A45', '#7B93FF', '#C8E36A', '#5ED6C4', '#E58AD9'];
+const colors = ['#14101D', '#6A3FE0', '#D9480F', '#1C7ED6', '#2B8A3E', '#C2255C'];
 const ranges = /** @type {const} */ ([
   { id: 30, label: '30 days' },
   { id: 90, label: '90 days' },
@@ -46,12 +46,12 @@ function LineChart({ lines, unit, label, colorOf }) {
       aria-label={label}
       className="h-auto w-full min-w-[520px]"
     >
-      <g stroke="#262626">
+      <g stroke="#E4E3EA">
         {ticks.map((tick) => (
           <line key={tick} x1={left} y1={y(tick)} x2={width - 10} y2={y(tick)} />
         ))}
       </g>
-      <g fill="#9a9a9a" fontSize="12" className="font-mono">
+      <g fill="#5E5A6E" fontSize="12" className="font-mono">
         {ticks.map((tick) => (
           <text key={tick} x="0" y={y(tick) + 4}>
             {unit === 'minutes'
@@ -180,15 +180,15 @@ export function ComparePage({ source, today }) {
         description="One measure, up to six people, on one chart. Only people who share that measure with you can be added."
       />
       {error && (
-        <p role="alert" className="m-0 text-[#f08484]">
+        <p role="alert" className="m-0 text-destructive">
           {error}
         </p>
       )}
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex min-w-0 flex-[0_1_260px] flex-col gap-1.5">
-          <span className="text-xs text-[#aaaaaa]">Measure</span>
+          <span className="text-[13px] text-muted-foreground">Measure</span>
           <select
-            className="min-h-10 w-full min-w-0 rounded-lg border border-[#454545] bg-card px-3 text-[#ededed]"
+            className="cl-field w-full min-w-0"
             value={metricId}
             onChange={(event) => setMetricId(event.target.value)}
           >
@@ -201,9 +201,9 @@ export function ComparePage({ source, today }) {
           </select>
         </label>
         <label className="flex min-w-0 flex-[0_1_140px] flex-col gap-1.5">
-          <span className="text-xs text-[#aaaaaa]">Range</span>
+          <span className="text-[13px] text-muted-foreground">Range</span>
           <select
-            className="min-h-10 w-full min-w-0 rounded-lg border border-[#454545] bg-card px-3 text-[#ededed]"
+            className="cl-field w-full min-w-0"
             value={range}
             onChange={(event) => setRange(event.target.value === '90' ? 90 : 30)}
           >
@@ -215,7 +215,7 @@ export function ComparePage({ source, today }) {
           </select>
         </label>
         <fieldset className="m-0 flex flex-[1_1_400px] flex-col gap-1.5 border-0 p-0">
-          <legend className="mb-1.5 p-0 text-xs text-[#aaaaaa]">People</legend>
+          <legend className="mb-1.5 p-0 text-[13px] text-muted-foreground">People</legend>
           <div className="flex flex-wrap gap-2">
             {(lines ?? []).map((line) => (
               <span
@@ -232,7 +232,7 @@ export function ComparePage({ source, today }) {
                   <button
                     type="button"
                     aria-label={`Remove ${line.name}`}
-                    className="flex size-7 items-center justify-center rounded-full text-[#9a9a9a] hover:bg-[#242424] hover:text-white"
+                    className="flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-cl-primary-strong"
                     onClick={() => setPeople(chosen.filter((id) => id !== line.owner))}
                   >
                     ×
@@ -248,7 +248,7 @@ export function ComparePage({ source, today }) {
                   type="button"
                   aria-expanded={adding}
                   aria-controls="add-person"
-                  className="min-h-9 rounded-full border border-dashed border-[#454545] px-3 text-[#bcbcbc] hover:text-white"
+                  className="min-h-9 rounded-full border border-dashed border-input px-3 text-secondary-foreground hover:text-cl-primary-strong"
                   onClick={() => setAdding((value) => !value)}
                 >
                   Add person
@@ -256,13 +256,13 @@ export function ComparePage({ source, today }) {
                 {adding && (
                   <ul
                     id="add-person"
-                    className="absolute top-full left-0 z-10 m-0 mt-1 flex min-w-[180px] list-none flex-col rounded-lg border border-border bg-[#161616] p-1"
+                    className="absolute top-full left-0 z-10 m-0 mt-1 flex min-w-[180px] list-none flex-col rounded-2xl border border-border bg-muted p-1"
                   >
                     {addable.map((owner) => (
                       <li key={owner.person.id}>
                         <button
                           type="button"
-                          className="flex min-h-9 w-full items-center rounded-md px-2.5 text-left hover:bg-[#242424]"
+                          className="flex min-h-10 w-full items-center rounded-xl px-3 text-left hover:bg-muted"
                           onClick={() => {
                             setPeople([...chosen, owner.person.id]);
                             setAdding(false);
@@ -279,15 +279,12 @@ export function ComparePage({ source, today }) {
           </div>
         </fieldset>
       </div>
-      <section
-        aria-labelledby="chart"
-        className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5"
-      >
+      <section aria-labelledby="chart" className="flex flex-col gap-3 cl-card p-5">
         <h2 id="chart" className="m-0 text-[15px] font-semibold">
           {metric.label} a {metric.per}, last {range} days
         </h2>
         {!lines ? (
-          <p role="status" className="m-0 text-[#aaaaaa]">
+          <p role="status" className="m-0 text-muted-foreground">
             Loading…
           </p>
         ) : (
@@ -300,17 +297,17 @@ export function ComparePage({ source, today }) {
             />
           </div>
         )}
-        <p className="m-0 text-[#9a9a9a]">
+        <p className="m-0 text-muted-foreground">
           Missing {per} stay gaps, never zero.
           {sharing.length === 0 &&
             ` Nobody shares ${metric.label.toLowerCase()} with you, so only your own line shows.`}
         </p>
       </section>
       {lines && (
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <div className="overflow-x-auto cl-card">
           <table className="w-full border-collapse">
             <thead>
-              <tr className="border-b border-border text-[#aaaaaa]">
+              <tr className="border-b border-border text-muted-foreground">
                 <th scope="col" className="px-4 py-3 text-left font-medium">
                   Person
                 </th>

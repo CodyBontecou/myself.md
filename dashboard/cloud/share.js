@@ -33,11 +33,10 @@ const relation = (person, name) =>
     .filter(Boolean)
     .join(' · ');
 
-const fieldClass =
-  'min-h-10 rounded-lg border border-[#454545] bg-[#080808] px-2.5 text-[#ededed] [color-scheme:dark]';
+const fieldClass = 'cl-field';
 /** @param {boolean} on */
 const cardClass = (on) =>
-  `flex min-h-[64px] flex-col items-start gap-1 rounded-[10px] border px-3.5 py-3 text-left ${on ? 'border-[#ededed] bg-[#1c1c1c]' : 'border-border hover:border-[#5a5a5a]'}`;
+  `flex min-h-[64px] flex-col items-start gap-1 rounded-2xl border px-3.5 py-3 text-left ${on ? 'border-primary bg-accent' : 'border-border hover:border-input'}`;
 
 /** `insights`: weekly insights are on (the server's flag). Only then can what's shared reach
  * Anthropic, so only then is it said. @param {{source:CloudSource,family:{name:string}|null,today:string,insights:boolean}} props */
@@ -103,7 +102,7 @@ export function SharePage({ source, family, today, insights }) {
     return (
       <p
         role={scopeError || error ? 'alert' : 'status'}
-        className={`m-0 ${scopeError || error ? 'text-[#f08484]' : 'text-[#aaaaaa]'}`}
+        className={`m-0 ${scopeError || error ? 'text-destructive' : 'text-muted-foreground'}`}
       >
         {scopeError || error || 'Loading…'}
       </p>
@@ -176,14 +175,14 @@ export function SharePage({ source, family, today, insights }) {
     return (
       <>
         <CloudLink href={back}>← {name ? `${name}’s sharing` : 'Sharing'}</CloudLink>
-        <section className="flex max-w-[640px] flex-col gap-3 rounded-xl border border-border bg-card p-5">
+        <section className="flex max-w-[640px] flex-col gap-3 cl-card p-5">
           <h1 className="m-0 text-[22px] font-semibold">Send this link yourself</h1>
-          <p className="m-0 text-[#bcbcbc]">
+          <p className="m-0 text-secondary-foreground">
             It works once and expires {shortDay(invite.expires)}. It shares {chosen.join(', ')} with
             whoever accepts it first, and the AI assistants they connect. Until then, it shares
             nothing.{!ward && insights && ` ${sentToAnthropic}`}
           </p>
-          <code className="rounded-lg border border-border bg-[#080808] px-3 py-2 break-all">
+          <code className="rounded-2xl border border-border bg-background px-3 py-2 break-all">
             {invite.link}
           </code>
           <div className="flex flex-wrap gap-2">
@@ -205,7 +204,7 @@ export function SharePage({ source, family, today, insights }) {
       {ward && !consented && <ConsentNeeded ward={ward} />}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-start gap-4">
         <form
-          className="flex min-w-0 flex-col gap-5 rounded-xl border border-border bg-card p-5"
+          className="flex min-w-0 flex-col gap-5 cl-card p-5"
           onSubmit={(event) => {
             event.preventDefault();
             void save();
@@ -230,7 +229,7 @@ export function SharePage({ source, family, today, insights }) {
                     <span className="font-medium">
                       {name ? 'The whole family' : 'Your whole family'}
                     </span>
-                    <span className="text-xs text-[#9a9a9a]">
+                    <span className="text-[13px] text-muted-foreground">
                       Everyone in the {family.name} now, and anyone who joins later
                     </span>
                   </button>
@@ -244,7 +243,9 @@ export function SharePage({ source, family, today, insights }) {
                     onClick={() => setChoice({ kind: 'person', id: item.id })}
                   >
                     <span className="font-medium">{nameOf(item)}</span>
-                    <span className="text-xs text-[#9a9a9a]">{relation(item, name)}</span>
+                    <span className="text-[13px] text-muted-foreground">
+                      {relation(item, name)}
+                    </span>
                   </button>
                 ))}
                 <button
@@ -254,13 +255,13 @@ export function SharePage({ source, family, today, insights }) {
                   onClick={() => setChoice({ kind: 'invite' })}
                 >
                   <span className="font-medium">Invite someone</span>
-                  <span className="text-xs text-[#9a9a9a]">
+                  <span className="text-[13px] text-muted-foreground">
                     Get a link to send them. It shares nothing until they accept.
                   </span>
                 </button>
               </div>
               {loaded.contacts.people.some((item) => item.name === null) && (
-                <span className="text-xs text-[#9a9a9a]">
+                <span className="text-[13px] text-muted-foreground">
                   “Someone” hasn’t chosen a sharing name yet.
                 </span>
               )}
@@ -268,25 +269,30 @@ export function SharePage({ source, family, today, insights }) {
           )}
           <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
             <legend className="mb-2.5 p-0 font-medium">What</legend>
-            <label className="flex min-h-10 items-center gap-2.5">
+            <label className="flex min-h-12 flex-row-reverse items-center justify-between gap-3">
               <input
                 type="checkbox"
-                className="size-4 accent-[#ededed]"
+                className="cl-switch"
                 checked={all}
                 onChange={(event) => setAll(event.target.checked)}
               />
               <span className="flex flex-col">
                 <span>Everything that isn’t sensitive</span>
-                <span className="text-xs text-[#9a9a9a]">Including categories added later</span>
+                <span className="text-[13px] text-muted-foreground">
+                  Including categories added later
+                </span>
               </span>
             </label>
             {!all && (
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(150px,100%),1fr))] gap-x-3">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-x-8">
                 {groups.plain.map((category) => (
-                  <label key={category.id} className="flex min-h-10 items-center gap-2.5">
+                  <label
+                    key={category.id}
+                    className="flex min-h-12 flex-row-reverse items-center justify-between gap-3"
+                  >
                     <input
                       type="checkbox"
-                      className="size-4 accent-[#ededed]"
+                      className="cl-switch"
                       checked={categories.includes(category.id)}
                       onChange={(event) =>
                         setCategories((current) =>
@@ -301,18 +307,21 @@ export function SharePage({ source, family, today, insights }) {
                 ))}
               </div>
             )}
-            <span className="mt-2 text-xs text-[#f0b36a]">
+            <span className="mt-2 text-[13px] text-cl-warning">
               Sensitive: off unless you turn each one on
             </span>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(150px,100%),1fr))] gap-x-3">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-x-8">
               {groups.sensitive.map((category) => {
                 const kind = category.sensitive;
                 if (!kind) return null;
                 return (
-                  <label key={category.id} className="flex min-h-10 items-center gap-2.5">
+                  <label
+                    key={category.id}
+                    className="flex min-h-12 flex-row-reverse items-center justify-between gap-3"
+                  >
                     <input
                       type="checkbox"
-                      className="size-4 accent-[#f0b36a]"
+                      className="cl-switch"
                       checked={sensitive.includes(kind)}
                       onChange={(event) =>
                         setSensitive((current) =>
@@ -330,7 +339,7 @@ export function SharePage({ source, family, today, insights }) {
           </fieldset>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(160px,100%),1fr))] gap-3">
             <label className="flex flex-col gap-1.5">
-              <span className="text-[#aaaaaa]">From</span>
+              <span className="text-muted-foreground">From</span>
               <select
                 className={fieldClass}
                 value={from}
@@ -345,7 +354,7 @@ export function SharePage({ source, family, today, insights }) {
             </label>
             {from === 'date' && (
               <label className="flex flex-col gap-1.5">
-                <span className="text-[#aaaaaa]">First day</span>
+                <span className="text-muted-foreground">First day</span>
                 <input
                   type="date"
                   className={fieldClass}
@@ -356,7 +365,7 @@ export function SharePage({ source, family, today, insights }) {
               </label>
             )}
             <label className="flex flex-col gap-1.5">
-              <span className="text-[#aaaaaa]">Until (optional)</span>
+              <span className="text-muted-foreground">Until (optional)</span>
               <input
                 type="date"
                 className={fieldClass}
@@ -366,7 +375,7 @@ export function SharePage({ source, family, today, insights }) {
               />
             </label>
             <label className="flex flex-col gap-1.5">
-              <span className="text-[#aaaaaa]">Detail</span>
+              <span className="text-muted-foreground">Detail</span>
               <select
                 className={fieldClass}
                 value={detail}
@@ -382,7 +391,7 @@ export function SharePage({ source, family, today, insights }) {
           {who && !nothing && (
             <p
               role="note"
-              className="m-0 rounded-lg border border-[#3a3a3a] bg-[#161616] p-3 text-[#dddddd]"
+              className="m-0 rounded-2xl border border-border bg-muted p-3 text-secondary-foreground"
             >
               {who}, and the AI assistants they connect, will be able to read this
               {until ? ` until ${shortDay(`${until}T00:00:00Z`)}` : ''}. You can stop it any time,
@@ -392,7 +401,7 @@ export function SharePage({ source, family, today, insights }) {
             </p>
           )}
           {error && (
-            <p role="alert" className="m-0 text-[#f08484]">
+            <p role="alert" className="m-0 text-destructive">
               {error}
             </p>
           )}
@@ -422,16 +431,13 @@ export function SharePage({ source, family, today, insights }) {
             </button>
           </div>
         </form>
-        <aside
-          aria-labelledby="preview"
-          className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5"
-        >
+        <aside aria-labelledby="preview" className="flex flex-col gap-3 cl-card p-5">
           <h2 id="preview" className="m-0 text-[15px] font-semibold">
             {who
               ? `What ${choice?.kind === 'family' ? familyName.toLowerCase() : who} will see`
               : 'Preview'}
           </h2>
-          <p className="m-0 text-[#bcbcbc]">
+          <p className="m-0 text-secondary-foreground">
             {!who
               ? 'Choose who to share with.'
               : nothing
@@ -453,7 +459,7 @@ export function SharePage({ source, family, today, insights }) {
                   className="flex justify-between gap-3 border-b border-border pb-1.5 last:border-0"
                 >
                   <span>{category.label}</span>
-                  <span className={on ? 'text-[#ededed]' : 'text-[#8a8a8a]'}>
+                  <span className={on ? 'text-foreground' : 'text-muted-foreground'}>
                     {on ? 'Shared' : 'Hidden'}
                   </span>
                 </li>

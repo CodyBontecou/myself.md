@@ -1,4 +1,5 @@
-// myself.md Cloud app API: /v1/connections, /v1/connection, /v1/ingest (docs/cloud/app-api.md).
+// myself.md Cloud app API: /v1/connections, /v1/connection, /v1/ingest (docs/cloud/app-api.md),
+// and a Health.md phone's clinic report, /v1/connection/clinics (docs/cloud/clinic-connections.md).
 // Apps sign in with a per-app OAuth client, exchange the short-lived access token for an
 // upload-only credential, and upload one artifact per request with it.
 import { hostFor, linkOrigin, tokenCheck } from '../../server/hosts.js';
@@ -21,6 +22,7 @@ import {
 } from '../../core/cloud-ingest.js';
 import { indexArtifact, recordIdentity } from '../../core/agent-data-records.js';
 import { accountOf, bucketFor, planOf, quotaFor, storeIn } from './accounts.js';
+import { accessEndedOf, accessRegained } from './access-ended.js';
 import { betaUntil, purchaseCountsSql } from './beta.js';
 import { storeSweep } from './store-sweep.js';
 import { encryptArtifact, sha256Hex, unwrapDataKey } from './crypto.js';
@@ -36,6 +38,7 @@ import { refusalThrown } from './sharing-store.js';
 import { historyDays } from './test-purchases.js';
 import { readBytes } from '../request.js';
 import { peopleDatabase } from '../identity-people.js';
+import { clinicLimits, clinicReportBody } from './clinics.js';
 
 /** @typedef {import('../../core/cloud-apps.js').CloudApp} CloudApp */
 /** @typedef {import('./accounts.js').Region} Region */
@@ -113,6 +116,7 @@ export async function cloudAppRequest(request, env) {
     'GET /v1/connection': statusRoute,
     'DELETE /v1/connection': disconnect,
     'PUT /v1/connection/purchase': refreshPurchase,
+    'PUT /v1/connection/clinics': reportClinics,
   };
   const handler = /** @type {Record<string, typeof ingest>} */ (routes)[
     `${request.method} ${url.pathname}`
@@ -343,6 +347,7 @@ async function connect(request, env) {
       'This purchase is already connected to another myself.md account.',
       402,
     );
+  await accessRegained(env, account.accountId);
   timer.mark('directory');
   const credential = newCredential();
   const hash = await sha256Hex(new TextEncoder().encode(credential));
@@ -697,10 +702,11 @@ async function statusRoute(request, env, timer) {
 async function statusBody(env, store, hash, now, route) {
   const connection = await store.connectionStatus(hash, now);
   if (!connection) return null;
-  const [account, plan, sharing] = await Promise.all([
+  const [account, plan, sharing, ended] = await Promise.all([
     accountLabel(env, route.accountId),
     planOf(env, route.accountId, now),
     sharingSummary(env, route.accountId, route.app),
+    accessEndedOf(env, route.accountId, now),
   ]);
   const quota = plan.quota_bytes;
   const appPlan = plan.apps.find((item) => item.app === route.app);
@@ -729,6 +735,9 @@ async function statusBody(env, store, hash, now, route) {
     },
     backfill: { earliest_date: await historyFrom(env, route.accountId) },
     sharing,
+    // Paid access ended: uploads are refused (plan_inactive) and the stored data is deleted on
+    // delete_at unless access comes back first (storage-api.md, "When access ends").
+    access_ended: ended,
     open_url: `${linkOrigin(env)}/dashboard/apps`,
   };
 }
@@ -823,12 +832,44 @@ async function refreshPurchase(request, env, timer) {
       now,
     )
     .run();
+  await accessRegained(env, route.accountId);
   const body = await statusBody(env, authorized.store, authorized.hash, now, {
     ...route,
     planActive: true,
     appPlanActive: true,
   });
   return body ? json(body, 200, timer) : transport(env, 'unauthorized', 'signed_out', timer);
+}
+
+/** Replace this connection's clinic report (docs/cloud/clinic-connections.md). Health.md only;
+ * connection details, never health values. Idempotent: the same body leaves the same list.
+ * @param {Request} request @param {Env} env @param {Timer} timer */
+async function reportClinics(request, env, timer) {
+  const authorized = await credentialStore(request, env);
+  if (!authorized) return transport(env, 'unauthorized', 'signed_out', timer);
+  if (authorized.route.app !== 'health_md')
+    return apiError('wrong_app', 'Only Health.md reports clinic connections.', 403);
+  let input;
+  try {
+    input = clinicReportBody.parse(
+      JSON.parse(new TextDecoder().decode(await readBytes(request, clinicLimits.bytes))),
+    );
+  } catch (error) {
+    if (/** @type {{status?:number}} */ (error)?.status === 413)
+      return apiError('too_large', `Send at most ${clinicLimits.bytes} bytes.`, 413);
+    return apiError(
+      'invalid_request',
+      `Send {"clinics": [...]}: at most ${clinicLimits.clinics} clinics, each with exactly the fields in docs/cloud/clinic-connections.md.`,
+      400,
+    );
+  }
+  const stored = await authorized.store.replaceClinics(
+    authorized.hash,
+    input.clinics,
+    authorized.now,
+  );
+  if (!stored) return transport(env, 'unauthorized', 'signed_out', timer);
+  return json({ ...stored, reported_at: new Date(authorized.now).toISOString() }, 200, timer);
 }
 
 /** Local fixtures only (ALLOW_HTTP_DEV=1, CLOUD_TEST_ROUTES=1, and the import secret): seed a

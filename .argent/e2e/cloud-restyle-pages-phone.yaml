@@ -1,0 +1,469 @@
+# Cloud web app, light restyle at phone width (390 x 844 viewport), synthetic preview as the mocked
+# login. Chrome on macOS can't make a window narrower than 500 px, so chromium-phone-viewport.mjs holds
+# a DevTools device-metrics override (390 x 844, mobile) for the run; the shutdown script ends it.
+# Opens every page through the Menu button, checks its heading and that the menu closed, plus the
+# states the restyle touched: the Me range segmented control, a New share category switch
+# (cancelled, nothing saved), the "Assistants and agents only" switch, the Delete data dialog
+# (cancelled), Clinics with a connection and with none, and the sign-in screen.
+# Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
+# port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 with
+# scripts/preview-dashboard.js (no API, no sign-in); the shutdown script stops it.
+# Side effects: none outside this computer. Synthetic preview data only. Chrome uses its own
+# incognito profile folder under /tmp.
+version: 3
+requires:
+  platform: chromium
+steps:
+  - script:
+      path: ../scripts/cloud-web-preview-start.mjs
+      timeout: 120000
+  - launch:
+      chromium:
+        path: /Applications/Google Chrome.app
+        args:
+          - --user-data-dir=/tmp/argent-e2e-cloud-web-chrome-restyle-phone
+          - --incognito
+          - --no-first-run
+          - --no-default-browser-check
+          - --window-size=500,1000
+          - about:blank
+  - script:
+      path: ../scripts/chromium-phone-viewport.mjs
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard?preview=synthetic'
+  - when:
+      visible:
+        role: button
+        text:
+          equals: Keep analytics off
+    steps:
+      - tap:
+          role: button
+          text:
+            equals: Keep analytics off
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Me
+  - assert:
+      visible:
+        text: Preview with synthetic data. Nothing here belongs to a real person.
+  - echo: Me, range segmented control
+  - tap:
+      role: button
+      text:
+        equals: 7 days
+  - await:
+      visible:
+        role: h2
+        text:
+          equals: Your last 7 days
+  - tap:
+      role: button
+      text:
+        equals: 30 days
+  - await:
+      visible:
+        role: h2
+        text:
+          equals: Your last 30 days
+  - echo: Across apps
+  - scroll-to:
+      target:
+        role: button
+        text:
+          equals: Menu
+      direction: up
+  - tap:
+      role: button
+      text:
+        equals: Menu
+  - await:
+      visible:
+        id: cloud-menu
+  - tap:
+      role: a
+      text:
+        equals: Across apps
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Across apps
+  - assert:
+      hidden:
+        id: cloud-menu
+  - echo: Assistants
+  - scroll-to:
+      target:
+        role: button
+        text:
+          equals: Menu
+      direction: up
+  - tap:
+      role: button
+      text:
+        equals: Menu
+  - await:
+      visible:
+        id: cloud-menu
+  - tap:
+      role: a
+      text:
+        equals: Assistants
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Assistants
+  - assert:
+      hidden:
+        id: cloud-menu
+  - echo: Shared with me
+  - scroll-to:
+      target:
+        role: button
+        text:
+          equals: Menu
+      direction: up
+  - tap:
+      role: button
+      text:
+        equals: Menu
+  - await:
+      visible:
+        id: cloud-menu
+  - tap:
+      role: a
+      text:
+        equals: Shared with me
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Shared with me
+  - assert:
+      hidden:
+        id: cloud-menu
+  - echo: Compare
+  - scroll-to:
+      target:
+        role: button
+        text:
+          equals: Menu
+      direction: up
+  - tap:
+      role: button
+      text:
+        equals: Menu
+  - await:
+      visible:
+        id: cloud-menu
+  - tap:
+      role: a
+      text:
+        equals: Compare
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Compare
+  - assert:
+      hidden:
+        id: cloud-menu
+  - echo: Sharing
+  - scroll-to:
+      target:
+        role: button
+        text:
+          equals: Menu
+      direction: up
+  - tap:
+      role: button
+      text:
+        equals: Menu
+  - await:
+      visible:
+        id: cloud-menu
+  - tap:
+      role: a
+      text:
+        equals: Sharing
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sharing
+  - assert:
+      hidden:
+        id: cloud-menu
+  - tap:
+      role: a
+      text:
+        equals: Share with someone
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Share your data
+  - echo: New share, category switch turns on
+  - scroll-to:
+      target:
+        role: label
+        text:
+          equals: Sleep
+  - tap:
+      role: label
+      text:
+        equals: Sleep
+  - await:
+      visible:
+        role: input
+        checked: true
+        within:
+          role: label
+          text:
+            equals: Sleep
+  - scroll-to:
+      target:
+        role: a
+        text:
+          equals: Cancel
+  - tap:
+      role: a
+      text:
+        equals: Cancel
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sharing
+  - echo: Lee family
+  - scroll-to:
+      target:
+        role: button
+        text:
+          equals: Menu
+      direction: up
+  - tap:
+      role: button
+      text:
+        equals: Menu
+  - await:
+      visible:
+        id: cloud-menu
+  - tap:
+      role: a
+      text:
+        equals: Family
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Lee family
+  - assert:
+      hidden:
+        id: cloud-menu
+  - echo: Clinics
+  - scroll-to:
+      target:
+        role: button
+        text:
+          equals: Menu
+      direction: up
+  - tap:
+      role: button
+      text:
+        equals: Menu
+  - await:
+      visible:
+        id: cloud-menu
+  - tap:
+      role: a
+      text:
+        equals: Clinics
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Clinics
+  - assert:
+      hidden:
+        id: cloud-menu
+  - await:
+      visible:
+        id: clinic-clinic_example
+  - assert:
+      visible:
+        role: h2
+        text:
+          equals: Daily connection
+  - echo: Who looked at my data
+  - scroll-to:
+      target:
+        role: button
+        text:
+          equals: Menu
+      direction: up
+  - tap:
+      role: button
+      text:
+        equals: Menu
+  - await:
+      visible:
+        id: cloud-menu
+  - tap:
+      role: a
+      text:
+        equals: Who looked at my data
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Who looked at my data
+  - assert:
+      hidden:
+        id: cloud-menu
+  - scroll-to:
+      target:
+        role: label
+        text:
+          equals: Assistants and agents only
+  - tap:
+      role: label
+      text:
+        equals: Assistants and agents only
+  - await:
+      visible:
+        role: input
+        checked: true
+        within:
+          role: label
+          text:
+            equals: Assistants and agents only
+  - echo: Apps and storage
+  - scroll-to:
+      target:
+        role: button
+        text:
+          equals: Menu
+      direction: up
+  - tap:
+      role: button
+      text:
+        equals: Menu
+  - await:
+      visible:
+        id: cloud-menu
+  - tap:
+      role: a
+      text:
+        equals: Apps and storage
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Apps and storage
+  - assert:
+      hidden:
+        id: cloud-menu
+  - echo: Delete data dialog opens and cancels
+  - scroll-to:
+      target:
+        role: button
+        text:
+          equals: By app or dates
+  - tap:
+      role: button
+      text:
+        equals: By app or dates
+  - await:
+      visible:
+        role: dialog
+        text: Delete data
+  - tap:
+      role: button
+      text:
+        equals: Cancel
+  - await:
+      hidden:
+        role: dialog
+        text: Delete data
+  - echo: Me
+  - scroll-to:
+      target:
+        role: button
+        text:
+          equals: Menu
+      direction: up
+  - tap:
+      role: button
+      text:
+        equals: Menu
+  - await:
+      visible:
+        id: cloud-menu
+  - tap:
+      role: a
+      text:
+        equals: Me
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Me
+  - assert:
+      hidden:
+        id: cloud-menu
+  - echo: Empty Clinics state
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard/clinics?preview=synthetic&clinics=none'
+  - await:
+      visible:
+        id: clinics-empty
+  - assert:
+      visible:
+        role: h2
+        text:
+          equals: No clinics yet
+  - echo: Sign-in screen after leaving the preview
+  - tap:
+      role: button
+      text:
+        equals: Sign in instead
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sign in to myself.md Cloud
+  - assert:
+      visible:
+        role: button
+        text:
+          equals: Continue with Apple
+shutdown:
+  - script:
+      path: ../scripts/cloud-web-preview-stop.mjs

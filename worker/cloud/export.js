@@ -146,7 +146,7 @@ function entryName(sql, sha256) {
 /** @param {unknown} value a stored time in ms */
 const iso = (value) => (value === null ? null : new Date(Number(value)).toISOString());
 
-/** The account files the store holds itself: assistants and jobs (data-inventory.md).
+/** The account files the store holds itself: assistants, jobs and clinics (data-inventory.md).
  * @param {SqlStorage} sql */
 function storeAccountFiles(sql) {
   /** @param {string} query */
@@ -172,6 +172,20 @@ function storeAccountFiles(sql) {
         started_at: iso(row.started),
         finished_at: iso(row.finished),
       })),
+    },
+    // As GET /api/cloud/clinics shows them (docs/cloud/clinic-connections.md).
+    'clinics.json': {
+      clinics: rows(
+        `SELECT k.connection_id, k.report, k.reported_at, c.device_name
+         FROM clinic_connections k JOIN connections c ON c.id = k.connection_id
+         WHERE c.disconnected_at IS NULL ORDER BY c.created, k.clinic_id`,
+      ).map((row) =>
+        Object.assign(JSON.parse(String(row.report)), {
+          connection_id: String(row.connection_id),
+          device_name: String(row.device_name),
+          reported_at: iso(row.reported_at),
+        }),
+      ),
     },
     'jobs.json': {
       jobs: rows('SELECT id, kind, status, created, updated, detail FROM jobs ORDER BY created')

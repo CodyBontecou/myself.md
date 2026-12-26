@@ -69,6 +69,7 @@ export const assets = new Map([
     '/sharing/new',
     '/invite',
     '/family',
+    '/clinics',
     '/access',
     '/apps',
   ].flatMap(

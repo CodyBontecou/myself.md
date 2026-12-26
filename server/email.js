@@ -7,9 +7,8 @@
 import { brandOf } from '../core/brands.js';
 
 // The sender is the brand's (core/brands.js): support@myself.md, or support@healthmd.app for Health.md
-// (owner, 2026-12-26). An address sends only once it is in the EMAIL binding's
-// allowed_sender_addresses (wrangler.jsonc) and its domain is onboarded to Cloudflare Email Service;
-// support@healthmd.app is neither yet (docs/cloud/hosts.md, "Brand per host", owner step).
+// (owner, 2026-12-26). Both are in the EMAIL binding's allowed_sender_addresses (wrangler.jsonc),
+// and both domains are onboarded to Cloudflare Email Service (healthmd.app on 2026-12-26).
 // The legacy storage notices (core/cloud-notices.js) are about the myself.md app's plan and stay
 // myself.md's.
 // TODO(two hosts): worker/cloud/access-ended.js `emailBrand()` (#246, open when this landed) should

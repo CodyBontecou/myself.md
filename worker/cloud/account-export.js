@@ -22,29 +22,37 @@ const iso = (value) =>
  */
 export async function accountFiles(env, caller, account) {
   const userId = caller.subject.slice(caller.subject.indexOf('|') + 1);
-  const [directory, signIn, apps, purchases, analytics, sharing, before] = await Promise.all([
-    env.DIRECTORY.prepare(
-      'SELECT account_id, region, created FROM cloud_accounts WHERE account_id=?',
-    )
-      .bind(account.accountId)
-      .first(),
-    env.IDENTITY_ENABLED === '1' ? signInFile(peopleDatabase(env), userId) : null,
-    env.IDENTITY_ENABLED === '1' ? authorizedApps(env.IDENTITY, userId) : null,
-    env.DIRECTORY.prepare(
-      `SELECT store, reference, app, product_id, kind, expires_at, revoked, verified_at
-       FROM cloud_purchases WHERE account_id=? ORDER BY verified_at`,
-    )
-      .bind(account.accountId)
-      .all(),
-    env.ANALYTICS ? createAnalytics(env).exportData(caller.subject) : null,
-    sharingExport(env, caller),
-    // The person's account before Cloud (the phone app's hosted storage and settings).
-    /** @type {Promise<ReturnType<import('../account.js').Account['personalExport']>>} */ (
-      /** @type {any} */ (env.ACCOUNTS.getByName(digest(caller.subject))).personalExport(
-        caller.subject,
+  const [directory, signIn, apps, purchases, analytics, sharing, before, ended] = await Promise.all(
+    [
+      env.DIRECTORY.prepare(
+        'SELECT account_id, region, created FROM cloud_accounts WHERE account_id=?',
       )
-    ),
-  ]);
+        .bind(account.accountId)
+        .first(),
+      env.IDENTITY_ENABLED === '1' ? signInFile(peopleDatabase(env), userId) : null,
+      env.IDENTITY_ENABLED === '1' ? authorizedApps(env.IDENTITY, userId) : null,
+      env.DIRECTORY.prepare(
+        `SELECT store, reference, app, product_id, kind, expires_at, revoked, verified_at
+       FROM cloud_purchases WHERE account_id=? ORDER BY verified_at`,
+      )
+        .bind(account.accountId)
+        .all(),
+      env.ANALYTICS ? createAnalytics(env).exportData(caller.subject) : null,
+      sharingExport(env, caller),
+      // The person's account before Cloud (the phone app's hosted storage and settings).
+      /** @type {Promise<ReturnType<import('../account.js').Account['personalExport']>>} */ (
+        /** @type {any} */ (env.ACCOUNTS.getByName(digest(caller.subject))).personalExport(
+          caller.subject,
+        )
+      ),
+      env.DIRECTORY.prepare(
+        `SELECT ended_at, delete_at, notice, notice_at, reminder, reminder_at, deleted_at, delete_job
+       FROM cloud_access_ended WHERE account_id=?`,
+      )
+        .bind(account.accountId)
+        .first(),
+    ],
+  );
   return {
     'account.json': {
       account_id: account.accountId,
@@ -64,6 +72,19 @@ export async function accountFiles(env, caller, account) {
         revoked: Boolean(row.revoked),
         verified_at: iso(row.verified_at),
       })),
+      // When paid access ended: the deletion date and the emails sent (access-ended.js).
+      access_ended: ended
+        ? {
+            ended_at: iso(ended.ended_at),
+            delete_at: iso(ended.delete_at),
+            notice: ended.notice,
+            notice_at: iso(ended.notice_at),
+            reminder: ended.reminder,
+            reminder_at: iso(ended.reminder_at),
+            deleted_at: iso(ended.deleted_at),
+            delete_job: ended.delete_job,
+          }
+        : null,
     },
     ...(analytics ? { 'analytics.json': analytics } : {}),
     'sharing.json': sharing.sharing,

@@ -1,12 +1,9 @@
 import { useState } from 'react';
 import { Dialog } from 'radix-ui';
 
-export const buttonClass =
-  'inline-flex min-h-10 items-center justify-center self-start rounded-lg border border-border px-3.5 font-medium text-[#ededed] hover:bg-[#1c1c1c] disabled:opacity-50';
-export const primaryClass =
-  'inline-flex min-h-10 items-center justify-center rounded-lg bg-[#ededed] px-3.5 font-medium text-[#111111] hover:bg-white disabled:opacity-40';
-export const dangerClass =
-  'inline-flex min-h-10 items-center justify-center self-start rounded-lg border border-[#5a2626] px-3.5 font-medium text-[#f08484] hover:bg-[#2a1414] disabled:opacity-50';
+export const buttonClass = 'cl-btn self-start';
+export const primaryClass = 'cl-btn-primary';
+export const dangerClass = 'cl-btn-danger self-start';
 
 /**
  * A confirmation with optional fields. The action runs only from the confirm button.
@@ -26,15 +23,15 @@ export function Confirm({
   return (
     <Dialog.Root open onOpenChange={(open) => !open && !busy && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60" />
-        <Dialog.Content className="cloud-app fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-auto rounded-xl border border-border bg-[#111111] p-5 text-[13px] text-[#ededed] outline-none">
-          <Dialog.Title className="m-0 text-[17px] font-semibold">{title}</Dialog.Title>
-          <Dialog.Description className="m-0 leading-relaxed text-[#bcbcbc]">
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(20_16_29/0.28)]" />
+        <Dialog.Content className="cloud-app fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-auto rounded-[26px] border border-border bg-card p-6 text-[15px] text-foreground shadow-[0_18px_50px_rgb(20_16_29/0.22)] outline-none">
+          <Dialog.Title className="m-0 text-[20px] font-semibold">{title}</Dialog.Title>
+          <Dialog.Description className="m-0 leading-relaxed text-secondary-foreground">
             {description}
           </Dialog.Description>
           {children}
           {error && (
-            <p role="alert" className="m-0 text-[#f08484]">
+            <p role="alert" className="m-0 text-destructive">
               {error}
             </p>
           )}

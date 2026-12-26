@@ -1,0 +1,64 @@
+# Cloud web app, Clinics empty state ("No clinics yet"), desktop width. The live source always
+# answers this today (phones don't report clinic connections yet); here the synthetic preview shows
+# it with ?preview=synthetic&clinics=none.
+# Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
+# port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 with
+# scripts/preview-dashboard.js (no API, no sign-in); the shutdown script stops it.
+# Side effects: none outside this computer. Fictional data only (the synthetic preview, "Example
+# Clinic" at intake.clinic.example). Chrome uses its own incognito profile folder under /tmp.
+version: 3
+requires:
+  platform: chromium
+steps:
+  - script:
+      path: ../scripts/cloud-web-preview-start.mjs
+      timeout: 120000
+  - launch:
+      chromium:
+        path: /Applications/Google Chrome.app
+        args:
+          - --user-data-dir=/tmp/argent-e2e-cloud-web-chrome
+          - --incognito
+          - --no-first-run
+          - --no-default-browser-check
+          - --window-size=1440,1000
+          - about:blank
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard/clinics?preview=synthetic&clinics=none'
+  - when:
+      visible:
+        role: button
+        text:
+          equals: Keep analytics off
+    steps:
+      - tap:
+          role: button
+          text:
+            equals: Keep analytics off
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Clinics
+  - await:
+      visible:
+        id: clinics-empty
+  - assert:
+      visible:
+        role: h2
+        text:
+          equals: No clinics yet
+  - assert:
+      visible:
+        text:
+          equals: Got a code from a clinic? Scan it in the Health.md app.
+  - assert:
+      hidden:
+        id: clinic-clinic_example
+  - assert:
+      hidden:
+        text: Daily connection
+shutdown:
+  - script:
+      path: ../scripts/cloud-web-preview-stop.mjs
