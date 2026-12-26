@@ -180,7 +180,7 @@ export function createApplication(
         },
       ],
     });
-    // myself.md's text names https://myself.md wherever it runs, as before; another brand's names its host.
+    // myself.md's text names myself.md's own site wherever it runs, as before; another brand's names its host.
     if (chatgpt)
       restrictChatgptTools(
         mcp,
