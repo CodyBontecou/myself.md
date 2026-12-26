@@ -152,7 +152,7 @@ export function createSyntheticFamily({ now }) {
       return Object.assign(state(), {
         invite: {
           invite_id: invite.invite_id,
-          link: `https://myself.md/dashboard/invite#[INVITE CODE ${invite.invite_id}]`,
+          link: `${/** @type {{location?:{origin:string}}} */ (globalThis).location?.origin ?? ''}/dashboard/invite#[INVITE CODE ${invite.invite_id}]`,
           expires: invite.expires,
         },
       });

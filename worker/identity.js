@@ -15,7 +15,8 @@ import { z } from 'zod';
 import { cloudAppClientIds } from '../server/cloud-app-clients.js';
 import { reviewerLoginPage, reviewerUserId } from '../server/reviewer.js';
 import { identityPageSources, identityPageStyles } from '../server/identity-page-style.js';
-import { brandLockup } from '../core/brand-mark.js';
+import { brandLockupOf } from '../core/brand-mark.js';
+import { brandOf } from '../core/brands.js';
 import { brandHead } from '../core/brand-theme.js';
 import { providerLogos } from '../server/provider-logos.js';
 import {
@@ -295,11 +296,12 @@ function escape(value) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
 }
-/** @param {string} title @param {string} content @param {string[]} [formDestinations] @param {string} [styles] */
-function page(title, content, formDestinations = [], styles = '') {
+/** @param {string} title @param {string} content @param {string[]} [formDestinations] @param {string} [styles]
+ * @param {import('../core/brands.js').Brand} [brand] the host's name (core/brands.js) */
+function page(title, content, formDestinations = [], styles = '', brand = brandOf('myselfmd')) {
   const nonce = styles ? crypto.randomUUID() : '';
   return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${brandHead}<title>${escape(title)} · myself.md</title>${styles ? `<style nonce="${nonce}">${styles}</style>` : ''}</head><body>${styles ? `<header class="brand">${brandLockup}</header>` : ''}<main><h1>${escape(title)}</h1>${content}</main></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${brandHead}<title>${escape(title)} · ${escape(brand.name)}</title>${styles ? `<style nonce="${nonce}">${styles}</style>` : ''}</head><body>${styles ? `<header class="brand">${brandLockupOf(brand.name)}</header>` : ''}<main><h1>${escape(title)}</h1>${content}</main></body></html>`,
     {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
@@ -318,6 +320,8 @@ export async function identityRequest(request, env) {
   const host = hostFor(env, url);
   const base = new URL(host.issuer).pathname;
   const path = url.pathname.slice(base.length);
+  const brand = brandOf(host.brand);
+  const back = `<a href="${escape(brand.home)}">Back to ${escape(brand.name)}</a>`;
   if (path === '/error') {
     if (!['GET', 'HEAD'].includes(request.method))
       return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
@@ -332,13 +336,14 @@ export async function identityRequest(request, env) {
       error === 'account_not_linked'
         ? '<p class="intro">An account already exists with this email, but this sign-in method is not connected to it.</p><section class="permissions" aria-labelledby="recovery-title"><h2 id="recovery-title">How to connect it</h2><div class="permission-detail"><h3>Sign in with your original method</h3><p>Use the Apple, Google or GitHub login you used to create your account.</p></div><div class="permission-detail"><h3>Open Connected logins</h3><p>From your dashboard account menu, open Connected logins and connect the provider you want to use.</p></div></section><p class="decision-note">Matching email addresses never connect accounts automatically.</p>'
         : error === 'state_mismatch'
-          ? '<p class="intro">This sign-in attempt could not be verified. It may have expired, already been used, or been replaced by another attempt.</p><section class="permissions" aria-labelledby="recovery-title"><h2 id="recovery-title">Try a fresh attempt</h2><div class="permission-detail"><h3>Keep sign-in in one browser</h3><p>Start again below and complete sign-in within 15 minutes. Use one sign-in tab at a time and allow cookies for myself.md.</p></div></section><p class="decision-note">If you started from the app or an AI agent, restart sign-in there to continue that connection.</p>'
+          ? `<p class="intro">This sign-in attempt could not be verified. It may have expired, already been used, or been replaced by another attempt.</p><section class="permissions" aria-labelledby="recovery-title"><h2 id="recovery-title">Try a fresh attempt</h2><div class="permission-detail"><h3>Keep sign-in in one browser</h3><p>Start again below and complete sign-in within 15 minutes. Use one sign-in tab at a time and allow cookies for ${escape(brand.name)}.</p></div></section><p class="decision-note">If you started from the app or an AI agent, restart sign-in there to continue that connection.</p>`
           : '<p class="intro">We could not complete sign-in. Start a fresh attempt, or return to the app or AI agent that opened sign-in.</p>';
     return page(
       title,
-      `${guidance}${error === 'state_mismatch' ? '<p class="decision-note">Close this window and start sign-in again in the app or AI agent that opened it.</p>' : '<a class="action-link primary" href="/login">Try sign-in again</a>'}<nav class="sign-in-footer" aria-label="Other options"><a href="/">Back to myself.md</a></nav>`,
+      `${guidance}${error === 'state_mismatch' ? '<p class="decision-note">Close this window and start sign-in again in the app or AI agent that opened it.</p>' : '<a class="action-link primary" href="/login">Try sign-in again</a>'}<nav class="sign-in-footer" aria-label="Other options">${back}</nav>`,
       [],
       identityPageStyles,
+      brand,
     );
   }
   const auth = await identity(env, host);
@@ -397,6 +402,7 @@ export async function identityRequest(request, env) {
       issuer: host.issuer,
       namespace: env.ACCOUNT_NAMESPACE || env.OAUTH_ISSUER,
       available: availableLogins(env, host),
+      brand,
     });
   }
   if (path === '/login' || path === '/consent') {
@@ -404,10 +410,11 @@ export async function identityRequest(request, env) {
       const query = escape(url.search.slice(1));
       if (path === '/login')
         return page(
-          'Sign in to myself.md',
-          `<p class="intro">Use the same account as the myself.md app to keep your exports and purchases together.</p><form class="sign-in-form" method="post"><input type="hidden" name="oauth_query" value="${query}">${loginButtons(env, host)}</form><nav class="sign-in-footer" aria-label="Other sign-in options"><a href="${base}/reviewer-login?${query}">Reviewer sign-in</a><a href="/">Back to myself.md</a></nav>`,
+          `Sign in to ${brand.name}`,
+          `<p class="intro">${escape(brand.accountNote)}</p><form class="sign-in-form" method="post"><input type="hidden" name="oauth_query" value="${query}">${loginButtons(env, host)}</form><nav class="sign-in-footer" aria-label="Other sign-in options"><a href="${base}/reviewer-login?${query}">Reviewer sign-in</a>${back}</nav>`,
           ['https://appleid.apple.com', 'https://github.com', 'https://accounts.google.com'],
           identityPageStyles,
+          brand,
         );
       const client = await env.IDENTITY.prepare(
         'SELECT name, redirectUris FROM oauthClient WHERE clientId=?',
@@ -422,7 +429,7 @@ export async function identityRequest(request, env) {
       const callback = redirect && registered.includes(redirect) ? new URL(redirect) : null;
       return page(
         'Connect this application?',
-        `<p class="intro"><strong>${escape(typeof client?.name === 'string' ? client.name : 'This application')}</strong> requests access to your myself.md account.</p>
+        `<p class="intro"><strong>${escape(typeof client?.name === 'string' ? client.name : 'This application')}</strong> requests access to your ${escape(brand.name)} account.</p>
         <section class="permissions" aria-labelledby="permissions-title">
           <h2 id="permissions-title">Requested permissions</h2>
           <p class="scope">${escape(url.searchParams.get('scope')?.trim() || 'No additional permissions requested.')}</p>
@@ -430,10 +437,11 @@ export async function identityRequest(request, env) {
           <div class="permission-detail"><h3>AI providers may keep copies</h3><p>Your approved data can reach this application and any AI providers it uses. They use their own privacy and retention policies. Revoking access stops future reads; it cannot recall copies already received.</p></div>
           <div class="permission-detail"><h3>Queries use your export allowance</h3><p>Agent queries count toward your export allowance.</p></div>
         </section>
-        <p class="decision-note">Only allow access if you trust this application and its data policies. <a href="/privacy">Read the myself.md privacy policy</a>.</p>
+        <p class="decision-note">Only allow access if you trust this application and its data policies. <a href="${brand.key === 'myselfmd' ? '/privacy' : escape(brand.privacy)}">Read the ${escape(brand.name)} privacy policy</a>.</p>
         <form method="post"><input type="hidden" name="oauth_query" value="${query}"><button class="primary" type="submit" name="accept" value="true">Allow access</button><button class="secondary" type="submit" name="accept" value="false">Cancel</button></form>`,
         callback ? [callback.origin === 'null' ? callback.protocol : callback.origin] : [],
         identityPageStyles,
+        brand,
       );
     }
     if (
@@ -627,7 +635,7 @@ export async function identityRequest(request, env) {
     ['/oauth2/end-session', '/oauth2/end-session/confirm'].includes(targetPath) &&
     response.headers.get('content-type')?.includes('text/html')
   ) {
-    return logoutPage(response);
+    return logoutPage(response, brand);
   }
   // Browser clients use both the OAuth endpoint and the legacy native/dashboard alias.
   if (
@@ -649,8 +657,8 @@ export async function identityRequest(request, env) {
 }
 
 /** Style the provider's browser result while retaining its form, cookies and protocol decisions.
- * @param {Response} response */
-function logoutPage(response) {
+ * @param {Response} response @param {import('../core/brands.js').Brand} brand */
+function logoutPage(response, brand) {
   const nonce = crypto.randomUUID();
   const headers = new Headers(response.headers);
   headers.set(
@@ -659,8 +667,7 @@ function logoutPage(response) {
   );
   headers.set('Referrer-Policy', 'same-origin');
   headers.delete('Content-Length');
-  const footer =
-    '<nav class="sign-in-footer" aria-label="Other options"><a href="/">Back to myself.md</a></nav>';
+  const footer = `<nav class="sign-in-footer" aria-label="Other options"><a href="${escape(brand.home)}">Back to ${escape(brand.name)}</a></nav>`;
   return new HTMLRewriter()
     .on('html', {
       element: (element) => {
@@ -669,7 +676,7 @@ function logoutPage(response) {
     })
     .on('title', {
       element: (element) => {
-        element.setInnerContent('Sign out · myself.md');
+        element.setInnerContent(`Sign out · ${brand.name}`);
       },
     })
     .on('head', {
@@ -686,7 +693,9 @@ function logoutPage(response) {
     })
     .on('body', {
       element: (element) => {
-        element.prepend(`<header class="brand">${brandLockup}</header>`, { html: true });
+        element.prepend(`<header class="brand">${brandLockupOf(brand.name)}</header>`, {
+          html: true,
+        });
       },
     })
     .on('main', {
@@ -701,7 +710,7 @@ function logoutPage(response) {
     .on('h1', {
       element: (element) => {
         element.setInnerContent(
-          response.ok ? 'Sign out of myself.md?' : 'Sign-out could not finish',
+          response.ok ? `Sign out of ${brand.name}?` : 'Sign-out could not finish',
         );
       },
     })

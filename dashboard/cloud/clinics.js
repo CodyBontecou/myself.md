@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { brand } from './brand.js';
 import { PageHeader, shortDay } from './ui.js';
 import { clinicDataLabels } from './synthetic-clinics.js';
 
@@ -78,7 +79,7 @@ function DailyConnection({ connection, now }) {
       </dl>
       <p className="m-0 text-sm text-muted-foreground">
         Your phone sends this straight to {connection.endpoint_host}. It doesn’t pass through
-        myself.md Cloud. Change or stop it in the Health.md app.
+        {brand.cloud}. Change or stop it in the Health.md app.
       </p>
       {back && (
         <a

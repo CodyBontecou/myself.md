@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { reviewerUserId } from './reviewer.js';
 import { identityPageSources, identityPageStyles } from './identity-page-style.js';
-import { brandLockup } from '../core/brand-mark.js';
+import { brandLockupOf } from '../core/brand-mark.js';
+import { brandOf } from '../core/brands.js';
 import { brandHead } from '../core/brand-theme.js';
 import { providerLogos } from './provider-logos.js';
 
@@ -33,8 +34,9 @@ function escape(text) {
 /** Browser session and provider authentication are required; bearer tokens cannot link a login.
  * @param {Request} request
  * @param {ReturnType<import('./identity.js').createIdentity>} auth
- * @param {{issuer:string,namespace:string,available:string[]}} config */
+ * @param {{issuer:string,namespace:string,available:string[],brand?:import('../core/brands.js').Brand}} config */
 export async function connectedAccountsPage(request, auth, config) {
+  const brand = config.brand ?? brandOf('myselfmd');
   const url = new URL(request.url);
   const expected = url.searchParams.get('subject');
   if (!expected?.startsWith(`${config.namespace}|`) || expected.length > 2000)
@@ -119,11 +121,11 @@ export async function connectedAccountsPage(request, auth, config) {
     (provider) => provider.provider === attempted && provider.connected,
   );
   const message = error
-    ? 'The login could not be connected. It may already belong to another myself.md account, or authorization was cancelled. No accounts were merged. Try again or sign in to the account that already uses that login.'
+    ? `The login could not be connected. It may already belong to another ${escape(brand.name)} account, or authorization was cancelled. No accounts were merged. Try again or sign in to the account that already uses that login.`
     : linked
       ? 'Login connected. Lifetime access, cloud storage, devices and history stay with this account.'
       : '';
-  const content = `<p class="intro">${session ? 'Add another way to sign in to the same account.' : 'First sign in with the login you originally used for your myself.md account.'}</p>
+  const content = `<p class="intro">${session ? 'Add another way to sign in to the same account.' : `First sign in with the login you originally used for your ${escape(brand.name)} account.`}</p>
     ${session ? `<div class="account-summary"><span>Signed in as</span><strong>${escape(session.user.email)}</strong></div>` : ''}
     ${message ? `<div class="notice ${error ? 'notice-error' : 'notice-success'}" role="status"><strong>${error ? 'Connection unsuccessful' : 'Login connected'}</strong><p>${message}</p></div>` : ''}
     ${session && selected.success ? `<p class="requested-login">Requested login: <strong>${names[selected.data]}</strong></p>` : ''}
@@ -135,10 +137,15 @@ export async function connectedAccountsPage(request, auth, config) {
       })
       .join('')}</ul></form>
     <aside class="account-note"><h2>One account, more ways to sign in</h2><p>Your lifetime access, cloud storage, devices and history stay with this account. Existing accounts cannot be merged here. Matching email addresses never connect accounts automatically.</p></aside>
-    <nav class="return-links" aria-label="Return to myself.md"><a href="/dashboard">Return to dashboard</a><a href="myselfmd://connected-logins">Return to app <span aria-hidden="true">↗</span></a></nav>`;
+    <nav class="return-links" aria-label="Return to ${escape(brand.name)}"><a href="/dashboard">Return to dashboard</a>${
+      // Only the myself.md app has this screen.
+      brand.key === 'myselfmd'
+        ? '<a href="myselfmd://connected-logins">Return to app <span aria-hidden="true">↗</span></a>'
+        : ''
+    }</nav>`;
   const nonce = randomBytes(16).toString('base64');
   return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${brandHead}<title>Connected logins · myself.md</title><style nonce="${nonce}">${identityPageStyles}${connectedLoginStyles}</style></head><body><header class="brand">${brandLockup}</header><main><h1>Connected logins</h1>${content}</main></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${brandHead}<title>Connected logins · ${escape(brand.name)}</title><style nonce="${nonce}">${identityPageStyles}${connectedLoginStyles}</style></head><body><header class="brand">${brandLockupOf(brand.name)}</header><main><h1>Connected logins</h1>${content}</main></body></html>`,
     {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',

@@ -1,3 +1,4 @@
+import { brand } from './brand.js';
 import { useEffect, useState } from 'react';
 import { Confirm, buttonClass, primaryClass } from './dialog.js';
 import { PageHeader, Panel, ago, apps } from './ui.js';
@@ -476,8 +477,8 @@ export function AgentsPage({ source, viewer, features }) {
                 )}
                 {status === 'ready' && provider && (
                   <p className="m-0 text-[13px] text-muted-foreground">
-                    To answer, myself.md sends your question and the data it needs, including daily
-                    values, dates and what others share with you, to {provider}
+                    To answer, {brand.service} sends your question and the data it needs, including
+                    daily values, dates and what others share with you, to {provider}
                     {provider === 'Anthropic' ? ', which makes the Claude AI models' : ''}.{' '}
                     <a className="cl-link" href="/privacy">
                       Privacy policy

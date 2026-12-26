@@ -1,3 +1,4 @@
+import { brand } from './brand.js';
 import { useEffect, useMemo, useState } from 'react';
 import { brandStrands } from '../../core/brand-mark.js';
 import { createSyntheticSource } from './source.js';
@@ -151,7 +152,7 @@ function Wordmark() {
   return (
     <>
       <StrandsMark />
-      <span className="cl-wordmark">myself.md</span>
+      <span className="cl-wordmark">{brand.name}</span>
     </>
   );
 }
@@ -272,7 +273,7 @@ function AccountLinks() {
 function CloudNav({ active, viewer, features, open, onToggle, onNavigate, onSignOut }) {
   return (
     <nav
-      aria-label="myself.md"
+      aria-label={brand.name}
       className="cloud-nav bg-background text-foreground md:w-[260px] md:shrink-0 md:border-r md:border-sidebar-border md:bg-sidebar"
     >
       <div className="flex flex-col gap-3 px-4 pt-3 pb-2 md:sticky md:top-0 md:h-svh md:gap-[22px] md:overflow-y-auto md:px-3.5 md:py-6">
@@ -385,7 +386,7 @@ function CloudSignIn({ error, onPreview }) {
         <div className="flex items-center gap-2.5">
           <Wordmark />
         </div>
-        <h1 className="m-0 text-[28px] leading-tight">Sign in to myself.md Cloud</h1>
+        <h1 className="m-0 text-[28px] leading-tight">Sign in to {brand.cloud}</h1>
         <p className="m-0 text-muted-foreground">
           See your data across apps, share it with the people you choose, and manage your family.
         </p>
@@ -573,7 +574,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
     };
   }, [source]);
   useEffect(() => {
-    document.title = page ? `${labelOf(page, shown)} · myself.md` : 'Not found · myself.md';
+    document.title = page ? `${labelOf(page, shown)} · ${brand.name}` : `Not found · ${brand.name}`;
   }, [page, shown]);
   return (
     <div className="cloud-app flex min-h-svh flex-col bg-background text-foreground md:flex-row">
@@ -646,7 +647,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
         ) : (
           <PageHeader
             title="Page not found"
-            description="This page doesn't exist in myself.md."
+            description={`This page doesn't exist in ${brand.name}.`}
             action={<CloudLink href="/dashboard">Go to Me</CloudLink>}
           />
         )}

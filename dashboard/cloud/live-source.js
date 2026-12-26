@@ -1,5 +1,6 @@
 /* The live CloudSource: every page action through the Worker's routes, signed in as the person
    (docs/cloud/sharing-api.md, storage-api.md). Same shapes as the synthetic source. */
+import { brand } from './brand.js';
 import { api } from '../session.js';
 import { inPageUnit, pendingMetric } from './source.js';
 
@@ -37,7 +38,7 @@ const scoped = (owner) => (owner ? `?owner=${encodeURIComponent(owner)}` : '');
 /** @param {CloudApps['plan']} plan */
 function planLabel(plan) {
   const names = { health_md: 'Health.md', whereday: 'Whereday', screentime_md: 'screentime.md' };
-  if (plan.tier === 'plus') return 'myself.md Plus';
+  if (plan.tier === 'plus') return `${brand.service} Plus`;
   if (plan.beta_until) return 'Family beta';
   if (plan.tier === 'included' && plan.source_app) return `Included with ${names[plan.source_app]}`;
   return 'No plan';

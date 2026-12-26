@@ -18,8 +18,15 @@ export function brandMark(size = 22) {
   return `<svg class="brand-mark" width="${size}" height="${size}" viewBox="0 0 22 22" aria-hidden="true">${strands}</svg>`;
 }
 
+/** Mark and a name, as in the web app's side menu (core/brands.js gives the name per host).
+ * @param {string} [name] plain text */
+export function brandLockupOf(name = 'myself.md') {
+  const text = name.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+  return `${brandMark()}<span class="brand-name">${text}</span>`;
+}
+
 /** Mark and name, as in the web app's side menu. */
-export const brandLockup = `${brandMark()}<span class="brand-name">myself.md</span>`;
+export const brandLockup = brandLockupOf();
 
 /** Standalone icon: the mark on the web app's background, readable on light and dark browser chrome.
  * @param {{padding:number,radius:number,background?:string}} shape Units of the 22-unit mark. */
