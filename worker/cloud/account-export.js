@@ -32,8 +32,10 @@ export async function accountFiles(env, caller, account) {
       env.IDENTITY_ENABLED === '1' ? signInFile(peopleDatabase(env), userId) : null,
       env.IDENTITY_ENABLED === '1' ? authorizedApps(env.IDENTITY, userId) : null,
       env.DIRECTORY.prepare(
-        `SELECT store, reference, app, product_id, kind, expires_at, revoked, verified_at
-       FROM cloud_purchases WHERE account_id=? ORDER BY verified_at`,
+        `SELECT p.store, p.reference, p.app, p.product_id, p.kind, p.expires_at, p.revoked, p.verified_at,
+         c.checked_at, c.outcome
+       FROM cloud_purchases p LEFT JOIN cloud_purchase_checks c ON c.store=p.store AND c.reference=p.reference
+       WHERE p.account_id=? ORDER BY p.verified_at`,
       )
         .bind(account.accountId)
         .all(),
@@ -71,6 +73,10 @@ export async function accountFiles(env, caller, account) {
         expires_at: iso(row.expires_at),
         revoked: Boolean(row.revoked),
         verified_at: iso(row.verified_at),
+        // When the store was last asked again, and its answer (purchase-recheck.js). The sealed
+        // Google token is a secret and stays out.
+        rechecked_at: iso(row.checked_at),
+        recheck: row.outcome ?? null,
       })),
       // When paid access ended: the deletion date and the emails sent (access-ended.js).
       access_ended: ended
