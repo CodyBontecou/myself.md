@@ -3,7 +3,8 @@ import { catalogMapTileResponse, registerVisualizationCatalog } from './chatgpt-
 import { boundedWait, waitMsInput } from './bounded-wait.js';
 import { whoopOAuth } from './whoop.js';
 import { registerAnalyticsTools } from './analytics-tools.js';
-import { chatgptMcpPath, restrictChatgptTools } from './chatgpt-tools.js';
+import { chatgptDocumentation, chatgptMcpPath, restrictChatgptTools } from './chatgpt-tools.js';
+import { brandOf } from '../core/brands.js';
 import { readAccountProfile } from './account-profile.js';
 import { registerBlogTool } from './blog.js';
 import { loginProvider } from './account-links.js';
@@ -162,22 +163,29 @@ export function createApplication(
   }
   /** @param {string} subject @param {string|null} client @param {string} token @param {string[]} scopes @param {boolean} [chatgpt] @param {string} [linkTo] the request's host, for links */
   async function makeMcp(subject, client, token, scopes, chatgpt = false, linkTo = publicUrl) {
+    // The host's name, site and icon (core/brands.js); myself.md's on myself.md.
+    const brand = brandOf(hosts.find((one) => one.origin === linkTo)?.brand);
     const mcp = new McpServer({
-      name: 'myself.md',
-      title: 'myself.md',
+      name: brand.name,
+      title: brand.name,
       version: '1.0.0',
       description:
         'Owner-approved health, screen-time and recorded location data. Discover grants and schemas before querying phones or reading shared cloud exports.',
-      websiteUrl: 'https://myself.md',
+      websiteUrl: brand.site,
       icons: [
         {
-          src: 'https://myself.md/dashboard/favicon.png',
+          src: brand.icon,
           mimeType: 'image/png',
           sizes: ['256x256'],
         },
       ],
     });
-    if (chatgpt) restrictChatgptTools(mcp);
+    // myself.md's text names https://myself.md wherever it runs, as before; another brand's names its host.
+    if (chatgpt)
+      restrictChatgptTools(
+        mcp,
+        chatgptDocumentation(brand.key === 'myselfmd' ? brand.site : linkTo, brand),
+      );
     mcp.registerTool(
       'get_account_profile',
       {

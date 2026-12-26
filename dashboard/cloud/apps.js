@@ -1,3 +1,4 @@
+import { brand } from './brand.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Confirm, buttonClass, dangerClass } from './dialog.js';
 import { comingSoon } from './destinations.js';
@@ -51,8 +52,7 @@ const noApps = [];
 
 /** The delete warnings the owner approved, keyed like the delete job's `notes`. */
 export const deleteNoteText = {
-  may_resend:
-    'Your apps may send this again. To stop it, change what the app sends in its myself.md automation.',
+  may_resend: `Your apps may send this again. To stop it, change what the app sends in its ${brand.service} automation.`,
   undated_kept:
     'Records without a date (for example some place details) aren’t removed by a date range; delete by app or metric to remove them.',
 };
@@ -457,7 +457,7 @@ export function AppsPage({ source, insights }) {
   const header = (
     <PageHeader
       title="Apps and storage"
-      description="myself.md is an export destination in each app. What gets sent, and how often, is set by the app's own automations. Each device sends with its own key, which only uploads that app's data and can't read anything back."
+      description={`${brand.service} is an export destination in each app. What gets sent, and how often, is set by the app's own automations. Each device sends with its own key, which only uploads that app's data and can't read anything back.`}
     />
   );
   if (error)
@@ -524,8 +524,8 @@ export function AppsPage({ source, insights }) {
                 ) : (
                   <p className="m-0 border-t border-border pt-3 text-[#bcbcbc]">
                     {comingSoon(app)
-                      ? `Not connected. ${apps[app].name} can send to myself.md soon; there’s nothing to set up yet.`
-                      : `Not connected. In ${apps[app].name}, add myself.md as a destination in an automation.`}
+                      ? `Not connected. ${apps[app].name} can send to ${brand.service} soon; there’s nothing to set up yet.`
+                      : `Not connected. In ${apps[app].name}, add ${brand.service} as a destination in an automation.`}
                   </p>
                 )}
                 {connections.length > 0 && (
@@ -542,14 +542,14 @@ export function AppsPage({ source, insights }) {
           <Panel id="plan" title="Your plan">
             <p className="m-0 text-[#bcbcbc]">
               {plan.tier === 'plus'
-                ? 'myself.md Plus.'
+                ? `${brand.service} Plus.`
                 : plan.beta_until
                   ? `Included in the family beta until ${betaDay(plan.beta_until)}.`
                   : plan.tier === 'included' && source_app
                     ? `Included with your ${source_app} purchase.`
-                    : 'No myself.md plan right now. Uploads are paused; your data stays readable and exportable for 60 days.'}{' '}
+                    : `No ${brand.service} plan right now. Uploads are paused; your data stays readable and exportable for 60 days.`}{' '}
               A paid Health.md, Whereday or screentime.md purchase, on iPhone or Android, each
-              includes myself.md.
+              includes {brand.service}.
             </p>
             <StorageMeter overview={overview} />
             {/* Questions only exist while Ask your data is offered (owner, 2026-12-24). */}
@@ -569,7 +569,7 @@ export function AppsPage({ source, insights }) {
               </span>
             )}
             <a className={buttonClass} href="/pricing">
-              See myself.md Plus
+              See {brand.service} Plus
             </a>
           </Panel>
           <Panel id="export" title="Take it with you">
@@ -684,7 +684,7 @@ export function AppsPage({ source, insights }) {
       {pending?.kind === 'disconnect' && (
         <Confirm
           title={`Disconnect ${pending.connection.device_name}?`}
-          description={`${pending.connection.device_name} stops sending ${apps[pending.connection.app].name} data at once. Everything it already sent stays in myself.md. To send again, connect it in ${apps[pending.connection.app].name}.`}
+          description={`${pending.connection.device_name} stops sending ${apps[pending.connection.app].name} data at once. Everything it already sent stays in ${brand.service}. To send again, connect it in ${apps[pending.connection.app].name}.`}
           confirmLabel="Disconnect"
           onClose={() => setPending(null)}
           onConfirm={async () => {

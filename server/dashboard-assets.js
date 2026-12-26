@@ -154,10 +154,14 @@ export const assets = new Map([
 /**
  * The dashboard pages' Content-Security-Policy, shared by the Node server and the Worker.
  * `font-src 'self'` lets the pages load the Geist fonts they ship in /dashboard.
- * @param {string} nonce @param {string} issuerOrigin
+ * On a host without usage analytics (cloud.healthmd.app, docs/cloud/hosts.md) the Cloudflare Web
+ * Analytics beacon is not allowed either, so it can't load even if the zone injects it.
+ * @param {string} nonce @param {string} issuerOrigin @param {boolean} [analytics]
  */
-export function dashboardPolicy(nonce, issuerOrigin) {
-  return `default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; font-src 'self'; connect-src 'self' ${issuerOrigin} https://cloudflareinsights.com; img-src 'self' https:; media-src 'self'; frame-src https://www.youtube-nocookie.com; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`;
+export function dashboardPolicy(nonce, issuerOrigin, analytics = true) {
+  const beacon = analytics ? ' https://static.cloudflareinsights.com' : '';
+  const report = analytics ? ' https://cloudflareinsights.com' : '';
+  return `default-src 'none'; script-src 'self'${beacon}; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; font-src 'self'; connect-src 'self' ${issuerOrigin}${report}; img-src 'self' https:; media-src 'self'; frame-src https://www.youtube-nocookie.com; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`;
 }
 
 /**

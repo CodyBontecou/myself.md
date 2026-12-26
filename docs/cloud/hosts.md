@@ -114,16 +114,40 @@ Owner, 2026-12-26. On a host with `analytics` off, `POST /api/analytics/anonymou
 `deploy/cloudflare/analytics-exclusions-healthmd.json` is the healthmd.app zone's rule that keeps
 Cloudflare Web Analytics off `cloud.healthmd.app` and `staging-cloud.healthmd.app`. **Owner step
 (phase 3):** add it to that zone's Configuration Rules. verify:cloud-staging fails if a production host
-has no exclusion rule. The dashboard's script and CSP still allow the beacon; B5 removes it per host.
+has no exclusion rule. The web app's CSP on such a host also leaves out the Cloudflare beacon, so it
+can't load even if the zone injects it (B5).
+
+## Brand per host
+
+`core/brands.js` holds what a host calls itself, chosen by the host's `brand`. myself.md's words and
+links are unchanged (checked by `verify:hosts`, and its ChatGPT text is byte-for-byte the same).
+On a `healthmd` host:
+
+| Where                                                                                                          | What changes                                                                                                                                                                                                                |
+| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-in, consent, error and sign-out pages; Connected logins (`worker/identity.js`, `server/account-links.js`) | name "Health.md" in titles, headings and text; "Back to Health.md" goes to `https://healthmd.app`; consent links `https://healthmd.app/privacy-policy/`; no "Return to app" link (that screen is in the myself.md app only) |
+| The `/dashboard` web app                                                                                       | the Worker marks the page `data-brand="healthmd"` and titles it "Health.md Cloud"; `dashboard/cloud/brand.js` reads it, so the menu, sign-in screen, page titles and running text say Health.md / Health.md Cloud           |
+| MCP server (`server/application.js`)                                                                           | name and title "Health.md", website `https://healthmd.app`, icon `https://healthmd.app/assets/app-icon/icon_192x192.png`                                                                                                    |
+| ChatGPT instructions (`server/chatgpt-tools.js`)                                                               | the host's own `/mcp/chatgpt`, docs and `/cloud` links; Health.md's privacy, terms and support (`mailto:support@healthmd.app`); myself.md's embedded terms text is left out                                                 |
+| Email (`server/email.js`)                                                                                      | `createEmailSender(env, brand)` sends from `Health.md <support@healthmd.app>`                                                                                                                                               |
+
+Not changed: the reviewer sign-in page (myself.md's directory review), the legacy storage notices
+(`core/cloud-notices.js`, about the myself.md app's plan, sent from support@myself.md) and the public
+site. Until #246 lands, `emailBrand()` in `worker/cloud/access-ended.js` has no brand to take; a TODO
+in `server/email.js` says what to wire.
+
+**Owner steps for Health.md mail:** in Cloudflare Email Service, onboard `healthmd.app` as a sending
+domain (its DNS records go on the healthmd.app zone), then add `support@healthmd.app` to
+`send_email[0].allowed_sender_addresses` in `wrangler.jsonc` with the change that first sends from it.
+Nothing sends as Health.md before that.
 
 ## The `https://myself.md` literals
 
 `scripts/host-literals.js` sorts every line with the literal in `core/`, `server/`, `dashboard/`
-and `worker/` (160 lines in 37 files on 2026-12-26): 144 stay myself.md (its public site, guides,
-blog, SEO ids, the myself.md app, ChatGPT catalog widgets) and 16 lines in 6 files are per host. These
-are the MCP server's website and icon, the ChatGPT instructions, the Cloud preview's sample invite
-links and the app clients SQL. They change with B3 and B5. `npm run verify:hosts` fails when a file
-gains or loses one.
+and `worker/`. Since B5 every one is myself.md's own (its public site, guides, blog, SEO ids, the
+myself.md app, ChatGPT catalog widgets, the first host's app clients, `core/brands.js`); what both
+hosts show comes from `core/brands.js` or the request's host. `npm run verify:hosts` fails when a
+file gains or loses one, or when a literal is marked per host.
 
 ## Checks
 

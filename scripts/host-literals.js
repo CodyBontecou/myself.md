@@ -4,13 +4,18 @@
 //
 //   stays     myself.md's own: its public site, SEO, the myself.md app, wire or schema ids, the
 //             address Apple and Google post to. Health.md users never reach it.
-//   per host  shown to a Cloud user or an assistant connected to Cloud; B5 (brand per host) makes it
-//             follow the host.
+//   per host  shown to a Cloud user or an assistant connected to Cloud, so it must follow the host
+//             (core/brands.js). None left since B5; verify:hosts keeps it so.
 
 /** @typedef {{count:number, keep:'stays'|'per host', why:string}} Literal */
 
 /** @type {Record<string, Literal>} */
 export const literalFiles = {
+  'core/brands.js': {
+    count: 5,
+    keep: 'stays',
+    why: "myself.md's own brand entry; Health.md's is beside it (B5)",
+  },
   'core/brand-theme.js': { count: 1, keep: 'stays', why: 'myself.md social card image' },
   'core/chatgpt-catalog.js': { count: 1, keep: 'stays', why: 'myself.md ChatGPT catalog page' },
   'core/cloud-notices.js': {
@@ -34,40 +39,24 @@ export const literalFiles = {
   'core/profiles.js': { count: 1, keep: 'stays', why: 'myself.md app profile share link' },
   'core/project-identity.js': { count: 8, keep: 'stays', why: 'schema.org ids of myself.md' },
   'core/public-site.js': { count: 47, keep: 'stays', why: 'myself.md marketing pages' },
-  'core/terms.js': { count: 1, keep: 'stays', why: 'myself.md terms; Health.md terms are B5' },
+  'core/terms.js': {
+    count: 1,
+    keep: 'stays',
+    why: 'service terms text; Health.md links its own terms page (core/brands.js)',
+  },
   'dashboard/chatgpt-catalog-map.js': { count: 1, keep: 'stays', why: 'catalog map tiles' },
-  'dashboard/cloud/synthetic-family.js': {
-    count: 1,
-    keep: 'per host',
-    why: 'sample invite link in the signed-out Cloud preview (B5)',
-  },
-  'dashboard/cloud/synthetic-sharing.js': {
-    count: 1,
-    keep: 'per host',
-    why: 'sample invite link in the signed-out Cloud preview (B5)',
-  },
   'dashboard/index.html': { count: 7, keep: 'stays', why: 'myself.md home page canonical and SEO' },
   'dashboard/public-client.js': { count: 1, keep: 'stays', why: 'public API client default' },
-  'server/application.js': {
-    count: 2,
-    keep: 'per host',
-    why: 'MCP server website and icon (B5: MCP name, icon and website per host)',
-  },
   'server/blog-content.js': { count: 1, keep: 'stays', why: 'myself.md blog' },
   'server/blog.js': { count: 2, keep: 'stays', why: 'myself.md blog' },
   'server/chatgpt-catalog-client.js': { count: 1, keep: 'stays', why: 'catalog map tiles' },
   'server/chatgpt-catalog-tiles.js': { count: 2, keep: 'stays', why: 'tile server user agent' },
   'server/chatgpt-catalog.js': { count: 3, keep: 'stays', why: 'myself.md ChatGPT catalog page' },
-  'server/chatgpt-tools.js': {
-    count: 5,
-    keep: 'per host',
-    why: 'ChatGPT connection instructions name the MCP URL, privacy, terms (B5)',
-  },
   'server/chinese-homepage.js': { count: 8, keep: 'stays', why: 'myself.md Chinese home page' },
   'server/cloud-app-clients.js': {
     count: 2,
-    keep: 'per host',
-    why: 'app clients SQL for one origin; B3 adds the second host’s resources',
+    keep: 'stays',
+    why: "the first host's app clients; the second host's rows are server/host-clients.js",
   },
   'server/dashboard-assets.js': { count: 1, keep: 'stays', why: 'a comment' },
   'server/data-service.js': { count: 1, keep: 'stays', why: 'myself.md app profile review link' },
@@ -81,7 +70,7 @@ export const literalFiles = {
   'server/public-site.js': { count: 9, keep: 'stays', why: 'myself.md marketing pages' },
   'worker/migrations/cloud-app-clients.sql': {
     count: 5,
-    keep: 'per host',
-    why: 'generated from server/cloud-app-clients.js; B3 adds the second host',
+    keep: 'stays',
+    why: "generated: the first host's app clients (Whereday and screentime.md stay there)",
   },
 };

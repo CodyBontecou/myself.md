@@ -1,3 +1,4 @@
+import { brand } from './brand.js';
 import { useEffect, useMemo, useState } from 'react';
 import { brandStrands } from '../../core/brand-mark.js';
 import { createSyntheticSource } from './source.js';
@@ -212,7 +213,7 @@ function AccountLinks() {
 function CloudNav({ active, viewer, features, open, onToggle, onNavigate, onSignOut }) {
   return (
     <nav
-      aria-label="myself.md"
+      aria-label={brand.name}
       className="cloud-nav flex flex-col gap-[22px] border-b border-[#262626] bg-[#080808] px-3.5 py-4 text-[#bcbcbc] md:sticky md:top-0 md:h-svh md:w-[232px] md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 md:py-5"
     >
       <div className="flex items-center justify-between gap-3">
@@ -221,7 +222,7 @@ function CloudNav({ active, viewer, features, open, onToggle, onNavigate, onSign
           className="flex items-center gap-2.5 px-2 py-1 text-[#fafafa] no-underline"
         >
           <StrandsMark />
-          <span className="text-[15px] font-semibold tracking-[-0.01em]">myself.md</span>
+          <span className="text-[15px] font-semibold tracking-[-0.01em]">{brand.name}</span>
         </CloudLink>
         <button
           type="button"
@@ -308,9 +309,9 @@ function CloudSignIn({ error, onPreview }) {
       <section className="flex w-full max-w-sm flex-col gap-4 rounded-xl border border-border bg-card p-6">
         <div className="flex items-center gap-2.5">
           <StrandsMark />
-          <span className="text-[15px] font-semibold">myself.md</span>
+          <span className="text-[15px] font-semibold">{brand.name}</span>
         </div>
-        <h1 className="m-0 text-[22px] font-semibold">Sign in to myself.md Cloud</h1>
+        <h1 className="m-0 text-[22px] font-semibold">Sign in to {brand.cloud}</h1>
         <p className="m-0 text-[#bcbcbc]">
           See your data across apps, share it with the people you choose, and manage your family.
         </p>
@@ -489,7 +490,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
     };
   }, [source]);
   useEffect(() => {
-    document.title = page ? `${labelOf(page, shown)} · myself.md` : 'Not found · myself.md';
+    document.title = page ? `${labelOf(page, shown)} · ${brand.name}` : `Not found · ${brand.name}`;
   }, [page, shown]);
   return (
     <div className="cloud-app flex min-h-svh flex-col text-[#ededed] md:flex-row">
@@ -560,7 +561,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
         ) : (
           <PageHeader
             title="Page not found"
-            description="This page doesn't exist in myself.md."
+            description={`This page doesn't exist in ${brand.name}.`}
             action={<CloudLink href="/dashboard">Go to Me</CloudLink>}
           />
         )}

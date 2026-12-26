@@ -1,3 +1,4 @@
+import { brand } from './brand.js';
 import QRCode from 'qrcode';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -30,9 +31,9 @@ const purposes = /** @type {const} */ ([
   {
     id: 'collection',
     title: 'Storing their data',
-    without: 'their apps can’t upload to myself.md',
+    without: `their apps can’t upload to ${brand.service}`,
     withdraw: (/** @type {string} */ child) =>
-      `${child}’s apps stop uploading to myself.md at once. What’s already stored stays until you delete it.`,
+      `${child}’s apps stop uploading to ${brand.service} at once. What’s already stored stays until you delete it.`,
   },
   {
     id: 'disclosure',
@@ -392,8 +393,8 @@ export function FamilyPage({ source, insights }) {
   const plan = (
     <Panel id="plan" title="Family plan">
       <p className="m-0 text-[#bcbcbc]">
-        Everyone who bought one of the apps already has myself.md included. A Family plan for up to
-        6 people comes later, with its price and storage on the plans page.
+        Everyone who bought one of the apps already has {brand.service} included. A Family plan for
+        up to 6 people comes later, with its price and storage on the plans page.
       </p>
       <PrimaryLink href="/pricing">See plans</PrimaryLink>
     </Panel>

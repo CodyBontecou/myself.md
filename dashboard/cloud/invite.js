@@ -1,3 +1,4 @@
+import { brand } from './brand.js';
 import { useEffect, useState } from 'react';
 import { primaryClass } from './dialog.js';
 import { Avatar, CloudLink, navigate, setFlash, shortDay } from './ui.js';
@@ -161,7 +162,7 @@ export function InvitePage({ source }) {
           >
             {error || 'Opening the invite…'}
           </p>
-          {error && <CloudLink href="/dashboard">Back to myself.md</CloudLink>}
+          {error && <CloudLink href="/dashboard">Back to {brand.service}</CloudLink>}
         </>
       ) : (
         <>

@@ -557,6 +557,31 @@ try {
     const page = await ask(host, `${realm}/login${login.search}`);
     for (const name of ['Apple', 'GitHub', 'Google'])
       assert.match(page.text, new RegExp(`Continue with ${name}`), `${host.host}: ${name}`);
+    // Each host's pages carry its own name (core/brands.js); myself.md's stay as they were.
+    const words =
+      host === first
+        ? {
+            title: '<title>Sign in to myself.md · myself.md</title>',
+            note: 'Use the same account as the myself.md app to keep your exports and purchases together.',
+            back: '<a href="/">Back to myself.md</a>',
+          }
+        : {
+            title: '<title>Sign in to Health.md · Health.md</title>',
+            note: 'Use the same account as in the Health.md app, so your data and purchases stay together.',
+            back: '<a href="https://healthmd.app">Back to Health.md</a>',
+          };
+    for (const text of Object.values(words))
+      assert.ok(page.text.includes(text), `${host.host}: ${text}`);
+    if (host === cloud) assert.doesNotMatch(page.text, /myself\.md/, 'no myself.md on Health.md');
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const error = await ask(host, `${realm}/error?error=state_mismatch`);
+    assert.ok(
+      error.text.includes(
+        host === first ? 'allow cookies for myself.md.' : 'allow cookies for Health.md.',
+      ),
+      `${host.host}: error page`,
+    );
+    if (host === cloud) assert.doesNotMatch(error.text, /myself\.md/);
     // oxlint-disable-next-line no-await-in-loop -- in order
     const chosen = await ask(host, `${realm}/login`, {
       form: { oauth_query: login.search.slice(1), provider: 'github' },

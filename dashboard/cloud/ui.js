@@ -1,3 +1,4 @@
+import { brand } from './brand.js';
 /** @typedef {import('./source.js').AppId} AppId */
 /** @typedef {import('./source.js').DayValue} DayValue */
 
@@ -197,19 +198,19 @@ export function failure(reason, app) {
     },
     disconnected: {
       short: 'Disconnected',
-      long: `Last run failed: this device was disconnected. Connect to myself.md again in ${name}.`,
+      long: `Last run failed: this device was disconnected. Connect to ${brand.service} again in ${name}.`,
     },
     wrong_app: {
       short: 'Connect again',
-      long: `Last run failed: the device's key belongs to another app. Connect to myself.md again in ${name}.`,
+      long: `Last run failed: the device's key belongs to another app. Connect to ${brand.service} again in ${name}.`,
     },
     storage_full: {
       short: 'Storage full',
-      long: 'Last run failed: storage is full. Delete some data below, or see myself.md Plus.',
+      long: `Last run failed: storage is full. Delete some data below, or see ${brand.service} Plus.`,
     },
     plan_inactive: {
       short: 'Plan ended',
-      long: 'Last run failed: your myself.md access has ended. Your data stays readable and exportable for 60 days.',
+      long: `Last run failed: your ${brand.service} access has ended. Your data stays readable and exportable for 60 days.`,
     },
     app_plan_inactive: {
       short: `${name} plan needed`,
