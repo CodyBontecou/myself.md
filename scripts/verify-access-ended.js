@@ -626,6 +626,37 @@ try {
     assert.ok(email && !String(email.html).includes('<b>Sam'), 'names are escaped in HTML');
     assert.ok(email && !/[\r\n]/.test(email.subject), 'one-line subject');
   }
+
+  // ---------------------------------------------------------------- the brand of the last sign-in
+  {
+    const w = world();
+    w.env.HOSTS = 'healthmd https://cloud.example';
+    w.account('health', { purchases: [['app_store', at(-1)]] });
+    w.account('both', { purchases: [['app_store', at(-1)]] });
+    w.account('never', { purchases: [['app_store', at(-1)]] });
+    // Signed in last on the Health.md host; on both, last on myself.md's; never recorded.
+    w.sqlite.exec(`INSERT INTO sign_in_hosts(subject, brand, at) VALUES
+      ('https://fixture.invalid|user-health', 'healthmd', 2),
+      ('https://fixture.invalid|user-both', 'myselfmd', 3)`);
+    await w.sweep(at(0));
+    const [health] = w.mailTo('health@example.invalid');
+    assert.deepEqual(/** @type {any} */ (health).from, {
+      email: 'support@healthmd.app',
+      name: 'Health.md',
+    });
+    assert.match(String(health?.subject), /^Your Health\.md Cloud data is now read-only$/);
+    assert.match(String(health?.text), /https:\/\/cloud\.example\/dashboard\/apps/);
+    assert.ok(!String(health?.text).includes('myself'), 'no myself.md in a Health.md email');
+    for (const to of ['both@example.invalid', 'never@example.invalid']) {
+      const [mail] = w.mailTo(to);
+      assert.deepEqual(/** @type {any} */ (mail).from, {
+        email: 'support@myself.md',
+        name: 'myself.md',
+      });
+      assert.match(String(mail?.subject), /myself\.md Cloud/);
+      assert.match(String(mail?.text), /https:\/\/myself\.example\/dashboard\/apps/);
+    }
+  }
 } finally {
   console.log = quiet;
   console.error = errors;

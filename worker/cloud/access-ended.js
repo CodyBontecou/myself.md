@@ -16,6 +16,7 @@
 //   policy says.
 import { consentAgeReached } from '../../core/consent-age.js';
 import { createEmailSender } from '../../server/email.js';
+import { emailBrandOf } from './sign-in-hosts.js';
 import { peopleDatabase } from '../identity-people.js';
 import { storeIn } from './accounts.js';
 import { betaEnd, betaListedSql, purchaseCountsSql } from './beta.js';
@@ -86,14 +87,13 @@ export async function accessRegained(env, accountId) {
 }
 
 /**
- * The product name and link in the emails. Today every account is myself.md's, sent from the
- * repository's one sender (server/email.js). Per-host branding (Health.md on cloud.healthmd.app,
- * sender support@healthmd.app) plugs in here and in server/email.js: pick the brand from the
- * account (the host it signed up on) and pass its sender to createEmailSender.
- * @param {Env} env
+ * The product name, link and sender of an email to `subject`: the brand of the host they last
+ * signed in on (worker/cloud/sign-in-hosts.js), myself.md's when there's none.
+ * @param {Env} env @param {string} subject
  */
-function emailBrand(env) {
-  return { name: 'myself.md', manageUrl: `${env.PUBLIC_URL}/dashboard/apps` };
+async function emailBrand(env, subject) {
+  const { brand, origin } = await emailBrandOf(env, subject);
+  return { name: brand.name, manageUrl: `${origin}/dashboard/apps`, brand };
 }
 
 /** "31 January 2027" (UTC). @param {number} ms */
@@ -143,7 +143,7 @@ function accessEndedEmail(brand, kind, deleteAt, child) {
  * sharing moves them to SHARING_DIRECTORY (eu-directory-plan.md step 3), this lookup moves too.
  * Null when nobody can be written to (no sign-in address, or a child without a guardian).
  * @param {Env} env @param {string} accountId @param {number} now
- * @returns {Promise<{to:string, child:string|null}|null>}
+ * @returns {Promise<{to:string, subject:string, child:string|null}|null>}
  */
 async function recipient(env, accountId, now) {
   const row = await env.DIRECTORY.withSession('first-primary')
@@ -166,7 +166,11 @@ async function recipient(env, accountId, now) {
   if (typeof subject !== 'string') return null;
   const to = await emailOf(env, subject);
   if (!to) return null;
-  return { to, child: child ? (typeof row.name === 'string' ? row.name : 'Your child') : null };
+  return {
+    to,
+    subject,
+    child: child ? (typeof row.name === 'string' ? row.name : 'Your child') : null,
+  };
 }
 
 /** The sign-in email of a subject, or null. @param {Env} env @param {string} subject */
@@ -198,12 +202,13 @@ async function notify(env, accountId, region, kind, deleteAt, now) {
   if ((await storeOf(env, accountId, region).usedBytes()) === 0) return 'nothing_stored';
   const to = await recipient(env, accountId, now);
   if (!to) return 'no_address';
-  const mailer = createEmailSender(/** @type {any} */ (env));
+  const brand = await emailBrand(env, to.subject);
+  const mailer = createEmailSender(/** @type {any} */ (env), brand.brand);
   if (!mailer.configured) return null;
   try {
     await mailer.send({
       to: to.to,
-      ...accessEndedEmail(emailBrand(env), kind, deleteAt, to.child),
+      ...accessEndedEmail(brand, kind, deleteAt, to.child),
     });
     return 'sent';
   } catch (error) {

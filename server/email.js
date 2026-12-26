@@ -11,8 +11,8 @@ import { brandOf } from '../core/brands.js';
 // and both domains are onboarded to Cloudflare Email Service (healthmd.app on 2026-12-26).
 // The legacy storage notices (core/cloud-notices.js) are about the myself.md app's plan and stay
 // myself.md's.
-// TODO(two hosts): worker/cloud/access-ended.js `emailBrand()` (#246, open when this landed) should
-// give its notices the brand of the host the person uses and pass it here, with its name in the text.
+// Emails sent without a request (access-ended.js) take the brand of the host the person last signed
+// in on (worker/cloud/sign-in-hosts.js).
 
 /** Structural subset of the Workers `SendEmail` binding used here.
  * @typedef {{send(message:{to:string,from:{email:string,name:string},replyTo:string,subject:string,text:string,html:string}):Promise<{messageId:string}>}} EmailBinding */

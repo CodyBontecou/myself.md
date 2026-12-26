@@ -347,6 +347,34 @@ async function wrangler(args) {
   const [code] = await once(command, 'exit');
   assert.equal(code, 0, readFileSync(log, 'utf8').slice(-3000));
 }
+/** Rows from a local D1 database. @param {string} database @param {string} sql
+ * @returns {Promise<Array<Record<string, unknown>>>} */
+async function rowsOf(database, sql) {
+  const command = spawn(
+    resolve('node_modules/.bin/wrangler'),
+    [
+      'd1',
+      'execute',
+      database,
+      '--local',
+      '--config',
+      configPath,
+      '--persist-to',
+      state,
+      '--json',
+      '--command',
+      sql,
+    ],
+    { stdio: ['ignore', 'pipe', output] },
+  );
+  let text = '';
+  command.stdout?.on('data', (chunk) => {
+    text += chunk;
+  });
+  const [code] = await once(command, 'exit');
+  assert.equal(code, 0, readFileSync(log, 'utf8').slice(-3000));
+  return JSON.parse(text)[0].results;
+}
 /** @param {string} database @param {string} file */
 const execute = (database, file) =>
   wrangler([
@@ -648,6 +676,17 @@ try {
     for (const audience of [payload.aud].flat())
       assert.ok(String(audience).startsWith(host.origin), `${host.host} only: ${audience}`);
     web.set(host, { access: issued.value.access_token, refresh: issued.value.refresh_token });
+    // The last sign-in's host is remembered for the person's emails (sign-in-hosts.js).
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const remembered = await rowsOf(
+      'myself-md-directory',
+      `SELECT brand FROM sign_in_hosts WHERE subject='https://two-host.example/realm|${String(payload.sub)}'`,
+    );
+    assert.deepEqual(
+      remembered.map((row) => row.brand),
+      [host === first ? 'myselfmd' : 'healthmd'],
+      `${host.host}: the last sign-in's brand`,
+    );
   }
   const firstWeb = /** @type {{access:string, refresh:string}} */ (web.get(first));
   const cloudWeb = /** @type {{access:string, refresh:string}} */ (web.get(cloud));
