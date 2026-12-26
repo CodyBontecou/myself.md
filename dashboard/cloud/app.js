@@ -3,7 +3,6 @@ import { brandStrands } from '../../core/brand-mark.js';
 import { createSyntheticSource } from './source.js';
 import { createLiveSource } from './live-source.js';
 import { api, hasSession, initializeSession, signIn, signOut } from '../session.js';
-import { primaryClass } from './dialog.js';
 import { MePage } from './me.js';
 import { AppsPage } from './apps.js';
 import { SharingPage, viewerChanged } from './sharing.js';
@@ -132,7 +131,7 @@ function pageFor(pathname) {
 
 function StrandsMark() {
   return (
-    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+    <svg width="26" height="26" viewBox="0 0 22 22" aria-hidden="true">
       {brandStrands.map(({ path, color }) => (
         <path
           key={color}
@@ -147,8 +146,64 @@ function StrandsMark() {
   );
 }
 
+/** The wordmark in Geist, as in the canvas. */
+function Wordmark() {
+  return (
+    <>
+      <StrandsMark />
+      <span className="cl-wordmark">myself.md</span>
+    </>
+  );
+}
+
+/** Menu icons (24 px grid, stroked) and the tile colour of each group, after the iPhone app's
+ * settings list: one quiet colour per group. */
+const icons = /** @type {Record<string, string>} */ ({
+  me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+  across: 'M3 12h4l3-7 4 14 3-7h4',
+  agents:
+    'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
+  shared: 'M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z',
+  compare: 'M5 20V11M12 20V4M19 20v-6',
+  sharing: 'M12 15V3M7 8l5-5 5 5M5 13v7h14v-7',
+  family:
+    'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 12 0v1M17 11a3 3 0 1 0 0-6M22 21v-1a5 5 0 0 0-4-4.9',
+  clinics: 'M12 5v14M5 12h14',
+  access: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  apps: 'M7 2h10v20H7zM11 18h2',
+});
+const tileColors = /** @type {Record<string, string>} */ ({
+  'Your data': '#6A3FE0',
+  People: '#2F6BD6',
+  Account: '#6E6A7C',
+});
+
+/** @param {{id:string,color:string}} props */
+function IconTile({ id, color }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex size-7 shrink-0 items-center justify-center rounded-[7px]"
+      style={{ background: color }}
+    >
+      <svg
+        width="17"
+        height="17"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d={icons[id]} />
+      </svg>
+    </span>
+  );
+}
+
 const accountLinkClass =
-  'flex min-h-[30px] items-center rounded-md px-2 text-left text-[13px] text-[#9a9a9a] no-underline hover:bg-[#1d1d1d] hover:text-[#fafafa]';
+  'flex min-h-11 items-center rounded-xl px-2.5 text-left text-[15px] text-foreground no-underline hover:bg-[rgb(20_16_29/0.05)]';
 
 /** The account's own settings, signed in only: sign-in methods, the analytics choice, product
  * analytics for operators and account deletion (the old dashboard's account menu). */
@@ -169,9 +224,7 @@ function AccountLinks() {
   }, []);
   return (
     <div className="flex flex-col gap-0.5">
-      <div className="px-2 pb-1.5 font-mono text-[11px] tracking-[0.06em] text-[#8a8a8a] uppercase">
-        Settings
-      </div>
+      <div className="px-2.5 pb-1.5 text-sm font-semibold text-muted-foreground">Settings</div>
       <button
         type="button"
         className={accountLinkClass}
@@ -207,7 +260,7 @@ function AccountLinks() {
         Delete account
       </a>
       {error && (
-        <p role="alert" className="px-2 text-xs text-destructive">
+        <p role="alert" className="px-2 text-[13px] text-destructive">
           {error}
         </p>
       )}
@@ -220,76 +273,87 @@ function CloudNav({ active, viewer, features, open, onToggle, onNavigate, onSign
   return (
     <nav
       aria-label="myself.md"
-      className="cloud-nav flex flex-col gap-[22px] border-b border-[#262626] bg-[#080808] px-3.5 py-4 text-[#bcbcbc] md:sticky md:top-0 md:h-svh md:w-[232px] md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 md:py-5"
+      className="cloud-nav bg-background text-foreground md:w-[260px] md:shrink-0 md:border-r md:border-sidebar-border md:bg-sidebar"
     >
-      <div className="flex items-center justify-between gap-3">
-        <CloudLink
-          href="/dashboard"
-          className="flex items-center gap-2.5 px-2 py-1 text-[#fafafa] no-underline"
-        >
-          <StrandsMark />
-          <span className="text-[15px] font-semibold tracking-[-0.01em]">myself.md</span>
-        </CloudLink>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls="cloud-menu"
-          onClick={onToggle}
-          className="min-h-9 rounded-md border border-border px-3 text-[#ededed] md:hidden"
-        >
-          {open ? 'Close' : 'Menu'}
-        </button>
-      </div>
-      <div
-        id="cloud-menu"
-        className={`${open ? 'flex' : 'hidden'} flex-1 flex-col gap-[22px] md:flex`}
-      >
-        {groups.map((group) => (
-          <div key={group.label} className="flex flex-col gap-0.5">
-            <div className="px-2 pb-1.5 font-mono text-[11px] tracking-[0.06em] text-[#8a8a8a] uppercase">
-              {group.label}
-            </div>
-            {group.pages.map((page) => (
-              <CloudLink
-                key={page.id}
-                href={page.path}
-                aria-current={page.id === active ? 'page' : undefined}
-                onClick={onNavigate}
-                className={`flex min-h-[34px] items-center rounded-md px-2 no-underline ${
-                  page.id === active
-                    ? 'bg-[#242424] font-medium text-[#fafafa]'
-                    : 'text-[#bcbcbc] hover:bg-[#1d1d1d] hover:text-[#fafafa]'
-                }`}
-              >
-                {labelOf(page, features)}
-              </CloudLink>
-            ))}
-          </div>
-        ))}
-        {onSignOut && <AccountLinks />}
-        {viewer && (
-          <div className="mt-auto flex items-center gap-2.5 border-t border-[#262626] px-2 pt-3">
-            <span
+      <div className="flex flex-col gap-3 px-4 pt-3 pb-2 md:sticky md:top-0 md:h-svh md:gap-[22px] md:overflow-y-auto md:px-3.5 md:py-6">
+        <div className="flex min-h-11 items-center justify-between gap-3">
+          <CloudLink href="/dashboard" className="flex items-center gap-2.5 px-2 no-underline">
+            <Wordmark />
+          </CloudLink>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls="cloud-menu"
+            onClick={onToggle}
+            className="flex min-h-11 items-center gap-2 rounded-full border border-[rgb(20_16_29/0.12)] bg-card px-4 font-medium text-foreground shadow-[0_1px_2px_rgb(20_16_29/0.05)] md:hidden"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
               aria-hidden="true"
-              className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#242424] text-xs font-semibold text-[#fafafa]"
             >
-              {viewer.name.slice(0, 1)}
-            </span>
-            <div className="flex min-w-0 flex-col">
-              <span className="truncate font-medium text-[#fafafa]">{viewer.name}</span>
-              <span className="truncate text-xs text-[#9a9a9a]">{viewer.plan}</span>
+              <path d={open ? 'M6 6l12 12M18 6L6 18' : 'M4 7h16M4 12h16M4 17h16'} />
+            </svg>
+            {open ? 'Close' : 'Menu'}
+          </button>
+        </div>
+        <div
+          id="cloud-menu"
+          className={`${open ? 'flex' : 'hidden'} flex-1 flex-col gap-[22px] max-md:rounded-[26px] max-md:border max-md:border-border max-md:bg-card max-md:p-3 max-md:shadow-[0_18px_50px_rgb(20_16_29/0.16)] md:flex`}
+        >
+          {groups.map((group) => (
+            <div key={group.label} className="flex flex-col gap-0.5">
+              <div className="px-2.5 pb-1.5 text-sm font-semibold text-muted-foreground">
+                {group.label}
+              </div>
+              {group.pages.map((page) => (
+                <CloudLink
+                  key={page.id}
+                  href={page.path}
+                  aria-current={page.id === active ? 'page' : undefined}
+                  onClick={onNavigate}
+                  className={`flex min-h-11 items-center gap-3 rounded-xl px-2 text-[15px] no-underline ${
+                    page.id === active
+                      ? 'bg-[rgb(106_63_224/0.12)] font-semibold text-cl-primary-strong'
+                      : 'font-medium text-foreground hover:bg-[rgb(20_16_29/0.05)]'
+                  }`}
+                >
+                  <IconTile id={page.id} color={tileColors[group.label] ?? '#6E6A7C'} />
+                  {labelOf(page, features)}
+                </CloudLink>
+              ))}
             </div>
-            {onSignOut && (
-              <button
-                type="button"
-                className="ml-auto shrink-0 text-xs whitespace-nowrap text-[#9a9a9a] underline-offset-3 hover:text-white hover:underline"
-                onClick={onSignOut}
+          ))}
+          {onSignOut && <AccountLinks />}
+          {viewer && (
+            <div className="mt-auto flex items-center gap-2.5 border-t border-border px-2 pt-3">
+              <span
+                aria-hidden="true"
+                className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-[#E6E4EC] text-[15px] font-semibold text-foreground"
               >
-                Sign out
-              </button>
-            )}
-          </div>
-        )}
+                {viewer.name.slice(0, 1)}
+              </span>
+              <div className="flex min-w-0 flex-col">
+                <span className="truncate font-semibold">{viewer.name}</span>
+                <span className="truncate text-sm text-muted-foreground">{viewer.plan}</span>
+              </div>
+              {onSignOut && (
+                <button
+                  type="button"
+                  className="ml-auto shrink-0 text-sm whitespace-nowrap text-muted-foreground underline-offset-3 hover:text-cl-primary-strong hover:underline"
+                  onClick={onSignOut}
+                >
+                  Sign out
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </nav>
   );
@@ -316,18 +380,17 @@ function CloudSignIn({ error, onPreview }) {
     signIn(provider).catch(() => setBusy(false));
   };
   return (
-    <main className="cloud-app flex min-h-svh items-center justify-center px-4 text-[#ededed]">
-      <section className="flex w-full max-w-sm flex-col gap-4 rounded-xl border border-border bg-card p-6">
+    <main className="cloud-app flex min-h-svh items-center justify-center px-4 text-foreground">
+      <section className="cl-card flex w-full max-w-[420px] flex-col gap-4 p-7">
         <div className="flex items-center gap-2.5">
-          <StrandsMark />
-          <span className="text-[15px] font-semibold">myself.md</span>
+          <Wordmark />
         </div>
-        <h1 className="m-0 text-[22px] font-semibold">Sign in to myself.md Cloud</h1>
-        <p className="m-0 text-[#bcbcbc]">
+        <h1 className="m-0 text-[28px] leading-tight">Sign in to myself.md Cloud</h1>
+        <p className="m-0 text-muted-foreground">
           See your data across apps, share it with the people you choose, and manage your family.
         </p>
         {error && (
-          <p role="alert" className="m-0 text-[#f08484]">
+          <p role="alert" className="m-0 text-destructive">
             {error}
           </p>
         )}
@@ -340,7 +403,9 @@ function CloudSignIn({ error, onPreview }) {
             <button
               key={provider}
               type="button"
-              className={primaryClass}
+              className={`min-h-[52px] w-full ${
+                provider === 'apple' ? 'cl-btn-primary bg-black hover:bg-[#2b2b2b]' : 'cl-btn'
+              }`}
               disabled={busy}
               onClick={() => start(provider)}
             >
@@ -348,10 +413,10 @@ function CloudSignIn({ error, onPreview }) {
             </button>
           ))
         }
-        <div className="flex flex-wrap justify-between gap-3 text-xs">
+        <div className="flex flex-wrap justify-between gap-3 text-sm">
           <button
             type="button"
-            className="text-[#9a9a9a] underline underline-offset-3 hover:text-white"
+            className="min-h-11 text-muted-foreground underline underline-offset-3 hover:text-cl-primary-strong"
             disabled={busy}
             onClick={() => start('reviewer')}
           >
@@ -359,7 +424,7 @@ function CloudSignIn({ error, onPreview }) {
           </button>
           <button
             type="button"
-            className="text-[#9a9a9a] underline underline-offset-3 hover:text-white"
+            className="min-h-11 font-medium text-primary underline decoration-primary/35 underline-offset-3 hover:text-cl-primary-strong"
             onClick={onPreview}
           >
             Preview with synthetic data
@@ -438,7 +503,7 @@ export function CloudApp({ pathname }) {
   );
   if (mode === 'checking')
     return (
-      <main className="cloud-app flex min-h-svh items-center justify-center text-[#aaaaaa]">
+      <main className="cloud-app flex min-h-svh items-center justify-center text-muted-foreground">
         <p role="status">Signing in…</p>
       </main>
     );
@@ -511,7 +576,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
     document.title = page ? `${labelOf(page, shown)} · myself.md` : 'Not found · myself.md';
   }, [page, shown]);
   return (
-    <div className="cloud-app flex min-h-svh flex-col text-[#ededed] md:flex-row">
+    <div className="cloud-app flex min-h-svh flex-col bg-background text-foreground md:flex-row">
       <CloudNav
         active={page?.id ?? null}
         viewer={viewer}
@@ -521,11 +586,11 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
         onNavigate={() => setMenuOpen(false)}
         onSignOut={onSignOut}
       />
-      <main className="cloud-main flex min-w-0 flex-1 flex-col gap-6 px-[clamp(16px,3vw,40px)] pt-7 pb-12">
+      <main className="cloud-main flex min-w-0 flex-1 flex-col gap-6 px-[clamp(16px,3vw,48px)] pt-4 pb-14 md:pt-8">
         {source.synthetic && (
           <p
             role="note"
-            className="m-0 self-start rounded-md border border-[#3a3a3a] bg-[#111111] px-3 py-1.5 text-xs text-[#bcbcbc]"
+            className="m-0 self-start rounded-full bg-[rgb(118_118_128/0.12)] px-3.5 py-1.5 text-[13px] text-secondary-foreground"
           >
             Preview with synthetic data. Nothing here belongs to a real person.
             {onLeavePreview && (
@@ -533,7 +598,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
                 {' '}
                 <button
                   type="button"
-                  className="underline underline-offset-3 hover:text-white"
+                  className="font-medium text-cl-primary-strong underline underline-offset-3"
                   onClick={onLeavePreview}
                 >
                   Sign in instead
@@ -543,7 +608,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
           </p>
         )}
         {!viewer || !features ? (
-          <p role="status" className="m-0 text-[#aaaaaa]">
+          <p role="status" className="m-0 text-muted-foreground">
             Loading…
           </p>
         ) : page?.path === '/dashboard' ? (

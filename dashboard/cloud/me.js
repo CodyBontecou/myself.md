@@ -126,22 +126,13 @@ export function MePage({ source, viewer, insights: insightsOn }) {
         title="Me"
         description="Everything Health.md, Whereday and screentime.md uploaded, in one place. Only you see this page."
         action={
-          <div
-            role="group"
-            aria-label="Range"
-            className="flex gap-0.5 rounded-lg border border-border bg-card p-[3px]"
-          >
+          <div role="group" aria-label="Range" className="cl-seg">
             {ranges.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 aria-pressed={item.id === range}
                 onClick={() => setRange(item.id)}
-                className={`min-h-8 rounded-md px-3 ${
-                  item.id === range
-                    ? 'bg-[#242424] text-[#fafafa]'
-                    : 'text-[#aaaaaa] hover:text-white'
-                }`}
               >
                 {item.label}
               </button>
@@ -154,7 +145,7 @@ export function MePage({ source, viewer, insights: insightsOn }) {
           {error}
         </p>
       ) : !data ? (
-        <p role="status" className="m-0 text-[#aaaaaa]">
+        <p role="status" className="m-0 text-muted-foreground">
           Loading your data…
         </p>
       ) : (
@@ -186,8 +177,10 @@ export function MePage({ source, viewer, insights: insightsOn }) {
                       <Dot color={color} />
                       <span className="font-medium">{series.label}</span>
                     </div>
-                    <span className="text-xs text-[#9a9a9a]">{apps[series.app].name}</span>
-                    <span className="font-mono text-xl font-medium">
+                    <span className="text-[13px] text-muted-foreground">
+                      {apps[series.app].name}
+                    </span>
+                    <span className="text-[28px] leading-tight font-bold tracking-[-0.02em]">
                       {series.unavailable
                         ? 'Not yet'
                         : unplugged
@@ -196,7 +189,7 @@ export function MePage({ source, viewer, insights: insightsOn }) {
                             ? 'No data'
                             : formatMinutes(mean)}
                     </span>
-                    <span className="text-xs text-[#9a9a9a]">
+                    <span className="text-[13px] text-muted-foreground">
                       {series.unavailable
                         ? 'this daily number isn’t available yet'
                         : unplugged
@@ -238,14 +231,16 @@ export function MePage({ source, viewer, insights: insightsOn }) {
                         ))}
                       </div>
                       <p className="m-0 text-sm text-pretty">{insight.text}</p>
-                      <span className="text-xs text-[#9a9a9a]">{insight.basis}</span>
+                      <span className="text-[13px] text-muted-foreground">{insight.basis}</span>
                     </article>
                   ))
                 ) : (
-                  <p className="m-0 text-[#bcbcbc]">No insights yet. They arrive every Monday.</p>
+                  <p className="m-0 text-secondary-foreground">
+                    No insights yet. They arrive every Monday.
+                  </p>
                 )}
                 {data.insights.insights.length ? (
-                  <p className="m-0 text-xs text-[#9a9a9a]">{data.insights.note}</p>
+                  <p className="m-0 text-[13px] text-muted-foreground">{data.insights.note}</p>
                 ) : null}
               </Panel>
             )}
@@ -269,14 +264,14 @@ export function MePage({ source, viewer, insights: insightsOn }) {
                     <Dot color={apps[entry.app].color} />
                     <div className="flex min-w-0 flex-1 flex-col">
                       <span className="font-medium">{apps[entry.app].name}</span>
-                      <span className="text-xs text-[#9a9a9a]">
+                      <span className="text-[13px] text-muted-foreground">
                         {live.length
                           ? live.map((item) => item.device_name).join(' · ')
                           : 'Not sending'}
                       </span>
                     </div>
                     <span
-                      className={`font-mono text-xs ${failing ? 'text-[#f0b36a]' : 'text-[#bcbcbc]'}`}
+                      className={`font-mono text-[13px] ${failing ? 'text-cl-warning' : 'text-secondary-foreground'}`}
                     >
                       {failing?.last_failure
                         ? failure(failing.last_failure.reason, entry.app).short
@@ -294,7 +289,7 @@ export function MePage({ source, viewer, insights: insightsOn }) {
               title="Sharing"
               action={<CloudLink href="/dashboard/sharing">Manage</CloudLink>}
             >
-              <p className="m-0 text-[#bcbcbc]">{sharingSummary(data)}</p>
+              <p className="m-0 text-secondary-foreground">{sharingSummary(data)}</p>
               {data.shares.shares.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                   {data.shares.shares.map((share) => {

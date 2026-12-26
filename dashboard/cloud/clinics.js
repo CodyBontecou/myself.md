@@ -40,29 +40,29 @@ function DailyConnection({ connection, now }) {
   return (
     <div
       data-testid={`clinic-${connection.clinic_id}`}
-      className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5"
+      className="cl-card flex flex-col gap-3.5 p-6"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <div className="flex items-baseline gap-2">
-          <span className="text-[17px] font-semibold">{connection.clinic_name}</span>
+          <span className="text-[18px] font-semibold">{connection.clinic_name}</span>
           <span
-            className={`rounded-full px-2 py-px text-xs ${
+            className={`rounded-full px-2.5 py-0.5 text-[13px] font-medium ${
               connection.sharing === 'on'
-                ? 'bg-[#13281c] text-[#7fd6a1]'
-                : 'border border-[#5a5a5a] text-[#bcbcbc]'
+                ? 'bg-cl-success-bg text-cl-success'
+                : 'border border-input text-secondary-foreground'
             }`}
           >
             {connection.sharing === 'on' ? 'On' : 'Paused'}
           </span>
         </div>
-        <span className="text-[13px] text-[#aaaaaa]">
+        <span className="text-sm text-muted-foreground">
           {since} · paid by {connection.clinic_name}
         </span>
       </div>
       {connection.grace_ends_on && (
         <p
           data-testid="clinic-grace"
-          className="m-0 rounded-md border border-[#5a4a1f] bg-[#221c0b] px-3 py-2 text-[13px] text-[#f0d48a]"
+          className="m-0 rounded-2xl bg-cl-warning-bg px-4 py-3 text-[15px] font-medium text-cl-warning"
         >
           {connection.clinic_name} ended its access. Free access ends{' '}
           {shortDay(`${connection.grace_ends_on}T00:00:00Z`)}.
@@ -70,13 +70,13 @@ function DailyConnection({ connection, now }) {
       )}
       <dl className="m-0 flex flex-col">
         {rows.map(([label, value]) => (
-          <div key={label} className="flex justify-between gap-4 border-t border-[#262626] py-2.5">
-            <dt className="text-[#aaaaaa]">{label}</dt>
+          <div key={label} className="flex justify-between gap-4 border-t border-border py-2.5">
+            <dt className="text-muted-foreground">{label}</dt>
             <dd className="m-0 text-right">{value}</dd>
           </div>
         ))}
       </dl>
-      <p className="m-0 text-[13px] text-[#aaaaaa]">
+      <p className="m-0 text-sm text-muted-foreground">
         Your phone sends this straight to {connection.endpoint_host}. It doesn’t pass through
         myself.md Cloud. Change or stop it in the Health.md app.
       </p>
@@ -85,7 +85,7 @@ function DailyConnection({ connection, now }) {
           href={back}
           rel="noopener noreferrer"
           data-testid="clinic-return"
-          className="self-start text-[13px] text-[#ededed] underline underline-offset-3 hover:text-white"
+          className="cl-link self-start"
         >
           Back to {connection.clinic_name}
         </a>
@@ -118,19 +118,16 @@ export function ClinicsPage({ source }) {
     <>
       <PageHeader title="Clinics" description="Clinics only see what you agree to." />
       {error ? (
-        <p role="alert" className="m-0 text-[#f08484]">
+        <p role="alert" className="m-0 text-destructive">
           {error}
         </p>
       ) : !connections ? (
-        <p role="status" className="m-0 text-[#aaaaaa]">
+        <p role="status" className="m-0 text-muted-foreground">
           Loading…
         </p>
       ) : connections.length ? (
         <section aria-labelledby="daily-connection" className="flex flex-col gap-2">
-          <h2
-            id="daily-connection"
-            className="m-0 font-mono text-[11px] tracking-[0.06em] text-[#8a8a8a] uppercase"
-          >
+          <h2 id="daily-connection" className="cl-label">
             Daily connection
           </h2>
           {connections.map((connection) => (
@@ -145,12 +142,12 @@ export function ClinicsPage({ source }) {
         <section
           aria-labelledby="no-clinics"
           data-testid="clinics-empty"
-          className="flex flex-col items-center gap-2 rounded-xl border border-border bg-card px-5 py-10 text-center"
+          className="cl-card flex flex-col items-center gap-2 px-6 py-12 text-center"
         >
-          <h2 id="no-clinics" className="m-0 text-[17px] font-semibold">
+          <h2 id="no-clinics" className="m-0 text-[18px] font-semibold">
             No clinics yet
           </h2>
-          <p className="m-0 max-w-[460px] text-[#aaaaaa]">
+          <p className="m-0 max-w-[460px] text-muted-foreground">
             Got a code from a clinic? Scan it in the Health.md app.
           </p>
         </section>
