@@ -34,7 +34,7 @@ function Answer({ answer }) {
           {answer.citations.map((citation) => (
             <li
               key={`${citation.app}:${citation.label}`}
-              className="rounded-full border border-border px-2 py-0.5 font-mono text-xs"
+              className="rounded-full border border-border px-2 py-0.5 font-mono text-[13px]"
               style={{ color: apps[citation.app].pillText }}
             >
               {citation.label}
@@ -42,7 +42,7 @@ function Answer({ answer }) {
           ))}
         </ul>
       )}
-      {answer.caveat && <p className="m-0 text-[#9a9a9a]">{answer.caveat}</p>}
+      {answer.caveat && <p className="m-0 text-muted-foreground">{answer.caveat}</p>}
     </div>
   );
 }
@@ -56,23 +56,23 @@ function Permission({ permission, busy, notice, onAgree, onDecline }) {
     <div
       role="group"
       aria-labelledby="permission-title"
-      className="flex flex-col gap-2.5 rounded-lg border border-border bg-[#0d0d0d] p-4"
+      className="flex flex-col gap-2.5 rounded-2xl border border-border bg-muted p-4"
     >
       <h3 id="permission-title" className="m-0 text-[15px] font-semibold">
         {text.title}
       </h3>
       {notice && (
-        <p role="alert" className="m-0 text-[#f0b884]">
+        <p role="alert" className="m-0 text-cl-warning">
           {notice}
         </p>
       )}
       {text.body.map((paragraph) => (
-        <p key={paragraph} className="m-0 text-pretty text-[#bcbcbc]">
+        <p key={paragraph} className="m-0 text-pretty text-secondary-foreground">
           {paragraph}
         </p>
       ))}
-      <p className="m-0 text-xs text-[#9a9a9a]">
-        <a className="underline" href="/privacy">
+      <p className="m-0 text-[13px] text-muted-foreground">
+        <a className="cl-link" href="/privacy">
           Privacy policy
         </a>
       </p>
@@ -200,17 +200,19 @@ export function AgentsPage({ source, viewer, features }) {
   const control = (
     <>
       {permission === undefined && (
-        <p role="status" className="m-0 text-[#aaaaaa]">
+        <p role="status" className="m-0 text-muted-foreground">
           Loading…
         </p>
       )}
       {status === 'not_in_region' && (
-        <p className="m-0 text-[#bcbcbc]">
+        <p className="m-0 text-secondary-foreground">
           {feature} aren’t available yet for accounts whose data is stored in the EU.
         </p>
       )}
       {status === 'not_available' && (
-        <p className="m-0 text-[#bcbcbc]">{feature} aren’t available for your account.</p>
+        <p className="m-0 text-secondary-foreground">
+          {feature} aren’t available for your account.
+        </p>
       )}
       {permission && status === 'needs_permission' && !declined && (
         <Permission
@@ -232,14 +234,14 @@ export function AgentsPage({ source, viewer, features }) {
       )}
       {permission && status === 'needs_permission' && declined && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="m-0 text-[#bcbcbc]">{feature} are off. Nothing is sent.</p>
+          <p className="m-0 text-secondary-foreground">{feature} are off. Nothing is sent.</p>
           <button type="button" className={buttonClass} onClick={() => setDeclined(false)}>
             Turn on…
           </button>
         </div>
       )}
       {permission?.allowed && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9a9a9a]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-muted-foreground">
           <span>{feature} are on.</span>
           <button
             type="button"
@@ -258,15 +260,15 @@ export function AgentsPage({ source, viewer, features }) {
     <Panel
       id="weekly"
       title="Weekly insights"
-      action={<span className="text-xs text-[#9a9a9a]">Every Monday</span>}
+      action={<span className="text-[13px] text-muted-foreground">Every Monday</span>}
     >
       {withControl && control}
       {insights === null ? (
-        <p role="status" className="m-0 text-[#aaaaaa]">
+        <p role="status" className="m-0 text-muted-foreground">
           Loading…
         </p>
       ) : insights.insights.length === 0 ? (
-        <p className="m-0 text-[#bcbcbc]">
+        <p className="m-0 text-secondary-foreground">
           No insights yet. They arrive every Monday, from your own data and what people share with
           you, if they’ve turned on insights too.
         </p>
@@ -278,14 +280,16 @@ export function AgentsPage({ source, viewer, features }) {
               className="flex flex-col gap-1 border-t border-border pt-2.5 first:border-0 first:pt-0"
             >
               <p className="m-0 text-pretty">{insight.text}</p>
-              <span className="text-xs text-[#9a9a9a]">
+              <span className="text-[13px] text-muted-foreground">
                 {insight.apps.map((app) => apps[app].name).join(' · ')} · {insight.basis}
               </span>
             </article>
           ))}
-          {insights.note ? <p className="m-0 text-xs text-[#9a9a9a]">{insights.note}</p> : null}
+          {insights.note ? (
+            <p className="m-0 text-[13px] text-muted-foreground">{insights.note}</p>
+          ) : null}
           {provider === 'Anthropic' ? (
-            <p className="m-0 text-xs text-[#9a9a9a]">
+            <p className="m-0 text-[13px] text-muted-foreground">
               Written with Claude by Anthropic, from your data and what others share with you, if
               they’ve turned on insights too.
             </p>
@@ -296,7 +300,7 @@ export function AgentsPage({ source, viewer, features }) {
   );
   const assistantsPanel = (
     <Panel id="assistants" title={claude ? 'Your own assistants' : 'Connect an assistant'}>
-      <p className="m-0 text-[#bcbcbc]">
+      <p className="m-0 text-secondary-foreground">
         Connect ChatGPT, Claude or Cursor with this address.{' '}
         {claude
           ? 'They read the same things your agent can, including what others share with you.'
@@ -305,7 +309,7 @@ export function AgentsPage({ source, viewer, features }) {
         sharing. ChatGPT added from its app directory can’t change your sharing.
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <code className="rounded-md border border-border bg-[#080808] px-2.5 py-1.5 font-mono break-all">
+        <code className="rounded-xl border border-border bg-muted px-3 py-2 font-mono break-all">
           {mcpUrl}
         </code>
         <button
@@ -320,7 +324,7 @@ export function AgentsPage({ source, viewer, features }) {
         </button>
       </div>
       {assistants === null ? (
-        <p className="m-0 text-xs text-[#9a9a9a]">
+        <p className="m-0 text-[13px] text-muted-foreground">
           The assistants you’ve connected couldn’t be listed. Reload the page to try again.
         </p>
       ) : assistants?.length ? (
@@ -329,14 +333,14 @@ export function AgentsPage({ source, viewer, features }) {
             {assistants.map((assistant) => (
               <li
                 key={assistant.client_id}
-                className="flex min-h-9 items-center justify-between border-t border-border first:border-0"
+                className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 border-t border-border py-1 first:border-0"
               >
-                <span>{assistant.name}</span>
-                <span className="flex items-center gap-3 text-xs text-[#9a9a9a]">
+                <span className="font-medium">{assistant.name}</span>
+                <span className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
                   Last connected {ago(assistant.last_used, source.now)}
                   <button
                     type="button"
-                    className="min-h-9 cursor-pointer border-0 bg-transparent p-0 text-xs text-[#ededed] underline"
+                    className="cl-link-danger cursor-pointer border-0 bg-transparent p-0 text-sm"
                     onClick={() => {
                       setDisconnected('');
                       setLeaving(assistant);
@@ -348,16 +352,16 @@ export function AgentsPage({ source, viewer, features }) {
               </li>
             ))}
           </ul>
-          <p className="m-0 text-xs text-[#9a9a9a]">
+          <p className="m-0 text-[13px] text-muted-foreground">
             Each assistant chooses the name shown here. Their reads of someone else’s data show in
             that person’s “Who looked at my data”.
           </p>
         </>
       ) : (
-        assistants && <p className="m-0 text-[#9a9a9a]">No assistants connected yet.</p>
+        assistants && <p className="m-0 text-muted-foreground">No assistants connected yet.</p>
       )}
       {disconnected && (
-        <p role="status" className="m-0 text-xs text-[#bcbcbc]">
+        <p role="status" className="m-0 text-[13px] text-secondary-foreground">
           {disconnected}
         </p>
       )}
@@ -383,19 +387,21 @@ export function AgentsPage({ source, viewer, features }) {
           {askEnabled ? (
             <section
               aria-labelledby="chat"
-              className="flex min-w-0 flex-[999_1_520px] flex-col rounded-xl border border-border bg-card"
+              className="flex min-w-0 flex-[999_1_520px] flex-col cl-card"
             >
               <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
                 <h2 id="chat" className="m-0 text-[15px] font-semibold">
                   Ask your data
                 </h2>
-                <span className="text-xs text-[#9a9a9a]">Reads as {viewer?.name ?? 'you'}</span>
+                <span className="text-[13px] text-muted-foreground">
+                  Reads as {viewer?.name ?? 'you'}
+                </span>
               </div>
               <div className="flex flex-col gap-4 p-5">
                 {control}
                 {permission !== undefined && status === 'ready' && messages.length === 0 && (
                   <div className="flex flex-col gap-2.5">
-                    <p className="m-0 text-[#bcbcbc]">
+                    <p className="m-0 text-secondary-foreground">
                       Ask about your sleep, places or screen time. Answers say what they read, and
                       point out patterns, never diagnoses. Each question is answered on its own, so
                       say which days you mean.
@@ -419,26 +425,26 @@ export function AgentsPage({ source, viewer, features }) {
                     message.role === 'you' ? (
                       <div
                         key={message.id}
-                        className="max-w-[80%] self-end rounded-xl bg-[#242424] px-3.5 py-2.5"
+                        className="max-w-[80%] self-end rounded-xl bg-secondary px-3.5 py-2.5"
                       >
                         {message.text}
                       </div>
                     ) : message.role === 'agent' ? (
                       <Answer key={message.id} answer={message.answer} />
                     ) : (
-                      <p key={message.id} role="alert" className="m-0 text-[#f08484]">
+                      <p key={message.id} role="alert" className="m-0 text-destructive">
                         {message.text}
                       </p>
                     ),
                   )}
                   {asking && (
-                    <p role="status" className="m-0 text-[#9a9a9a]">
+                    <p role="status" className="m-0 text-muted-foreground">
                       Reading your data…
                     </p>
                   )}
                 </div>
                 {source.synthetic && messages.length > 0 && (
-                  <p className="m-0 text-xs text-[#9a9a9a]">
+                  <p className="m-0 text-[13px] text-muted-foreground">
                     Preview: every question gets the same sample answer.
                   </p>
                 )}
@@ -453,7 +459,7 @@ export function AgentsPage({ source, viewer, features }) {
                     <label className="flex min-w-0 flex-1">
                       <span className="sr-only">Message</span>
                       <input
-                        className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#454545] bg-[#080808] px-3.5 text-[#ededed]"
+                        className="cl-field min-w-0 flex-1 rounded-full px-4"
                         placeholder="Ask about your sleep, places or screen time"
                         maxLength={500}
                         value={question}
@@ -470,11 +476,11 @@ export function AgentsPage({ source, viewer, features }) {
                   </form>
                 )}
                 {status === 'ready' && provider && (
-                  <p className="m-0 text-xs text-[#9a9a9a]">
+                  <p className="m-0 text-[13px] text-muted-foreground">
                     To answer, {brand.service} sends your question and the data it needs, including
                     daily values, dates and what others share with you, to {provider}
                     {provider === 'Anthropic' ? ', which makes the Claude AI models' : ''}.{' '}
-                    <a className="underline" href="/privacy">
+                    <a className="cl-link" href="/privacy">
                       Privacy policy
                     </a>
                   </p>

@@ -2,11 +2,11 @@ import { brand } from './brand.js';
 /** @typedef {import('./source.js').AppId} AppId */
 /** @typedef {import('./source.js').DayValue} DayValue */
 
-/** Strands colors, one per app. Pill colors are tuned for contrast on the dark card surface. */
+/** One color per app, at least 3:1 on the white cards (charts) and pill text at 4.5:1 on its tint. */
 export const apps = /** @type {const} */ ({
-  health_md: { name: 'Health.md', color: '#FF7A45', pill: '#2a1810', pillText: '#FF9A70' },
-  whereday: { name: 'Whereday', color: '#C8E36A', pill: '#1c2410', pillText: '#C8E36A' },
-  screentime_md: { name: 'screentime.md', color: '#7B93FF', pill: '#161c33', pillText: '#A3B4FF' },
+  health_md: { name: 'Health.md', color: '#6A3FE0', pill: '#EFEAFD', pillText: '#4F2FA8' },
+  whereday: { name: 'Whereday', color: '#3F7F1F', pill: '#E6F2DC', pillText: '#2F5F17' },
+  screentime_md: { name: 'screentime.md', color: '#2F6BD6', pill: '#E3ECFB', pillText: '#1F4FA8' },
 });
 
 /** A page of this app (not /dashboard/app.js and the other files under it). @param {string} path */
@@ -47,7 +47,10 @@ export function CloudLink({ href, className, children, onClick, ...rest }) {
   return (
     <a
       href={href}
-      className={className ?? 'underline underline-offset-3 hover:text-white'}
+      className={
+        className ??
+        'font-medium text-primary no-underline underline-offset-3 hover:text-cl-primary-strong hover:underline'
+      }
       onClick={(event) => {
         followCloudLink(event);
         onClick?.();
@@ -62,29 +65,24 @@ export function CloudLink({ href, className, children, onClick, ...rest }) {
 /** @param {{href:string,children:import('react').ReactNode}} props */
 export function PrimaryLink({ href, children }) {
   return (
-    <CloudLink
-      href={href}
-      className="inline-flex min-h-10 items-center self-start rounded-lg bg-[#ededed] px-3.5 font-medium text-[#111111] no-underline hover:bg-white"
-    >
+    <CloudLink href={href} className="cl-btn-primary self-start">
       {children}
     </CloudLink>
   );
 }
 
-/** @param {{id:string,title:string,action?:import('react').ReactNode,children:import('react').ReactNode,className?:string}} props */
+/** A card with its small label above it, as in the iPhone app's grouped lists. `className` styles
+ * the card. @param {{id:string,title:string,action?:import('react').ReactNode,children:import('react').ReactNode,className?:string}} props */
 export function Panel({ id, title, action, children, className = '' }) {
   return (
-    <section
-      aria-labelledby={id}
-      className={`flex flex-col gap-3 rounded-xl border border-border bg-card p-5 ${className}`}
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 id={id} className="m-0 text-[15px] font-semibold">
+    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3">
+        <h2 id={id} className="m-0 text-[15px] font-semibold text-muted-foreground">
           {title}
         </h2>
         {action}
       </div>
-      {children}
+      <div className={`cl-card flex flex-col gap-3 p-5 ${className}`}>{children}</div>
     </section>
   );
 }
@@ -94,7 +92,7 @@ export function AppPill({ app }) {
   const style = apps[app];
   return (
     <span
-      className="rounded-full px-2 py-px text-xs"
+      className="rounded-full px-2.5 py-0.5 text-[13px] font-medium"
       style={{ background: style.pill, color: style.pillText }}
     >
       {style.name}
@@ -118,8 +116,8 @@ export function PageHeader({ title, description, action }) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div className="flex flex-col gap-1">
-        <h1 className="m-0 text-[28px] font-semibold tracking-[-0.02em]">{title}</h1>
-        <p className="m-0 max-w-[620px] text-[#aaaaaa]">{description}</p>
+        <h1 className="m-0 text-[34px] leading-tight">{title}</h1>
+        <p className="m-0 max-w-[640px] text-muted-foreground">{description}</p>
       </div>
       {action}
     </header>
@@ -229,8 +227,8 @@ export function StorageMeter({ overview, className = '' }) {
   return (
     <div className={`flex flex-col gap-1.5 ${className}`}>
       <div className="flex justify-between gap-3">
-        <span className="text-[#aaaaaa]">Storage</span>
-        <span className="font-mono text-xs">
+        <span className="text-muted-foreground">Storage</span>
+        <span className="font-mono text-[13px]">
           {quota === null
             ? `${formatBytes(plan.used_bytes)} used`
             : `${formatBytes(plan.used_bytes)} of ${formatBytes(quota)}`}
@@ -239,13 +237,13 @@ export function StorageMeter({ overview, className = '' }) {
       {quota === null ? null : (
         <div
           aria-hidden="true"
-          className="flex h-1.5 gap-0.5 overflow-hidden rounded-sm bg-[#242424]"
+          className="flex h-2 gap-0.5 overflow-hidden rounded bg-[rgb(20_16_29/0.08)]"
         >
           {overview.apps.map((entry) =>
             entry.used_bytes > 0 ? (
               <span
                 key={entry.app}
-                className="h-1.5"
+                className="h-2"
                 style={{
                   width: `${Math.min(100, (entry.used_bytes / Math.max(quota, 1)) * 100)}%`,
                   background: apps[entry.app].color,
@@ -264,7 +262,7 @@ export function Avatar({ initial, size = 'sm' }) {
   return (
     <span
       aria-hidden="true"
-      className={`flex shrink-0 items-center justify-center rounded-full bg-[#242424] text-[#fafafa] ${size === 'sm' ? 'size-[22px] text-[11px]' : 'size-8 text-xs font-semibold'}`}
+      className={`flex shrink-0 items-center justify-center rounded-full bg-secondary text-foreground ${size === 'sm' ? 'size-7 text-[13px] font-semibold' : 'size-11 text-[15px] font-semibold'}`}
     >
       {initial ?? '·'}
     </span>
