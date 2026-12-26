@@ -189,10 +189,8 @@ export function createLiveSource() {
     agentUse: () => call('/api/cloud/agent/use'),
     agentPermission: () => call('/api/cloud/agent/permission'),
     setAgentPermission: (choice) => call('/api/cloud/agent/permission', 'POST', choice),
-    // Gap: phones don't report clinic daily connections to the cloud yet, and there is no route to
-    // read them, so the live page always shows "No clinics yet". The clinic's data goes from the
-    // phone to the clinic's server and never through the cloud. Add the route here when the
-    // Health.md app reports its clinic connections (docs/cloud/web-app.md, "Clinics").
-    clinics: async () => ({ connections: [] }),
+    // Reported by Health.md phones the person connected to the cloud; connection details only
+    // (docs/cloud/clinic-connections.md). Phones not connected report nothing.
+    clinics: () => call('/api/cloud/clinics'),
   };
 }

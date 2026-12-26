@@ -27,15 +27,16 @@ from launch; apps don't see or choose a region.
 4. **Status / disconnect**: `GET /v1/connection` and `DELETE /v1/connection` with the upload
    credential.
 
-| Route                                           | Auth                                    | Purpose                                                       |
-| ----------------------------------------------- | --------------------------------------- | ------------------------------------------------------------- |
-| `GET {issuer}/.well-known/openid-configuration` | none                                    | OAuth endpoints                                               |
-| `POST /v1/connections`                          | OAuth access token (`myselfmd.connect`) | Create or replace a connection, returns the upload credential |
-| `GET /v1/connection`                            | Upload credential                       | Account, plan, storage and this connection's state            |
-| `PUT /v1/connection/purchase`                   | Upload credential                       | Refresh the app's purchase proof (renewal, restore)           |
-| `DELETE /v1/connection`                         | Upload credential                       | Disconnect this device and automation; keeps stored data      |
-| `POST /v1/ingest`                               | Upload credential                       | Upload one artifact                                           |
-| `POST /v1/ingest/known`                         | Upload credential                       | Which of these artifacts are already stored (skip re-sending) |
+| Route                                           | Auth                                    | Purpose                                                                          |
+| ----------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------- |
+| `GET {issuer}/.well-known/openid-configuration` | none                                    | OAuth endpoints                                                                  |
+| `POST /v1/connections`                          | OAuth access token (`myselfmd.connect`) | Create or replace a connection, returns the upload credential                    |
+| `GET /v1/connection`                            | Upload credential                       | Account, plan, storage and this connection's state                               |
+| `PUT /v1/connection/purchase`                   | Upload credential                       | Refresh the app's purchase proof (renewal, restore)                              |
+| `PUT /v1/connection/clinics`                    | Upload credential (Health.md)           | Report clinic daily connections ([clinic-connections.md](clinic-connections.md)) |
+| `DELETE /v1/connection`                         | Upload credential                       | Disconnect this device and automation; keeps stored data                         |
+| `POST /v1/ingest`                               | Upload credential                       | Upload one artifact                                                              |
+| `POST /v1/ingest/known`                         | Upload credential                       | Which of these artifacts are already stored (skip re-sending)                    |
 
 All JSON responses carry `Cache-Control: no-store`. Every response from `/v1/*` carries a
 `Server-Timing` header (for example `auth;dur=3, store;dur=12, r2;dur=40`) so apps can log where

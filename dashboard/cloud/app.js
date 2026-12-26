@@ -301,8 +301,11 @@ const previewKey = 'myselfmd-cloud-preview';
 const previewInsightsKey = 'myselfmd-cloud-preview-insights';
 /** sessionStorage key: the preview family has only Health.md data, as in the family beta's first week. */
 const previewHealthOnlyKey = 'myselfmd-cloud-preview-health-only';
-/** sessionStorage key: the preview has no clinic connections (`?preview=synthetic&clinics=none`). */
-const previewNoClinicsKey = 'myselfmd-cloud-preview-no-clinics';
+/** sessionStorage key: the Clinics preview (`?preview=synthetic&clinics=none|ending`). */
+const previewClinicsKey = 'myselfmd-cloud-preview-clinics';
+
+/** @param {string|null} value @returns {import('./synthetic-clinics.js').ClinicPreview} */
+const clinicPreview = (value) => (value === 'none' || value === 'ending' ? value : 'connected');
 
 /** @param {{error:string,onPreview:()=>void}} props */
 function CloudSignIn({ error, onPreview }) {
@@ -378,8 +381,10 @@ export function CloudApp({ pathname }) {
       const query = new URLSearchParams(location.search);
       if (query.get('preview') === 'synthetic') {
         sessionStorage.setItem(previewKey, '1');
-        if (query.get('clinics') === 'none') sessionStorage.setItem(previewNoClinicsKey, '1');
-        else sessionStorage.removeItem(previewNoClinicsKey);
+        const clinics = query.get('clinics');
+        if (clinics === 'none' || clinics === 'ending')
+          sessionStorage.setItem(previewClinicsKey, clinics);
+        else sessionStorage.removeItem(previewClinicsKey);
       }
       return sessionStorage.getItem(previewKey) === '1' ? 'preview' : 'checking';
     },
@@ -424,7 +429,7 @@ export function CloudApp({ pathname }) {
         ? createSyntheticSource({
             insights: sessionStorage.getItem(previewInsightsKey) === '1',
             healthOnly: sessionStorage.getItem(previewHealthOnlyKey) === '1',
-            noClinics: sessionStorage.getItem(previewNoClinicsKey) === '1',
+            clinics: clinicPreview(sessionStorage.getItem(previewClinicsKey)),
           })
         : mode === 'live'
           ? createLiveSource()

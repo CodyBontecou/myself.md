@@ -1,7 +1,8 @@
 # Cloud web app, Clinics at desktop width (1440 px window), synthetic preview as the mocked login.
 # Opens Me, goes to Clinics from the side menu and checks the Daily connection card: clinic, since
 # date, paid by the clinic, Sends / When / Last sent / Fresh data on request, and the note that the
-# phone sends straight to the clinic's server and it is changed or stopped in the Health.md app.
+# phone sends straight to the clinic's server and it is changed or stopped in the Health.md app,
+# the "Back to Example Clinic" link and no free-access-ending notice.
 # Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
 # port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 with
 # scripts/preview-dashboard.js (no API, no sign-in); the shutdown script stops it.
@@ -79,6 +80,14 @@ steps:
   - assert:
       hidden:
         id: clinics-empty
+  - assert:
+      visible:
+        id: clinic-return
+        text:
+          equals: Back to Example Clinic
+  - assert:
+      hidden:
+        id: clinic-grace
 shutdown:
   - script:
       path: ../scripts/cloud-web-preview-stop.mjs

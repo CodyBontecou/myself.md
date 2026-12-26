@@ -242,8 +242,8 @@ const people = /** @type {const} */ ({
  * server's flag does; they are off by default (owner, 2026-12-24). `healthOnly` is the family beta
  * before Whereday and screentime.md join (owner, 2026-12-24): only Health.md has stored anything,
  * for everyone, so the other apps' cards are missing (the route lists stored apps only) and their
- * measures have no days. `noClinics` shows the Clinics page's empty state.
- * @param {{today?:string,insights?:boolean,healthOnly?:boolean,noClinics?:boolean}} [options] @returns {CloudSource} */
+ * measures have no days. `clinics` picks the Clinics page's preview (connected, none, ending).
+ * @param {{today?:string,insights?:boolean,healthOnly?:boolean,clinics?:import('./synthetic-clinics.js').ClinicPreview}} [options] @returns {CloudSource} */
 export function createSyntheticSource(options = {}) {
   const today = options.today ?? '2026-12-21';
   const historyStart = '2025-03-01';
@@ -532,7 +532,7 @@ export function createSyntheticSource(options = {}) {
     ...familyRoutes,
     ...createSyntheticAccess({ now, today }),
     ...createSyntheticAgents({ now, insightsOn: options.insights === true }),
-    ...createSyntheticClinics({ now, none: options.noClinics === true }),
+    ...createSyntheticClinics({ now, preview: options.clinics ?? 'connected' }),
     withdrawConsent: async (input) => {
       const result = await familyRoutes.withdrawConsent(input);
       // Withdrawing consent to sharing stops every share of the child's data at once.

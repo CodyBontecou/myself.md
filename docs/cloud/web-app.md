@@ -47,8 +47,9 @@ Gaps in the live source, for the owning sessions:
 - Whereday and screentime.md have no daily numeric metric yet, so "Away from home" and "Screen
   time" (placeholder ids without `#`) show no data and aren't requested.
 - Insights: no backend yet, so the live source returns none.
-- Clinics: phones don't report their clinic daily connections to the cloud yet and there is no
-  route, so the live source returns none and the page shows "No clinics yet". See Clinics below.
+- Clinics: only Health.md phones the person already connected to the cloud report their clinic
+  connections ([clinic-connections.md](clinic-connections.md)); otherwise the page shows "No
+  clinics yet".
 - Without a sharing name (`GET /api/cloud/profile` returns `null`) the menu shows "You"; it's set
   on Sharing.
 
@@ -75,7 +76,7 @@ Gaps in the live source, for the owning sessions:
 | `startCardCheck(child)`, `completeCardCheck(session)`   | `POST /api/cloud/family/consents/card-check`, `…/complete` (sharing #44)                                 |
 | `accessLog({viewer, assistantsOnly, before, limit})`    | `GET /api/cloud/access-log` (sharing)                                                                    |
 | `insights({limit})`                                     | `GET /api/cloud/insights?limit` → `{insights, note}` ([agents.md](agents.md))                            |
-| `clinics()`                                             | None yet: the live source answers `{connections: []}` until the phones report them (see Clinics)         |
+| `clinics()`                                             | `GET /api/cloud/clinics` ([clinic-connections.md](clinic-connections.md))                                |
 
 The synthetic sharing source (`dashboard/cloud/synthetic-sharing.js`) returns the same JSON as
 `sharing-api.md`, with per-viewer handles and no account ids. It keeps intents like the owner store
@@ -98,15 +99,14 @@ straight to the clinic's own server every day (Health.md clinic sponsorship v1, 
 connection read-only: clinic name, since date, paid by the clinic, an On/Paused pill, and rows
 Sends, When, Last sent and Fresh data on request, with the note that the phone sends it straight to
 the clinic's server and that it is changed or stopped in the Health.md app. With none it shows
-"No clinics yet". The shape (`ClinicConnection` in `dashboard/cloud/synthetic-clinics.js`) is the
-page's proposal for what the phone would report, not a contract yet.
+"No clinics yet". When present, the card adds "Example Clinic ended its access. Free access ends
+Jan 15." (`grace_ends_on`) and a "Back to <clinic>" link (`return_url`, https only).
 
-Gap: the Health.md app doesn't report clinic connections to the cloud, so the live source returns an
-empty list and the live page always shows the empty state. The preview shows one fictional clinic
-(Example Clinic, `intake.clinic.example`); `?preview=synthetic&clinics=none` shows the empty state.
-A real source needs the phone to report its managed clinic profile (clinic name, endpoint host, the
-policy's data and time, sharing on or paused, the doorbell setting, last send) and a read route; no
-health values are involved.
+Data: `GET /api/cloud/clinics`, which Health.md phones fill with `PUT /v1/connection/clinics`
+([clinic-connections.md](clinic-connections.md)): connection details only, and only from phones
+the person already connected to the cloud. The preview shows one fictional clinic (Example Clinic,
+`intake.clinic.example`); `?preview=synthetic&clinics=none` shows the empty state and
+`&clinics=ending` a paused clinic whose free access ends.
 
 ### What each page needs
 
@@ -393,7 +393,7 @@ family membership and account actions are human-only by contract (an agent crede
 | Delete data, delete account      | Handoff: link to `/dashboard/apps`; owner signs in                                             | By contract     |
 | Leave family, invites, guardian  | Handoff: `manage_url` `/dashboard/family`                                                      | By contract     |
 | A ward's sharing (guardian)      | `myselfmd_get_sharing {owner}` (read); changes hand off to `/dashboard/sharing?owner=<handle>` | Built (sharing) |
-| Clinics: daily connections       | None yet: no server data to read (phones don't report it); changes are in the Health.md app    | Deferred        |
+| Clinics: daily connections       | `get_cloud_clinics` (read-only); changes are in the Health.md app on the phone                 | Built           |
 
 The sharing tools are listed with their routes in [sharing-api.md](sharing-api.md#mcp). They call
 the same routes as these pages, so validation, grants and the access log are the same on both.

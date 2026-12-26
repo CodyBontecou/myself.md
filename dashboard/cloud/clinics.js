@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { PageHeader, ago, shortDay } from './ui.js';
+import { PageHeader, shortDay } from './ui.js';
 import { clinicDataLabels } from './synthetic-clinics.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
@@ -11,15 +11,32 @@ function clockTime(sendAt) {
   return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
 }
 
+/** @param {Date} date */
+const dayOf = (date) => date.toDateString();
+
+/** The hour of the last send in the viewer's time: "Today, 7 AM", "Yesterday, 11 PM", "Dec 19, 7 AM".
+ * @param {string} hour @param {number} now */
+function lastSent(hour, now) {
+  const at = new Date(hour);
+  const time = at.toLocaleTimeString('en', { hour: 'numeric' });
+  if (dayOf(at) === dayOf(new Date(now))) return `Today, ${time}`;
+  if (dayOf(at) === dayOf(new Date(now - 86400000))) return `Yesterday, ${time}`;
+  return `${at.toLocaleDateString('en', { month: 'short', day: 'numeric' })}, ${time}`;
+}
+
+/** Only an https link is shown (the server accepts no other). @param {string|null} url */
+const safeLink = (url) => (url?.startsWith('https://') ? url : null);
+
 /** @param {{connection:ClinicConnection,now:number}} props */
 function DailyConnection({ connection, now }) {
   const rows = /** @type {[string, string][]} */ ([
     ['Sends', connection.data.map((item) => clinicDataLabels[item]).join(', ')],
     ['When', `Every day at ${clockTime(connection.send_at)}`],
-    ['Last sent', connection.last_sent_at ? ago(connection.last_sent_at, now) : 'Not yet'],
+    ['Last sent', connection.last_sent_hour ? lastSent(connection.last_sent_hour, now) : 'Not yet'],
     ['Fresh data on request', connection.fresh_data_on_request ? 'On' : 'Off'],
   ]);
-  const since = `Since ${shortDay(connection.connected_at)}`;
+  const since = `Since ${shortDay(`${connection.joined_on}T00:00:00Z`)}`;
+  const back = safeLink(connection.return_url);
   return (
     <div
       data-testid={`clinic-${connection.clinic_id}`}
@@ -39,9 +56,18 @@ function DailyConnection({ connection, now }) {
           </span>
         </div>
         <span className="text-[13px] text-[#aaaaaa]">
-          {connection.paid_by_clinic ? `${since} · paid by ${connection.clinic_name}` : since}
+          {since} · paid by {connection.clinic_name}
         </span>
       </div>
+      {connection.grace_ends_on && (
+        <p
+          data-testid="clinic-grace"
+          className="m-0 rounded-md border border-[#5a4a1f] bg-[#221c0b] px-3 py-2 text-[13px] text-[#f0d48a]"
+        >
+          {connection.clinic_name} ended its access. Free access ends{' '}
+          {shortDay(`${connection.grace_ends_on}T00:00:00Z`)}.
+        </p>
+      )}
       <dl className="m-0 flex flex-col">
         {rows.map(([label, value]) => (
           <div key={label} className="flex justify-between gap-4 border-t border-[#262626] py-2.5">
@@ -54,6 +80,16 @@ function DailyConnection({ connection, now }) {
         Your phone sends this straight to {connection.endpoint_host}. It doesn’t pass through
         myself.md Cloud. Change or stop it in the Health.md app.
       </p>
+      {back && (
+        <a
+          href={back}
+          rel="noopener noreferrer"
+          data-testid="clinic-return"
+          className="self-start text-[13px] text-[#ededed] underline underline-offset-3 hover:text-white"
+        >
+          Back to {connection.clinic_name}
+        </a>
+      )}
     </div>
   );
 }
@@ -68,7 +104,7 @@ export function ClinicsPage({ source }) {
     source
       .clinics()
       .then((result) => {
-        if (active) setConnections(result.connections);
+        if (active) setConnections(result.clinics);
         return undefined;
       })
       .catch((/** @type {unknown} */ reason) => {
@@ -98,7 +134,11 @@ export function ClinicsPage({ source }) {
             Daily connection
           </h2>
           {connections.map((connection) => (
-            <DailyConnection key={connection.clinic_id} connection={connection} now={source.now} />
+            <DailyConnection
+              key={`${connection.connection_id}/${connection.clinic_id}`}
+              connection={connection}
+              now={source.now}
+            />
           ))}
         </section>
       ) : (
