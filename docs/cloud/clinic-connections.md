@@ -125,6 +125,8 @@ endpoint).
   with "delete everything" (Apps and storage, all apps and all dates; cleared when the delete is
   accepted, in the same transaction), and with the account. A phone that is still connected
   reports them again on its next change. Narrower deletes (one app, dates or metrics) leave them.
+- In "download all my data" as `account/clinics.json`, the same list `GET /api/cloud/clinics`
+  shows.
 - Not in the access log: the owner's own reads aren't logged, and clinic connections aren't shared
   with other people.
 - Only hour precision for the last send. The endpoint host, not the full endpoint URL, so no
