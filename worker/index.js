@@ -18,6 +18,7 @@ import { randomBytes } from 'node:crypto';
 import { verifyMigrationPurchase } from '../server/migration-purchases.js';
 import { readHealthMdPlaySubscription } from '../server/health-md-subscriptions.js';
 import { PairingError } from '../server/errors.js';
+import { sweepAccessEnded } from './cloud/access-ended.js';
 import { handleStoreNotification, storeSubscriptions } from '../server/store-subscriptions.js';
 import { pairingPage } from '../server/pairing-page.js';
 import { assets, dashboardPolicy, movedPage } from '../server/dashboard-assets.js';
@@ -116,6 +117,9 @@ const worker = {
         ]);
     }
     await queueWeeklyInsights(env, controller.scheduledTime);
+    // Paid access that ended: notices, reminders and deletion after 90 days (off unless
+    // CLOUD_ACCESS_ENDED is on).
+    await sweepAccessEnded(env, controller.scheduledTime);
   },
   /** @param {MessageBatch} batch @param {Env} env */
   async queue(batch, env) {

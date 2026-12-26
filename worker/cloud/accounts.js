@@ -151,6 +151,7 @@ export async function deleteCloudAccount(env, subject, now) {
       'cloud_purchases',
       'cloud_profiles',
       'beta_accounts',
+      'cloud_access_ended',
       'cloud_accounts',
     ].map((table) => db.prepare(`DELETE FROM ${table} WHERE account_id=?`).bind(account.accountId)),
   );

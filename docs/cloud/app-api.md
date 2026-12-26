@@ -166,7 +166,8 @@ list stand in. The account gets a `beta` plan for that app, ending with the beta
   themselves by joining the family on the web; leaving it takes them off. No email or other detail
   is collected. A member needs a myself.md Cloud account (joining creates it) before connecting.
 - `CLOUD_BETA_UNTIL` (variable, `2027-01-31`): the beta's last day, UTC. Without it, or after that
-  day, nobody is on the list, and a beta plan lapses like an expired subscription.
+  day, nobody is on the list, and a beta plan lapses like an expired subscription: the data is
+  read-only for 90 days and then deleted ([storage-api.md](storage-api.md#when-access-ends--built)).
 - `worker/cloud/beta.js`; checked by `npm run verify:beta` (the list's SQL on the real schema) and
   `npm run verify:cloud-app-api` (connect in local workerd).
 
@@ -271,7 +272,7 @@ verified; the rule is sharing's `guardianConsentState` (not legal advice; a lawy
 | `unauthorized`           | `disconnected` (removed on myself.md)                                                                                      | "Not sent: this device was disconnected on myself.md"        | Sign in again                                                    |
 | `unauthorized`           | `wrong_app`                                                                                                                | "Not sent: myself.md rejected this data type"                | Update the app                                                   |
 | `quota_exceeded`         | `storage_full`                                                                                                             | "Not sent: myself.md storage is full"                        | Manage storage (`fix_url`)                                       |
-| `quota_exceeded`         | `plan_inactive`                                                                                                            | "Not sent: your myself.md plan has ended"                    | Manage storage (`fix_url`)                                       |
+| `quota_exceeded`         | `plan_inactive` (no active plan; the data is read-only and deleted 90 days later: `access_ended` in §4)                    | "Not sent: your myself.md plan has ended"                    | Manage storage (`fix_url`)                                       |
 | `quota_exceeded`         | `app_plan_inactive` (this app's own paid plan ended)                                                                       | "Not sent: this app's paid plan has ended"                   | Restore purchase, then `PUT /v1/connection/purchase`             |
 | `consent_required` (403) | `guardian_consent_required` (a child whose guardian hasn't given verified consent; [child-data-law.md](child-data-law.md)) | "Not sent: a parent or guardian needs to approve myself.md"  | Guardian approves on myself.md (`fix_url` = `/dashboard/family`) |
 | `history_limit` (403)    | `history_limit` (a day before `backfill.earliest_date`; §3)                                                                | "Not sent: older than the history your myself.md plan keeps" | Plus on myself.md (`fix_url`)                                    |
@@ -372,12 +373,18 @@ and the first-run backfill offer.
   "storage": { "used_bytes": 1288490188, "quota_bytes": 5000000000, "available_bytes": 3711509812 },
   "backfill": { "earliest_date": null },
   "sharing": { "people": 1, "family": true },
+  "access_ended": null,
   "open_url": "https://myself.md/dashboard/apps"
 }
 ```
 
 - `plan.tier`: `included`, `plus` or `none`. `plan.source_app` names the purchase that gave the
   included tier (`health_md`, `whereday`, `screentime_md`), or `null` for Plus.
+- `access_ended` is null while the account has access. After paid access ended it is
+  `{"ended_at", "delete_at", "deleted_at"}`: uploads are refused (`plan_inactive`) and the stored
+  data is deleted on `delete_at` unless a purchase is restored first
+  ([storage-api.md](storage-api.md#when-access-ends--built)). A successful connect or
+  `PUT /v1/connection/purchase` cancels it at once.
 - `sharing` is a count summary for the app's "what's shared" line (filled by the sharing
   workstream; `null` until then). It never lists people or data.
 - The email is masked; the full address is only on the web.

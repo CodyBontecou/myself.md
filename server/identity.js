@@ -17,6 +17,9 @@ const nativeReturnSchema = z.object({
   expires: z.number(),
 });
 
+/** How long a sign-in session lasts without use. */
+const sessionDays = 30;
+
 /**
  * appleBundleId enables native Sign in with Apple ID tokens issued to the iOS app; googleNativeClientIds
  * enables native Google ID tokens issued to the app's iOS/Android clients. Both are phone-only.
@@ -223,7 +226,10 @@ export function identityOptions(database, config) {
         },
       },
     },
-    session: { expiresIn: 365 * 86400, updateAge: 60 },
+    // Sign-in sessions last 30 days from their last use (privacy policy, owner ruling 2026-12-26);
+    // the daily cron deletes expired rows in both sign-in databases (worker/index.js). Apps and
+    // assistants keep their own refresh tokens: an ended session only detaches them.
+    session: { expiresIn: sessionDays * 86400, updateAge: 60 },
     rateLimit: {
       enabled: true,
       storage: /** @type {const} */ ('database'),

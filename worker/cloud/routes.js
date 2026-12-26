@@ -22,6 +22,7 @@ import {
 } from '../../core/cloud-ingest.js';
 import { indexArtifact, recordIdentity } from '../../core/agent-data-records.js';
 import { accountOf, bucketFor, planOf, quotaFor, storeIn } from './accounts.js';
+import { accessEndedOf, accessRegained } from './access-ended.js';
 import { betaUntil, purchaseCountsSql } from './beta.js';
 import { storeSweep } from './store-sweep.js';
 import { encryptArtifact, sha256Hex, unwrapDataKey } from './crypto.js';
@@ -346,6 +347,7 @@ async function connect(request, env) {
       'This purchase is already connected to another myself.md account.',
       402,
     );
+  await accessRegained(env, account.accountId);
   timer.mark('directory');
   const credential = newCredential();
   const hash = await sha256Hex(new TextEncoder().encode(credential));
@@ -700,10 +702,11 @@ async function statusRoute(request, env, timer) {
 async function statusBody(env, store, hash, now, route) {
   const connection = await store.connectionStatus(hash, now);
   if (!connection) return null;
-  const [account, plan, sharing] = await Promise.all([
+  const [account, plan, sharing, ended] = await Promise.all([
     accountLabel(env, route.accountId),
     planOf(env, route.accountId, now),
     sharingSummary(env, route.accountId, route.app),
+    accessEndedOf(env, route.accountId, now),
   ]);
   const quota = plan.quota_bytes;
   const appPlan = plan.apps.find((item) => item.app === route.app);
@@ -732,6 +735,9 @@ async function statusBody(env, store, hash, now, route) {
     },
     backfill: { earliest_date: await historyFrom(env, route.accountId) },
     sharing,
+    // Paid access ended: uploads are refused (plan_inactive) and the stored data is deleted on
+    // delete_at unless access comes back first (storage-api.md, "When access ends").
+    access_ended: ended,
     open_url: `${linkOrigin(env)}/dashboard/apps`,
   };
 }
@@ -826,6 +832,7 @@ async function refreshPurchase(request, env, timer) {
       now,
     )
     .run();
+  await accessRegained(env, route.accountId);
   const body = await statusBody(env, authorized.store, authorized.hash, now, {
     ...route,
     planActive: true,
