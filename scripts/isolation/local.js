@@ -37,6 +37,8 @@ import { fakeStripe } from './fake-stripe.js';
  * deletes of the store with this device name after that many more steps; 'fail' makes the delete
  * that is next fail at every step, and no other; 'after' stops a step once its work is saved; null lets them go on.
  * `list` puts an account on the family beta allowlist, or takes it off.
+ * `accessEnded` (local only) runs the daily access-ended step (worker/cloud/access-ended.js) at
+ * `now` for the given accounts and returns its counts.
  * `outside` (local only) lists the hosts the Worker tried to reach beyond this computer.
  * `readLog` and `stored` (local only, for measure-delete.js) read the Worker's log so far, and
  * whether a stored file is still there.
@@ -51,6 +53,7 @@ import { fakeStripe } from './fake-stripe.js';
  *   pay(checkout: string, card: 'good' | 'declined'): Promise<void>,
  *   hold: ((device: string, steps: number | 'fail' | 'after' | null) => Promise<void>) | null,
  *   list(accountId: string, on: boolean): Promise<void>,
+ *   accessEnded?: (now: number, accounts: string[]) => Promise<Record<string, number>>,
  *   outside: (() => Promise<string[]>) | null,
  *   readLog?: () => string,
  *   stored?: (region: 'us' | 'eu', key: string) => Promise<boolean>,
@@ -131,6 +134,7 @@ async function start(models, vars) {
   writeFileSync(
     entry,
     `import worker, { CloudStore as Store } from ${production};
+import { sweepAccessEnded } from ${JSON.stringify(resolve('worker/cloud/access-ended.js'))};
 export * from ${production};
 const held = new Map();
 export class CloudStore extends Store {
@@ -176,6 +180,12 @@ export default {
       const { region, key } = await request.json();
       const bucket = region === 'eu' ? rest[0].CLOUD_EU : rest[0].CLOUD_US;
       return Response.json((await bucket.head(key)) !== null);
+    }
+    if (pathname === '/isolation/access-ended') {
+      // The daily run at a chosen time, switched on, for the case's own accounts only.
+      const { now, accounts } = await request.json();
+      const env = { ...rest[0], CLOUD_ACCESS_ENDED: 'on' };
+      return Response.json(await sweepAccessEnded(env, now, accounts));
     }
     if (pathname === '/isolation/list') {
       const { accountId, on } = await request.json();
@@ -291,6 +301,14 @@ export default {
         body: JSON.stringify({ device, steps }),
       });
       assert.equal(answer.status, 204);
+    },
+    accessEnded: async (now, accounts) => {
+      const answer = await fetch(`${origin}/isolation/access-ended`, {
+        method: 'POST',
+        body: JSON.stringify({ now, accounts }),
+      });
+      assert.equal(answer.status, 200, await answer.clone().text());
+      return /** @type {Promise<Record<string, number>>} */ (answer.json());
     },
     list: async (accountId, on) => {
       const answer = await fetch(`${origin}/isolation/list`, {

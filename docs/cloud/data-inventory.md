@@ -42,16 +42,17 @@ so their visibility rules stay in one place with the pages'.
 
 ## Cloud directory (DIRECTORY)
 
-| Table               | Where     | Holds                                                             | In the download                                                                            |
-| ------------------- | --------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `cloud_accounts`    | DIRECTORY | account id, sign-in subject, region, created                      | `account/account.json`                                                                     |
-| `cloud_purchases`   | DIRECTORY | purchases that give Cloud access: store, product, expiry, revoked | `account/purchases.json`                                                                   |
-| `cloud_credentials` | DIRECTORY | upload credential hashes                                          | no: secret (counted per connection in `manifest.json`)                                     |
-| `consent_gates`     | DIRECTORY | accounts whose collection waits for a guardian's consent          | no: derived (the consent state is in `account/family.json`)                                |
-| `beta_accounts`     | DIRECTORY | accounts the owner put on the family beta (id and when)           | no: not the person's (the owner's beta list; the beta plan is in `account/purchases.json`) |
-| `invite_routes`     | DIRECTORY | invite token hashes routed to the owner                           | no: secret (the invites are in `account/sharing.json`)                                     |
-| `tickets`           | DIRECTORY | one-time purchase hand-off ticket hashes                          | no: secret                                                                                 |
-| `accounts`          | DIRECTORY | which legacy subjects were imported                               | no: not the person's (an operations marker)                                                |
+| Table                | Where     | Holds                                                                               | In the download                                                                            |
+| -------------------- | --------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `cloud_accounts`     | DIRECTORY | account id, sign-in subject, region, created                                        | `account/account.json`                                                                     |
+| `cloud_purchases`    | DIRECTORY | purchases that give Cloud access: store, product, expiry, revoked                   | `account/purchases.json`                                                                   |
+| `cloud_credentials`  | DIRECTORY | upload credential hashes                                                            | no: secret (counted per connection in `manifest.json`)                                     |
+| `consent_gates`      | DIRECTORY | accounts whose collection waits for a guardian's consent                            | no: derived (the consent state is in `account/family.json`)                                |
+| `beta_accounts`      | DIRECTORY | accounts the owner put on the family beta (id and when)                             | no: not the person's (the owner's beta list; the beta plan is in `account/purchases.json`) |
+| `cloud_access_ended` | DIRECTORY | when paid access ended, the deletion date, the emails' outcomes, the deletion's job | `account/purchases.json` (`access_ended`)                                                  |
+| `invite_routes`      | DIRECTORY | invite token hashes routed to the owner                                             | no: secret (the invites are in `account/sharing.json`)                                     |
+| `tickets`            | DIRECTORY | one-time purchase hand-off ticket hashes                                            | no: secret                                                                                 |
+| `accounts`           | DIRECTORY | which legacy subjects were imported                                                 | no: not the person's (an operations marker)                                                |
 
 ## Sharing and family (SHARING_DIRECTORY, EU; sharing-api.md)
 

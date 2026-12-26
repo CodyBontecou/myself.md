@@ -11,6 +11,7 @@
 // Every case runs even after a failure. Exit 0: all passed; 1: a case failed or data leaked.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { accessEndedCases } from './isolation/access-ended.js';
 import { askCases } from './isolation/ask.js';
 import {
   assistantShareCases,
@@ -45,8 +46,9 @@ import { createWorld } from './isolation/world.js';
 const familySetup = 'agents: a family with eight weeks of data';
 /** Each area has its own people; together they need the twelve accounts staging has. */
 const staged = /** @type {const} */ (['adults', 'family']);
-/** Only the local Worker can hold a delete half way. Mostly waiting, so in two halves. */
-const localOnly = /** @type {const} */ (['deletes 1', 'deletes 2']);
+/** Only the local Worker can hold a delete half way (mostly waiting, so in two halves) or run
+ * the daily access-ended step at a chosen time. */
+const localOnly = /** @type {const} */ (['deletes 1', 'deletes 2', 'access ended']);
 const { values: options } = parseArgs({
   options: {
     base: { type: 'string', default: '' },
@@ -101,6 +103,8 @@ async function runArea(area) {
       if (!target.local) signInEuCases(cast);
       mcpToolCases(cast);
       exportCases(cast);
+    } else if (area === 'access ended') {
+      accessEndedCases(cast);
     } else if (area === 'deletes 1' || area === 'deletes 2') {
       deleteJobCases(cast, area === 'deletes 1' ? 0 : 1);
     } else {

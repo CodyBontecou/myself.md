@@ -13,6 +13,7 @@ import {
   quotaFor,
   storeIn,
 } from './accounts.js';
+import { accessEndedOf } from './access-ended.js';
 import { betaUntil } from './beta.js';
 import { digest } from '../tickets.js';
 
@@ -63,13 +64,14 @@ async function appsOverview(env, subject, now = Date.now()) {
         used_bytes: 0,
         apps: [],
         beta_until: null,
+        access_ended: null,
       },
       apps: [],
       delete_jobs: [],
       manage_url: handoff,
     };
   const store = storeIn(env, account.accountId, account.region);
-  const [summary, purchased, betaEnd, paid] = await Promise.all([
+  const [summary, purchased, betaEnd, paid, ended] = await Promise.all([
     store.appsSummary(),
     planOf(env, account.accountId, now),
     betaUntil(/** @type {any} */ (env), { accountId: account.accountId }, now),
@@ -81,6 +83,7 @@ async function appsOverview(env, subject, now = Date.now()) {
       )
       .bind(account.accountId, now)
       .first(),
+    accessEndedOf(env, account.accountId, now),
   ]);
   // A family beta account has its plan before its first app connects (beta.js): the connect only
   // records it, so the page shows the beta's quota instead of none.
@@ -106,6 +109,8 @@ async function appsOverview(env, subject, now = Date.now()) {
       // The beta's last day (UTC) while the plan rests only on the family beta, else null.
       beta_until:
         betaEnd === null || paid ? null : new Date(betaEnd - 86_400_000).toISOString().slice(0, 10),
+      // Paid access ended: read-only until delete_at, then the uploads are deleted (access-ended.js).
+      access_ended: ended,
     },
     apps: summary.apps.map((app) => ({
       ...app,

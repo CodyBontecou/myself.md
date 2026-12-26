@@ -32,7 +32,8 @@ Health-free: names, dates, counts, bytes. Never values.
     "quota_bytes": null,
     "used_bytes": 1832211,
     "apps": [{ "app": "health_md", "active": true, "expires_at": null }],
-    "beta_until": null
+    "beta_until": null,
+    "access_ended": null
   },
   "apps": [
     {
@@ -75,6 +76,10 @@ Health-free: names, dates, counts, bytes. Never values.
   included with that purchase) ([app-api.md](app-api.md), `worker/cloud/beta.js`), else null. A listed account
   has the included plan (`active` true, its quota) before its first app connects; the connect
   records the beta purchase. The page says "Included in the family beta until 31 January 2027".
+- `plan.access_ended` is null while the account has access. Once paid access has ended it is
+  `{"ended_at", "delete_at", "deleted_at"}` ([When access ends](#when-access-ends--built)): the page says
+  "Read-only: your data will be deleted on 31 May 2027" with the download, and after the
+  deletion started `deleted_at` is set.
 - An artifact's bytes count once, under the app that first stored them. Per-app `used_bytes` add
   up to `plan.used_bytes`.
 - `last_failure.reason` is a transport reason from [app-api.md](app-api.md#order-of-checks)
@@ -181,6 +186,61 @@ made before the delete stays in that export until it expires. Completed:
 selection, one of that app's; otherwise any) ("Your apps may send this again…");
 `undated_kept` for date ranges (records without a date aren't removed by a date range). The web
 dialog shows both (web-app.md). MCP: no delete tool (handoff to `manage_url`).
+
+## When access ends — Built
+
+Owner ruling of 26 December 2026, published in the Health.md privacy policy and terms. When a
+person's paid access ends (every purchase lapsed, was refunded or revoked, or the family beta
+ended for them: off the list, out of a listed organizer's family, or past `CLOUD_BETA_UNTIL`),
+their stored data is **read-only and downloadable for 90 days**, they get **an email at the start
+and a reminder 7 days before**, and then **their uploads are deleted**. Getting access back first
+(a renewal, a restored purchase, being put back on the beta) restores normal use and cancels the
+deletion. `worker/cloud/access-ended.js`; checked by `npm run verify:access-ended` and the
+isolation area "access ended" (local).
+
+- **Who has access:** the same rule as an upload's plan (an unexpired, unrevoked purchase, a beta
+  plan only while the account is listed), plus a listed account while the beta runs. Only an
+  account with a recorded purchase or beta plan can end: accounts that sharing alone created never
+  had access.
+- **Read-only:** uploads are refused with `403 quota_exceeded`/`plan_inactive` (app-api.md),
+  Ask and weekly insights with `no_plan`, and a new connect needs a valid purchase. Reads, shares,
+  the overview, exports and deletes go on as before.
+- **State:** `cloud_access_ended` in DIRECTORY, one row per account: `ended_at` (the last purchase's
+  expiry, or when it was seen), `delete_at`, each email's outcome and time, and the deletion's
+  start and job. Ids and times only. It is in the person's download (`account/purchases.json`,
+  `access_ended`) and goes with account deletion.
+- **The daily run** (the Worker's cron, `sweepAccessEnded`), only when `CLOUD_ACCESS_ENDED` is
+  `on` (production: not set yet, so it does nothing; the owner turns it on). In order:
+  1. Cancel: a row whose account has access again goes. A connect or `PUT /v1/connection/purchase`
+     also removes it at once.
+  2. Record: an account that had access and has none now gets `delete_at` = now + 90 days. The 90
+     days count from when the run sees it, never from earlier.
+  3. Notice: the first email ("now read-only", with the deletion date and the link to download).
+  4. Reminder: from 7 days before `delete_at`, never on the notice's run. A late reminder moves
+     `delete_at` to 7 days after it.
+  5. Delete: once `delete_at` has passed and both emails are done, the row is claimed in one
+     statement that also checks access again, and the store runs the owner's own delete everything
+     (`{"type":"all"}`, above): hidden at once, removed in steps. A failed start gives the claim
+     back for the next run. Each deletion starts once; a repeat returns the same job.
+- **What is deleted:** every upload and revision and everything derived from them (records,
+  insights, R2 objects). The account, sharing, family and purchase records stay until the account
+  itself is deleted, as the privacy policy says. A later upload (after access came back) is new.
+- **Emails** go through the `EMAIL` binding from the repository's one sender (`server/email.js`,
+  support@myself.md). Outcomes: `sent`; `nothing_stored` (no email when the account stores
+  nothing); `no_address` (no sign-in email, or a child with no guardian); `failed:<code>` for an
+  address that can't take mail. A missing binding or a retryable failure leaves the email due and
+  **holds the deletion back** until it goes. Per-host branding (Health.md on cloud.healthmd.app,
+  support@healthmd.app) plugs into `emailBrand` in access-ended.js and the sender in
+  server/email.js.
+- **Children:** a child's access is decided like anyone's. It already follows the guardian where
+  the guardian provides it: an Apple Family Sharing purchase is the child's own purchase row, and
+  the family beta covers a listed organizer's family. A child's data is never kept or deleted
+  because of the guardian's own access ending. For a child below the age of digital consent
+  (`minor_ages`), both emails go to their guardian only, never to the child's address
+  ([child-data-law.md](child-data-law.md): the guardian manages the child's data); past that age
+  they go to the person. The deletion is the same as the guardian's own delete of the child's data.
+- **Logs:** counts only (`{"access_ended": {cancelled, ended, notices, reminders, deleted, waiting}}`),
+  no ids or addresses.
 
 ## A child's assistant
 
