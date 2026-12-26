@@ -403,6 +403,7 @@ export function createSyntheticSource(options = {}) {
   /** Jordan's sharing name, which the Sharing page can change. */
   let sharingName = /** @type {string} */ (people.jordan.name);
   const familyRoutes = createSyntheticFamily({ now });
+  const syntheticClinics = createSyntheticClinics({ now, preview: options.clinics ?? 'connected' });
   const sharing = createSyntheticSharing({
     now,
     disclosureVerified: (handle) => familyRoutes.disclosureVerified(handle),
@@ -500,6 +501,7 @@ export function createSyntheticSource(options = {}) {
         found.last_failure = null;
       }
       const disconnected = unplugged.length;
+      if (selection.type === 'all') syntheticClinics.clearClinics();
       // Deleting removes stored data at once; synthetic bytes shrink by the app's share.
       for (const entry of overview.apps)
         if (selection.type === 'all' || (selection.type === 'app' && selection.app === entry.app)) {
@@ -532,7 +534,7 @@ export function createSyntheticSource(options = {}) {
     ...familyRoutes,
     ...createSyntheticAccess({ now, today }),
     ...createSyntheticAgents({ now, insightsOn: options.insights === true }),
-    ...createSyntheticClinics({ now, preview: options.clinics ?? 'connected' }),
+    clinics: syntheticClinics.clinics,
     withdrawConsent: async (input) => {
       const result = await familyRoutes.withdrawConsent(input);
       // Withdrawing consent to sharing stops every share of the child's data at once.

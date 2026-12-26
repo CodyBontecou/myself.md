@@ -1218,11 +1218,14 @@ export class CloudStore extends DurableObject {
   }
 
   /** At a delete's acceptance (inside its transaction), derived values that would show hidden
-   * data: the person's findings (for `all`; others are checked against the index on every read)
+   * data: the person's findings and clinic reports (for `all`; findings otherwise are checked against the index on every read)
    * and late phone use of a hidden day; then old cursors stop.
    * @param {DeleteRequest['type']} type @param {string} accountId */
   hideAccepted(type, accountId) {
     if (type === 'all') deleteInsightsOfMissingRecords(this.sql, accountId, true);
+    // Deleting everything clears the clinic reports too (owner, 2026-12-26); a still-connected
+    // phone reports again on its next change (docs/cloud/clinic-connections.md).
+    if (type === 'all') this.sql.exec('DELETE FROM clinic_connections');
     for (const row of this.sql
       .exec(
         `SELECT DISTINCT connection_id, artifact_kind, owner_date FROM revisions WHERE ${fileHidden('revisions.sha256')}`,

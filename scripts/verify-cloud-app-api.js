@@ -1147,6 +1147,23 @@ try {
       /** @type {any} */ (viaMcp.structuredContent).clinics[0].grace_ends_on,
       '2027-01-15',
     );
+    // "Delete everything" clears the reports too (owner, 2026-12-26), on the web and for the
+    // assistant; the phone, still connected, reports them again on its next change.
+    const everything = await fetch(`${origin}/api/cloud/delete`, {
+      method: 'POST',
+      headers: { Authorization: clinicWeb, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selection: { type: 'all' }, confirm: 'delete' }),
+    });
+    assert.ok([200, 202].includes(everything.status), `delete everything: ${everything.status}`);
+    assert.deepEqual(
+      (await bearer('/api/cloud/clinics', clinicWeb)).value.clinics,
+      [],
+      'delete everything clears clinic reports',
+    );
+    const afterDelete = await clinicMcp.callTool({ name: 'get_cloud_clinics', arguments: {} });
+    assert.deepEqual(/** @type {any} */ (afterDelete.structuredContent).clinics, []);
+    assert.equal((await put({ clinics: [ending] })).status, 200, 'the phone reports again');
+    assert.equal((await bearer('/api/cloud/clinics', clinicWeb)).value.clinics.length, 1);
     await clinicMcp.close();
     assert.deepEqual(
       (await bearer('/api/cloud/clinics', await dashboardToken('person-a', 'myselfmd-dashboard')))

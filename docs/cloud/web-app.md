@@ -104,7 +104,9 @@ Jan 15." (`grace_ends_on`) and a "Back to <clinic>" link (`return_url`, https on
 
 Data: `GET /api/cloud/clinics`, which Health.md phones fill with `PUT /v1/connection/clinics`
 ([clinic-connections.md](clinic-connections.md)): connection details only, and only from phones
-the person already connected to the cloud. The preview shows one fictional clinic (Example Clinic,
+the person already connected to the cloud. "Delete everything" (all apps, all dates) clears them
+too, and its dialog says so; a still-connected phone reports them again on its next change. The
+preview shows one fictional clinic (Example Clinic,
 `intake.clinic.example`); `?preview=synthetic&clinics=none` shows the empty state and
 `&clinics=ending` a paused clinic whose free access ends.
 

@@ -49,13 +49,17 @@ export function createSyntheticClinics({ now, preview = 'connected' }) {
     reported_at: new Date(now - 20 * 60000).toISOString(),
   };
   /** @type {ClinicConnection[]} */
-  const clinics =
+  let clinics =
     preview === 'none'
       ? []
       : preview === 'ending'
         ? [{ ...example, sharing: 'paused', grace_ends_on: '2027-01-15', return_url: null }]
         : [example];
   return {
+    /** "Delete everything" clears the reports too (docs/cloud/clinic-connections.md). */
+    clearClinics: () => {
+      clinics = [];
+    },
     /** @returns {Promise<ClinicConnections>} */
     clinics: async () => ({
       clinics: structuredClone(clinics),

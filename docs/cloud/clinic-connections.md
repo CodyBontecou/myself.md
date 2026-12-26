@@ -122,8 +122,9 @@ endpoint).
   `clinic_connections`, one row per connection and clinic, as reported.
 - Removed when the phone reports an empty list, when that connection disconnects (from the phone,
   `DELETE /v1/connection`, or from the web, Apps and storage, including "disconnect and delete"),
-  and with the account. A data delete ("delete everything") doesn't remove them: they are
-  connection details, not uploaded data; disconnecting does.
+  with "delete everything" (Apps and storage, all apps and all dates; cleared when the delete is
+  accepted, in the same transaction), and with the account. A phone that is still connected
+  reports them again on its next change. Narrower deletes (one app, dates or metrics) leave them.
 - Not in the access log: the owner's own reads aren't logged, and clinic connections aren't shared
   with other people.
 - Only hour precision for the last send. The endpoint host, not the full endpoint URL, so no
