@@ -304,6 +304,8 @@ config.routes = [];
 Object.assign(config.vars, {
   PUBLIC_URL: origin,
   PUBLIC_URL_ALIASES: '',
+  // Production's second host (cloud.healthmd.app) isn't served by this local run.
+  HOSTS: '',
   OAUTH_ISSUER: issuer,
   ACCOUNT_NAMESPACE: 'https://old.example/realm',
   ALLOW_HTTP_DEV: '1',

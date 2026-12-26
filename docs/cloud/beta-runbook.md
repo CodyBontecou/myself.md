@@ -128,6 +128,34 @@ second forward deploy (10.3 s) and A5 (4.4 s) passed 15/15.
 Rehearsal (2026-12-25, `myself-md-rehearsal-e`, torn down): set up like production today (the
 2026-11-14 bundle, then the beta from 83e1d77: 14/14), then A1–A6, A-R, A2, A5, A6.
 
+## Hosts release: cloud.healthmd.app
+
+Health.md Cloud on its own host, on the same Worker (docs/cloud/hosts.md; owner: "keep going until
+it's live", 2026-12-26). The frozen `cloud` commit's `wrangler.jsonc` names
+`healthmd https://cloud.healthmd.app` in `HOSTS` and as a custom domain. Production runs
+**9eb683a5** (the apps release, 25eec23). No Durable Object migration; the only new secrets are the
+Health.md sign-in clients (`HEALTHMD_APPLE_AUTH_CLIENT_ID`, `HEALTHMD_GITHUB_AUTH_CLIENT_ID`,
+`HEALTHMD_GITHUB_AUTH_CLIENT_SECRET`), from `.local/healthmd-provider-secrets.json` (0600, never
+printed; `CLOUD_MASTER_KEY` is never in it or touched). Each step is
+`node scripts/beta-release.js <step> --target production --release hosts`.
+
+| #   | Step                                 | Owner | What it does                                                                                                                                                                   |
+| --- | ------------------------------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| H1  | `preflight --commit <frozen>`        |       | Reads only. Production runs 9eb683a5, else stop; saves it for H-R.                                                                                                             |
+| H2  | `schema --yes`                       | Owner | `directory.sql` and `identity-people.sql` (`IF NOT EXISTS`), the Health.md app client (`INSERT OR IGNORE`), and the sign-in rows for cloud.healthmd.app. Harmless to 9eb683a5. |
+| H3  | `deploy --yes --secrets-file <file>` | Owner | Deploys the frozen build with the Health.md sign-in secrets (additive); creates the custom domain and its certificate.                                                         |
+| H4  | `smoke`                              |       | Both hosts: the new version, sign-in refused without a session, Health.md's app client can start a sign-in on cloud.healthmd.app; no sign-in rows left.                        |
+| H5  | `verify:production` on both hosts    |       | `--config .local/beta-release/production/wrangler.json`; on cloud.healthmd.app with `--base https://cloud.healthmd.app --apps healthmd-phone`.                                 |
+
+**H-R. Revert** (any failure from H3 on): `revert --yes` rolls back to the version H1 saved and
+takes the cloud.healthmd.app custom domain off (a rollback keeps custom domains; the old version
+would answer that name as myself.md). The tables and sign-in rows from H2 stay; 9eb683a5 ignores
+them. Domain removal was tried on staging's `staging-cloud.healthmd.app` (404 within 10 s, back with
+`wrangler triggers deploy` in 6 s).
+
+Rehearsal: `--target rehearsal --release hosts --name myself-md-rehearsal-h`: `hosts-base` (its own
+databases and buckets, this build, HOSTS blanked), then H1–H4, `revert`, `smoke`, `teardown`.
+
 ## After
 
 - Port the 22 accepted sentences into `cloud` (purchase-privacy lines first), as a PR isolation

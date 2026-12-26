@@ -60,6 +60,8 @@ config.assets.directory = absolutePath('dashboard/dist');
 Object.assign(config.vars, {
   PUBLIC_URL: origin,
   PUBLIC_URL_ALIASES: 'https://legacy.example',
+  // Production's second host (cloud.healthmd.app) isn't served by this local run.
+  HOSTS: '',
   OAUTH_ISSUER: issuer,
   ACCOUNT_NAMESPACE: namespace,
   AUTH_ORIGIN: origin,
