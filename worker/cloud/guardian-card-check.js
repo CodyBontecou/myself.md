@@ -5,6 +5,7 @@
 //
 // Test mode only until launch: a key that isn't `sk_test_…`, or a session Stripe reports as live,
 // is refused, so the flow can't charge a real card. Not legal advice: docs/cloud/child-data-law.md.
+import { linkOrigin } from '../../server/hosts.js';
 import { gdprCountry } from '../../core/consent-age.js';
 import { recordVerifiedConsent } from './guardian-consent.js';
 import { refreshGates } from './consent-gate.js';
@@ -139,7 +140,7 @@ export async function startCardCheck(env, db, input) {
   if (consents.length === 0)
     throw new CardCheckRefused('Start the consent first: there is nothing pending to verify.');
   const currency = checkCurrency(input.country);
-  const back = `${env.PUBLIC_URL}/dashboard/family`;
+  const back = `${linkOrigin(env)}/dashboard/family`;
   const session = await stripe(env, 'POST', '/checkout/sessions', {
     mode: 'payment',
     'payment_method_types[0]': 'card',

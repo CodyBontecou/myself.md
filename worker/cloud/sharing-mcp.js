@@ -3,6 +3,7 @@
 // access log and the rule that an assistant only shares less are one code path. The store decides
 // what is less (sharing-store.js). Sharing more, invites and family are the person's own: those
 // answers carry `manage_url`.
+import { linkOrigin } from '../../server/hosts.js';
 import { z } from 'zod';
 import { sensitiveClasses } from '../../core/data-share.js';
 import { shareCategories } from '../../core/metric-registry.js';
@@ -214,7 +215,7 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
   /** @param {string} method @param {string} path @param {unknown} [body] */
   const route = async (method, path, body) => {
     const response = await cloudSharingRequest(
-      new Request(`${env.PUBLIC_URL}${path}`, {
+      new Request(`${linkOrigin(env)}${path}`, {
         method,
         headers: { 'content-type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -233,7 +234,7 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
       ...(status < 400 ? {} : { isError: true }),
     };
   };
-  const manage = `${env.PUBLIC_URL}/dashboard/sharing`;
+  const manage = `${linkOrigin(env)}/dashboard/sharing`;
 
   mcp.registerTool(
     'myselfmd_shared_with_me',
@@ -437,7 +438,7 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
     'myselfmd_get_family',
     {
       title: 'See your myself.md family',
-      description: `Read your family: members by chosen name, roles, guardians and who is under the age of digital consent, plus open invites for the organizer and the parental consent notice. Creating a family, invites, leaving, removing members, guardian consent and its withdrawal, and deleting a child's data need the person on the web: ${env.PUBLIC_URL}/dashboard/family.`,
+      description: `Read your family: members by chosen name, roles, guardians and who is under the age of digital consent, plus open invites for the organizer and the parental consent notice. Creating a family, invites, leaving, removing members, guardian consent and its withdrawal, and deleting a child's data need the person on the web: ${linkOrigin(env)}/dashboard/family.`,
       inputSchema: z.object({}).strict(),
       annotations: Object.assign({ title: 'See your myself.md family' }, readOnly),
     },
@@ -445,7 +446,7 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
       const result = await route('GET', '/api/cloud/family');
       if (!result.isError)
         Object.assign(result.structuredContent, {
-          manage_url: `${env.PUBLIC_URL}/dashboard/family`,
+          manage_url: `${linkOrigin(env)}/dashboard/family`,
           // The parental consent notice a guardian is shown (draft, pending legal review).
           consent_notice: (await route('GET', '/api/cloud/family/consent-notice'))
             .structuredContent,

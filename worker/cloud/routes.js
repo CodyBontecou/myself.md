@@ -2,6 +2,7 @@
 // and a Health.md phone's clinic report, /v1/connection/clinics (docs/cloud/clinic-connections.md).
 // Apps sign in with a per-app OAuth client, exchange the short-lived access token for an
 // upload-only credential, and upload one artifact per request with it.
+import { linkOrigin } from '../../server/hosts.js';
 import { verifyAccessToken } from '../identity-keys.js';
 import { z } from 'zod';
 import {
@@ -79,7 +80,7 @@ function apiError(error, message, status) {
 /** @param {Env} env @param {'unauthorized'|'quota_exceeded'|'consent_required'|'history_limit'} error @param {import('../../core/cloud-ingest.js').TransportReason} reason @param {Timer} [timer] */
 function transport(env, error, reason, timer) {
   return json(
-    transportError(error, reason, env.PUBLIC_URL),
+    transportError(error, reason, linkOrigin(env)),
     error === 'unauthorized' ? 401 : 403,
     timer,
   );
@@ -731,7 +732,7 @@ async function statusBody(env, store, hash, now, route) {
     },
     backfill: { earliest_date: await historyFrom(env, route.accountId) },
     sharing,
-    open_url: `${env.PUBLIC_URL}/dashboard/apps`,
+    open_url: `${linkOrigin(env)}/dashboard/apps`,
   };
 }
 

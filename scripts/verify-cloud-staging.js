@@ -10,6 +10,15 @@ import {
   syntheticTester,
   testPurchasesAllowed,
 } from '../worker/cloud/test-purchases.js';
+import {
+  hostFor,
+  isProductionHostname,
+  linkOrigin,
+  namesProductionHost,
+  parseHosts,
+  productionHostnames,
+  withLinkOrigin,
+} from '../server/hosts.js';
 
 execFileSync('node', ['scripts/staging.js', 'check'], { stdio: 'inherit' });
 
@@ -110,4 +119,79 @@ assert.deepEqual(syntheticTester('synthetic-tester-10-abcdefgh12'), { number: 10
 assert.deepEqual(syntheticTester('synthetic-tester-1-abcdefgh12'), { number: 1, region: 'us' });
 assert.equal(syntheticTester('synthetic-tester-13-abcdefgh12'), null);
 assert.equal(syntheticTester('myselfmd-directory-reviewer-v1'), null);
+// The production checks use the list of production hosts (server/hosts.js), not one name.
+assert.deepEqual([...productionHostnames], ['myself.md', 'cloud.healthmd.app']);
+for (const config of [production, staging])
+  assert.deepEqual(
+    parseHosts(config.HOSTS, new URL(config.OAUTH_ISSUER).pathname).errors,
+    [],
+    'HOSTS parses',
+  );
+assert.equal(namesProductionHost(production), true);
+assert.equal(namesProductionHost(staging), false);
+for (const hostname of ['myself.md', 'www.myself.md', 'cloud.healthmd.app', 'CLOUD.healthmd.app.'])
+  assert.equal(isProductionHostname(hostname), true, hostname);
+// The owner-approved second staging host (2026-12-25) is a sibling, not a subdomain.
+for (const hostname of ['staging-cloud.healthmd.app', 'healthmd.app', 'notmyself.md'])
+  assert.equal(isProductionHostname(hostname), false, hostname);
+const cloudHost = { HOSTS: 'healthmd https://cloud.healthmd.app' };
+/** @type {Array<[string, Record<string, string>]>} */
+const cloudNames = [
+  ['an extra host', cloudHost],
+  ['an alias', { PUBLIC_URL_ALIASES: 'https://cloud.healthmd.app' }],
+  ['the issuer', { OAUTH_ISSUER: 'https://cloud.healthmd.app/auth/realms/myselfmd' }],
+  ['a malformed extra host', { HOSTS: 'healthmd cloud.healthmd.app' }],
+];
+for (const [label, value] of cloudNames) {
+  const flags = { CLOUD_TEST_PURCHASES: '1', SYNTHETIC_LOGIN_ENABLED: '1', ...password };
+  assert.equal(
+    testPurchasesAllowed(env({ ...staging, ...flags, ...value })),
+    false,
+    `no test purchases with cloud.healthmd.app as ${label}`,
+  );
+  assert.equal(
+    syntheticLoginAllowed(env({ ...staging, ...flags, ...value })),
+    false,
+    `no synthetic testers with cloud.healthmd.app as ${label}`,
+  );
+  assert.equal(
+    signInRateLimit(env({ ...staging, ...flags, SIGN_IN_RATE_LIMIT: '600', ...value })),
+    60,
+    `sign-in limit not raised with cloud.healthmd.app as ${label}`,
+  );
+}
+// Every production host has a Cloudflare rule that keeps Web Analytics off it or excludes internal
+// traffic (myself.md's zone, and the healthmd.app zone: no analytics at all, owner 2026-12-26).
+const exclusions = ['analytics-exclusions.json', 'analytics-exclusions-healthmd.json']
+  .map((file) => readFileSync(`deploy/cloudflare/${file}`, 'utf8'))
+  .join('\n');
+for (const hostname of productionHostnames)
+  assert.ok(exclusions.includes(`\\"${hostname}\\"`), `an analytics exclusion covers ${hostname}`);
+// Links follow the request's host; an unknown host gets the first one.
+const twoHosts = {
+  PUBLIC_URL: 'https://myself.md',
+  OAUTH_ISSUER: 'https://myself.md/auth/realms/myselfmd',
+  PUBLIC_URL_ALIASES: '',
+  ...cloudHost,
+};
+assert.deepEqual(hostFor(twoHosts, 'https://cloud.healthmd.app/v1/connection'), {
+  origin: 'https://cloud.healthmd.app',
+  issuer: 'https://cloud.healthmd.app/auth/realms/myselfmd',
+  brand: 'healthmd',
+  analytics: false,
+});
+assert.equal(hostFor(twoHosts, 'https://myself.md/').analytics, true);
+assert.equal(hostFor(twoHosts, 'https://myself.md/mcp').brand, 'myselfmd');
+assert.equal(hostFor(twoHosts, 'https://other.example/mcp').origin, 'https://myself.md');
+assert.equal(
+  linkOrigin(withLinkOrigin(twoHosts, 'https://cloud.healthmd.app')),
+  'https://cloud.healthmd.app',
+);
+assert.equal(linkOrigin(twoHosts), 'https://myself.md');
+assert.deepEqual(parseHosts('healthmd https://cloud.healthmd.app/', '/r').errors, [
+  'healthmd https://cloud.healthmd.app/',
+]);
+assert.deepEqual(parseHosts('other https://cloud.healthmd.app', '/r').errors, [
+  'other https://cloud.healthmd.app',
+]);
 console.log('staging isolation, test-purchase and synthetic-tester gates passed');

@@ -1,6 +1,7 @@
 // Apps and storage (docs/cloud/storage-api.md): what the owner stores per app, the devices that
 // send it, and actions on them. The web page and the MCP tool read the same `appsOverview`.
 // Changes (disconnect, delete) need a signed-in person on the web; agents get a handoff link.
+import { linkOrigin } from '../../server/hosts.js';
 import { z } from 'zod';
 import { includedQuotaAnnounced, includedQuotaBytes } from '../../core/cloud-apps.js';
 import { consentAgeReached } from '../../core/consent-age.js';
@@ -51,7 +52,7 @@ async function childAssistant(env, subject, client) {
 /** The owner's apps, connections, plan and storage. Health-free.
  * @param {Env} env @param {string} subject @param {number} [now] */
 async function appsOverview(env, subject, now = Date.now()) {
-  const handoff = `${env.PUBLIC_URL}/dashboard/apps`;
+  const handoff = `${linkOrigin(env)}/dashboard/apps`;
   const account = await existingAccount(env, subject);
   if (!account)
     return {
@@ -188,7 +189,7 @@ export async function cloudStorageRequest(request, env, caller, collect = noAcco
         {
           error: 'handoff_required',
           message: 'Disconnecting a device needs the owner on the web.',
-          manage_url: `${env.PUBLIC_URL}/dashboard/apps`,
+          manage_url: `${linkOrigin(env)}/dashboard/apps`,
         },
         403,
       );
@@ -209,7 +210,7 @@ export async function cloudStorageRequest(request, env, caller, collect = noAcco
         {
           error: 'handoff_required',
           message: 'Deleting data needs the owner on the web.',
-          manage_url: `${env.PUBLIC_URL}/dashboard/apps`,
+          manage_url: `${linkOrigin(env)}/dashboard/apps`,
         },
         403,
       );
@@ -240,7 +241,7 @@ export async function cloudStorageRequest(request, env, caller, collect = noAcco
         {
           error: 'handoff_required',
           message: 'Deleting the account needs the owner on the web.',
-          manage_url: `${env.PUBLIC_URL}/delete-account`,
+          manage_url: `${linkOrigin(env)}/delete-account`,
         },
         403,
       );
@@ -344,7 +345,7 @@ async function jobView(env, account, job, now) {
         part: item.part,
         bytes: item.bytes,
         files: item.files,
-        url: `${env.PUBLIC_URL}${path}?expires=${expires}&sig=${sig}`,
+        url: `${linkOrigin(env)}${path}?expires=${expires}&sig=${sig}`,
       };
     }),
   );
