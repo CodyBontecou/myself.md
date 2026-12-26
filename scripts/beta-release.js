@@ -4,7 +4,7 @@
 // never printed.
 //
 //   node scripts/beta-release.js <step> --target rehearsal|production [--yes] [--commit <sha>]
-//                                [--release beta|apps] [--apps <ids>]
+//                                [--release beta|apps|hosts] [--apps <ids>] [--secrets-file <path>]
 //
 // Production: a step that writes runs only with --yes; without it, it prints what it would do.
 // Steps, in runbook order: rehearsal-setup (rehearsal only), preflight, live-diff, resources,
@@ -16,6 +16,14 @@
 // that commit's reviewed git diff: preflight, deploy, smoke, schema --apps, verify; `revert` takes
 // the apps back out and rolls back to the version preflight saved (no Durable Object migration
 // in between, so `wrangler rollback` works). Its state is kept apart from the beta's.
+//
+// --release hosts (2026-12-26): cloud.healthmd.app on the same Worker (docs/cloud/hosts.md). The
+// frozen `cloud` commit's wrangler.jsonc lists the host in HOSTS and as a custom domain. Order:
+// preflight, schema (IF NOT EXISTS tables and the host's sign-in rows: harmless to the live
+// version), deploy (with --secrets-file: the Health.md sign-in clients, HEALTHMD_* keys only),
+// smoke on both hosts, verify:production on both. `revert` rolls back to the version preflight
+// saved and takes the custom domain off again (a rollback doesn't remove it), so the old
+// version never answers as cloud.healthmd.app. No Durable Object migration, no secret removed.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
@@ -34,6 +42,8 @@ const { values: options, positionals } = parseArgs({
     yes: { type: 'boolean', default: false },
     commit: { type: 'string' },
     release: { type: 'string', default: 'beta' },
+    // --release hosts: a JSON file of HEALTHMD_* sign-in secrets, passed to `wrangler deploy`.
+    'secrets-file': { type: 'string' },
     // App clients to register (schema) or take back (apps-remove); Health.md first (2026-12-24).
     apps: { type: 'string', default: 'healthmd-phone' },
     name: { type: 'string', default: 'myself-md-rehearsal' },
@@ -51,13 +61,17 @@ const { values: options, positionals } = parseArgs({
 });
 const step = positionals[0];
 const release = String(options.release);
-assert.ok(release === 'beta' || release === 'apps', '--release beta|apps');
+assert.ok(['beta', 'apps', 'hosts'].includes(release), '--release beta|apps|hosts');
 const target = options.target;
 assert.ok(target === 'production' || target === 'rehearsal', '--target production|rehearsal');
 const production = target === 'production';
 /** The live version the runbook was written against (the last scoped release, 2026-11-11). */
 // Production since the family beta release (2026-12-25); the beta's own preflight expected 8998c751.
-const expectedLiveVersion = '3ef2aa3a-4420-4413-84be-f434ee2f8c88';
+// The hosts release starts from the apps release (2026-12-25 16:39 UTC, 25eec23).
+const expectedLiveVersion =
+  release === 'hosts'
+    ? '9eb683a5-498b-4936-8e8b-e5fea4e25e41'
+    : '3ef2aa3a-4420-4413-84be-f434ee2f8c88';
 /** Apps that join the beta now (owner, 2026-12-24): Health.md first; Whereday a week later. */
 const betaApps = new Set(String(options.apps).split(','));
 assert.ok(
@@ -337,8 +351,8 @@ function files(root) {
 
 /** Every request the smoke test sends, none signed in; nothing is written.
  * @returns {Promise<Record<string, unknown>>} */
-async function smoke() {
-  const issuer = `${origin}/auth/realms/myselfmd`;
+async function smoke(at = origin, clients = betaApps) {
+  const issuer = `${at}/auth/realms/myselfmd`;
   /** @type {Record<string, unknown>} */
   const seen = {};
   // A deploy takes a while to reach every location: wait for ten answers in a row from the new
@@ -347,26 +361,26 @@ async function smoke() {
   for (let inRow = 0; inRow < 10;) {
     assert.ok(Date.now() - waitStarted < 120_000, 'the new version serves within two minutes');
     // oxlint-disable-next-line eslint/no-await-in-loop -- polling, one request at a time
-    const probe = await fetch(`${origin}/v1/connections`, { method: 'POST' });
+    const probe = await fetch(`${at}/v1/connections`, { method: 'POST' });
     inRow = probe.status === 401 ? inRow + 1 : 0;
   }
   seen.propagation_ms = Date.now() - waitStarted;
-  const health = await fetch(`${origin}/health`);
+  const health = await fetch(`${at}/health`);
   assert.equal(health.status, 200, `health ${health.status}`);
   const discovery = /** @type {any} */ (
     await (await fetch(`${issuer}/.well-known/openid-configuration`)).json()
   );
   assert.equal(discovery.issuer, issuer, 'issuer');
-  const connect = await fetch(`${origin}/v1/connections`, { method: 'POST' });
+  const connect = await fetch(`${at}/v1/connections`, { method: 'POST' });
   assert.equal(connect.status, 401, 'connect needs a sign-in');
-  const apps = await fetch(`${origin}/api/cloud/apps`);
+  const apps = await fetch(`${at}/api/cloud/apps`);
   assert.equal(apps.status, 401, 'Cloud routes need a sign-in');
   const shaped = /** @type {any} */ (await apps.json());
   assert.match(String(shaped.error), /^[a-z][a-z0-9_]*$/, 'error shape: code');
   assert.equal(typeof shaped.message, 'string', 'error shape: message');
-  const sweep = await fetch(`${origin}/v1/ops/store-sweep`, { method: 'POST' });
+  const sweep = await fetch(`${at}/v1/ops/store-sweep`, { method: 'POST' });
   assert.equal(sweep.status, 404, 'the store sweep is off');
-  for (const client of cloudAppClients.filter((c) => betaApps.has(c.clientId))) {
+  for (const client of cloudAppClients.filter((c) => clients.has(c.clientId))) {
     const url = new URL(discovery.authorization_endpoint);
     url.search = String(
       new URLSearchParams({
@@ -374,7 +388,7 @@ async function smoke() {
         client_id: client.clientId,
         redirect_uri: client.redirectUri,
         scope: 'myselfmd.connect',
-        resource: `${origin}/v1`,
+        resource: `${at}/v1`,
         code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
         code_challenge_method: 'S256',
         state: 'smoke',
@@ -444,8 +458,89 @@ function removeApps() {
   return { removed: [...betaApps] };
 }
 
+/** The Health.md sign-in secrets for the hosts release: a 0600 JSON file of HEALTHMD_* keys with
+ * values, nothing else (never CLOUD_MASTER_KEY). Values are never printed. @returns {string} */
+function healthmdSecretsFile() {
+  const path = resolve(String(options['secrets-file'] ?? ''));
+  assert.ok(options['secrets-file'] && existsSync(path), '--secrets-file <HEALTHMD_* json>');
+  assert.equal(statSync(path).mode & 0o077, 0, 'the secrets file is readable by its owner only');
+  const value = JSON.parse(readFileSync(path, 'utf8'));
+  const keys = Object.keys(value);
+  const allowed = new Set([
+    'HEALTHMD_APPLE_AUTH_CLIENT_ID',
+    'HEALTHMD_GITHUB_AUTH_CLIENT_ID',
+    'HEALTHMD_GITHUB_AUTH_CLIENT_SECRET',
+  ]);
+  assert.ok(keys.length > 0, 'at least one Health.md sign-in secret');
+  for (const key of keys) {
+    assert.ok(allowed.has(key), `only Health.md sign-in secrets: ${key}`);
+    assert.ok(typeof value[key] === 'string' && value[key].length > 0, `${key} has a value`);
+  }
+  // GitHub needs both halves, or neither (the login page then leaves GitHub out).
+  assert.equal(
+    keys.includes('HEALTHMD_GITHUB_AUTH_CLIENT_ID'),
+    keys.includes('HEALTHMD_GITHUB_AUTH_CLIENT_SECRET'),
+    'GitHub client id and secret together',
+  );
+  run.secretNames = keys;
+  save();
+  return path;
+}
+
+/** Take the second hosts' custom domains off this Worker (Cloudflare API, with wrangler's own
+ * sign-in): after a rollback, the old version would answer them as the first host. */
+async function removeHostDomains() {
+  const config = writeConfig();
+  const hostnames = parseHosts(
+    String(config.vars.HOSTS),
+    new URL(base.vars.OAUTH_ISSUER).pathname,
+  ).hosts.map((host) => new URL(host.origin).hostname);
+  if (!hostnames.length) return [];
+  const token = wrangler(['auth', 'token'], { config: null }).trim().split('\n').pop() ?? '';
+  const api = `https://api.cloudflare.com/client/v4/accounts/${base.account_id}/workers/domains`;
+  const headers = { Authorization: `Bearer ${token}` };
+  const listed = /** @type {any} */ (await (await fetch(api, { headers })).json());
+  assert.ok(listed.success, 'listed the custom domains');
+  const removed = [];
+  for (const domain of listed.result)
+    if (hostnames.includes(domain.hostname) && domain.service === config.name) {
+      const answer = /** @type {any} */ (
+        await (await fetch(`${api}/${domain.id}`, { method: 'DELETE', headers })).json()
+      );
+      assert.ok(answer.success !== false, `removed ${domain.hostname}`);
+      removed.push(domain.hostname);
+    }
+  return removed;
+}
+
 /** @type {Record<string, () => unknown>} */
 const steps = {
+  // The hosts release's rehearsal "before": a throwaway Worker with its own databases, set up as
+  // production is now, running this build (HOSTS blanked by writeConfig).
+  'hosts-base': () => {
+    assert.ok(!production && release === 'hosts', 'hosts rehearsal only');
+    state.ids = {};
+    for (const name of [names.identity, names.directory, names.analytics])
+      state.ids[name] = ensureDatabase(name, false);
+    state.ids[names.people] = ensureDatabase(names.people, true);
+    ensureBucket(named('myself-md-exports'), false);
+    ensureBucket(named('myself-md-cloud'), false);
+    ensureBucket(named('myself-md-cloud-eu'), true);
+    save();
+    writeConfig();
+    if (!hasTable(names.identity, 'user'))
+      d1(names.identity, readFileSync('worker/identity.sql', 'utf8'));
+    for (const file of ['reviewer-access.sql', 'account-login-ownership.sql'])
+      d1(names.identity, readFileSync(join('worker/migrations', file), 'utf8'));
+    d1(names.identity, firstPartyClientsSql());
+    d1(names.people, readFileSync('worker/identity-people.sql', 'utf8'));
+    d1(names.directory, readFileSync('worker/directory.sql', 'utf8'));
+    wrangler(['d1', 'migrations', 'apply', names.analytics, '--remote']);
+    execFileSync('npm', ['run', '-s', 'dashboard:build'], { stdio: 'ignore' });
+    wrangler(['deploy', '--secrets-file', rehearsalSecrets(), '--message', 'hosts rehearsal base']);
+    return { live: liveVersion().live };
+  },
+
   'rehearsal-setup': () => {
     assert.ok(!production, 'rehearsal only');
     state.ids = {};
@@ -655,13 +750,18 @@ const steps = {
   deploy: () => {
     writeConfig();
     execFileSync('npm', ['run', '-s', 'dashboard:build'], { stdio: 'ignore' });
-    // The beta added CLOUD_MASTER_KEY; a later release changes no secret.
+    // The beta added CLOUD_MASTER_KEY; the hosts release adds the Health.md sign-in clients
+    // (HEALTHMD_* only: never CLOUD_MASTER_KEY or another existing secret); apps changed none.
     const secretsFile =
-      release !== 'beta'
-        ? ''
-        : production
-          ? join(directory, 'new-secrets.json')
-          : rehearsalSecrets();
+      release === 'hosts'
+        ? production
+          ? healthmdSecretsFile()
+          : rehearsalSecrets()
+        : release !== 'beta'
+          ? ''
+          : production
+            ? join(directory, 'new-secrets.json')
+            : rehearsalSecrets();
     return writes(
       `deploy ${base.name === 'myself-md' && production ? 'myself-md' : rehearsalName}`,
       () => {
@@ -682,6 +782,14 @@ const steps = {
     const tables = ['user', 'session', 'account', 'verification', 'rateLimit'];
     const before = Object.fromEntries(tables.map((t) => [t, count(names.people, t)]));
     const seen = await smoke();
+    // The hosts release: each second host too, with the one app client it signs in (Health.md).
+    if (release === 'hosts')
+      for (const host of parseHosts(
+        String(writeConfig().vars.HOSTS),
+        new URL(base.vars.OAUTH_ISSUER).pathname,
+      ).hosts)
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one host at a time
+        seen[host.origin] = await smoke(host.origin, new Set(['healthmd-phone']));
     const after = Object.fromEntries(tables.map((t) => [t, count(names.people, t)]));
     assert.deepEqual(
       { ...after, rateLimit: 0 },
@@ -747,12 +855,14 @@ export { BetaRollbackCloudStore as CloudStore };
     assert.notEqual(release, 'beta', 'the beta goes back with rollback');
     const to = run.before?.live;
     assert.ok(to, 'preflight saved the version to go back to');
-    const removed = removeApps();
-    return writes(`roll ${production ? 'myself-md' : rehearsalName} back to ${to}`, () => {
+    const removed = release === 'hosts' ? [] : removeApps();
+    return writes(`roll ${production ? 'myself-md' : rehearsalName} back to ${to}`, async () => {
       wrangler(['rollback', to, '--message', `${release} release revert`, '--yes']);
       const live = liveVersion().live;
       assert.equal(live, to, 'the saved version serves again');
-      return { removed, live };
+      // A rollback keeps the custom domains; the old version must not answer as the new host.
+      const domains = release === 'hosts' ? await removeHostDomains() : [];
+      return { removed, live, domains };
     });
   },
 

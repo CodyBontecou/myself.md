@@ -9,7 +9,10 @@
   "workers_dev": true,
   "preview_urls": false,
   "triggers": { "crons": ["17 3 * * *"] },
-  "routes": [{ "pattern": "myself.md", "custom_domain": true }],
+  "routes": [
+    { "pattern": "myself.md", "custom_domain": true },
+    { "pattern": "cloud.healthmd.app", "custom_domain": true },
+  ],
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
@@ -119,7 +122,7 @@
     "ANALYTICS_INTERNAL_ANONYMOUS_IDS": "",
     "PUBLIC_URL": "https://myself.md",
     "PUBLIC_URL_ALIASES": "",
-    "HOSTS": "",
+    "HOSTS": "healthmd https://cloud.healthmd.app",
     "OAUTH_ISSUER": "https://myself.md/auth/realms/myselfmd",
     "ACCOUNT_NAMESPACE": "https://myself.md/auth/realms/myselfmd",
     "AUTH_ORIGIN": "https://myself.md",
