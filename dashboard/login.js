@@ -7,8 +7,12 @@ import { providerLogos } from '../server/provider-logos.js';
 import { initializeSession, signIn } from './session.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './components/ui/card.js';
 import { brandLockup } from '../core/brand-mark.js';
+import { brand } from './cloud/brand.js';
 
 function BrandWordmark() {
+  // The lockup is myself.md's mark; another host's brand shows its name (core/brands.js).
+  if (brand.key !== 'myselfmd')
+    return <span className="dashboard-wordmark flex items-center gap-2.5">{brand.name}</span>;
   return (
     <span
       className="dashboard-wordmark flex items-center gap-2.5"
@@ -66,10 +70,12 @@ function LoginCard({ ready, notice = '' }) {
         <Card className="w-full max-w-[440px] gap-5 rounded-xl border-border bg-card py-6 sm:gap-6 sm:py-8 text-card-foreground shadow-none">
           <CardHeader className="gap-2 px-5 sm:gap-3 sm:px-8">
             <CardTitle className="text-2xl leading-tight tracking-[-0.02em] sm:text-[26px]">
-              <h1>Sign in to myself.md</h1>
+              <h1>Sign in to {brand.name}</h1>
             </CardTitle>
             <CardDescription className="text-sm leading-relaxed text-muted-foreground sm:text-base">
-              Use the same account as your myself.md apps.
+              {brand.key === 'myselfmd'
+                ? 'Use the same account as your myself.md apps.'
+                : brand.accountNote}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 px-5 sm:space-y-6 sm:px-8">
@@ -115,10 +121,10 @@ function LoginCard({ ready, notice = '' }) {
                 Reviewer sign-in
               </button>
               <a
-                href="/"
+                href={brand.home}
                 className="flex min-h-11 items-center underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-current"
               >
-                Back to myself.md
+                Back to {brand.name}
               </a>
             </nav>
           </CardContent>

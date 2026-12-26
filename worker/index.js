@@ -99,8 +99,10 @@ async function publicAsset(request, env) {
  * @param {Env} env @param {Request} request @param {string} html */
 function brandDocument(env, request, html) {
   const host = hostFor(env, request);
-  if (host.brand === 'myselfmd' || !new URL(request.url).pathname.startsWith('/dashboard'))
-    return html;
+  const path = new URL(request.url).pathname;
+  // The web app's pages: /dashboard, and /login, where the apps' sign-in lands (dashboard/login.js).
+  const app = path.startsWith('/dashboard') || path === '/login' || path === '/login/';
+  if (host.brand === 'myselfmd' || !app) return html;
   const brand = brandOf(host.brand);
   return html
     .replace('<html lang="en">', `<html lang="en" data-brand="${brand.key}">`)

@@ -405,6 +405,13 @@ try {
       assert.match(page.value, /<html lang="en" data-brand="healthmd">/);
       assert.match(page.value, /<title>Health\.md Cloud<\/title>/);
     } else assert.doesNotMatch(page.value, /data-brand/);
+    // The apps' sign-in page (/login, the same web app) carries the host's brand too.
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const login = await ask(host, '/login?client_id=healthmd-phone');
+    assert.equal(login.status, 200);
+    if (brand)
+      assert.match(login.value, /<html lang="en" data-brand="healthmd">/, `${host}: /login`);
+    else assert.doesNotMatch(login.value, /data-brand/, `${host}: /login`);
     // oxlint-disable-next-line no-await-in-loop -- in order
     const token = await target.token('synthetic-hosts-person', 'assistant', signerOf(host));
     // oxlint-disable-next-line no-await-in-loop -- in order
