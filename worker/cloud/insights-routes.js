@@ -1,5 +1,6 @@
 // Insight routes and MCP tool (docs/cloud/agents.md). The web page and outside assistants call the
 // same route, so the visibility check on every view is one code path.
+import { linkOrigin } from '../../server/hosts.js';
 import { z } from 'zod';
 import { existingAccount } from './accounts.js';
 import { queueInsightRun } from './insights-schedule.js';
@@ -117,7 +118,7 @@ export function registerCloudInsightTools(env, mcp, subject, client) {
   /** @param {string} path */
   const get = async (path) => {
     const response = await cloudInsightsRequest(
-      new Request(`${env.PUBLIC_URL}/api/cloud/insights${path}`),
+      new Request(`${linkOrigin(env)}/api/cloud/insights${path}`),
       env,
       // Never the web client: an MCP caller is always an agent, whatever it claims.
       { subject, client: client === 'myselfmd-dashboard' ? 'mcp' : (client ?? 'mcp') },

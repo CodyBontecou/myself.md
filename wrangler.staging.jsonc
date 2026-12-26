@@ -101,6 +101,8 @@
     "ANALYTICS_INTERNAL_ANONYMOUS_IDS": "",
     "PUBLIC_URL": "https://myself-md-staging.costream.workers.dev",
     "PUBLIC_URL_ALIASES": "",
+    // More hostnames (server/hosts.js); none on a production host (verify:cloud-staging).
+    "HOSTS": "",
     "OAUTH_ISSUER": "https://myself-md-staging.costream.workers.dev/auth/realms/myselfmd",
     "ACCOUNT_NAMESPACE": "https://myself-md-staging.costream.workers.dev/auth/realms/myselfmd",
     "AUTH_ORIGIN": "https://myself-md-staging.costream.workers.dev",

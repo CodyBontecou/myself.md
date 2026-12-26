@@ -76,7 +76,7 @@ export function ConsentNeeded({ ward }) {
   const name = wardName(ward);
   return (
     <Panel id="consent-needed" title="Sharing needs your verified consent">
-      <p className="m-0 text-[#bcbcbc]">
+      <p className="m-0 text-secondary-foreground">
         {name} shares nothing until your consent to sharing {name}’s data is verified. Until then
         you can still narrow or stop any share.
       </p>
@@ -90,10 +90,10 @@ export function ConsentNeeded({ ward }) {
 /** @param {{state:CategoryState}} props */
 function Cell({ state }) {
   return state === 'off' ? (
-    <span className="text-[#8a8a8a]">Off</span>
+    <span className="text-muted-foreground">Off</span>
   ) : (
     <span
-      className={`rounded-full px-2 py-px text-xs ${state === 'all' ? 'bg-[#ededed] text-[#111111]' : 'border border-[#5a5a5a] text-[#ededed]'}`}
+      className={`rounded-full px-2 py-px text-[13px] ${state === 'all' ? 'bg-[#EFEAFD] font-medium text-cl-primary-strong' : 'border border-input text-foreground'}`}
     >
       {state === 'all' ? 'All' : 'Some'}
     </span>
@@ -129,7 +129,7 @@ function SharingName({ source }) {
   const trimmed = draft.trim();
   return (
     <Panel id="sharing-name" title="Your sharing name">
-      <p className="m-0 text-[#bcbcbc]">
+      <p className="m-0 text-secondary-foreground">
         Your family, the people you share with and the people who share with you see this name.
         Nobody else does, and your sign-in name and email are never shown.
         {saved === null && ' Until you choose one, they see “Someone”.'}
@@ -157,9 +157,9 @@ function SharingName({ source }) {
         }}
       >
         <label className="flex min-w-0 flex-[1_1_180px] flex-col gap-1.5">
-          <span className="text-xs text-[#aaaaaa]">Name</span>
+          <span className="text-[13px] text-muted-foreground">Name</span>
           <input
-            className="min-h-10 min-w-0 rounded-lg border border-[#454545] bg-[#080808] px-2.5 text-[#ededed]"
+            className="cl-field min-w-0"
             value={draft}
             maxLength={40}
             autoComplete="nickname"
@@ -181,7 +181,7 @@ function SharingName({ source }) {
       {message.text && (
         <p
           role={message.failed ? 'alert' : 'status'}
-          className={`m-0 ${message.failed ? 'text-[#f08484]' : ''}`}
+          className={`m-0 ${message.failed ? 'text-destructive' : ''}`}
         >
           {message.text}
         </p>
@@ -254,7 +254,7 @@ export function SharingPage({ source }) {
         {header}
         <p
           role={scopeError || error ? 'alert' : 'status'}
-          className={`m-0 ${scopeError || error ? 'text-[#f08484]' : 'text-[#aaaaaa]'}`}
+          className={`m-0 ${scopeError || error ? 'text-destructive' : 'text-muted-foreground'}`}
         >
           {scopeError || error || 'Loading sharing…'}
         </p>
@@ -281,7 +281,7 @@ export function SharingPage({ source }) {
     <>
       {header}
       {notice && (
-        <p role="status" className="m-0 rounded-lg border border-border bg-card px-3.5 py-2.5">
+        <p role="status" className="m-0 cl-card rounded-2xl px-3.5 py-2.5">
           {notice}
         </p>
       )}
@@ -291,7 +291,7 @@ export function SharingPage({ source }) {
           id="none"
           title={name ? `${name} doesn’t share anything` : 'You don’t share anything'}
         >
-          <p className="m-0 text-[#bcbcbc]">
+          <p className="m-0 text-secondary-foreground">
             {name
               ? `Nobody can see ${name}’s data.`
               : 'Nobody can see your data. Share some of it with one person or with your whole family, and stop whenever you like.'}
@@ -302,19 +302,22 @@ export function SharingPage({ source }) {
           role="region"
           aria-label="Sharing grid"
           tabIndex={0}
-          className="relative overflow-x-auto rounded-xl border border-border bg-card"
+          className="relative overflow-x-auto cl-card"
         >
-          <table className="w-full min-w-[960px] border-collapse text-left">
+          <table className="w-full min-w-[1040px] border-collapse text-left text-sm">
             <thead>
-              <tr className="border-b border-border text-xs text-[#9a9a9a]">
-                <th scope="col" className="sticky left-0 bg-card px-4 py-3 font-medium">
+              <tr className="border-b border-border text-[13px] text-muted-foreground">
+                <th
+                  scope="col"
+                  className="sticky left-0 min-w-[190px] bg-card px-5 py-3 font-medium"
+                >
                   Who
                 </th>
                 {shares.categories.map((category) => (
                   <th key={category.id} scope="col" className="px-2 py-3 font-medium">
                     {category.label}
                     {category.sensitive && (
-                      <span className="block text-[10px] text-[#f0b36a]">sensitive</span>
+                      <span className="block text-[11px] text-cl-warning">sensitive</span>
                     )}
                   </th>
                 ))}
@@ -331,10 +334,10 @@ export function SharingPage({ source }) {
                 const label = audienceName(share.audience);
                 return (
                   <tr key={share.share_id} className="border-b border-border last:border-0">
-                    <th scope="row" className="sticky left-0 bg-card px-4 py-3 font-normal">
+                    <th scope="row" className="sticky left-0 bg-card px-5 py-3 font-normal">
                       <div className="flex flex-col">
                         <span className="font-medium">{label}</span>
-                        <span className="text-xs text-[#9a9a9a]">
+                        <span className="text-[13px] text-muted-foreground">
                           {share.audience.type === 'family'
                             ? `Everyone in ${share.audience.family.name ? `the ${share.audience.family.name}` : 'the family'} · ${share.audience.family.size} ${share.audience.family.size === 1 ? 'person' : 'people'}`
                             : 'Person'}
@@ -362,10 +365,10 @@ export function SharingPage({ source }) {
               })}
               {open.map((invite) => (
                 <tr key={invite.invite_id} className="border-b border-border last:border-0">
-                  <th scope="row" className="sticky left-0 bg-card px-4 py-3 font-normal">
+                  <th scope="row" className="sticky left-0 bg-card px-5 py-3 font-normal">
                     <div className="flex flex-col">
                       <span className="font-medium">Invite link</span>
-                      <span className="text-xs text-[#9a9a9a]">
+                      <span className="text-[13px] text-muted-foreground">
                         {invite.status === 'open'
                           ? `Not accepted yet · expires ${shortDay(invite.expires)}`
                           : invite.status === 'not_accepted'
@@ -374,13 +377,16 @@ export function SharingPage({ source }) {
                       </span>
                     </div>
                   </th>
-                  <td colSpan={shares.categories.length + 1} className="px-2 py-3 text-[#9a9a9a]">
+                  <td
+                    colSpan={shares.categories.length + 1}
+                    className="px-2 py-3 text-muted-foreground"
+                  >
                     Shares nothing until someone accepts it.
                   </td>
                   <td className="px-4 py-3">
                     <button
                       type="button"
-                      className="underline underline-offset-3 hover:text-white"
+                      className="cl-link"
                       onClick={() => void withdraw(invite.invite_id)}
                     >
                       Withdraw
@@ -395,7 +401,7 @@ export function SharingPage({ source }) {
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4">
         <Panel id="effective" title="What each person ends up seeing">
           {shares.effective.length === 0 ? (
-            <p className="m-0 text-[#bcbcbc]">
+            <p className="m-0 text-secondary-foreground">
               Nobody sees anything of {name ? `${name}’s` : 'yours'} right now.
             </p>
           ) : (
@@ -406,7 +412,7 @@ export function SharingPage({ source }) {
                   <Avatar initial={entry.person.initial} size="md" />
                   <div className="flex min-w-0 flex-col">
                     <span className="font-medium">{entry.person.name ?? 'Someone'}</span>
-                    <span className="text-xs text-[#9a9a9a]">
+                    <span className="text-[13px] text-muted-foreground">
                       {entry.share_ids.map(shareName).join(' + ')}:{' '}
                       {on.map((c) => c.label.toLowerCase()).join(', ')}
                     </span>
@@ -417,7 +423,7 @@ export function SharingPage({ source }) {
           )}
         </Panel>
         <Panel id="sensitive" title="Sensitive categories">
-          <p className="m-0 text-[#bcbcbc]">
+          <p className="m-0 text-secondary-foreground">
             {shares.categories
               .filter((c) => c.sensitive)
               .map((c) => c.label)
@@ -427,7 +433,7 @@ export function SharingPage({ source }) {
         </Panel>
         {!ward && <SharingName source={source} />}
         <Panel id="assistants" title="Their assistants can read it too">
-          <p className="m-0 text-[#bcbcbc]">
+          <p className="m-0 text-secondary-foreground">
             Anything shared with a person can also be read by the AI assistants they connect, like
             ChatGPT or Claude. Stopping a share stops that at once, but what they already saw can’t
             be called back.

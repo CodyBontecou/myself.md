@@ -43,71 +43,73 @@ Callers: **app** = an app's upload credential (or, for `POST /v1/connections`, i
 secret, Stripe's signature, or local test runs only; **before Cloud** = the hosted service that
 Cloud replaces.
 
-| Method | Path                                                 | Caller                   | Documented in         |
-| ------ | ---------------------------------------------------- | ------------------------ | --------------------- |
-| POST   | /v1/connections                                      | app                      | cloud/app-api.md      |
-| POST   | /v1/ingest                                           | app                      | cloud/app-api.md      |
-| POST   | /v1/ingest/known                                     | app                      | cloud/app-api.md      |
-| GET    | /v1/connection                                       | app                      | cloud/app-api.md      |
-| PUT    | /v1/connection/purchase                              | app                      | cloud/app-api.md      |
-| DELETE | /v1/connection                                       | app                      | cloud/app-api.md      |
-| POST   | /v1/ops/store-sweep                                  | ops                      | cloud/series-index.md |
-| POST   | /v1/test/owner-index                                 | test                     | cloud/read-api.md     |
-| POST   | /v1/test/legacy-account                              | test                     | cloud/storage-api.md  |
-| GET    | /api/cloud/apps                                      | person, agent            | cloud/storage-api.md  |
-| POST   | /api/cloud/connections/:id/disconnect                | person                   | cloud/storage-api.md  |
-| POST   | /api/cloud/delete                                    | person                   | cloud/storage-api.md  |
-| POST   | /api/cloud/account/delete                            | person                   | cloud/storage-api.md  |
-| POST   | /api/cloud/export                                    | person, agent            | cloud/storage-api.md  |
-| GET    | /api/cloud/jobs/:id                                  | person, agent            | cloud/storage-api.md  |
-| GET    | /api/cloud/exports/:region/:account/:job/part-:n.zip | link                     | cloud/storage-api.md  |
-| GET    | /api/cloud/assistants                                | person, agent            | cloud/agents.md       |
-| DELETE | /api/cloud/assistants/:client_id                     | person                   | cloud/agents.md       |
-| GET    | /api/cloud/agent/use                                 | person, agent            | cloud/agents.md       |
-| GET    | /api/cloud/agent/permission                          | person, agent            | cloud/agents.md       |
-| POST   | /api/cloud/agent/permission                          | person, agent (off only) | cloud/agents.md       |
-| POST   | /api/cloud/agent/ask                                 | person                   | cloud/agents.md       |
-| GET    | /api/cloud/insights                                  | person, agent            | cloud/agents.md       |
-| GET    | /api/cloud/insights/:id                              | person, agent            | cloud/agents.md       |
-| POST   | /api/cloud/insights/run                              | test                     | cloud/agents.md       |
-| GET    | /api/cloud/profile                                   | person, agent            | cloud/sharing-api.md  |
-| PUT    | /api/cloud/profile                                   | person                   | cloud/sharing-api.md  |
-| GET    | /api/cloud/contacts                                  | person, agent            | cloud/sharing-api.md  |
-| GET    | /api/cloud/shares                                    | person, agent            | cloud/sharing-api.md  |
-| PUT    | /api/cloud/shares                                    | person, agent            | cloud/sharing-api.md  |
-| DELETE | /api/cloud/shares/:id                                | person, agent            | cloud/sharing-api.md  |
-| POST   | /api/cloud/shares/stop-all                           | person, agent            | cloud/sharing-api.md  |
-| POST   | /api/cloud/shares/invites                            | person                   | cloud/sharing-api.md  |
-| DELETE | /api/cloud/shares/invites/:id                        | person, agent            | cloud/sharing-api.md  |
-| GET    | /api/cloud/invites/:token                            | person                   | cloud/sharing-api.md  |
-| POST   | /api/cloud/invites/:token/accept                     | person                   | cloud/sharing-api.md  |
-| GET    | /api/cloud/shared-with-me                            | person, agent            | cloud/sharing-api.md  |
-| PUT    | /api/cloud/shared-with-me/:handle/hidden             | person, agent            | cloud/sharing-api.md  |
-| POST   | /api/cloud/read                                      | person, agent            | cloud/sharing-api.md  |
-| GET    | /api/cloud/series                                    | person, agent            | cloud/sharing-api.md  |
-| GET    | /api/cloud/access-log                                | person, agent            | cloud/sharing-api.md  |
-| GET    | /api/cloud/family                                    | person, agent            | cloud/sharing-api.md  |
-| POST   | /api/cloud/family                                    | person                   | cloud/sharing-api.md  |
-| GET    | /api/cloud/family/consent-notice                     | person, agent            | cloud/sharing-api.md  |
-| POST   | /api/cloud/family/invites                            | person                   | cloud/sharing-api.md  |
-| DELETE | /api/cloud/family/invites/:id                        | person                   | cloud/sharing-api.md  |
-| POST   | /api/cloud/family/leave                              | person                   | cloud/sharing-api.md  |
-| DELETE | /api/cloud/family/members/:handle                    | person                   | cloud/sharing-api.md  |
-| POST   | /api/cloud/family/consents                           | person                   | cloud/sharing-api.md  |
-| POST   | /api/cloud/family/consents/card-check                | person                   | cloud/sharing-api.md  |
-| POST   | /api/cloud/family/consents/card-check/complete       | person                   | cloud/sharing-api.md  |
-| POST   | /api/cloud/family/consents/withdraw                  | person                   | cloud/sharing-api.md  |
-| POST   | /api/cloud/family/children/:handle/delete            | person                   | cloud/sharing-api.md  |
-| GET    | /api/cloud/family/children/:handle/jobs/:id          | person                   | cloud/sharing-api.md  |
-| POST   | /api/cloud/stripe/webhook                            | stripe                   | cloud/sharing-api.md  |
-| GET    | /api/cloud/status                                    | before Cloud             | cloud-service.md      |
-| GET    | /api/cloud/purchase-account                          | before Cloud             | cloud-service.md      |
-| POST   | /api/cloud/subscription                              | before Cloud             | cloud-service.md      |
-| POST   | /api/cloud/credential                                | before Cloud             | cloud-service.md      |
-| POST   | /api/cloud/credential/renew                          | before Cloud             | cloud-service.md      |
-| POST   | /api/cloud/access                                    | before Cloud             | cloud-service.md      |
-| PUT    | /api/cloud/access                                    | before Cloud             | cloud-service.md      |
-| GET    | /api/cloud/exports                                   | before Cloud             | cloud-service.md      |
-| DELETE | /api/cloud/exports/:id                               | before Cloud             | cloud-service.md      |
-| POST   | /api/cloud/uploads                                   | before Cloud             | cloud-service.md      |
-| PUT    | /api/cloud/uploads/:id                               | before Cloud             | cloud-service.md      |
+| Method | Path                                                 | Caller                   | Documented in               |
+| ------ | ---------------------------------------------------- | ------------------------ | --------------------------- |
+| POST   | /v1/connections                                      | app                      | cloud/app-api.md            |
+| POST   | /v1/ingest                                           | app                      | cloud/app-api.md            |
+| POST   | /v1/ingest/known                                     | app                      | cloud/app-api.md            |
+| GET    | /v1/connection                                       | app                      | cloud/app-api.md            |
+| PUT    | /v1/connection/purchase                              | app                      | cloud/app-api.md            |
+| PUT    | /v1/connection/clinics                               | app                      | cloud/app-api.md            |
+| DELETE | /v1/connection                                       | app                      | cloud/app-api.md            |
+| POST   | /v1/ops/store-sweep                                  | ops                      | cloud/series-index.md       |
+| POST   | /v1/test/owner-index                                 | test                     | cloud/read-api.md           |
+| POST   | /v1/test/legacy-account                              | test                     | cloud/storage-api.md        |
+| GET    | /api/cloud/apps                                      | person, agent            | cloud/storage-api.md        |
+| GET    | /api/cloud/clinics                                   | person, agent            | cloud/clinic-connections.md |
+| POST   | /api/cloud/connections/:id/disconnect                | person                   | cloud/storage-api.md        |
+| POST   | /api/cloud/delete                                    | person                   | cloud/storage-api.md        |
+| POST   | /api/cloud/account/delete                            | person                   | cloud/storage-api.md        |
+| POST   | /api/cloud/export                                    | person, agent            | cloud/storage-api.md        |
+| GET    | /api/cloud/jobs/:id                                  | person, agent            | cloud/storage-api.md        |
+| GET    | /api/cloud/exports/:region/:account/:job/part-:n.zip | link                     | cloud/storage-api.md        |
+| GET    | /api/cloud/assistants                                | person, agent            | cloud/agents.md             |
+| DELETE | /api/cloud/assistants/:client_id                     | person                   | cloud/agents.md             |
+| GET    | /api/cloud/agent/use                                 | person, agent            | cloud/agents.md             |
+| GET    | /api/cloud/agent/permission                          | person, agent            | cloud/agents.md             |
+| POST   | /api/cloud/agent/permission                          | person, agent (off only) | cloud/agents.md             |
+| POST   | /api/cloud/agent/ask                                 | person                   | cloud/agents.md             |
+| GET    | /api/cloud/insights                                  | person, agent            | cloud/agents.md             |
+| GET    | /api/cloud/insights/:id                              | person, agent            | cloud/agents.md             |
+| POST   | /api/cloud/insights/run                              | test                     | cloud/agents.md             |
+| GET    | /api/cloud/profile                                   | person, agent            | cloud/sharing-api.md        |
+| PUT    | /api/cloud/profile                                   | person                   | cloud/sharing-api.md        |
+| GET    | /api/cloud/contacts                                  | person, agent            | cloud/sharing-api.md        |
+| GET    | /api/cloud/shares                                    | person, agent            | cloud/sharing-api.md        |
+| PUT    | /api/cloud/shares                                    | person, agent            | cloud/sharing-api.md        |
+| DELETE | /api/cloud/shares/:id                                | person, agent            | cloud/sharing-api.md        |
+| POST   | /api/cloud/shares/stop-all                           | person, agent            | cloud/sharing-api.md        |
+| POST   | /api/cloud/shares/invites                            | person                   | cloud/sharing-api.md        |
+| DELETE | /api/cloud/shares/invites/:id                        | person, agent            | cloud/sharing-api.md        |
+| GET    | /api/cloud/invites/:token                            | person                   | cloud/sharing-api.md        |
+| POST   | /api/cloud/invites/:token/accept                     | person                   | cloud/sharing-api.md        |
+| GET    | /api/cloud/shared-with-me                            | person, agent            | cloud/sharing-api.md        |
+| PUT    | /api/cloud/shared-with-me/:handle/hidden             | person, agent            | cloud/sharing-api.md        |
+| POST   | /api/cloud/read                                      | person, agent            | cloud/sharing-api.md        |
+| GET    | /api/cloud/series                                    | person, agent            | cloud/sharing-api.md        |
+| GET    | /api/cloud/access-log                                | person, agent            | cloud/sharing-api.md        |
+| GET    | /api/cloud/family                                    | person, agent            | cloud/sharing-api.md        |
+| POST   | /api/cloud/family                                    | person                   | cloud/sharing-api.md        |
+| GET    | /api/cloud/family/consent-notice                     | person, agent            | cloud/sharing-api.md        |
+| POST   | /api/cloud/family/invites                            | person                   | cloud/sharing-api.md        |
+| DELETE | /api/cloud/family/invites/:id                        | person                   | cloud/sharing-api.md        |
+| POST   | /api/cloud/family/leave                              | person                   | cloud/sharing-api.md        |
+| DELETE | /api/cloud/family/members/:handle                    | person                   | cloud/sharing-api.md        |
+| POST   | /api/cloud/family/consents                           | person                   | cloud/sharing-api.md        |
+| POST   | /api/cloud/family/consents/card-check                | person                   | cloud/sharing-api.md        |
+| POST   | /api/cloud/family/consents/card-check/complete       | person                   | cloud/sharing-api.md        |
+| POST   | /api/cloud/family/consents/withdraw                  | person                   | cloud/sharing-api.md        |
+| POST   | /api/cloud/family/children/:handle/delete            | person                   | cloud/sharing-api.md        |
+| GET    | /api/cloud/family/children/:handle/jobs/:id          | person                   | cloud/sharing-api.md        |
+| POST   | /api/cloud/stripe/webhook                            | stripe                   | cloud/sharing-api.md        |
+| GET    | /api/cloud/status                                    | before Cloud             | cloud-service.md            |
+| GET    | /api/cloud/purchase-account                          | before Cloud             | cloud-service.md            |
+| POST   | /api/cloud/subscription                              | before Cloud             | cloud-service.md            |
+| POST   | /api/cloud/credential                                | before Cloud             | cloud-service.md            |
+| POST   | /api/cloud/credential/renew                          | before Cloud             | cloud-service.md            |
+| POST   | /api/cloud/access                                    | before Cloud             | cloud-service.md            |
+| PUT    | /api/cloud/access                                    | before Cloud             | cloud-service.md            |
+| GET    | /api/cloud/exports                                   | before Cloud             | cloud-service.md            |
+| DELETE | /api/cloud/exports/:id                               | before Cloud             | cloud-service.md            |
+| POST   | /api/cloud/uploads                                   | before Cloud             | cloud-service.md            |
+| PUT    | /api/cloud/uploads/:id                               | before Cloud             | cloud-service.md            |

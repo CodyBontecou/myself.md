@@ -1,6 +1,5 @@
 import { signInRateLimit, syntheticLoginAllowed } from './cloud/test-purchases.js';
-import { randomBytes } from 'node:crypto';
-import { chatgptMcpPath } from '../server/chatgpt-tools.js';
+import { createHash, randomBytes } from 'node:crypto';
 import { accountLogins, connectedAccountsPage } from '../server/account-links.js';
 import { revokeAppleToken } from '../server/apple-revocation.js';
 import { decryptOAuthToken } from 'better-auth/oauth2';
@@ -19,26 +18,61 @@ import { identityPageSources, identityPageStyles } from '../server/identity-page
 import { brandLockup } from '../core/brand-mark.js';
 import { brandHead } from '../core/brand-theme.js';
 import { providerLogos } from '../server/provider-logos.js';
+import {
+  foreignResources,
+  hostFor,
+  hostTable,
+  linkOrigin,
+  resourcesOf,
+  tokenFits,
+} from '../server/hosts.js';
 
-/** @param {Env} env */
-async function identity(env) {
-  const secret = await appleSecret(env, env.APPLE_AUTH_CLIENT_ID);
+/** @typedef {import('../server/hosts.js').Host} Host */
+/** Health.md's own GitHub OAuth app and Apple Services ID (owner, 2026-12-25). Optional: until
+ * they are set, cloud.healthmd.app offers Google (one client, a second callback) and the phone's
+ * native Apple sign-in only (docs/cloud/hosts.md, "Owner console steps").
+ * @typedef {{HEALTHMD_GITHUB_AUTH_CLIENT_ID?:string, HEALTHMD_GITHUB_AUTH_CLIENT_SECRET?:string, HEALTHMD_APPLE_AUTH_CLIENT_ID?:string}} HealthMdLogins */
+
+/** The GitHub and Apple web sign-in clients of a host, or null where the host has none.
+ * @param {Env} env @param {Host} host */
+function webClients(env, host) {
+  if (host.brand !== 'healthmd')
+    return {
+      github: { id: env.GITHUB_AUTH_CLIENT_ID, secret: env.GITHUB_AUTH_CLIENT_SECRET },
+      apple: env.APPLE_AUTH_CLIENT_ID,
+    };
+  const own = /** @type {HealthMdLogins} */ (env);
+  return {
+    github:
+      own.HEALTHMD_GITHUB_AUTH_CLIENT_ID && own.HEALTHMD_GITHUB_AUTH_CLIENT_SECRET
+        ? { id: own.HEALTHMD_GITHUB_AUTH_CLIENT_ID, secret: own.HEALTHMD_GITHUB_AUTH_CLIENT_SECRET }
+        : null,
+    apple: own.HEALTHMD_APPLE_AUTH_CLIENT_ID || null,
+  };
+}
+
+/** The sign-in server of one host (docs/cloud/hosts.md, "Sign-in", option A): its own issuer,
+ * resources, callbacks and login page, on the shared database and signing keys. Built per request,
+ * as before; about 2 ms.
+ * @param {Env} env @param {Host} host */
+async function identity(env, host) {
+  const clients = webClients(env, host);
+  // A host without its own client keeps the first host's in the configuration, unused: its
+  // login page and availableLogins don't offer that provider, and the callback isn't registered.
+  const appleId = clients.apple ?? env.APPLE_AUTH_CLIENT_ID;
+  const secret = await appleSecret(env, appleId);
   const people = peopleDatabase(env);
   const auth = createIdentity(env.IDENTITY, {
     ...(people === env.IDENTITY ? {} : { people }),
-    issuer: env.OAUTH_ISSUER,
+    issuer: host.issuer,
     secret: env.IDENTITY_SECRET,
-    resource: `${env.PUBLIC_URL}/mcp`,
-    resources: [
-      `${env.PUBLIC_URL}/mcp`,
-      `${env.PUBLIC_URL}${chatgptMcpPath}`,
-      `${env.PUBLIC_URL}/v1`,
-    ],
+    resource: `${host.origin}/mcp`,
+    resources: resourcesOf(host),
     googleId: env.GOOGLE_AUTH_CLIENT_ID,
     googleSecret: env.GOOGLE_AUTH_CLIENT_SECRET,
-    githubId: env.GITHUB_AUTH_CLIENT_ID,
-    githubSecret: env.GITHUB_AUTH_CLIENT_SECRET,
-    appleId: env.APPLE_AUTH_CLIENT_ID,
+    githubId: clients.github?.id ?? env.GITHUB_AUTH_CLIENT_ID,
+    githubSecret: clients.github?.secret ?? env.GITHUB_AUTH_CLIENT_SECRET,
+    appleId,
     appleSecret: secret,
     // The iOS app's bundle ID is the audience of native Sign in with Apple tokens.
     ...(env.APPLE_IAP_BUNDLE_ID ? { appleBundleId: env.APPLE_IAP_BUNDLE_ID } : {}),
@@ -90,8 +124,9 @@ const nativeSignInSchema = z
 /** Sign the phone in with a native Apple/Google sheet's ID token, continuing its signed PKCE
  * authorization. Returns only the myselfmd://oauth redirect carrying the one-time code; the app
  * exchanges it with its code verifier as in the browser flow. No web session cookie is returned.
- * @param {Request} request @param {Env} env @param {Awaited<ReturnType<typeof identity>>} auth */
-async function nativeSignIn(request, env, auth) {
+ * @param {Request} request @param {Env} env @param {Host} host
+ * @param {Awaited<ReturnType<typeof identity>>} auth */
+async function nativeSignIn(request, env, host, auth) {
   if (request.method !== 'POST')
     return Response.json({ error: 'Method not allowed.' }, { status: 405 });
   const parsed = nativeSignInSchema.safeParse(
@@ -113,6 +148,7 @@ async function nativeSignIn(request, env, auth) {
     query.get('redirect_uri') !== 'myselfmd://oauth'
   )
     return Response.json({ error: 'invalid_request' }, { status: 400 });
+  if (foreignResources(env, host, query.getAll('resource')).length) return invalidTarget();
   if (input.provider === 'google' && !googleNativeClientIds(env).length)
     return Response.json({ error: 'provider_unavailable' }, { status: 404 });
   /** @type {string|undefined} */
@@ -141,12 +177,12 @@ async function nativeSignIn(request, env, auth) {
   const headers = new Headers({
     'Content-Type': 'application/json',
     Accept: 'application/json',
-    Origin: new URL(env.OAUTH_ISSUER).origin,
+    Origin: new URL(host.issuer).origin,
   });
   const ip = request.headers.get('cf-connecting-ip');
   if (ip) headers.set('cf-connecting-ip', ip);
   const response = await auth.handler(
-    new Request(`${env.OAUTH_ISSUER}/sign-in/social`, {
+    new Request(`${host.issuer}/sign-in/social`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -195,6 +231,7 @@ const bodyBytes = new WeakMap();
 export async function continueProviderLogin(request, env) {
   if (request.method !== 'GET' || env.IDENTITY_ENABLED !== '1') return null;
   const url = new URL(request.url);
+  const host = hostFor(env, url);
   const query = url.searchParams;
   const provider = query.get('kc_idp_hint');
   if (
@@ -204,23 +241,23 @@ export async function continueProviderLogin(request, env) {
     ) ||
     !query.has('sig') ||
     !query.has('exp') ||
-    !['apple', 'github', 'google'].includes(provider ?? '') ||
-    (provider === 'google' && !availableLogins(env).includes('google'))
+    !availableLogins(env, host).includes(provider ?? '') ||
+    foreignResources(env, host, query.getAll('resource')).length
   )
     return null;
-  const auth = await identity(env);
+  const auth = await identity(env, host);
   const headers = new Headers(request.headers);
   headers.set('Content-Type', 'application/json');
   headers.set('Accept', 'application/json');
-  headers.set('Origin', new URL(env.PUBLIC_URL).origin);
+  headers.set('Origin', host.origin);
   const response = await auth.handler(
-    new Request(`${env.OAUTH_ISSUER}/sign-in/social`, {
+    new Request(`${host.issuer}/sign-in/social`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
         provider,
         oauth_query: url.search.slice(1),
-        callbackURL: `${env.PUBLIC_URL}/dashboard`,
+        callbackURL: `${host.origin}/dashboard`,
       }),
     }),
   );
@@ -242,7 +279,8 @@ export async function continueProviderLogin(request, env) {
  * The provider API retains the same published-key selection and rotation policy.
  * @param {Env} env */
 export async function identityJwks(env) {
-  const auth = await identity(env);
+  // One key set for every host: the first host's server reads the same jwks table.
+  const auth = await identity(env, hostFor(env, env.PUBLIC_URL));
   const api =
     /** @type {typeof auth.api & {getJwks:(options:{asResponse:true})=>Promise<Response>}} */ (
       auth.api
@@ -277,7 +315,8 @@ function page(title, content, formDestinations = [], styles = '') {
 /** @param {Request} request @param {Env} env */
 export async function identityRequest(request, env) {
   const url = new URL(request.url);
-  const base = new URL(env.OAUTH_ISSUER).pathname;
+  const host = hostFor(env, url);
+  const base = new URL(host.issuer).pathname;
   const path = url.pathname.slice(base.length);
   if (path === '/error') {
     if (!['GET', 'HEAD'].includes(request.method))
@@ -302,10 +341,10 @@ export async function identityRequest(request, env) {
       identityPageStyles,
     );
   }
-  const auth = await identity(env);
+  const auth = await identity(env, host);
   if (path === '/native/sign-in') {
     if (request.method === 'POST') bodyBytes.set(request, await readBytes(request, 32768));
-    return nativeSignIn(request, env, auth);
+    return nativeSignIn(request, env, host, auth);
   }
   if (path === '/reviewer-login') {
     const client = await env.IDENTITY.prepare(
@@ -355,9 +394,9 @@ export async function identityRequest(request, env) {
         ? new Request(request, { method: 'POST', body: await readBytes(request, 4096) })
         : request;
     return connectedAccountsPage(boundedRequest, auth, {
-      issuer: env.OAUTH_ISSUER,
+      issuer: host.issuer,
       namespace: env.ACCOUNT_NAMESPACE || env.OAUTH_ISSUER,
-      available: availableLogins(env),
+      available: availableLogins(env, host),
     });
   }
   if (path === '/login' || path === '/consent') {
@@ -366,7 +405,7 @@ export async function identityRequest(request, env) {
       if (path === '/login')
         return page(
           'Sign in to myself.md',
-          `<p class="intro">Use the same account as the myself.md app to keep your exports and purchases together.</p><form class="sign-in-form" method="post"><input type="hidden" name="oauth_query" value="${query}"><button class="secondary" type="submit" name="provider" value="apple">${providerLogos.apple}<span>Continue with Apple</span></button><button class="secondary" type="submit" name="provider" value="github">${providerLogos.github}<span>Continue with GitHub</span></button><button class="secondary" type="submit" name="provider" value="google">${providerLogos.google}<span>Continue with Google</span></button></form><nav class="sign-in-footer" aria-label="Other sign-in options"><a href="${base}/reviewer-login?${query}">Reviewer sign-in</a><a href="/">Back to myself.md</a></nav>`,
+          `<p class="intro">Use the same account as the myself.md app to keep your exports and purchases together.</p><form class="sign-in-form" method="post"><input type="hidden" name="oauth_query" value="${query}">${loginButtons(env, host)}</form><nav class="sign-in-footer" aria-label="Other sign-in options"><a href="${base}/reviewer-login?${query}">Reviewer sign-in</a><a href="/">Back to myself.md</a></nav>`,
           ['https://appleid.apple.com', 'https://github.com', 'https://accounts.google.com'],
           identityPageStyles,
         );
@@ -399,16 +438,25 @@ export async function identityRequest(request, env) {
     }
     if (
       request.method !== 'POST' ||
-      request.headers.get('origin') !== new URL(env.PUBLIC_URL).origin
+      // The page's own host (server/hosts.js), so a form on one host can't post to the other.
+      request.headers.get('origin') !== host.origin
     ) {
       return Response.json({ error: 'Invalid sign-in request.' }, { status: 403 });
     }
     const form = new URLSearchParams(new TextDecoder().decode(await readBytes(request, 16384)));
     const provider = form.get('provider');
-    if (path === '/login' && !['apple', 'github', 'google'].includes(provider ?? ''))
+    if (path === '/login' && !availableLogins(env, host).includes(provider ?? ''))
       return Response.json({ error: 'Unsupported provider.' }, { status: 400 });
+    if (
+      foreignResources(
+        env,
+        host,
+        new URLSearchParams(form.get('oauth_query') ?? '').getAll('resource'),
+      ).length
+    )
+      return invalidTarget();
     const target = new URL(
-      env.OAUTH_ISSUER + (path === '/login' ? '/sign-in/social' : '/oauth2/consent'),
+      host.issuer + (path === '/login' ? '/sign-in/social' : '/oauth2/consent'),
     );
     const headers = new Headers(request.headers);
     headers.set('Content-Type', 'application/json');
@@ -419,7 +467,7 @@ export async function identityRequest(request, env) {
         body: JSON.stringify({
           oauth_query: form.get('oauth_query') ?? '',
           ...(path === '/login'
-            ? { provider, callbackURL: `${env.PUBLIC_URL}/dashboard` }
+            ? { provider, callbackURL: `${host.origin}/dashboard` }
             : { accept: form.get('accept') === 'true' }),
         }),
       }),
@@ -540,17 +588,31 @@ export async function identityRequest(request, env) {
     }
   }
   if (targetPath === '/oauth2/authorize') {
+    // Paired (docs/cloud/hosts.md, "Sign-in"): a host signs in only for its own resources.
+    if (foreignResources(env, host, url.searchParams.getAll('resource')).length)
+      return invalidTarget();
     const client = url.searchParams.get('client_id');
     if (client === 'myselfmd-phone' || client === 'myselfmd-dashboard') {
-      if (!url.searchParams.has('resource'))
-        url.searchParams.set('resource', `${env.PUBLIC_URL}/mcp`);
+      if (!url.searchParams.has('resource')) url.searchParams.set('resource', `${host.origin}/mcp`);
       const scopes = new Set((url.searchParams.get('scope') ?? '').split(' ').filter(Boolean));
       scopes.add('offline_access');
       url.searchParams.set('scope', [...scopes].join(' '));
     } else if (client && cloudAppClientIds.has(client) && !url.searchParams.has('resource')) {
       // App clients only reach the Cloud app API (docs/cloud/app-api.md); no refresh token.
-      url.searchParams.set('resource', `${env.PUBLIC_URL}/v1`);
+      url.searchParams.set('resource', `${host.origin}/v1`);
     }
+  }
+  if (targetPath === '/oauth2/token') {
+    // Paired: a code or refresh token from the other host is refused here before it is spent,
+    // and any token this host would issue for another host's resource is dropped below.
+    const form = new URLSearchParams(new TextDecoder().decode(body));
+    if (
+      foreignResources(env, host, [
+        ...form.getAll('resource'),
+        ...((await grantResources(env, form)) ?? []),
+      ]).length
+    )
+      return invalidTarget();
   }
   url.pathname = base + targetPath;
   const response = await auth.handler(
@@ -559,7 +621,7 @@ export async function identityRequest(request, env) {
   if (targetPath === '/oauth2/token') {
     const client = new URLSearchParams(new TextDecoder().decode(body)).get('client_id');
     if (client === 'myselfmd-phone') recordPhoneTokenExchange(response.status);
-    return onlyWithConsent(env, response, client);
+    return onlyWithConsent(env, await onlyForHost(env, host, response), client);
   }
   if (
     ['/oauth2/end-session', '/oauth2/end-session/confirm'].includes(targetPath) &&
@@ -690,7 +752,7 @@ export async function deleteIdentity(env, subject) {
   if (env.IDENTITY_ENABLED !== '1')
     throw new PairingError(503, 'Account deletion requires the hosted identity service.');
   const id = subject.slice(subject.indexOf('|') + 1);
-  const auth = await identity(env);
+  const auth = await identity(env, hostFor(env, env.PUBLIC_URL));
   const context = await auth.$context;
   const accounts = await context.internalAdapter.findAccounts(id);
   await accounts
@@ -711,12 +773,11 @@ export async function deleteIdentity(env, subject) {
         Boolean(account.accessToken) &&
         issuedToBundle(account.idToken, env.APPLE_IAP_BUNDLE_ID);
       if (account.refreshToken)
-        await revokeAppleToken({
-          clientId: env.APPLE_AUTH_CLIENT_ID,
-          clientSecret: String(provider.options?.clientSecret),
-          token: await decryptOAuthToken(account.refreshToken, context),
-          hint: 'refresh_token',
-        });
+        await revokeWebAppleToken(
+          env,
+          String(provider.options?.clientSecret),
+          await decryptOAuthToken(account.refreshToken, context),
+        );
       if (native && account.accessToken)
         await revokeAppleToken({
           clientId: env.APPLE_IAP_BUNDLE_ID,
@@ -760,13 +821,132 @@ export async function deleteIdentity(env, subject) {
   ]);
 }
 
-/** @param {Env} env */
-function availableLogins(env) {
+/** The sign-in providers a host offers on the web. @param {Env} env @param {Host} host */
+function availableLogins(env, host) {
+  const clients = webClients(env, host);
   return [
-    'apple',
-    'github',
+    ...(clients.apple ? ['apple'] : []),
+    ...(clients.github ? ['github'] : []),
     ...(env.GOOGLE_AUTH_CLIENT_ID && env.GOOGLE_AUTH_CLIENT_SECRET ? ['google'] : []),
   ];
+}
+
+/** The login page's provider buttons. myself.md keeps its three as before; another host shows
+ * the providers it has clients for. @param {Env} env @param {Host} host */
+function loginButtons(env, host) {
+  const names = /** @type {const} */ ({ apple: 'Apple', github: 'GitHub', google: 'Google' });
+  const all = /** @type {const} */ (['apple', 'github', 'google']);
+  const available = availableLogins(env, host);
+  const shown =
+    host.brand === 'myselfmd' ? all : all.filter((provider) => available.includes(provider));
+  return shown
+    .map(
+      (provider) =>
+        `<button class="secondary" type="submit" name="provider" value="${provider}">${providerLogos[provider]}<span>Continue with ${names[provider]}</span></button>`,
+    )
+    .join('');
+}
+
+/** RFC 8707's refusal of a resource this server doesn't sign in for. */
+function invalidTarget() {
+  return Response.json(
+    { error: 'invalid_target', error_description: 'This resource belongs to another host.' },
+    { status: 400, headers: { 'Cache-Control': 'no-store' } },
+  );
+}
+
+/** The resources a code or refresh token was issued for, read before it is redeemed, so one from
+ * the other host is refused without being spent (or rotated). The library stores both as the
+ * unpadded base64url SHA-256 of the value, as onlyWithConsent reads them. Empty when not found:
+ * the library then refuses it, or onlyForHost checks what it issues.
+ * @param {Env} env @param {URLSearchParams} form @returns {Promise<string[]>} */
+async function grantResources(env, form) {
+  const grant = form.get('grant_type');
+  const value =
+    grant === 'refresh_token'
+      ? form.get('refresh_token')
+      : grant === 'authorization_code'
+        ? form.get('code')
+        : null;
+  if (!value) return [];
+  const stored = createHash('sha256').update(value).digest('base64url');
+  const list = z.array(z.string()).catch([]);
+  if (grant === 'refresh_token') {
+    const row = await env.IDENTITY.prepare('SELECT resources FROM oauthRefreshToken WHERE token=?')
+      .bind(stored)
+      .first();
+    return list.parse(parseJson(row?.resources));
+  }
+  const row = await peopleDatabase(env)
+    .prepare('SELECT value FROM verification WHERE identifier=?')
+    .bind(stored)
+    .first();
+  const code = /** @type {{resource?:unknown, query?:{resource?:unknown}}|null} */ (
+    parseJson(row?.value)
+  );
+  const resource = code?.resource ?? code?.query?.resource;
+  return list.parse(typeof resource === 'string' ? [resource] : resource);
+}
+
+/** @param {unknown} value */
+function parseJson(value) {
+  try {
+    return typeof value === 'string' ? JSON.parse(value) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The token endpoint's answer, or invalid_target when the access token in it isn't this host's
+ * own (its issuer, its resources). Catches what grantResources can't see; the refresh token that
+ * came with such an answer is deleted, since nobody receives it.
+ * @param {Env} env @param {Host} host @param {Response} response */
+async function onlyForHost(env, host, response) {
+  if (response.status !== 200) return response;
+  const issued = /** @type {{access_token?:unknown, refresh_token?:unknown}|null} */ (
+    await response
+      .clone()
+      .json()
+      .catch(() => null)
+  );
+  if (typeof issued?.access_token !== 'string') return response;
+  let payload;
+  try {
+    payload = decodeJwt(issued.access_token);
+  } catch {
+    // Opaque access tokens name no audience; our clients get signed ones.
+    return response;
+  }
+  if (tokenFits(env, host, payload)) return response;
+  if (typeof issued.refresh_token === 'string')
+    await env.IDENTITY.prepare('DELETE FROM oauthRefreshToken WHERE token=?')
+      .bind(createHash('sha256').update(issued.refresh_token).digest('base64url'))
+      .run();
+  return invalidTarget();
+}
+
+/** Revoke a web Sign in with Apple grant. The account doesn't record which Services ID issued it
+ * (myself.md's, or Health.md's on cloud.healthmd.app), so each configured one is tried in turn.
+ * @param {Env} env @param {string} firstSecret the first host's client secret @param {string} token */
+async function revokeWebAppleToken(env, firstSecret, token) {
+  const healthmd = hostTable(env).find((host) => host.brand === 'healthmd');
+  const other = healthmd ? webClients(env, healthmd).apple : null;
+  try {
+    await revokeAppleToken({
+      clientId: env.APPLE_AUTH_CLIENT_ID,
+      clientSecret: firstSecret,
+      token,
+      hint: 'refresh_token',
+    });
+  } catch (error) {
+    if (!other || other === env.APPLE_AUTH_CLIENT_ID) throw error;
+    await revokeAppleToken({
+      clientId: other,
+      clientSecret: await appleSecret(env, other),
+      token,
+      hint: 'refresh_token',
+    });
+  }
 }
 /** Read only provider names for the authenticated account; never expose credentials or provider subjects.
  * @param {Env} env @param {string} subject */
@@ -774,6 +954,8 @@ export async function identityLogins(env, subject) {
   if (env.IDENTITY_ENABLED !== '1')
     throw new PairingError(503, 'Connected logins require the hosted identity service.');
   const namespace = env.ACCOUNT_NAMESPACE || env.OAUTH_ISSUER;
+  // The connected-logins page of the host the dashboard is on (account.js passes linkEnv()).
+  const host = hostFor(env, linkOrigin(env));
   if (!subject.startsWith(`${namespace}|`)) throw new PairingError(403, 'Invalid account.');
   const userId = subject.slice(namespace.length + 1);
   const people = peopleDatabase(env);
@@ -785,15 +967,15 @@ export async function identityLogins(env, subject) {
     .all();
   if (userId === reviewerUserId)
     return {
-      ...accountLogins(env.OAUTH_ISSUER, subject, [], []),
+      ...accountLogins(host.issuer, subject, [], []),
       kind: 'reviewer',
       socialLinkingAllowed: false,
     };
   return accountLogins(
-    env.OAUTH_ISSUER,
+    host.issuer,
     subject,
     rows.results.map((row) => String(row.providerId)),
-    availableLogins(env),
+    availableLogins(env, host),
   );
 }
 

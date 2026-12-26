@@ -18,7 +18,7 @@ function ShareInvite({ preview }) {
           {name} wants to share with you
         </h1>
       </div>
-      <p className="m-0 text-[#bcbcbc]">
+      <p className="m-0 text-secondary-foreground">
         If you accept, you’ll see {name}’s{' '}
         {on.map((c) => c.label.toLowerCase()).join(', ') || 'data'}, and so will the AI assistants
         you connect. {name} can stop sharing at any time. The invite works once and expires{' '}
@@ -31,7 +31,9 @@ function ShareInvite({ preview }) {
             className="flex justify-between gap-3 border-b border-border pb-1.5 last:border-0"
           >
             <span>{category.label}</span>
-            <span className={preview.categories[category.id] === 'off' ? 'text-[#8a8a8a]' : ''}>
+            <span
+              className={preview.categories[category.id] === 'off' ? 'text-muted-foreground' : ''}
+            >
               {preview.categories[category.id] === 'off' ? 'Not shared' : 'Shared'}
             </span>
           </li>
@@ -53,22 +55,22 @@ function FamilyJoin({ preview, confirmed, onConfirm }) {
           Join the {preview.family.name}
         </h1>
       </div>
-      <p className="m-0 text-[#bcbcbc]">
+      <p className="m-0 text-secondary-foreground">
         {name} invited you
         {preview.role === 'child' ? ' as a child.' : ' as a member.'} Joining a family shares
         nothing by itself: you start private and pick what to share with them.
       </p>
       {preview.role === 'child' && (
-        <div className="flex flex-col gap-2 rounded-lg border border-[#5a4526] bg-[#1c160d] p-3 text-[#f0d3a8]">
+        <div className="flex flex-col gap-2 rounded-2xl border border-cl-warning-border bg-cl-warning-bg p-3 text-cl-warning">
           <p className="m-0">
             {guardian} will be your guardian. Until you reach the age of digital consent, {guardian}{' '}
             decides what your devices upload and who in the family sees it, and only this family can
             share with you. After that, you manage it yourself.
           </p>
-          <label className="flex min-h-10 items-center gap-2.5 text-[#ededed]">
+          <label className="flex min-h-10 items-center gap-2.5 text-foreground">
             <input
               type="checkbox"
-              className="size-4 accent-[#f0b36a]"
+              className="size-5 accent-primary"
               checked={confirmed}
               onChange={(event) => onConfirm(event.target.checked)}
             />
@@ -146,10 +148,7 @@ export function InvitePage({ source }) {
     }
   };
   return (
-    <section
-      aria-labelledby="invite"
-      className="flex max-w-[560px] flex-col gap-4 rounded-xl border border-border bg-card p-5"
-    >
+    <section aria-labelledby="invite" className="flex max-w-[560px] flex-col gap-4 cl-card p-5">
       {!preview ? (
         <>
           <h1 id="invite" className="m-0 text-[22px] font-semibold">
@@ -157,7 +156,7 @@ export function InvitePage({ source }) {
           </h1>
           <p
             role={error ? 'alert' : 'status'}
-            className={`m-0 ${error ? 'text-[#f08484]' : 'text-[#aaaaaa]'}`}
+            className={`m-0 ${error ? 'text-destructive' : 'text-muted-foreground'}`}
           >
             {error || 'Opening the invite…'}
           </p>
@@ -171,7 +170,7 @@ export function InvitePage({ source }) {
             <ShareInvite preview={preview} />
           )}
           {error && (
-            <p role="alert" className="m-0 text-[#f08484]">
+            <p role="alert" className="m-0 text-destructive">
               {error}
             </p>
           )}

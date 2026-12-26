@@ -119,6 +119,7 @@
     "ANALYTICS_INTERNAL_ANONYMOUS_IDS": "",
     "PUBLIC_URL": "https://myself.md",
     "PUBLIC_URL_ALIASES": "",
+    "HOSTS": "",
     "OAUTH_ISSUER": "https://myself.md/auth/realms/myselfmd",
     "ACCOUNT_NAMESPACE": "https://myself.md/auth/realms/myselfmd",
     "AUTH_ORIGIN": "https://myself.md",

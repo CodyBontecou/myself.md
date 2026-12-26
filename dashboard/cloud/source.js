@@ -80,6 +80,7 @@
  *   agentUse:()=>Promise<import('./synthetic-agents.js').AgentUse>,
  *   agentPermission:()=>Promise<import('./synthetic-agents.js').AgentPermission>,
  *   setAgentPermission:(choice:import('./synthetic-agents.js').PermissionChoice)=>Promise<import('./synthetic-agents.js').AgentPermission>,
+ *   clinics:()=>Promise<import('./synthetic-clinics.js').ClinicConnections>,
  * }} CloudSource
  */
 
@@ -87,6 +88,7 @@ import { createSyntheticFamily } from './synthetic-family.js';
 import { createSyntheticSharing, sharesWithViewer } from './synthetic-sharing.js';
 import { createSyntheticAccess } from './synthetic-access.js';
 import { createSyntheticAgents } from './synthetic-agents.js';
+import { createSyntheticClinics } from './synthetic-clinics.js';
 import {
   noticeSections,
   noticeStatus,
@@ -240,8 +242,8 @@ const people = /** @type {const} */ ({
  * server's flag does; they are off by default (owner, 2026-12-24). `healthOnly` is the family beta
  * before Whereday and screentime.md join (owner, 2026-12-24): only Health.md has stored anything,
  * for everyone, so the other apps' cards are missing (the route lists stored apps only) and their
- * measures have no days.
- * @param {{today?:string,insights?:boolean,healthOnly?:boolean}} [options] @returns {CloudSource} */
+ * measures have no days. `clinics` picks the Clinics page's preview (connected, none, ending).
+ * @param {{today?:string,insights?:boolean,healthOnly?:boolean,clinics?:import('./synthetic-clinics.js').ClinicPreview}} [options] @returns {CloudSource} */
 export function createSyntheticSource(options = {}) {
   const today = options.today ?? '2026-12-21';
   const historyStart = '2025-03-01';
@@ -401,6 +403,7 @@ export function createSyntheticSource(options = {}) {
   /** Jordan's sharing name, which the Sharing page can change. */
   let sharingName = /** @type {string} */ (people.jordan.name);
   const familyRoutes = createSyntheticFamily({ now });
+  const syntheticClinics = createSyntheticClinics({ now, preview: options.clinics ?? 'connected' });
   const sharing = createSyntheticSharing({
     now,
     disclosureVerified: (handle) => familyRoutes.disclosureVerified(handle),
@@ -498,6 +501,7 @@ export function createSyntheticSource(options = {}) {
         found.last_failure = null;
       }
       const disconnected = unplugged.length;
+      if (selection.type === 'all') syntheticClinics.clearClinics();
       // Deleting removes stored data at once; synthetic bytes shrink by the app's share.
       for (const entry of overview.apps)
         if (selection.type === 'all' || (selection.type === 'app' && selection.app === entry.app)) {
@@ -530,6 +534,7 @@ export function createSyntheticSource(options = {}) {
     ...familyRoutes,
     ...createSyntheticAccess({ now, today }),
     ...createSyntheticAgents({ now, insightsOn: options.insights === true }),
+    clinics: syntheticClinics.clinics,
     withdrawConsent: async (input) => {
       const result = await familyRoutes.withdrawConsent(input);
       // Withdrawing consent to sharing stops every share of the child's data at once.

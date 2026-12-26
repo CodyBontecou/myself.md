@@ -1,6 +1,7 @@
 // The person's one-time permission to send data to a model provider, and its off switch
 // (docs/cloud/agents.md). model.js checks it before every request; this is how it is read, given
 // and taken back. Only the person can give it, on the website. Their assistant can turn it off.
+import { linkOrigin } from '../../server/hosts.js';
 import { z } from 'zod';
 import { permissionText, permissionVersion } from '../../core/agent-permission.js';
 import { existingAccount, storeIn } from './accounts.js';
@@ -78,7 +79,7 @@ export async function cloudAgentPermissionRequest(request, env, caller) {
       {
         error: 'handoff_required',
         message: 'Only you can turn this on, on the myself.md website.',
-        manage_url: `${env.PUBLIC_URL}/dashboard/agents`,
+        manage_url: `${linkOrigin(env)}/dashboard/agents`,
       },
       403,
     );
@@ -123,7 +124,7 @@ export function registerCloudAgentPermissionTools(env, mcp, subject, client) {
       async () => {
         const response = await cloudAgentPermissionRequest(
           new Request(
-            `${env.PUBLIC_URL}${path}`,
+            `${linkOrigin(env)}${path}`,
             change ? { method: 'POST', body: JSON.stringify(change) } : {},
           ),
           env,

@@ -1,3 +1,4 @@
+import { hostFor, linkOrigin, withLinkOrigin } from '../server/hosts.js';
 import { createWatchService } from '../server/watch-service.js';
 import { createAnalytics } from './analytics.js';
 import { createExportSchedules } from '../server/export-schedules.js';
@@ -256,6 +257,7 @@ export class Account extends DurableObject {
         PUBLIC_URL: this.env.PUBLIC_URL,
         REVIEWER_LOGIN_ENABLED: this.env.REVIEWER_LOGIN_ENABLED,
         PUBLIC_URL_ALIASES: this.env.PUBLIC_URL_ALIASES,
+        HOSTS: this.env.HOSTS,
         OAUTH_ISSUER: this.env.OAUTH_ISSUER,
         ACCOUNT_NAMESPACE: this.env.ACCOUNT_NAMESPACE,
         IOS_APP_ID: this.env.IOS_APP_ID,
@@ -268,7 +270,7 @@ export class Account extends DurableObject {
           action === 'status'
             ? Promise.resolve(this.deletionStatus(subject))
             : this.deleteAccount(subject),
-        accountLoginsApi: (subject) => identityLogins(this.env, subject),
+        accountLoginsApi: (subject) => identityLogins(this.linkEnv(), subject),
         exportSchedules: this.exportSchedules,
         cloudSubscriptions: this.cloudSubscriptions,
         qrPng,
@@ -309,11 +311,12 @@ export class Account extends DurableObject {
         proxyAuth,
         dashboardAsset: () => false,
         registerCloudAppTools: (mcp, subject, client) => {
-          registerCloudAppTools(this.env, mcp, subject, client);
-          registerCloudSharingTools(this.env, mcp, subject, client);
-          registerCloudInsightTools(this.env, mcp, subject, client);
-          registerCloudAssistantTools(this.env, mcp, subject, client);
-          registerCloudAgentPermissionTools(this.env, mcp, subject, client);
+          const linked = this.linkEnv();
+          registerCloudAppTools(linked, mcp, subject, client);
+          registerCloudSharingTools(linked, mcp, subject, client);
+          registerCloudInsightTools(linked, mcp, subject, client);
+          registerCloudAssistantTools(linked, mcp, subject, client);
+          registerCloudAgentPermissionTools(linked, mcp, subject, client);
         },
       },
       this.env.IDENTITY_ENABLED === '1' ? { jwksFetch: () => identityJwks(this.env) } : {},
@@ -359,7 +362,7 @@ export class Account extends DurableObject {
       subject,
       ...(typeof this.ctx.storage.kv.get('deletionReceipt') === 'string'
         ? {
-            statusUrl: `${this.env.PUBLIC_URL}/delete-account?receipt=${this.ctx.storage.kv.get('deletionReceipt')}`,
+            statusUrl: `${linkOrigin(this.linkEnv())}/delete-account?receipt=${this.ctx.storage.kv.get('deletionReceipt')}`,
           }
         : {}),
       notice: accountDeletionNotice,
@@ -495,11 +498,21 @@ export class Account extends DurableObject {
     const current = this.deletionStatus('');
     return { state: current.state, error: current.error };
   }
+  /** The environment with links on the host of the request being served (the first host when
+   * there is none, such as an alarm). */
+  linkEnv() {
+    const store = /** @type {{origin?:unknown}|undefined} */ (this.requestContext.getStore());
+    return withLinkOrigin(
+      this.env,
+      typeof store?.origin === 'string' ? store.origin : this.env.PUBLIC_URL,
+    );
+  }
   /** @param {Request} request */
   async fetch(request) {
     const ownerDelete =
       new URL(request.url).pathname === '/api/account' && request.method === 'DELETE';
-    const active = {};
+    // The host this request came to, for the links it answers with (server/hosts.js).
+    const active = { origin: hostFor(this.env, request).origin };
     if (!ownerDelete) this.activeRequests.add(active);
     try {
       return await this.requestContext.run(active, () => this.serve(request));

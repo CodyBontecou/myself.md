@@ -42,18 +42,17 @@ so their visibility rules stay in one place with the pages'.
 
 ## Cloud directory (DIRECTORY)
 
-| Table                   | Where     | Holds                                                                                                                       | In the download                                                                            |
-| ----------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `cloud_accounts`        | DIRECTORY | account id, sign-in subject, region, created                                                                                | `account/account.json`                                                                     |
-| `cloud_purchases`       | DIRECTORY | purchases that give Cloud access: store, product, expiry, revoked                                                           | `account/purchases.json`                                                                   |
-| `cloud_credentials`     | DIRECTORY | upload credential hashes                                                                                                    | no: secret (counted per connection in `manifest.json`)                                     |
-| `consent_gates`         | DIRECTORY | accounts whose collection waits for a guardian's consent                                                                    | no: derived (the consent state is in `account/family.json`)                                |
-| `beta_accounts`         | DIRECTORY | accounts the owner put on the family beta (id and when)                                                                     | no: not the person's (the owner's beta list; the beta plan is in `account/purchases.json`) |
-| `cloud_purchase_checks` | DIRECTORY | when each store purchase was last asked again and the answer; for Google, the purchase token sealed with `CLOUD_MASTER_KEY` | `account/purchases.json` (`rechecked_at`, `recheck`; the token is secret)                  |
-| `cloud_access_ended`    | DIRECTORY | when paid access ended, the deletion date, the emails' outcomes, the deletion's job                                         | `account/purchases.json` (`access_ended`)                                                  |
-| `invite_routes`         | DIRECTORY | invite token hashes routed to the owner                                                                                     | no: secret (the invites are in `account/sharing.json`)                                     |
-| `tickets`               | DIRECTORY | one-time purchase hand-off ticket hashes                                                                                    | no: secret                                                                                 |
-| `accounts`              | DIRECTORY | which legacy subjects were imported                                                                                         | no: not the person's (an operations marker)                                                |
+| Table                | Where     | Holds                                                                               | In the download                                                                            |
+| -------------------- | --------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `cloud_accounts`     | DIRECTORY | account id, sign-in subject, region, created                                        | `account/account.json`                                                                     |
+| `cloud_purchases`    | DIRECTORY | purchases that give Cloud access: store, product, expiry, revoked                   | `account/purchases.json`                                                                   |
+| `cloud_credentials`  | DIRECTORY | upload credential hashes                                                            | no: secret (counted per connection in `manifest.json`)                                     |
+| `consent_gates`      | DIRECTORY | accounts whose collection waits for a guardian's consent                            | no: derived (the consent state is in `account/family.json`)                                |
+| `beta_accounts`      | DIRECTORY | accounts the owner put on the family beta (id and when)                             | no: not the person's (the owner's beta list; the beta plan is in `account/purchases.json`) |
+| `cloud_access_ended` | DIRECTORY | when paid access ended, the deletion date, the emails' outcomes, the deletion's job | `account/purchases.json` (`access_ended`)                                                  |
+| `invite_routes`      | DIRECTORY | invite token hashes routed to the owner                                             | no: secret (the invites are in `account/sharing.json`)                                     |
+| `tickets`            | DIRECTORY | one-time purchase hand-off ticket hashes                                            | no: secret                                                                                 |
+| `accounts`           | DIRECTORY | which legacy subjects were imported                                                 | no: not the person's (an operations marker)                                                |
 
 ## Sharing and family (SHARING_DIRECTORY, EU; sharing-api.md)
 
@@ -77,6 +76,7 @@ so their visibility rules stay in one place with the pages'.
 | `revisions`               | CloudStore | every upload of a day: app, kind, completeness                                                            | `manifest.json` (built)                                                                              |
 | `connections`             | CloudStore | connected apps: device, platform, schedule, last upload, last failure                                     | `manifest.json` (built)                                                                              |
 | `credentials`             | CloudStore | upload credential hashes per connection                                                                   | no: secret (counted in `manifest.json`)                                                              |
+| `clinic_connections`      | CloudStore | clinic daily connections phones reported: clinic name, endpoint host, data types, send time, state        | `account/clinics.json`                                                                               |
 | `insights`                | CloudStore | findings written from the person's data                                                                   | `insights/` (built)                                                                                  |
 | `insight_runs`            | CloudStore | when weekly findings ran                                                                                  | `account/assistants.json`                                                                            |
 | `agent_permission`        | CloudStore | the person's choice about the in-web assistant: provider, version, dates                                  | `account/assistants.json`                                                                            |

@@ -31,7 +31,8 @@ import { fakeStripe } from './fake-stripe.js';
  * }} OAuth
  */
 /**
- * Where the suite runs. `token` signs a person in for one client and returns an access token,
+ * Where the suite runs. `token` signs a person in for one client and returns an access token
+ * (locally, `on` signs it as another host's sign-in server would: its issuer, its resource),
  * `enroll` assigns them an account, `forget` drops a deleted account's sign-in,
  * and `pay` tries to pay a guardian's card check with a test card. `hold` (local only) stops the
  * deletes of the store with this device name after that many more steps; 'fail' makes the delete
@@ -42,10 +43,12 @@ import { fakeStripe } from './fake-stripe.js';
  * `outside` (local only) lists the hosts the Worker tried to reach beyond this computer.
  * `readLog` and `stored` (local only, for measure-delete.js) read the Worker's log so far, and
  * whether a stored file is still there.
+ * `secondHost` (local only) is the Worker's second hostname (docs/cloud/hosts.md): sign a token
+ * `on` it, and send `headers` with a request to have the Worker see it arrive there.
  * @typedef {{
  *   origin: string,
  *   local: boolean,
- *   token(person: string, client: ClientKind): Promise<string>,
+ *   token(person: string, client: ClientKind, on?: {origin:string, issuer:string}): Promise<string>,
  *   headers(country: string): Record<string, string>,
  *   enroll(person: string, country: string): void,
  *   forget(person: string): void,
@@ -57,6 +60,7 @@ import { fakeStripe } from './fake-stripe.js';
  *   outside: (() => Promise<string[]>) | null,
  *   readLog?: () => string,
  *   stored?: (region: 'us' | 'eu', key: string) => Promise<boolean>,
+ *   secondHost: {origin:string, issuer:string, headers:Record<string,string>} | null,
  *   close(): Promise<void>,
  * }} Target
  */
@@ -174,6 +178,14 @@ globalThis.fetch = async (input, init) => {
 export default {
   ...worker,
   async fetch(request, ...rest) {
+    // A request for the second host (fetch can't set Host): the Worker sees it arrive there.
+    const routed = request.headers.get('x-isolation-host');
+    if (routed) {
+      const url = new URL(request.url);
+      url.hostname = routed;
+      url.port = '';
+      request = new Request(url, request);
+    }
     const { pathname } = new URL(request.url);
     if (pathname === '/isolation/outside') return Response.json(outside);
     if (pathname === '/isolation/stored') {
@@ -225,6 +237,8 @@ export default {
     ...(models
       ? { MODEL_STAND_IN: '1', IN_APP_AGENT_ENABLED: '1' }
       : { ANTHROPIC_API_KEY: 'not-a-key' }),
+    // A second hostname, as production will have cloud.healthmd.app (docs/cloud/hosts.md).
+    HOSTS: 'healthmd http://cloud.test',
     STRIPE_SECRET_KEY: 'sk_test_fake',
     STRIPE_WEBHOOK_SECRET: 'whsec_fake',
     ...vars,
@@ -290,6 +304,11 @@ export default {
   return {
     origin,
     local: true,
+    secondHost: {
+      origin: 'http://cloud.test',
+      issuer: 'http://cloud.test/auth/realms/myselfmd',
+      headers: { 'x-isolation-host': 'cloud.test' },
+    },
     close,
     enroll: () => {},
     forget: () => {},
@@ -330,7 +349,7 @@ export default {
         ).json()
       ),
     headers: (country) => ({ 'x-myselfmd-test-country': country }),
-    token: (person, client) => {
+    token: (person, client, on = { origin, issuer }) => {
       const reads = client === 'web' || client === 'assistant' || client === 'chatgpt';
       const opens = client === 'chatgpt' ? 'mcp/chatgpt' : reads ? 'mcp' : 'v1';
       return new SignJWT({
@@ -338,8 +357,8 @@ export default {
         azp: clients[client],
       })
         .setProtectedHeader({ alg: 'RS256', kid: 'fixture' })
-        .setIssuer(issuer)
-        .setAudience(`${origin}/${opens}`)
+        .setIssuer(on.issuer)
+        .setAudience(`${on.origin}/${opens}`)
         .setSubject(person)
         .setIssuedAt()
         .setExpirationTime('30m')
