@@ -69,10 +69,11 @@ const production = target === 'production';
 // Production since the family beta release (2026-12-25); the beta's own preflight expected 8998c751.
 // The hosts releases (2026-12-26): d5600959 (cb4db63, from the apps release 9eb683a5), 99efbd1c
 // (3c654ae: /login brand, public-site redirects), 5e436187 (ac2c09e: leaving the preview, Health.md
-// preview, providers and icons); the next one starts from 5e436187.
+// preview, providers and icons), 4d5c497f (db3d4f9: Health.md hosts show Health.md only); the next
+// one starts from 4d5c497f.
 const expectedLiveVersion =
   release === 'hosts'
-    ? '5e436187-195c-440f-8819-d42f7c1dca72'
+    ? '4d5c497f-903c-440d-87cc-08e33b3efd22'
     : '3ef2aa3a-4420-4413-84be-f434ee2f8c88';
 /** Apps that join the beta now (owner, 2026-12-24): Health.md first; Whereday a week later. */
 const betaApps = new Set(String(options.apps).split(','));
