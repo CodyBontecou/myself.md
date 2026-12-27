@@ -1,5 +1,5 @@
 # Cloud web app, Clinics when the clinic ended its access, desktop width (1440 px window), synthetic
-# preview as the mocked login (?preview=synthetic&clinics=ending): the card is Paused, says "Example
+# preview as the mocked login (?preview=synthetic&clinics=ending): the clinic is Paused, says "Example
 # Clinic ended its access. Free access ends Jan 15." and has no "Back to" link (none reported).
 # Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
 # port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 with

@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Confirm, buttonClass, dangerClass } from './dialog.js';
 import { comingSoon } from './destinations.js';
 import {
-  Dot,
   PageHeader,
   Panel,
   StorageMeter,
@@ -38,7 +37,7 @@ function shortDate(instant) {
     timeZone: 'UTC',
   });
 }
-/** The beta's last day, `2027-01-31`, as "31 January 2027". @param {string} day */
+/** The beta's last day, `2027-01-31`, as"31 January 2027". @param {string} day */
 function betaDay(day) {
   return new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', {
     day: 'numeric',
@@ -131,7 +130,7 @@ export function useDeleteRuns(source, onEnded) {
 }
 
 /**
- * The notice when a followed delete ends. `replaced_by_all`: a later "delete everything" covered it.
+ * The notice when a followed delete ends. `replaced_by_all`: a later"delete everything" covered it.
  * @param {DeleteRun} run @param {string} deleted the first line of a finished delete
  */
 export function deleteEndedText(run, deleted) {
@@ -151,10 +150,7 @@ export function DeleteRuns({ runs, onFollow }) {
       className="m-0 flex list-none flex-col gap-2 p-0"
     >
       {runs.map((run) => (
-        <li
-          key={run.job.job_id}
-          className="flex flex-wrap items-center gap-x-3 gap-y-2 cl-card rounded-2xl px-3.5 py-2.5"
-        >
+        <li key={run.job.job_id} className="flex flex-wrap items-center gap-x-3 gap-y-2 cl-notice">
           <span className="min-w-0 flex-1">
             {[
               `${run.label}: ${deleteRunText[/** @type {keyof typeof deleteRunText} */ (run.job.status)] ?? deleteRunText.running}`,
@@ -204,7 +200,7 @@ function DeleteNotes({ notes }) {
   return notes.length ? (
     <ul
       role="note"
-      className="m-0 flex list-none flex-col gap-1.5 rounded-2xl border border-cl-warning-border bg-cl-warning-bg p-3 text-cl-warning"
+      className="m-0 flex list-none flex-col gap-1.5 rounded-md border border-cl-warning-border bg-cl-warning-bg p-3 text-cl-warning"
     >
       {notes.map((note) => (
         <li key={note}>{deleteNoteText[note]}</li>
@@ -214,7 +210,7 @@ function DeleteNotes({ notes }) {
 }
 
 /** Where a delete reaches. Insights are named only while they exist (owner, 2026-12-24).
- * @param {string} store "your store", "Ava’s store" @param {boolean} insights */
+ * @param {string} store"your store","Ava’s store" @param {boolean} insights */
 export function deleteReach(store, insights) {
   return insights
     ? `Removes it everywhere at once: from ${store}, from everyone it was shared with, and from any insight that cited it.`
@@ -287,7 +283,7 @@ export function DeleteData({
           Dates (leave empty for all dates)
         </legend>
         <label className="flex flex-1 flex-col gap-1.5">
-          <span className="text-[13px] text-muted-foreground">First day</span>
+          <span className="cl-small">First day</span>
           <input
             type="date"
             className={fieldClass}
@@ -296,7 +292,7 @@ export function DeleteData({
           />
         </label>
         <label className="flex flex-1 flex-col gap-1.5">
-          <span className="text-[13px] text-muted-foreground">Last day</span>
+          <span className="cl-small">Last day</span>
           <input
             type="date"
             className={fieldClass}
@@ -305,11 +301,9 @@ export function DeleteData({
           />
         </label>
       </fieldset>
-      {!ready && (
-        <p className="m-0 text-[13px] text-cl-warning">Pick a first and last day, in order.</p>
-      )}
+      {!ready && <p className="m-0 text-cl-warning">Pick a first and last day, in order.</p>}
       {app === 'all' && !dated && (
-        <p className="m-0 text-[13px] text-muted-foreground" data-testid="delete-clears-clinics">
+        <p className="m-0 cl-small" data-testid="delete-clears-clinics">
           Everything also clears the clinic connections {whose ? `${whose}` : 'your'} phones
           reported here. A phone still connected reports them again when they change.
         </p>
@@ -318,13 +312,13 @@ export function DeleteData({
         <label className="flex items-start gap-2">
           <input
             type="checkbox"
-            className="mt-0.5 size-5 accent-primary"
+            className="mt-0.5"
             checked={unplug}
             onChange={(event) => setUnplug(event.target.checked)}
           />
           <span>
             Also disconnect this app’s devices
-            <span className="block text-[13px] text-muted-foreground">
+            <span className="block cl-small">
               They stop sending {apps[app].name} data, so nothing comes back. To send again, connect
               them in {apps[app].name}.
             </span>
@@ -370,14 +364,13 @@ function ConnectionRow({ connection, now, onDisconnect }) {
   const problem = connection.last_failure
     ? failure(connection.last_failure.reason, connection.app).long
     : null;
+  const setup = [connection.profile_name, connection.schedule].filter(Boolean).join(' · ');
   return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
-      <div className="flex min-w-0 flex-[1_1_220px] flex-col gap-0.5">
-        <span className="font-medium">{connection.device_name}</span>
-        <span className="text-[13px] text-muted-foreground">
-          {[connection.profile_name, connection.schedule].filter(Boolean).join(' · ')}
-        </span>
-        <span className={`text-[13px] ${problem ? 'text-cl-warning' : 'text-muted-foreground'}`}>
+    <li>
+      <span className="flex flex-col">
+        <b>{connection.device_name}</b>
+        {setup && <span>{setup}</span>}
+        <span className={problem ? 'text-cl-warning' : 'text-muted-foreground'}>
           {connection.disconnected_at
             ? `Disconnected ${shortDate(connection.disconnected_at)}. What it sent stays here.`
             : (problem ??
@@ -385,18 +378,18 @@ function ConnectionRow({ connection, now, onDisconnect }) {
                 ? `Last sent ${ago(connection.last_upload_at, now)}`
                 : 'Connected. Nothing sent yet.'))}
         </span>
-      </div>
+      </span>
       {!connection.disconnected_at && (
         <button
           type="button"
-          className={buttonClass}
+          className="cl-link"
           aria-label={`Disconnect ${connection.device_name} from ${apps[connection.app].name}`}
           onClick={onDisconnect}
         >
           Disconnect
         </button>
       )}
-    </div>
+    </li>
   );
 }
 
@@ -468,14 +461,27 @@ export function AppsPage({ source, insights }) {
   const header = (
     <PageHeader
       title="Apps and storage"
-      description={`${brand.service} is an export destination in each app. What gets sent, and how often, is set by the app's own automations. Each device sends with its own key, which only uploads that app's data and can't read anything back.`}
+      description={
+        <>
+          {overview && (
+            <>
+              You’ve used <mark>{formatBytes(overview.plan.used_bytes)}</mark>
+              {overview.account &&
+                `, stored in ${overview.account.region === 'eu' ? 'the EU' : 'the US'}`}
+              .{' '}
+            </>
+          )}
+          What gets sent, and how often, is set in {onlyApp ? 'the' : 'each'}{' '}
+          {onlyApp ? `${apps[onlyApp].name} app` : 'app'}.
+        </>
+      }
     />
   );
   if (error)
     return (
       <>
         {header}
-        <p role="alert" className="m-0 text-destructive">
+        <p role="alert" className="cl-problem">
           {error}
         </p>
       </>
@@ -503,12 +509,12 @@ export function AppsPage({ source, insights }) {
     <>
       {header}
       {notice && (
-        <p role="status" className="m-0 cl-card rounded-2xl px-3.5 py-2.5">
+        <p role="status" className="cl-notice">
           {notice}
         </p>
       )}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-start gap-4">
-        <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-col gap-12">
+        <div className="flex min-w-0 flex-col gap-12">
           {appIds.filter(appShown).map((app) => {
             const entry = overview.apps.find((item) => item.app === app);
             const connections = [
@@ -516,39 +522,34 @@ export function AppsPage({ source, insights }) {
               ...overview.pending_connections.filter((item) => item.app === app),
             ];
             return (
-              <section
-                key={app}
-                aria-labelledby={`app-${app}`}
-                className="flex flex-col gap-3 cl-card p-5"
-              >
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <Dot color={apps[app].color} />
-                  <h2 id={`app-${app}`} className="m-0 flex-1 text-[15px] font-semibold">
+              <section key={app} aria-labelledby={`app-${app}`} className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1">
+                  <h2 id={`app-${app}`} className="cl-h2">
                     {apps[app].name}
                   </h2>
-                  <span className="font-mono text-[13px] text-secondary-foreground">
-                    {formatBytes(entry?.used_bytes ?? 0)}
-                  </span>
+                  <span>{formatBytes(entry?.used_bytes ?? 0)}</span>
                 </div>
                 <span className="text-muted-foreground">{what[app]}</span>
                 {connections.length ? (
-                  connections.map((connection) => (
-                    <ConnectionRow
-                      key={connection.connection_id}
-                      connection={connection}
-                      now={source.now}
-                      onDisconnect={() => setPending({ kind: 'disconnect', connection })}
-                    />
-                  ))
+                  <ul className="cl-notes">
+                    {connections.map((connection) => (
+                      <ConnectionRow
+                        key={connection.connection_id}
+                        connection={connection}
+                        now={source.now}
+                        onDisconnect={() => setPending({ kind: 'disconnect', connection })}
+                      />
+                    ))}
+                  </ul>
                 ) : (
-                  <p className="m-0 border-t border-border pt-3 text-secondary-foreground">
+                  <p className="m-0">
                     {comingSoon(app)
                       ? `Not connected. ${apps[app].name} can send to ${brand.service} soon; there’s nothing to set up yet.`
                       : `Not connected. In ${apps[app].name}, add ${brand.service} as a destination in an automation.`}
                   </p>
                 )}
                 {connections.length > 0 && (
-                  <span className="text-[13px] text-muted-foreground">
+                  <span className="cl-small">
                     To change what’s sent, edit the automation in {apps[app].name}. Removing the
                     destination there stops new uploads and keeps what’s already here.
                   </span>
@@ -556,15 +557,17 @@ export function AppsPage({ source, insights }) {
               </section>
             );
           })}
+          <p className="m-0 text-muted-foreground">
+            Each device has its own key. It can only upload that app’s data, never read anything
+            back.
+          </p>
           {otherBytes > 0 && (
-            <section aria-labelledby="app-other" className="flex flex-col gap-2 cl-card p-5">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h2 id="app-other" className="m-0 flex-1 text-[15px] font-semibold">
+            <section aria-labelledby="app-other" className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1">
+                <h2 id="app-other" className="cl-h2">
                   Other data
                 </h2>
-                <span className="font-mono text-[13px] text-secondary-foreground">
-                  {formatBytes(otherBytes)}
-                </span>
+                <span>{formatBytes(otherBytes)}</span>
               </div>
               <span className="text-muted-foreground">
                 Sent to your account by other apps. It stays stored, counts toward your storage, and
@@ -573,9 +576,9 @@ export function AppsPage({ source, insights }) {
             </section>
           )}
         </div>
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-12">
           <Panel id="plan" title="Your plan">
-            <p className="m-0 text-secondary-foreground">
+            <p className="m-0">
               {plan.tier === 'plus'
                 ? `${brand.service} Plus.`
                 : plan.beta_until
@@ -592,24 +595,19 @@ export function AppsPage({ source, insights }) {
             {agentUse?.ask_enabled === true && (
               <div className="flex justify-between gap-3">
                 <span className="text-muted-foreground">Agent use this month</span>
-                <span className="font-mono text-[13px]">
+                <span className="font-mono">
                   {agentUse
                     ? `${agentUse.questions_used} ${agentUse.questions_used === 1 ? 'question' : 'questions'}`
                     : '[AGENT ALLOWANCE]'}
                 </span>
               </div>
             )}
-            {overview.account && (
-              <span className="text-[13px] text-muted-foreground">
-                Stored in {overview.account.region === 'eu' ? 'the EU' : 'the US'}.
-              </span>
-            )}
-            <a className={buttonClass} href="/pricing">
+            <a className="cl-link w-fit" href="/pricing">
               See {brand.service} Plus
             </a>
           </Panel>
           <Panel id="export" title="Take it with you">
-            <p className="m-0 text-secondary-foreground">
+            <p className="m-0">
               Download everything you uploaded, exactly as the apps sent it, with your shares and
               access log.
             </p>
@@ -635,18 +633,16 @@ export function AppsPage({ source, insights }) {
                       ) : (
                         <span>Part {part.part}</span>
                       )}
-                      <span className="font-mono text-[13px] text-muted-foreground">
+                      <span className="cl-small">
                         {formatBytes(part.bytes)} · {part.files.toLocaleString('en')} files
                       </span>
                     </li>
                   ))}
                 </ul>
                 {source.synthetic ? (
-                  <span className="text-[13px] text-muted-foreground">
-                    This synthetic preview has no file to download.
-                  </span>
+                  <span className="cl-small">This synthetic preview has no file to download.</span>
                 ) : (
-                  <span className="text-[13px] text-muted-foreground">
+                  <span className="cl-small">
                     Download links work for 15 minutes.{' '}
                     <button
                       type="button"
@@ -686,18 +682,16 @@ export function AppsPage({ source, insights }) {
               </button>
             )}
             {exportJob?.status === 'expired' && (
-              <p className="m-0 text-secondary-foreground">
-                That export was kept 7 days and has expired.
-              </p>
+              <p className="m-0">That export was kept 7 days and has expired.</p>
             )}
             {exportJob?.status === 'failed' && (
-              <p role="alert" className="m-0 text-destructive">
+              <p role="alert" className="cl-problem">
                 The export didn’t finish. Try again.
               </p>
             )}
           </Panel>
           <Panel id="delete" title="Delete data">
-            <p className="m-0 text-secondary-foreground">{deleteReach('your store', insights)}</p>
+            <p className="m-0">{deleteReach('your store', insights)}</p>
             <DeleteRuns runs={deletes.runs} onFollow={follow} />
             <div className="flex flex-wrap gap-2">
               <button

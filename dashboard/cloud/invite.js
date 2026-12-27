@@ -1,7 +1,7 @@
 import { brand } from './brand.js';
 import { useEffect, useState } from 'react';
 import { primaryClass } from './dialog.js';
-import { Avatar, CloudLink, navigate, setFlash, shortDay } from './ui.js';
+import { CloudLink, navigate, setFlash, shortDay } from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./synthetic-sharing.js').InvitePreview} SharePreview */
@@ -13,13 +13,8 @@ function ShareInvite({ preview }) {
   const on = preview.labels.filter((c) => preview.categories[c.id] !== 'off');
   return (
     <>
-      <div className="flex items-center gap-3">
-        <Avatar initial={preview.from.initial} size="md" />
-        <h1 id="invite" className="m-0 text-[22px] font-semibold">
-          {name} wants to share with you
-        </h1>
-      </div>
-      <p className="m-0 text-secondary-foreground">
+      <h1 id="invite">{name} wants to share with you</h1>
+      <p className="m-0">
         If you accept, you’ll see {name}’s{' '}
         {on.map((c) => c.label.toLowerCase()).join(', ') || 'data'}, and so will the AI assistants
         you connect. {name} can stop sharing at any time. The invite works once and expires{' '}
@@ -50,28 +45,22 @@ function FamilyJoin({ preview, confirmed, onConfirm }) {
   const guardian = preview.guardian?.name ?? name;
   return (
     <>
-      <div className="flex items-center gap-3">
-        <Avatar initial={preview.from.initial} size="md" />
-        <h1 id="invite" className="m-0 text-[22px] font-semibold">
-          Join the {preview.family.name}
-        </h1>
-      </div>
-      <p className="m-0 text-secondary-foreground">
+      <h1 id="invite">Join the {preview.family.name}</h1>
+      <p className="m-0">
         {name} invited you
         {preview.role === 'child' ? ' as a child.' : ' as a member.'} Joining a family shares
         nothing by itself: you start private and pick what to share with them.
       </p>
       {preview.role === 'child' && (
-        <div className="flex flex-col gap-2 rounded-2xl border border-cl-warning-border bg-cl-warning-bg p-3 text-cl-warning">
+        <div className="flex flex-col gap-2 rounded-md bg-cl-warning-bg p-4 text-cl-warning">
           <p className="m-0">
             {guardian} will be your guardian. Until you reach the age of digital consent, {guardian}{' '}
             decides what your devices upload and who in the family sees it, and only this family can
             share with you. After that, you manage it yourself.
           </p>
-          <label className="flex min-h-10 items-center gap-2.5 text-foreground">
+          <label className="flex min-h-10 items-center gap-2.5">
             <input
               type="checkbox"
-              className="size-5 accent-primary"
               checked={confirmed}
               onChange={(event) => onConfirm(event.target.checked)}
             />
@@ -139,7 +128,7 @@ export function InvitePage({ source }) {
       } else {
         const on = preview.labels.filter((c) => preview.categories[c.id] !== 'off');
         setFlash(`${name} now shares ${on.map((c) => c.label.toLowerCase()).join(', ')} with you.`);
-        navigate(`/dashboard/shared?person=${encodeURIComponent(preview.from.id)}`);
+        navigate(`/dashboard/sharing?person=${encodeURIComponent(preview.from.id)}`);
       }
     } catch (reason) {
       setAccepting(false);
@@ -149,12 +138,10 @@ export function InvitePage({ source }) {
     }
   };
   return (
-    <section aria-labelledby="invite" className="flex max-w-[560px] flex-col gap-4 cl-card p-5">
+    <section aria-labelledby="invite" className="flex max-w-[720px] flex-col gap-6">
       {!preview ? (
         <>
-          <h1 id="invite" className="m-0 text-[22px] font-semibold">
-            Invite
-          </h1>
+          <h1 id="invite">Invite</h1>
           <p
             role={error ? 'alert' : 'status'}
             className={`m-0 ${error ? 'text-destructive' : 'text-muted-foreground'}`}
@@ -171,11 +158,11 @@ export function InvitePage({ source }) {
             <ShareInvite preview={preview} />
           )}
           {error && (
-            <p role="alert" className="m-0 text-destructive">
+            <p role="alert" className="cl-problem">
               {error}
             </p>
           )}
-          <div className="flex flex-wrap items-center justify-end gap-3">
+          <div className="flex flex-wrap-reverse items-center gap-x-5 gap-y-3">
             <CloudLink href="/dashboard">Not now</CloudLink>
             <button
               type="button"

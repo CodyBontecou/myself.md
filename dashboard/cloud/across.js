@@ -97,7 +97,7 @@ function Timeline({ lines, label }) {
   const last = lines[0]?.days.at(-1)?.date;
   return (
     <svg viewBox="0 0 600 240" role="img" aria-label={label} className="h-auto w-full">
-      <g stroke="#E4E3EA">
+      <g stroke="#D9D6E2">
         {[top, (top + bottom) / 2, bottom].map((y) => (
           <line key={y} x1="0" y1={y} x2={width} y2={y} />
         ))}
@@ -126,7 +126,7 @@ function Timeline({ lines, label }) {
           />
         );
       })}
-      <g fill="#5E5A6E" fontSize="11" className="font-mono">
+      <g fill="#565264" fontSize="11" className="font-mono">
         {first && (
           <text x="0" y="232">
             {shortDay(`${first}T00:00:00Z`)}
@@ -163,11 +163,11 @@ function Scatter({ pairs, compare, against, label }) {
   const trend = trendOf(pairs);
   return (
     <svg viewBox="0 0 600 240" role="img" aria-label={label} className="h-auto w-full">
-      <g stroke="#E4E3EA">
+      <g stroke="#D9D6E2">
         <line x1={left} y1={top} x2={left} y2={bottom} />
         <line x1={left} y1={bottom} x2={right} y2={bottom} />
       </g>
-      <g fill="#6A3FE0" fillOpacity="0.75">
+      <g fill="#5B34D0" fillOpacity="0.75">
         {pairs.map((p) =>
           p.provisional ? (
             <circle
@@ -176,7 +176,7 @@ function Scatter({ pairs, compare, against, label }) {
               cy={sy(p.y)}
               r="4"
               fill="none"
-              stroke="#6A3FE0"
+              stroke="#5B34D0"
               strokeWidth="1.5"
             />
           ) : (
@@ -195,7 +195,7 @@ function Scatter({ pairs, compare, against, label }) {
           strokeDasharray="6 5"
         />
       )}
-      <g fill="#5E5A6E" fontSize="11" className="font-mono">
+      <g fill="#565264" fontSize="11" className="font-mono">
         <text x={left} y="222">
           {axisValue(xMin, against)}
         </text>
@@ -335,7 +335,7 @@ function AcrossView({ source, today, stored }) {
           title="Across apps"
           description="Line up your health, places and screen time on one timeline. Pick two things to compare; each night or day becomes one point."
         />
-        <p className="m-0 cl-card p-5 text-secondary-foreground">
+        <p className="m-0 text-foreground">
           Not available yet. Comparing needs two daily numbers, and so far only{' '}
           {usable.map((item) => item.label.toLowerCase()).join(', ') || 'none'} can be shown. Sleep,
           steps, time away from home and total screen time are coming.
@@ -350,7 +350,7 @@ function AcrossView({ source, today, stored }) {
       />
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex min-w-[220px] flex-[1_1_240px] flex-col gap-1.5">
-          <span className="text-[13px] text-muted-foreground">Compare</span>
+          <span className="cl-small">Compare</span>
           <select
             className={fieldClass}
             value={compareId}
@@ -369,7 +369,7 @@ function AcrossView({ source, today, stored }) {
           </select>
         </label>
         <label className="flex min-w-[220px] flex-[1_1_240px] flex-col gap-1.5">
-          <span className="text-[13px] text-muted-foreground">Against</span>
+          <span className="cl-small">Against</span>
           <select
             className={fieldClass}
             value={againstId}
@@ -388,7 +388,7 @@ function AcrossView({ source, today, stored }) {
           </select>
         </label>
         <label className="flex min-w-[160px] flex-[0_1_180px] flex-col gap-1.5">
-          <span className="text-[13px] text-muted-foreground">Range</span>
+          <span className="cl-small">Range</span>
           <select
             className={fieldClass}
             value={days}
@@ -403,7 +403,7 @@ function AcrossView({ source, today, stored }) {
         </label>
       </div>
       {error && (
-        <p role="alert" className="m-0 text-destructive">
+        <p role="alert" className="cl-problem">
           {error}
         </p>
       )}
@@ -414,13 +414,13 @@ function AcrossView({ source, today, stored }) {
       )}
       {current && (
         <>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] gap-4">
-            <section aria-labelledby="timeline" className="flex flex-col gap-3.5 cl-card p-5">
+          <div className="flex flex-col gap-12">
+            <section aria-labelledby="timeline" className="flex flex-col gap-3.5">
               <div className="flex flex-wrap justify-between gap-2">
-                <h2 id="timeline" className="m-0 text-[15px] font-semibold">
+                <h2 id="timeline" className="cl-h2">
                   Timeline
                 </h2>
-                <div className="flex flex-wrap gap-3.5 text-[13px] text-secondary-foreground">
+                <div className="flex flex-wrap gap-3.5 text-foreground">
                   {[compare, against].map((item) => (
                     <span key={item.metric} className="flex items-center gap-1.5">
                       <span
@@ -440,12 +440,10 @@ function AcrossView({ source, today, stored }) {
                 ]}
                 label={`${compare.label} and ${against.label.toLowerCase()} over ${days} days, each on its own scale. Missing days are gaps.`}
               />
-              <span className="text-[13px] text-muted-foreground">
-                Each line on its own scale. Missing days are gaps.
-              </span>
+              <span className="cl-small">Each line on its own scale. Missing days are gaps.</span>
             </section>
-            <section aria-labelledby="scatter" className="flex flex-col gap-3.5 cl-card p-5">
-              <h2 id="scatter" className="m-0 text-[15px] font-semibold">
+            <section aria-labelledby="scatter" className="flex flex-col gap-3.5">
+              <h2 id="scatter" className="cl-h2">
                 Each {per}
               </h2>
               {enough ? (
@@ -457,12 +455,12 @@ function AcrossView({ source, today, stored }) {
                 />
               ) : null}
               {enough && pairs.some((p) => p.provisional) ? (
-                <span className="text-[13px] text-muted-foreground">
+                <span className="cl-small">
                   Hollow dots may still change: the next morning’s data hasn’t arrived yet.
                 </span>
               ) : null}
               {enough ? null : (
-                <p className="m-0 text-secondary-foreground">
+                <p className="m-0 text-foreground">
                   {pairs.length === 0
                     ? `No ${per}s have both numbers in this range.`
                     : `Only ${pairs.length} ${pairs.length === 1 ? `${per} has` : `${per}s have`} both numbers in this range.`}{' '}
@@ -471,15 +469,12 @@ function AcrossView({ source, today, stored }) {
               )}
             </section>
           </div>
-          <section
-            aria-labelledby="pattern"
-            className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-5 cl-card p-5"
-          >
+          <section aria-labelledby="pattern" className="flex flex-col gap-4">
             <div className="flex flex-col gap-2">
-              <h2 id="pattern" className="m-0 text-[15px] font-semibold">
+              <h2 id="pattern" className="cl-h2">
                 What your agent sees here
               </h2>
-              <p className="m-0 text-[15px] text-pretty">
+              <p className="m-0 text-pretty">
                 {summary ??
                   `Not enough ${per}s with data from both apps to compare yet: ${pairs.length} so far.`}
               </p>
@@ -496,7 +491,7 @@ function AcrossView({ source, today, stored }) {
                   </CloudLink>
                 </div>
               )}
-              <span className="text-[13px] text-muted-foreground">
+              <span className="cl-small">
                 {pairs.length} {per}s with both · Sources: {apps[compare.app].name}{' '}
                 {compare.label.toLowerCase()} · {apps[against.app].name}{' '}
                 {against.label.toLowerCase()}

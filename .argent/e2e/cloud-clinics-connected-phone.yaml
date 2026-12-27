@@ -1,7 +1,7 @@
 # Cloud web app, Clinics at phone width (390 x 844 viewport), synthetic preview as the mocked login.
 # Chrome on macOS can't make a window narrower than 500 px, so chromium-phone-viewport.mjs holds a
 # DevTools device-metrics override (390 x 844, mobile) for the run; the shutdown script ends it.
-# Opens Me, uses the Menu button to go to Clinics, checks the menu closed and the card's content,
+# Opens Me, uses the Menu button to go to Clinics, checks the menu closed and the settings,
 # including the "Back to Example Clinic" link.
 # Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
 # port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 with
@@ -61,7 +61,7 @@ steps:
   - assert:
       visible:
         text:
-          equals: Since Dec 2 · paid by Example Clinic
+          equals: Connected since
   - assert:
       visible:
         text:
@@ -73,6 +73,9 @@ steps:
   - assert:
       visible:
         text: Your phone sends this straight to intake.clinic.example
+  - scroll-to:
+      target:
+        id: clinic-return
   - assert:
       visible:
         id: clinic-return

@@ -1,9 +1,9 @@
 import { brand } from './brand.js';
 import { useEffect, useState } from 'react';
-import { Confirm, buttonClass, dangerClass, primaryClass } from './dialog.js';
+import { Confirm, dangerClass, primaryClass } from './dialog.js';
 import { addDays } from './source.js';
 import { ConsentNeeded, ownerQuery, useScope, wardName } from './sharing.js';
-import { CloudLink, navigate, setFlash, shortDay } from './ui.js';
+import { CloudLink, PageHeader, Panel, listed, navigate, setFlash, shortDay } from './ui.js';
 
 /** The other person's insights and answers may send what's shared to Anthropic (owner decision,
  * core/privacy.js "Insights and Ask your data"). Never for a child below the age of digital consent,
@@ -18,30 +18,26 @@ const sentToAnthropic = `Their ${brand.service} weekly insights can also send wh
 /** @typedef {import('./synthetic-sharing.js').SensitiveClass} SensitiveClass */
 /** @typedef {{kind:'person',id:string}|{kind:'family'}|{kind:'invite'}|null} Choice */
 
-/** How a contact relates to the owner: you, or the ward whose sharing you manage.
- * @param {Contacts['people'][number]} person @param {string|null} name */
-const relation = (person, name) =>
-  [
-    person.family ? (name ? 'In the family' : 'In your family') : '',
-    {
-      none: '',
-      you_share: name ? `${name} shares with them` : 'You share with them',
-      shares_with_you: name ? `Shares with ${name}` : 'Shares with you',
-      both: name ? `They and ${name} share with each other` : 'You share with each other',
-    }[person.sharing],
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
-const fieldClass = 'cl-field';
-/** @param {boolean} on */
-const cardClass = (on) =>
-  `flex min-h-[64px] flex-col items-start gap-1 rounded-2xl border px-3.5 py-3 text-left ${on ? 'border-primary bg-accent' : 'border-border hover:border-input'}`;
+/** A type of data to tick. @param {{label:string,checked:boolean,onChange:(on:boolean)=>void}} props */
+function Pick({ label, checked, onChange }) {
+  return (
+    <label className="cl-pick">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      {label}
+    </label>
+  );
+}
 
 /** `insights`: weekly insights are on (the server's flag). Only then can what's shared reach
  * Anthropic, so only then is it said. @param {{source:CloudSource,family:{name:string}|null,today:string,insights:boolean}} props */
 export function SharePage({ source, family, today, insights }) {
   const shareId = new URLSearchParams(location.search).get('share');
+  // From a person's row on Sharing: that person is already chosen.
+  const withId = new URLSearchParams(location.search).get('with');
   const { scope, error: scopeError } = useScope(source);
   const owner = scope?.owner ?? undefined;
   const ward = scope?.owner ? scope.ward : null;
@@ -61,6 +57,7 @@ export function SharePage({ source, family, today, insights }) {
   const [sensitive, setSensitive] = useState(/** @type {SensitiveClass[]} */ ([]));
   const [from, setFrom] = useState(/** @type {'all'|'today'|'date'} */ ('all'));
   const [fromDate, setFromDate] = useState('');
+  const [ends, setEnds] = useState(false);
   const [until, setUntil] = useState('');
   const [detail, setDetail] = useState(/** @type {'summary'|'full'} */ ('summary'));
   const [saving, setSaving] = useState(false);
@@ -86,9 +83,11 @@ export function SharePage({ source, family, today, insights }) {
           setSensitive(intent.sensitive);
           setFrom(intent.from ? 'date' : 'all');
           setFromDate(intent.from ?? '');
+          setEnds(Boolean(intent.until));
           setUntil(intent.until?.slice(0, 10) ?? '');
           setDetail(intent.detail);
-        }
+        } else if (withId && contacts.people.some((item) => item.id === withId))
+          setChoice({ kind: 'person', id: withId });
         return undefined;
       })
       .catch(() => {
@@ -97,12 +96,12 @@ export function SharePage({ source, family, today, insights }) {
     return () => {
       active = false;
     };
-  }, [source, shareId, scope, owner]);
+  }, [source, shareId, withId, scope, owner]);
   if (scopeError || (error && !loaded) || !loaded)
     return (
       <p
         role={scopeError || error ? 'alert' : 'status'}
-        className={`m-0 ${scopeError || error ? 'text-destructive' : 'text-muted-foreground'}`}
+        className={scopeError || error ? 'cl-problem' : 'm-0 text-muted-foreground'}
       >
         {scopeError || error || 'Loading…'}
       </p>
@@ -130,13 +129,13 @@ export function SharePage({ source, family, today, insights }) {
     sensitive: loaded.shares.categories.filter((c) => c.sensitive),
   };
   const nothing = !all && categories.length === 0 && sensitive.length === 0;
-  const datesOk = (from !== 'date' || Boolean(fromDate)) && (!until || until > today);
+  const datesOk = (from !== 'date' || Boolean(fromDate)) && (!ends || until > today);
   /** @type {WireIntent} */
   const intent = {
     what: all ? { type: 'all' } : { type: 'some', categories, metric_ids: [] },
     sensitive,
     from: from === 'all' ? null : from === 'today' ? today : fromDate,
-    until: until ? `${until}T00:00:00Z` : null,
+    until: ends && until ? `${until}T00:00:00Z` : null,
     detail,
     bulk_download: false,
   };
@@ -171,251 +170,265 @@ export function SharePage({ source, family, today, insights }) {
       setError(reason instanceof Error ? reason.message : 'The share could not be saved.');
     }
   };
+  const backLink = (
+    <p className="m-0 -mb-6">
+      <CloudLink href={back}>← {name ? `${name}’s sharing` : 'Sharing'}</CloudLink>
+    </p>
+  );
   if (invite)
     return (
       <>
-        <CloudLink href={back}>← {name ? `${name}’s sharing` : 'Sharing'}</CloudLink>
-        <section className="flex max-w-[640px] flex-col gap-3 cl-card p-5">
-          <h1 className="m-0 text-[22px] font-semibold">Send this link yourself</h1>
-          <p className="m-0 text-secondary-foreground">
-            It works once and expires {shortDay(invite.expires)}. It shares {chosen.join(', ')} with
-            whoever accepts it first, and the AI assistants they connect. Until then, it shares
-            nothing.{!ward && insights && ` ${sentToAnthropic}`}
-          </p>
-          <code className="rounded-2xl border border-border bg-background px-3 py-2 break-all">
-            {invite.link}
-          </code>
-          <div className="flex flex-wrap gap-2">
+        {backLink}
+        <PageHeader
+          title="Send this link yourself"
+          description={
+            <>
+              It works once and expires {shortDay(invite.expires)}. It shares{' '}
+              <mark>{listed(chosen)}</mark> with whoever accepts it first, and the AI assistants
+              they connect. Until then, it shares nothing.
+              {!ward && insights && ` ${sentToAnthropic}`}
+            </>
+          }
+        />
+        <div className="flex flex-col gap-4">
+          <code className="rounded-md bg-muted px-4 py-3 break-all">{invite.link}</code>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <button
               type="button"
-              className={buttonClass}
+              className={primaryClass}
               onClick={() => void navigator.clipboard?.writeText(invite.link)}
             >
               Copy link
             </button>
             <CloudLink href={back}>Done</CloudLink>
           </div>
-        </section>
+        </div>
       </>
     );
+  const choiceValue = !choice ? '' : choice.kind === 'person' ? `person:${choice.id}` : choice.kind;
+  const nothingSensitive = sensitive.length === 0;
   return (
     <>
-      <CloudLink href={back}>← {name ? `${name}’s sharing` : 'Sharing'}</CloudLink>
+      {backLink}
+      <h1>
+        {existing
+          ? `Edit what ${who ?? 'they'} can see${name ? ` of ${name}’s data` : ''}`
+          : name
+            ? `Share ${whose} data`
+            : 'New share'}
+      </h1>
       {ward && !consented && <ConsentNeeded ward={ward} />}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-start gap-4">
-        <form
-          className="flex min-w-0 flex-col gap-5 cl-card p-5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
-        >
-          <h1 className="m-0 text-[24px] font-semibold tracking-[-0.02em]">
-            {existing
-              ? `Edit what ${who ?? 'they'} can see${name ? ` of ${name}’s data` : ''}`
-              : `Share ${whose} data`}
-          </h1>
-          {!existing && (
-            <fieldset className="m-0 flex flex-col gap-2.5 border-0 p-0">
-              <legend className="mb-2.5 p-0 font-medium">With</legend>
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))] gap-2">
-                {family && (
-                  <button
-                    type="button"
-                    aria-pressed={choice?.kind === 'family'}
-                    className={cardClass(choice?.kind === 'family')}
-                    onClick={() => setChoice({ kind: 'family' })}
-                  >
-                    <span className="font-medium">
-                      {name ? 'The whole family' : 'Your whole family'}
-                    </span>
-                    <span className="text-[13px] text-muted-foreground">
-                      Everyone in the {family.name} now, and anyone who joins later
-                    </span>
-                  </button>
-                )}
-                {loaded.contacts.people.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={choice?.kind === 'person' && choice.id === item.id}
-                    className={cardClass(choice?.kind === 'person' && choice.id === item.id)}
-                    onClick={() => setChoice({ kind: 'person', id: item.id })}
-                  >
-                    <span className="font-medium">{nameOf(item)}</span>
-                    <span className="text-[13px] text-muted-foreground">
-                      {relation(item, name)}
-                    </span>
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  aria-pressed={choice?.kind === 'invite'}
-                  className={cardClass(choice?.kind === 'invite')}
-                  onClick={() => setChoice({ kind: 'invite' })}
+      <form
+        className="flex min-w-0 flex-col gap-12"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <div className="flex flex-col gap-6">
+          <div className="cl-lead leading-[2]">
+            {existing ? (
+              `${whoShort ?? 'They'} can see what is ticked here:`
+            ) : (
+              <>
+                Share with{' '}
+                <select
+                  aria-label="Share with"
+                  className="cl-inline"
+                  value={choiceValue}
+                  onChange={(event) => {
+                    const { value } = event.target;
+                    setChoice(
+                      value.startsWith('person:')
+                        ? { kind: 'person', id: value.slice(7) }
+                        : value === 'family' || value === 'invite'
+                          ? { kind: value }
+                          : null,
+                    );
+                  }}
                 >
-                  <span className="font-medium">Invite someone</span>
-                  <span className="text-[13px] text-muted-foreground">
-                    Get a link to send them. It shares nothing until they accept.
-                  </span>
-                </button>
-              </div>
-              {loaded.contacts.people.some((item) => item.name === null) && (
-                <span className="text-[13px] text-muted-foreground">
-                  “Someone” hasn’t chosen a sharing name yet.
-                </span>
-              )}
-            </fieldset>
-          )}
-          <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-            <legend className="mb-2.5 p-0 font-medium">What</legend>
-            <label className="flex min-h-12 flex-row-reverse items-center justify-between gap-3">
-              <input
-                type="checkbox"
-                className="cl-switch"
-                checked={all}
-                onChange={(event) => setAll(event.target.checked)}
-              />
-              <span className="flex flex-col">
-                <span>Everything that isn’t sensitive</span>
-                <span className="text-[13px] text-muted-foreground">
-                  Including categories added later
-                </span>
-              </span>
-            </label>
-            {!all && (
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-x-8">
-                {groups.plain.map((category) => (
-                  <label
-                    key={category.id}
-                    className="flex min-h-12 flex-row-reverse items-center justify-between gap-3"
-                  >
-                    <input
-                      type="checkbox"
-                      className="cl-switch"
-                      checked={categories.includes(category.id)}
-                      onChange={(event) =>
-                        setCategories((current) =>
-                          event.target.checked
-                            ? [...current, category.id]
-                            : current.filter((id) => id !== category.id),
-                        )
-                      }
-                    />
-                    {category.label}
-                  </label>
-                ))}
-              </div>
+                  <option value="">choose who</option>
+                  {loaded.contacts.people.map((item) => (
+                    <option key={item.id} value={`person:${item.id}`}>
+                      {nameOf(item)}
+                    </option>
+                  ))}
+                  {family && (
+                    <option value="family">
+                      {name ? 'the whole family' : 'your whole family'}
+                    </option>
+                  )}
+                  <option value="invite">someone new, by link</option>
+                </select>{' '}
+                what I tick here:
+              </>
             )}
-            <span className="mt-2 text-[13px] text-cl-warning">
-              Sensitive: off unless you turn each one on
+          </div>
+          {choice?.kind === 'family' && !existing && family && (
+            <p className="m-0 text-muted-foreground">
+              Everyone in the {family.name} now, and anyone who joins later.
+            </p>
+          )}
+          {choice?.kind === 'invite' && (
+            <p className="m-0 text-muted-foreground">
+              You get a link to send them. It shares nothing until they accept.
+            </p>
+          )}
+          {!existing && loaded.contacts.people.some((item) => item.name === null) && (
+            <p className="cl-small m-0">“Someone” hasn’t chosen a sharing name yet.</p>
+          )}
+          <label className="flex min-h-11 items-center gap-3">
+            <input
+              type="checkbox"
+              checked={all}
+              onChange={(event) => setAll(event.target.checked)}
+            />
+            <span>
+              <b>Everything that isn’t sensitive</b>, including types added later
             </span>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-x-8">
-              {groups.sensitive.map((category) => {
-                const kind = category.sensitive;
-                if (!kind) return null;
-                return (
-                  <label
-                    key={category.id}
-                    className="flex min-h-12 flex-row-reverse items-center justify-between gap-3"
-                  >
-                    <input
-                      type="checkbox"
-                      className="cl-switch"
-                      checked={sensitive.includes(kind)}
-                      onChange={(event) =>
-                        setSensitive((current) =>
-                          event.target.checked
-                            ? [...current, kind]
-                            : current.filter((id) => id !== kind),
-                        )
-                      }
-                    />
-                    {category.label}
-                  </label>
-                );
-              })}
+          </label>
+          {!all && (
+            <div className="flex flex-wrap gap-3">
+              {groups.plain.map((category) => (
+                <Pick
+                  key={category.id}
+                  label={category.label}
+                  checked={categories.includes(category.id)}
+                  onChange={(on) =>
+                    setCategories((current) =>
+                      on ? [...current, category.id] : current.filter((id) => id !== category.id),
+                    )
+                  }
+                />
+              ))}
             </div>
-          </fieldset>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(160px,100%),1fr))] gap-3">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-muted-foreground">From</span>
-              <select
-                className={fieldClass}
-                value={from}
-                onChange={(event) =>
-                  setFrom(/** @type {'all'|'today'|'date'} */ (event.target.value))
-                }
-              >
-                <option value="all">{name ? `All of ${name}’s history` : 'All my history'}</option>
-                <option value="today">From today</option>
-                <option value="date">From a date</option>
-              </select>
-            </label>
+          )}
+        </div>
+        <Panel id="sensitive" title="Sensitive">
+          <p className="m-0">Off unless you turn each one on.</p>
+          <div className="flex flex-wrap gap-3">
+            {groups.sensitive.map((category) => {
+              const kind = category.sensitive;
+              return (
+                kind && (
+                  <Pick
+                    key={category.id}
+                    label={category.label}
+                    checked={sensitive.includes(kind)}
+                    onChange={(on) =>
+                      setSensitive((current) =>
+                        on ? [...current, kind] : current.filter((id) => id !== kind),
+                      )
+                    }
+                  />
+                )
+              );
+            })}
+          </div>
+        </Panel>
+        <Panel id="how-long" title="How much, and how long">
+          <div className="cl-lead leading-[2]">
+            Include{' '}
+            <select
+              aria-label="From"
+              className="cl-inline"
+              value={from}
+              onChange={(event) =>
+                setFrom(/** @type {'all'|'today'|'date'} */ (event.target.value))
+              }
+            >
+              <option value="all">all {name ? `${name}’s` : 'my'} history</option>
+              <option value="today">from today</option>
+              <option value="date">from a date</option>
+            </select>
             {from === 'date' && (
-              <label className="flex flex-col gap-1.5">
-                <span className="text-muted-foreground">First day</span>
+              <>
+                {' '}
                 <input
                   type="date"
-                  className={fieldClass}
+                  aria-label="First day"
+                  className="cl-inline"
                   value={fromDate}
                   max={today}
                   onChange={(event) => setFromDate(event.target.value)}
                 />
-              </label>
-            )}
-            <label className="flex flex-col gap-1.5">
-              <span className="text-muted-foreground">Until (optional)</span>
-              <input
-                type="date"
-                className={fieldClass}
-                value={until}
-                min={addDays(today, 1)}
-                onChange={(event) => setUntil(event.target.value)}
-              />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-muted-foreground">Detail</span>
-              <select
-                className={fieldClass}
-                value={detail}
-                onChange={(event) =>
-                  setDetail(/** @type {'summary'|'full'} */ (event.target.value))
-                }
-              >
-                <option value="summary">Daily summaries</option>
-                <option value="full">Every sample</option>
-              </select>
-            </label>
-          </div>
-          {who && !nothing && (
-            <p
-              role="note"
-              className="m-0 rounded-2xl border border-border bg-muted p-3 text-secondary-foreground"
+              </>
+            )}{' '}
+            as{' '}
+            <select
+              aria-label="Detail"
+              className="cl-inline"
+              value={detail}
+              onChange={(event) => setDetail(/** @type {'summary'|'full'} */ (event.target.value))}
             >
+              <option value="summary">daily summaries</option>
+              <option value="full">every sample</option>
+            </select>
+            , until{' '}
+            <select
+              aria-label="Until"
+              className="cl-inline"
+              value={ends ? 'date' : 'stop'}
+              onChange={(event) => setEnds(event.target.value === 'date')}
+            >
+              <option value="stop">I stop it</option>
+              <option value="date">a date I pick</option>
+            </select>
+            {ends && (
+              <>
+                {' '}
+                <input
+                  type="date"
+                  aria-label="Last day"
+                  className="cl-inline"
+                  value={until}
+                  min={addDays(today, 1)}
+                  onChange={(event) => setUntil(event.target.value)}
+                />
+              </>
+            )}
+            .
+          </div>
+        </Panel>
+        <section
+          aria-labelledby="before"
+          aria-live="polite"
+          className="flex flex-col gap-4 border-t-[1.5px] border-foreground pt-6"
+        >
+          <h2 id="before" className="m-0 text-[22px] font-bold">
+            Before you {existing ? 'save' : 'share'}
+          </h2>
+          <p className="cl-lead">
+            {!who ? (
+              'Choose who to share with.'
+            ) : nothing ? (
+              'Nothing yet. Tick at least one type.'
+            ) : (
+              <>
+                {who} will see <mark>{listed(chosen)}</mark>
+                {name ? ` of ${name}’s data` : ''}.{' '}
+                {nothingSensitive
+                  ? 'Nothing sensitive is included.'
+                  : `${sensitive.length} sensitive ${sensitive.length === 1 ? 'type is' : 'types are'} included.`}
+              </>
+            )}
+          </p>
+          {who && !nothing && (
+            <p role="note" className="m-0 text-muted-foreground">
               {who}, and the AI assistants they connect, will be able to read this
-              {until ? ` until ${shortDay(`${until}T00:00:00Z`)}` : ''}. You can stop it any time,
-              but what they already saw can’t be called back.
+              {ends && until ? ` until ${shortDay(`${until}T00:00:00Z`)}` : ''}. You can stop it any
+              time, but what they already saw can’t be called back.
               {choice?.kind === 'family' && ' People who leave the family lose it at once.'}
               {!ward && insights && ` ${sentToAnthropic}`}
             </p>
           )}
+          {ends && !datesOk && <p className="cl-small m-0">Pick the day it ends, after today.</p>}
           {error && (
-            <p role="alert" className="m-0 text-destructive">
+            <p role="alert" className="cl-problem">
               {error}
             </p>
           )}
-          <div className="flex flex-wrap items-center justify-end gap-3">
-            {existing && (
-              <button
-                type="button"
-                className={`${dangerClass} mr-auto`}
-                onClick={() => setStopping(true)}
-              >
-                Stop sharing
-              </button>
-            )}
-            <CloudLink href={back}>Cancel</CloudLink>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <button
               type="submit"
               disabled={!choice || nothing || !datesOk || saving || (!existing && !consented)}
@@ -429,45 +442,15 @@ export function SharePage({ source, family, today, insights }) {
                     ? 'Save'
                     : 'Share'}
             </button>
+            {existing && (
+              <button type="button" className={dangerClass} onClick={() => setStopping(true)}>
+                Stop sharing
+              </button>
+            )}
+            <CloudLink href={back}>Cancel</CloudLink>
           </div>
-        </form>
-        <aside aria-labelledby="preview" className="flex flex-col gap-3 cl-card p-5">
-          <h2 id="preview" className="m-0 text-[15px] font-semibold">
-            {who
-              ? `What ${choice?.kind === 'family' ? familyName.toLowerCase() : who} will see`
-              : 'Preview'}
-          </h2>
-          <p className="m-0 text-secondary-foreground">
-            {!who
-              ? 'Choose who to share with.'
-              : nothing
-                ? 'Nothing yet. Choose at least one category.'
-                : `${chosen.join(', ').replace(/^./, (c) => c.toUpperCase())}, ${
-                    intent.from
-                      ? `from ${shortDay(`${intent.from}T00:00:00Z`)}`
-                      : `all of ${whose} history`
-                  }, as ${detail === 'summary' ? 'daily summaries' : 'every sample'}.`}
-          </p>
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {loaded.shares.categories.map((category) => {
-              const on = category.sensitive
-                ? sensitive.includes(category.sensitive)
-                : all || categories.includes(category.id);
-              return (
-                <li
-                  key={category.id}
-                  className="flex justify-between gap-3 border-b border-border pb-1.5 last:border-0"
-                >
-                  <span>{category.label}</span>
-                  <span className={on ? 'text-foreground' : 'text-muted-foreground'}>
-                    {on ? 'Shared' : 'Hidden'}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </aside>
-      </div>
+        </section>
+      </form>
       {stopping && existing && (
         <Confirm
           title={`Stop sharing with ${who ?? 'them'}?`}

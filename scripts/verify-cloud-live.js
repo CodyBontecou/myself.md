@@ -25,11 +25,10 @@ const pages = [
   ['Me', '/dashboard'],
   ['Across apps', '/dashboard/across'],
   ['Agents and insights', '/dashboard/agents'],
-  ['Shared with me', '/dashboard/shared'],
   ['Compare', '/dashboard/compare'],
   ['Sharing', '/dashboard/sharing'],
   ['Family', '/dashboard/family'],
-  ['Who looked at my data', '/dashboard/access'],
+  ['Who looked', '/dashboard/access'],
   ['Apps and storage', '/dashboard/apps'],
 ];
 
