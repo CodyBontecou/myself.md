@@ -5,7 +5,7 @@
 # (on 127.0.0.1 myself.md's would show), no Analytics preferences or Product analytics.
 # Assistants says what assistants can't do there (server/host-tools.js), and the parental consent
 # notice on Family is Health.md's (Health.md Cloud, support@healthmd.app, healthmd.app's policy;
-# owner, 2026-12-27). The consent dialog is opened and cancelled; nothing is saved.
+# owner, 2026-12-27) and names no app but Health.md (no Whereday, screentime.md or screen time). The consent dialog is opened and cancelled; nothing is saved.
 # Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
 # port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 as a
 # Health.md host (scripts/preview-dashboard.js with BRAND=healthmd: no API, no sign-in); the
@@ -273,6 +273,12 @@ steps:
         text: can upload to Health.md Cloud
   - scroll-to:
       target:
+        text: 'Health.md app uploads: health records'
+  - assert:
+      visible:
+        text: 'Health.md app uploads: health records'
+  - scroll-to:
+      target:
         text: Draft, pending legal review
   - assert:
       visible:
@@ -285,10 +291,19 @@ steps:
         text: Our full privacy policy is at https://healthmd.app/privacy
   - assert:
       visible:
-        text: Draft, pending legal review · version 2026-12-27-healthmd
+        text: Draft, pending legal review · version 2026-12-27b-healthmd
   - assert:
       hidden:
         text: myself.md
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime.md
+  - assert:
+      hidden:
+        text: screen time
   - tap:
       role: button
       text:

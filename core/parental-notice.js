@@ -11,8 +11,10 @@ const noticeStatus = 'reviewed';
 /** Health.md's wording of the same notice (`noticeFor`): its own name, contact and privacy policy
  * (owner, 2026-12-27: the notice is branded by host). A text of its own, so a version of its own:
  * a consent given on cloud.healthmd.app names the text shown there. The lawyer reviewed the
- * myself.md wording only, so this one is a draft until that review covers it too. */
-const healthmdNoticeVersion = '2026-12-27-healthmd';
+ * myself.md wording only, so this one is a draft until that review covers it too.
+ * 2026-12-27b (owner, 2026-12-27): it names only Health.md, not Whereday or screentime.md.
+ * The first Health.md text was `2026-12-27-healthmd`. */
+const healthmdNoticeVersion = '2026-12-27b-healthmd';
 const healthmdNoticeStatus = 'draft_pending_legal_review';
 const noticeTitle = 'Your consent for your child’s data';
 
@@ -60,9 +62,25 @@ const noticeSections = /** @type {const} */ ([
   },
 ]);
 
-/** Health.md's wording: only the operator's name, its contact and its privacy policy change. */
+/** Health.md's wording: the operator's name, its contact and its privacy policy, and only
+ * Health.md among the apps (owner, 2026-12-27). Each `from` must occur in the text. */
 const healthmdWords = /** @type {const} */ ([
-  ['upload to myself.md Cloud', 'upload to Health.md Cloud'],
+  [
+    'Storing: {child}’s apps (Health.md, Whereday, screentime.md) can upload to myself.md Cloud.',
+    'Storing: {child}’s Health.md app can upload to Health.md Cloud.',
+  ],
+  [
+    'Without storing, their apps can’t upload.',
+    'Without storing, their Health.md app can’t upload.',
+  ],
+  [
+    'Only what {child}’s connected apps upload: health records',
+    'Only what {child}’s Health.md app uploads: health records',
+  ],
+  [
+    'including sensitive ones), places and visits if they use Whereday, and screen time if they use screentime.md.',
+    'including sensitive ones).',
+  ],
   ['connects to their own myself.md account', 'connects to their own Health.md Cloud account'],
   ['email support@myself.md from', 'email support@healthmd.app from'],
   [
