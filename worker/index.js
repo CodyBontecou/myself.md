@@ -21,11 +21,16 @@ import { PairingError } from '../server/errors.js';
 import { sweepAccessEnded } from './cloud/access-ended.js';
 import { handleStoreNotification, storeSubscriptions } from '../server/store-subscriptions.js';
 import { pairingPage } from '../server/pairing-page.js';
-import { assets, dashboardPolicy, movedPage } from '../server/dashboard-assets.js';
+import { assets, brandAssets, dashboardPolicy, movedPage } from '../server/dashboard-assets.js';
 import { readBytes } from './request.js';
 import { migrationRequest } from './import.js';
 import { digest, findTicket, registerTicket } from './tickets.js';
-import { continueProviderLogin, identityRequest, reviewerActive } from './identity.js';
+import {
+  availableLogins,
+  continueProviderLogin,
+  identityRequest,
+  reviewerActive,
+} from './identity.js';
 import { reviewerUserId } from '../server/reviewer.js';
 import { cloudAppRequest } from './cloud/routes.js';
 import { cloudExportDownload, cloudStorageRequest } from './cloud/storage.js';
@@ -40,6 +45,7 @@ import { stripeWebhook } from './cloud/guardian-card-check.js';
 import { syntheticLoginAllowed } from './cloud/test-purchases.js';
 import { peopleDatabase } from './identity-people.js';
 import { brandOf } from '../core/brands.js';
+import { brandHead, brandHeadOf } from '../core/brand-theme.js';
 import { brandPublicRedirect } from '../server/brand-redirects.js';
 import { hostFor, linkOrigin, tokenCheck, withLinkOrigin } from '../server/hosts.js';
 export { Account as MyselfAccount } from './account.js';
@@ -51,7 +57,9 @@ function json(data, status = 200) {
 }
 /** @param {Request} request @param {Env} env */
 async function publicAsset(request, env) {
-  const asset = assets.get(new URL(request.url).pathname);
+  const path = new URL(request.url).pathname;
+  // Another brand's host serves its own icons at the same paths (server/dashboard-assets.js).
+  const asset = brandAssets.get(hostFor(env, request).brand)?.get(path) ?? assets.get(path);
   if (!asset) return null;
   const url = new URL(request.url);
   url.pathname = `/${asset[0]}`;
@@ -107,6 +115,7 @@ function brandDocument(env, request, html) {
   const brand = brandOf(host.brand);
   return html
     .replace('<html lang="en">', `<html lang="en" data-brand="${brand.key}">`)
+    .replace(brandHead, brandHeadOf(brand.key))
     .replace(/<title>[^<]*<\/title>/, `<title>${brand.cloud}</title>`);
 }
 /** @param {Request} request @param {number} limit */
@@ -195,6 +204,13 @@ const worker = {
           );
         const mapTile = await catalogMapTileResponse(request, caches.default);
         if (mapTile) return mapTile;
+        // Another brand's host offers only the web sign-in providers that work there (identity.js).
+        if (url.pathname === '/dashboard/config' && host.brand !== 'myselfmd')
+          return json({
+            issuer: host.issuer,
+            clientId: 'myselfmd-dashboard',
+            providers: availableLogins(env, host),
+          });
         const page = publicResponse(
           url.pathname,
           request.headers.get('accept') ?? '',

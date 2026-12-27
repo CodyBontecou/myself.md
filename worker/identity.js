@@ -18,7 +18,7 @@ import { identityPageSources, identityPageStyles } from '../server/identity-page
 import { brandLockupOf } from '../core/brand-mark.js';
 import { brandOf } from '../core/brands.js';
 import { recordSignInHost } from './cloud/sign-in-hosts.js';
-import { brandHead } from '../core/brand-theme.js';
+import { brandHeadOf } from '../core/brand-theme.js';
 import { providerLogos } from '../server/provider-logos.js';
 import {
   foreignResources,
@@ -302,7 +302,7 @@ function escape(value) {
 function page(title, content, formDestinations = [], styles = '', brand = brandOf('myselfmd')) {
   const nonce = styles ? crypto.randomUUID() : '';
   return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${brandHead}<title>${escape(title)} · ${escape(brand.name)}</title>${styles ? `<style nonce="${nonce}">${styles}</style>` : ''}</head><body>${styles ? `<header class="brand">${brandLockupOf(brand.name)}</header>` : ''}<main><h1>${escape(title)}</h1>${content}</main></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${brandHeadOf(brand.key)}<title>${escape(title)} · ${escape(brand.name)}</title>${styles ? `<style nonce="${nonce}">${styles}</style>` : ''}</head><body>${styles ? `<header class="brand">${brandLockupOf(brand.name, brand.key)}</header>` : ''}<main><h1>${escape(title)}</h1>${content}</main></body></html>`,
     {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
@@ -548,6 +548,18 @@ export async function identityRequest(request, env) {
       /* Better Auth rejects malformed bodies itself. */
     }
     if (idToken) return Response.json({ error: 'native_sign_in_only' }, { status: 400 });
+    // Another brand's host starts only the providers it has its own clients for: a missing one
+    // would fall back to myself.md's client, whose callback isn't registered for this host.
+    if (host.brand !== 'myselfmd') {
+      let provider = '';
+      try {
+        provider = String(JSON.parse(new TextDecoder().decode(body))?.provider ?? '');
+      } catch {
+        /* Better Auth rejects malformed bodies itself. */
+      }
+      if (!availableLogins(env, host).includes(provider))
+        return Response.json({ error: 'unsupported_provider' }, { status: 400 });
+    }
   }
   if (targetPath === '/oauth2/register' && body) {
     const registration = z
@@ -685,7 +697,7 @@ function logoutPage(response, brand) {
     .on('head', {
       element: (element) => {
         element.append(
-          `<meta name="viewport" content="width=device-width,initial-scale=1">${brandHead}<style nonce="${nonce}">${identityPageStyles}
+          `<meta name="viewport" content="width=device-width,initial-scale=1">${brandHeadOf(brand.key)}<style nonce="${nonce}">${identityPageStyles}
         .logout-icon { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 24px; border: 1px solid var(--border); border-radius: 14px; background: var(--inset); }
         .logout-actions .action-link { margin: 0; }
         .logout-note { margin: 0 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--inset); color: var(--muted); font-size: 13px; line-height: 1.6; }
@@ -696,7 +708,7 @@ function logoutPage(response, brand) {
     })
     .on('body', {
       element: (element) => {
-        element.prepend(`<header class="brand">${brandLockupOf(brand.name)}</header>`, {
+        element.prepend(`<header class="brand">${brandLockupOf(brand.name, brand.key)}</header>`, {
           html: true,
         });
       },
@@ -834,7 +846,7 @@ export async function deleteIdentity(env, subject) {
 }
 
 /** The sign-in providers a host offers on the web. @param {Env} env @param {Host} host */
-function availableLogins(env, host) {
+export function availableLogins(env, host) {
   const clients = webClients(env, host);
   return [
     ...(clients.apple ? ['apple'] : []),

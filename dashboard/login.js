@@ -6,13 +6,18 @@ import { errorJSON } from '../packages/support-chat/errors.js';
 import { providerLogos } from '../server/provider-logos.js';
 import { initializeSession, signIn } from './session.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './components/ui/card.js';
-import { brandLockup } from '../core/brand-mark.js';
+import { brandLockup, brandLockupOf } from '../core/brand-mark.js';
 import { brand } from './cloud/brand.js';
 
 function BrandWordmark() {
-  // The lockup is myself.md's mark; another host's brand shows its name (core/brands.js).
+  // Another host's brand shows its own mark and name (core/brand-mark.js, core/brands.js).
   if (brand.key !== 'myselfmd')
-    return <span className="dashboard-wordmark flex items-center gap-2.5">{brand.name}</span>;
+    return (
+      <span
+        className="dashboard-wordmark flex items-center gap-2.5"
+        dangerouslySetInnerHTML={{ __html: brandLockupOf(brand.name, brand.key) }}
+      />
+    );
   return (
     <span
       className="dashboard-wordmark flex items-center gap-2.5"

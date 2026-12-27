@@ -35,5 +35,9 @@ export const brandLockupStyles =
 
 const image = 'https://myself.md/dashboard/social-card.png';
 /** Icons, browser color and social image for every public page's head. */
+/** Health.md's head icons (dashboard/healthmd-icons, served per host by the Worker). */
+const healthmdHead = `<meta name="theme-color" content="${brandPalette.background}"><link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest">`;
+/** The head icons of a brand. @param {string} [key] */
+export const brandHeadOf = (key = 'myselfmd') => (key === 'healthmd' ? healthmdHead : brandHead);
 export const brandHead = `<meta name="theme-color" content="${brandPalette.background}"><link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest">`;
 export const brandSocial = `<meta property="og:image" content="${image}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="myself.md"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${image}"><meta name="twitter:image:alt" content="myself.md">`;

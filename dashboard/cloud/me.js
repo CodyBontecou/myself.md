@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { brand } from './brand.js';
 import { addDays, fillDays, metrics, notYet, strandMetrics } from './source.js';
 import { comingSoon } from './destinations.js';
 import {
@@ -70,28 +71,31 @@ export function MePage({ source, viewer, insights: insightsOn }) {
     const start = selected.days ? addDays(source.today, 1 - selected.days) : viewer.since;
     Promise.all([
       Promise.all(
-        strandMetrics.map(async (strand) => {
-          // Live screen time has no daily total yet: late phone use stands in for it.
-          const item =
-            notYet(source, strand) && strand.app === 'screentime_md'
-              ? (metrics.find((m) => m.metric === 'screentime.late_phone_minutes') ?? strand)
-              : strand;
-          if (notYet(source, item))
+        // Another brand's host shows its own app only (Health.md on cloud.healthmd.app).
+        strandMetrics
+          .filter((strand) => brand.key === 'myselfmd' || strand.app === 'health_md')
+          .map(async (strand) => {
+            // Live screen time has no daily total yet: late phone use stands in for it.
+            const item =
+              notYet(source, strand) && strand.app === 'screentime_md'
+                ? (metrics.find((m) => m.metric === 'screentime.late_phone_minutes') ?? strand)
+                : strand;
+            if (notYet(source, item))
+              return Object.assign(
+                { owner: null, days: fillDays([], start, source.today), unavailable: true },
+                item,
+              );
+            const response = await source.series({
+              metric: item.metric,
+              owners: [null],
+              start,
+              end: source.today,
+            });
             return Object.assign(
-              { owner: null, days: fillDays([], start, source.today), unavailable: true },
+              { owner: null, days: fillDays(response.series[0]?.days ?? [], start, source.today) },
               item,
             );
-          const response = await source.series({
-            metric: item.metric,
-            owners: [null],
-            start,
-            end: source.today,
-          });
-          return Object.assign(
-            { owner: null, days: fillDays(response.series[0]?.days ?? [], start, source.today) },
-            item,
-          );
-        }),
+          }),
       ),
       source.apps(),
       source.shares(),
@@ -124,7 +128,11 @@ export function MePage({ source, viewer, insights: insightsOn }) {
     <>
       <PageHeader
         title="Me"
-        description="Everything Health.md, Whereday and screentime.md uploaded, in one place. Only you see this page."
+        description={
+          brand.key === 'myselfmd'
+            ? 'Everything Health.md, Whereday and screentime.md uploaded, in one place. Only you see this page.'
+            : `Everything ${brand.name} uploaded, in one place. Only you see this page.`
+        }
         action={
           <div role="group" aria-label="Range" className="cl-seg">
             {ranges.map((item) => (

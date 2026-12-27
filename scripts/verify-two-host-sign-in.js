@@ -601,6 +601,15 @@ try {
     for (const text of Object.values(words))
       assert.ok(page.text.includes(text), `${host.host}: ${text}`);
     if (host === cloud) assert.doesNotMatch(page.text, /myself\.md/, 'no myself.md on Health.md');
+    // The mark: Health.md's heart (bundled) on its host, never myself.md's strands; myself.md keeps its.
+    const strands = 'M3 15c3-6 6-6 8 0s5 6 8 0';
+    if (host === cloud) {
+      assert.ok(page.text.includes('src="/dashboard/healthmd-mark.png"'), 'Health.md mark');
+      assert.ok(
+        !page.text.includes(strands) && !page.text.includes('/favicon.svg'),
+        'no myself.md mark',
+      );
+    } else assert.ok(page.text.includes(strands) && !page.text.includes('healthmd-mark'));
     // oxlint-disable-next-line no-await-in-loop -- in order
     const error = await ask(host, `${realm}/error?error=state_mismatch`);
     assert.ok(
@@ -633,6 +642,26 @@ try {
     });
     assert.equal(crossPost.status, 403);
     refusals += 1;
+    // The web app's sign-in (/sign-in/social) starts only a provider the host offers: on the
+    // Health.md host one without its own client would fall back to myself.md's.
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const unknown = await ask(host, `${realm}/sign-in/social`, {
+      json: { provider: 'facebook', callbackURL: `${host.origin}/dashboard` },
+      headers: { Origin: host.origin },
+    });
+    if (host === cloud) {
+      assert.equal(unknown.status, 400, unknown.text);
+      assert.equal(unknown.value?.error, 'unsupported_provider');
+      refusals += 1;
+    } else assert.notEqual(unknown.status, 200);
+    // /dashboard/config lists the Health.md host's providers; myself.md's has no list (all).
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const webConfig = await ask(host, '/dashboard/config');
+    assert.deepEqual(
+      webConfig.value?.providers,
+      host === cloud ? ['apple', 'github', 'google'] : undefined,
+      `${host.host}: /dashboard/config providers`,
+    );
   }
   timings.pages = performance.now() - begin;
 

@@ -20,6 +20,7 @@ import {
   navigate,
   shortDay,
   takeFlash,
+  withPreview,
 } from './ui.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
@@ -288,13 +289,13 @@ export function FamilyPage({ source, insights }) {
     const child = params.get('child') ?? '';
     const load = async () => {
       if (session === 'cancelled') {
-        history.replaceState(null, '', '/dashboard/family');
+        history.replaceState(null, '', withPreview('/dashboard/family'));
         if (active) setCardReturn({ kind: 'cancelled' });
       } else if (session) {
         // Always complete on return: it is idempotent, and the webhook may have finished it.
         try {
           const done = await source.completeCardCheck(session);
-          history.replaceState(null, '', '/dashboard/family');
+          history.replaceState(null, '', withPreview('/dashboard/family'));
           if (active) {
             setCardReturn({ kind: 'verified' });
             setState(done);
@@ -302,7 +303,8 @@ export function FamilyPage({ source, insights }) {
           return;
         } catch (reason) {
           // 503: nothing was recorded; keep the query so a reload retries.
-          if (statusOf(reason) !== 503) history.replaceState(null, '', '/dashboard/family');
+          if (statusOf(reason) !== 503)
+            history.replaceState(null, '', withPreview('/dashboard/family'));
           if (active)
             setCardReturn({ kind: statusOf(reason) === 503 ? 'retry' : 'refused', child });
         }
