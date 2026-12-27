@@ -427,6 +427,11 @@ function CloudSignIn({ error, onPreview }) {
               </button>
             ))
         }
+        {signInProviders()?.length === 0 && (
+          <p role="status" className="m-0 text-muted-foreground">
+            Signing in on this website isn’t available yet. Use the app in the meantime.
+          </p>
+        )}
         <div className="flex flex-wrap justify-between gap-3 text-sm">
           <button
             type="button"
@@ -517,6 +522,7 @@ export function CloudApp({ pathname }) {
             healthOnly:
               brand.key !== 'myselfmd' || sessionStorage.getItem(previewHealthOnlyKey) === '1',
             clinics: clinicPreview(sessionStorage.getItem(previewClinicsKey)),
+            service: brand.service,
           })
         : mode === 'live'
           ? createLiveSource()

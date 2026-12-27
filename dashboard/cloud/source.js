@@ -243,7 +243,8 @@ const people = /** @type {const} */ ({
  * before Whereday and screentime.md join (owner, 2026-12-24): only Health.md has stored anything,
  * for everyone, so the other apps' cards are missing (the route lists stored apps only) and their
  * measures have no days. `clinics` picks the Clinics page's preview (connected, none, ending).
- * @param {{today?:string,insights?:boolean,healthOnly?:boolean,clinics?:import('./synthetic-clinics.js').ClinicPreview}} [options] @returns {CloudSource} */
+ * `service` names the host's service (core/brands.js) in the sample automation.
+ * @param {{today?:string,insights?:boolean,healthOnly?:boolean,clinics?:import('./synthetic-clinics.js').ClinicPreview,service?:string}} [options] @returns {CloudSource} */
 export function createSyntheticSource(options = {}) {
   const today = options.today ?? '2026-12-21';
   const historyStart = '2025-03-01';
@@ -287,7 +288,7 @@ export function createSyntheticSource(options = {}) {
           connection(
             'health_md',
             'iPhone 17 Pro',
-            'Daily to myself.md',
+            `Daily to ${options.service ?? 'myself.md'}`,
             'Every day at 07:00 · changed days only',
             12,
           ),
