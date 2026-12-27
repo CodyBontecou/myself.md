@@ -67,11 +67,12 @@ assert.ok(target === 'production' || target === 'rehearsal', '--target productio
 const production = target === 'production';
 /** The live version the runbook was written against (the last scoped release, 2026-11-11). */
 // Production since the family beta release (2026-12-25); the beta's own preflight expected 8998c751.
-// The hosts release went live as d5600959 (2026-12-26, cb4db63, from the apps release
-// 9eb683a5); its follow-up (the /login brand and public-site redirects) starts from there.
+// The hosts releases (2026-12-26): d5600959 (cb4db63, from the apps release 9eb683a5), 99efbd1c
+// (3c654ae: /login brand, public-site redirects), 5e436187 (ac2c09e: leaving the preview, Health.md
+// preview, providers and icons); the next one starts from 5e436187.
 const expectedLiveVersion =
   release === 'hosts'
-    ? 'd5600959-7d8c-44db-a024-7717df32c163'
+    ? '5e436187-195c-440f-8819-d42f7c1dca72'
     : '3ef2aa3a-4420-4413-84be-f434ee2f8c88';
 /** Apps that join the beta now (owner, 2026-12-24): Health.md first; Whereday a week later. */
 const betaApps = new Set(String(options.apps).split(','));
