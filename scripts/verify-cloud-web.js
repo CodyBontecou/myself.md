@@ -94,7 +94,8 @@ async function visit(page, width, path, title) {
     .getByRole('navigation', { name: 'myself.md' })
     .getByRole('link', { name: title, exact: true })
     .click();
-  await page.waitForURL(`${origin}${path}`);
+  // In the preview, every page carries ?preview=synthetic (reload and back stay in it).
+  await page.waitForURL(`${origin}${path}?preview=synthetic`);
   // The Family page is titled with the family's name.
   await page
     .getByRole('heading', {
@@ -383,7 +384,7 @@ async function verifyFamily(page, width) {
   await proceed.click();
   // The synthetic card check returns at once, as Stripe would after payment.
   await page.getByText('Verified. The 0.50 charge was refunded.').waitFor();
-  assert.equal(new URL(page.url()).search, '', 'the return query is dropped');
+  assert.equal(new URL(page.url()).search, '?preview=synthetic', 'the return query is dropped');
   await page
     .getByText('Parental consent verified Dec 21 · card check · notice version 2026-12-23')
     .waitFor();
@@ -490,7 +491,7 @@ async function verifyFamily(page, width) {
 async function verifyGuardian(page, width) {
   await page.goto(`${origin}/dashboard/family`);
   await page.getByRole('link', { name: 'Manage Ava’s sharing' }).click();
-  await page.waitForURL(`${origin}/dashboard/sharing?owner=h_ava`);
+  await page.waitForURL(`${origin}/dashboard/sharing?owner=h_ava&preview=synthetic`);
   await page.getByRole('heading', { level: 1, name: 'Ava’s sharing' }).waitFor();
   await page.getByRole('heading', { name: 'Sharing needs your verified consent' }).waitFor();
   await page.getByRole('heading', { name: 'Ava doesn’t share anything' }).waitFor();
@@ -752,7 +753,7 @@ async function verifyCardReturn(page) {
   await page
     .getByText('You cancelled the card check, so nothing was charged.', { exact: false })
     .waitFor();
-  assert.equal(new URL(page.url()).search, '');
+  assert.equal(new URL(page.url()).search, '?preview=synthetic');
   await page.goto(`${origin}/dashboard/family?card_check=cs_test_unpaid&child=h_ava`);
   const refused = page
     .getByRole('alert')
@@ -764,8 +765,8 @@ async function verifyCardReturn(page) {
 }
 
 /** Signed out (the fixture has no sign-in config): the sign-in screen, then the preview.
- * @param {import('playwright').Page} page */
-async function verifySignedOut(page) {
+ * @param {import('playwright').Page} page @param {number} width */
+async function verifySignedOut(page, width) {
   await page.goto(`${origin}/dashboard/sharing`);
   await page.getByRole('heading', { level: 1, name: 'Sign in to myself.md Cloud' }).waitFor();
   await page.getByRole('button', { name: 'Reviewer sign-in' }).waitFor();
@@ -777,6 +778,31 @@ async function verifySignedOut(page) {
     .waitFor();
   await page.getByRole('button', { name: 'Sign in instead' }).click();
   await page.getByRole('heading', { level: 1, name: 'Sign in to myself.md Cloud' }).waitFor();
+  // "Sign in instead" takes the preview off the URL: a reload stays on the sign-in.
+  assert.equal(new URL(page.url()).search, '', 'no preview query after Sign in instead');
+  await page.reload();
+  await page.getByRole('heading', { level: 1, name: 'Sign in to myself.md Cloud' }).waitFor();
+  // The owner's report (2026-12-26): after the preview, a full load without ?preview=synthetic
+  // (/ and /login end on /dashboard) is the sign-in, not the preview.
+  await page.getByRole('button', { name: 'Preview with synthetic data' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Sharing' }).waitFor();
+  assert.equal(new URL(page.url()).search, '?preview=synthetic', 'the preview is in the URL');
+  // In-app navigation keeps it, so reload, deep links and back stay in the preview.
+  await visit(page, width, '/dashboard/apps', 'Apps and storage');
+  await page.reload();
+  await page.getByRole('heading', { level: 1, name: 'Apps and storage' }).waitFor();
+  await page.goBack();
+  await page.waitForURL(`${origin}/dashboard/sharing?preview=synthetic`);
+  await page.getByRole('heading', { level: 1, name: 'Sharing' }).waitFor();
+  await page.goto(`${origin}/dashboard/family?preview=synthetic`);
+  await page.getByRole('heading', { level: 1 }).first().waitFor();
+  assert.ok(await page.getByText('Preview with synthetic data.').first().isVisible());
+  for (const path of ['/dashboard', '/dashboard/sharing']) {
+    // oxlint-disable-next-line no-await-in-loop -- one page at a time
+    await page.goto(`${origin}${path}`);
+    // oxlint-disable-next-line no-await-in-loop -- one page at a time
+    await page.getByRole('heading', { level: 1, name: 'Sign in to myself.md Cloud' }).waitFor();
+  }
 }
 
 /** @param {import('playwright').Browser} browser @param {number} width */
@@ -789,11 +815,18 @@ async function verifyWidth(browser, width) {
   });
   page.on('pageerror', (error) => problems.push(error.message));
   await serve(page);
-  await verifySignedOut(page);
+  await verifySignedOut(page, width);
   // The fixture serves no /dashboard/config, so signing in logs 404s; nothing else may.
   problems.length = 0;
   // Everything below runs on the synthetic preview; the live source is checked on staging.
-  await page.addInitScript("sessionStorage.setItem('myselfmd-cloud-preview', '1')");
+  // The preview lives in the URL (`?preview=synthetic`); this run opens every page in it.
+  await page.addInitScript(`{
+    const url = new URL(location.href);
+    if (url.pathname.startsWith('/dashboard') && !url.searchParams.has('preview')) {
+      url.searchParams.set('preview', 'synthetic');
+      history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    }
+  }`);
 
   await page.goto(`${origin}/dashboard`);
   await page.getByRole('heading', { level: 1, name: 'Me' }).waitFor();

@@ -1,9 +1,16 @@
 import { brand } from './brand.js';
 import { useEffect, useMemo, useState } from 'react';
-import { brandStrands } from '../../core/brand-mark.js';
+import { brandStrands, healthmdMarkPath } from '../../core/brand-mark.js';
 import { createSyntheticSource } from './source.js';
 import { createLiveSource } from './live-source.js';
-import { api, hasSession, initializeSession, signIn, signOut } from '../session.js';
+import {
+  api,
+  hasSession,
+  initializeSession,
+  signIn,
+  signInProviders,
+  signOut,
+} from '../session.js';
 import { MePage } from './me.js';
 import { AppsPage } from './apps.js';
 import { SharingPage, viewerChanged } from './sharing.js';
@@ -16,7 +23,7 @@ import { AccessPage } from './access.js';
 import { AcrossPage } from './across.js';
 import { AgentsPage } from './agents.js';
 import { ClinicsPage } from './clinics.js';
-import { CloudLink, PageHeader } from './ui.js';
+import { CloudLink, PageHeader, setPreviewing } from './ui.js';
 import { claudeOff, featuresOf } from './features.js';
 
 /** @typedef {import('./source.js').Viewer} Viewer */
@@ -131,6 +138,9 @@ function pageFor(pathname) {
 }
 
 function StrandsMark() {
+  // Another brand's host shows its own mark (Health.md's heart, bundled; core/brand-mark.js).
+  if (brand.key === 'healthmd')
+    return <img src={healthmdMarkPath} width="26" height="26" alt="" className="shrink-0" />;
   return (
     <svg width="26" height="26" viewBox="0 0 22 22" aria-hidden="true">
       {brandStrands.map(({ path, color }) => (
@@ -400,19 +410,22 @@ function CloudSignIn({ error, onPreview }) {
             ['apple', 'Apple'],
             ['github', 'GitHub'],
             ['google', 'Google'],
-          ]).map(([provider, label]) => (
-            <button
-              key={provider}
-              type="button"
-              className={`min-h-[52px] w-full ${
-                provider === 'apple' ? 'cl-btn-primary bg-black hover:bg-[#2b2b2b]' : 'cl-btn'
-              }`}
-              disabled={busy}
-              onClick={() => start(provider)}
-            >
-              Continue with {label}
-            </button>
-          ))
+          ])
+            // A host lists the providers that work there (/dashboard/config); myself.md lists none: all.
+            .filter(([provider]) => signInProviders()?.includes(provider) ?? true)
+            .map(([provider, label]) => (
+              <button
+                key={provider}
+                type="button"
+                className={`min-h-[52px] w-full ${
+                  provider === 'apple' ? 'cl-btn-primary bg-black hover:bg-[#2b2b2b]' : 'cl-btn'
+                }`}
+                disabled={busy}
+                onClick={() => start(provider)}
+              >
+                Continue with {label}
+              </button>
+            ))
         }
         <div className="flex flex-wrap justify-between gap-3 text-sm">
           <button
@@ -444,17 +457,23 @@ function CloudSignIn({ error, onPreview }) {
 export function CloudApp({ pathname }) {
   const [mode, setMode] = useState(
     /** @returns {'checking'|'live'|'signed_out'|'preview'} */ () => {
+      // The preview lives in the URL: a page loaded without `?preview=synthetic` (from /, /login,
+      // a bookmark) is the sign-in, even after the preview in this tab (owner, 2026-12-26).
       const query = new URLSearchParams(location.search);
-      if (query.get('preview') === 'synthetic') {
-        sessionStorage.setItem(previewKey, '1');
-        const clinics = query.get('clinics');
-        if (clinics === 'none' || clinics === 'ending')
-          sessionStorage.setItem(previewClinicsKey, clinics);
-        else sessionStorage.removeItem(previewClinicsKey);
+      if (query.get('preview') !== 'synthetic') {
+        sessionStorage.removeItem(previewKey);
+        return 'checking';
       }
-      return sessionStorage.getItem(previewKey) === '1' ? 'preview' : 'checking';
+      sessionStorage.setItem(previewKey, '1');
+      const clinics = query.get('clinics');
+      if (clinics === 'none' || clinics === 'ending')
+        sessionStorage.setItem(previewClinicsKey, clinics);
+      else sessionStorage.removeItem(previewClinicsKey);
+      return 'preview';
     },
   );
+  // In-app links and navigation keep `?preview=synthetic` while previewing (ui.js).
+  setPreviewing(mode === 'preview');
   const [error, setError] = useState(() => {
     // A provider sign-in that came back to /dashboard with an error (the server's callbackURL).
     const query = new URLSearchParams(location.search);
@@ -494,7 +513,9 @@ export function CloudApp({ pathname }) {
       mode === 'preview'
         ? createSyntheticSource({
             insights: sessionStorage.getItem(previewInsightsKey) === '1',
-            healthOnly: sessionStorage.getItem(previewHealthOnlyKey) === '1',
+            // Another brand's host previews its own app's data only (Health.md).
+            healthOnly:
+              brand.key !== 'myselfmd' || sessionStorage.getItem(previewHealthOnlyKey) === '1',
             clinics: clinicPreview(sessionStorage.getItem(previewClinicsKey)),
           })
         : mode === 'live'
@@ -514,6 +535,9 @@ export function CloudApp({ pathname }) {
         error={error}
         onPreview={() => {
           sessionStorage.setItem(previewKey, '1');
+          const query = new URLSearchParams(location.search);
+          query.set('preview', 'synthetic');
+          history.replaceState(null, '', `${location.pathname}?${query}${location.hash}`);
           setMode('preview');
         }}
       />
@@ -528,6 +552,16 @@ export function CloudApp({ pathname }) {
         mode === 'preview'
           ? () => {
               sessionStorage.removeItem(previewKey);
+              sessionStorage.removeItem(previewClinicsKey);
+              // Off the URL too, so a reload stays on the sign-in.
+              const query = new URLSearchParams(location.search);
+              query.delete('preview');
+              query.delete('clinics');
+              history.replaceState(
+                null,
+                '',
+                `${location.pathname}${query.size ? `?${query}` : ''}${location.hash}`,
+              );
               setMode('checking');
             }
           : null

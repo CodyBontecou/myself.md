@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { request } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { localTarget } from './isolation/local.js';
 import { literalFiles } from './host-literals.js';
@@ -346,6 +346,8 @@ try {
     assert.deepEqual(dashboardConfig.value, {
       issuer: signer.issuer,
       clientId: 'myselfmd-dashboard',
+      // The Health.md host lists the web providers that work there: none here, no clients set.
+      ...(host === cloud ? { providers: [] } : {}),
     });
     // oxlint-disable-next-line no-await-in-loop -- in order
     const metadata = await ask(host, '/.well-known/oauth-protected-resource/mcp');
@@ -427,6 +429,30 @@ try {
           answer.status === 200 || answer.status === 308,
           `${host}${path}: ${answer.status}`,
         );
+    }
+    // Icons: Health.md's app icon on cloud.healthmd.app, myself.md's own (unchanged) on myself.md.
+    if (brand) {
+      assert.ok(page.value.includes('href="/favicon-32.png"'), `${host}: Health.md favicon link`);
+      assert.ok(!page.value.includes('/favicon.svg'), `${host}: no myself.md SVG mark`);
+    } else assert.ok(page.value.includes('href="/favicon.svg"'), `${host}: myself.md favicon`);
+    for (const [path, mine, theirs] of /** @type {const} */ ([
+      ['/favicon.ico', 'icons/favicon.ico', 'healthmd-icons/favicon.ico'],
+      [
+        '/apple-touch-icon.png',
+        'icons/apple-touch-icon.png',
+        'healthmd-icons/apple-touch-icon.png',
+      ],
+      ['/dashboard/icon-192.png', 'icons/icon-192.png', 'healthmd-icons/icon-192.png'],
+      ['/site.webmanifest', 'icons/site.webmanifest', 'healthmd-icons/site.webmanifest'],
+    ])) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      const icon = await ask(host, path);
+      assert.equal(icon.status, 200, `${host}${path}`);
+      assert.equal(
+        Number(icon.headers['content-length']),
+        statSync(`dashboard/dist/${brand ? theirs : mine}`).size,
+        `${host}${path}: ${brand ? 'Health.md' : 'myself.md'} icon`,
+      );
     }
     // The apps' sign-in page (/login, the same web app) carries the host's brand too.
     // oxlint-disable-next-line no-await-in-loop -- in order

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { brand } from './brand.js';
 import { addDays, fillDays, metrics, notYet, strandMetrics } from './source.js';
 import { comingSoon } from './destinations.js';
 import {
@@ -124,7 +125,11 @@ export function MePage({ source, viewer, insights: insightsOn }) {
     <>
       <PageHeader
         title="Me"
-        description="Everything Health.md, Whereday and screentime.md uploaded, in one place. Only you see this page."
+        description={
+          brand.key === 'myselfmd'
+            ? 'Everything Health.md, Whereday and screentime.md uploaded, in one place. Only you see this page.'
+            : `Everything ${brand.name} uploaded, in one place. Only you see this page.`
+        }
         action={
           <div role="group" aria-label="Range" className="cl-seg">
             {ranges.map((item) => (

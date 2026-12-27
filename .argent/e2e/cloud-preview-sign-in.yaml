@@ -1,0 +1,141 @@
+# Cloud web app: leaving the synthetic preview (owner's report, 2026-12-26). After "Preview with
+# synthetic data", a full page load without ?preview=synthetic (/dashboard, and /login without an
+# OAuth request, which ends on /dashboard; on a Health.md host / redirects there too) must show the
+# sign-in screen, not the preview. Inside the preview, in-app links keep the query, so a reload of a
+# deep link stays in it. "Sign in instead" takes the query off the URL, so a reload stays on sign-in.
+# Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
+# port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 with
+# scripts/preview-dashboard.js (no API, no sign-in); the shutdown script stops it.
+# Side effects: none outside this computer. Synthetic preview data only. Chrome uses its own
+# incognito profile folder under /tmp.
+version: 3
+requires:
+  platform: chromium
+steps:
+  - script:
+      path: ../scripts/cloud-web-preview-start.mjs
+      timeout: 120000
+  - launch:
+      chromium:
+        path: /Applications/Google Chrome.app
+        args:
+          - --user-data-dir=/tmp/argent-e2e-cloud-web-chrome-preview-sign-in
+          - --incognito
+          - --no-first-run
+          - --no-default-browser-check
+          - --window-size=1440,1000
+          - about:blank
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard'
+  - when:
+      visible:
+        role: button
+        text:
+          equals: Keep analytics off
+    steps:
+      - tap:
+          role: button
+          text:
+            equals: Keep analytics off
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sign in to myself.md Cloud
+  - echo: Open the preview from the sign-in screen
+  - tap:
+      role: button
+      text:
+        equals: Preview with synthetic data
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Me
+  - assert:
+      visible:
+        text: Preview with synthetic data. Nothing here belongs to a real person.
+  - echo: In-app navigation, then a full load of that page's URL, stays in the preview
+  - tap:
+      role: a
+      text:
+        equals: Sharing
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sharing
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard/sharing?preview=synthetic'
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sharing
+  - assert:
+      visible:
+        text: Preview with synthetic data. Nothing here belongs to a real person.
+  - echo: The bug - a full load of /dashboard without the query showed the preview
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard'
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sign in to myself.md Cloud
+  - assert:
+      hidden:
+        text: Preview with synthetic data. Nothing here belongs to a real person.
+  - echo: A deep link without the query is the sign-in too
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard/sharing'
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sign in to myself.md Cloud
+  - echo: /login without an OAuth request ends on the sign-in
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/login'
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sign in to myself.md Cloud
+  - echo: Sign in instead, then reload, stays on the sign-in
+  - tap:
+      role: button
+      text:
+        equals: Preview with synthetic data
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Me
+  - tap:
+      role: button
+      text:
+        equals: Sign in instead
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sign in to myself.md Cloud
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard'
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sign in to myself.md Cloud
+shutdown:
+  - script:
+      path: ../scripts/cloud-web-preview-stop.mjs

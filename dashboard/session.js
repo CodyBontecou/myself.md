@@ -1,6 +1,8 @@
 import { connectWebAnalytics, resetWebAnalytics, trackWebAnalytics } from './analytics.js';
 import { readJSONResponse } from '../packages/support-chat/errors.js';
-/** @type {{issuer:string,clientId:string}|null} */ let config = null;
+/** @type {{issuer:string,clientId:string,providers?:string[]}|null} */ let config = null;
+/** The web sign-in providers this host offers, or null for all (myself.md). */
+export const signInProviders = () => config?.providers ?? null;
 /** @type {{access_token:string,refresh_token?:string,id_token?:string,expires_in:number}|null} */ let tokens =
   null;
 let expires = 0;

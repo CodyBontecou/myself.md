@@ -4,7 +4,7 @@ import { reviewerUserId } from './reviewer.js';
 import { identityPageSources, identityPageStyles } from './identity-page-style.js';
 import { brandLockupOf } from '../core/brand-mark.js';
 import { brandOf } from '../core/brands.js';
-import { brandHead } from '../core/brand-theme.js';
+import { brandHeadOf } from '../core/brand-theme.js';
 import { providerLogos } from './provider-logos.js';
 
 export const loginProvider = z.enum(['apple', 'github', 'google']);
@@ -145,7 +145,7 @@ export async function connectedAccountsPage(request, auth, config) {
     }</nav>`;
   const nonce = randomBytes(16).toString('base64');
   return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${brandHead}<title>Connected logins · ${escape(brand.name)}</title><style nonce="${nonce}">${identityPageStyles}${connectedLoginStyles}</style></head><body><header class="brand">${brandLockupOf(brand.name)}</header><main><h1>Connected logins</h1>${content}</main></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${brandHeadOf(brand.key)}<title>Connected logins · ${escape(brand.name)}</title><style nonce="${nonce}">${identityPageStyles}${connectedLoginStyles}</style></head><body><header class="brand">${brandLockupOf(brand.name, brand.key)}</header><main><h1>Connected logins</h1>${content}</main></body></html>`,
     {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',

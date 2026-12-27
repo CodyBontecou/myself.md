@@ -134,6 +134,7 @@ export const assets = new Map([
       ]),
   ),
   ['/dashboard/favicon.png', ['favicon.png', 'image/png']],
+  ['/dashboard/healthmd-mark.png', ['healthmd-icons/mark.png', 'image/png']],
   ['/favicon.ico', ['icons/favicon.ico', 'image/x-icon']],
   ['/favicon.svg', ['icons/favicon.svg', 'image/svg+xml']],
   ['/apple-touch-icon.png', ['icons/apple-touch-icon.png', 'image/png']],
@@ -150,6 +151,24 @@ export const assets = new Map([
   ['/dashboard/store-badges/app-store.svg', ['store-badges/app-store.svg', 'image/svg+xml']],
   ['/dashboard/store-badges/google-play.png', ['store-badges/google-play.png', 'image/png']],
   ['/dashboard/store-badges/github.svg', ['store-badges/github.svg', 'image/svg+xml']],
+]);
+
+/** The icons another brand's host serves at the same paths (dashboard/healthmd-icons): Health.md's
+ * app icon, never myself.md's mark (docs/cloud/hosts.md). */
+export const brandAssets = new Map([
+  [
+    'healthmd',
+    new Map([
+      ['/favicon.ico', ['healthmd-icons/favicon.ico', 'image/x-icon']],
+      ['/favicon.svg', ['healthmd-icons/favicon-32.png', 'image/png']],
+      ['/favicon-32.png', ['healthmd-icons/favicon-32.png', 'image/png']],
+      ['/dashboard/favicon.png', ['healthmd-icons/favicon-32.png', 'image/png']],
+      ['/apple-touch-icon.png', ['healthmd-icons/apple-touch-icon.png', 'image/png']],
+      ['/site.webmanifest', ['healthmd-icons/site.webmanifest', 'application/manifest+json']],
+      ['/dashboard/icon-192.png', ['healthmd-icons/icon-192.png', 'image/png']],
+      ['/dashboard/icon-512.png', ['healthmd-icons/icon-512.png', 'image/png']],
+    ]),
+  ],
 ]);
 
 /**

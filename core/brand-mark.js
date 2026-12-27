@@ -18,11 +18,22 @@ export function brandMark(size = 22) {
   return `<svg class="brand-mark" width="${size}" height="${size}" viewBox="0 0 22 22" aria-hidden="true">${strands}</svg>`;
 }
 
+/** Health.md's mark (its app's heart, as on healthmd.app), bundled with the Worker
+ * (dashboard/healthmd-icons, served at this path on every host). */
+export const healthmdMarkPath = '/dashboard/healthmd-mark.png';
+
+/** A brand's inline mark: myself.md's strands, or Health.md's heart. @param {string} [key] */
+function brandMarkOf(key = 'myselfmd', size = 22) {
+  return key === 'healthmd'
+    ? `<img class="brand-mark" src="${healthmdMarkPath}" width="${size}" height="${size}" alt="">`
+    : brandMark(size);
+}
+
 /** Mark and a name, as in the web app's side menu (core/brands.js gives the name per host).
- * @param {string} [name] plain text */
-export function brandLockupOf(name = 'myself.md') {
+ * @param {string} [name] plain text @param {string} [key] the brand's key */
+export function brandLockupOf(name = 'myself.md', key = 'myselfmd') {
   const text = name.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
-  return `${brandMark()}<span class="brand-name">${text}</span>`;
+  return `${brandMarkOf(key)}<span class="brand-name">${text}</span>`;
 }
 
 /** Mark and name, as in the web app's side menu. */

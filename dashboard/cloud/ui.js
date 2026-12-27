@@ -13,6 +13,23 @@ export const apps = /** @type {const} */ ({
 const inApp = (path) =>
   path === '/dashboard' || (path.startsWith('/dashboard/') && !/\.[a-z0-9]+$/.test(path));
 
+/** Whether this tab shows the synthetic preview. Its pages carry `?preview=synthetic`, so reload,
+ * back and a copied link stay in the preview, and a page without it is the sign-in. */
+let previewing = false;
+/** @param {boolean} on */
+export function setPreviewing(on) {
+  previewing = on;
+}
+/** An in-app path, with `preview=synthetic` while previewing. @param {string} path */
+export function withPreview(path) {
+  if (!previewing) return path;
+  const url = new URL(path, location.origin);
+  if (url.origin !== location.origin || !inApp(url.pathname) || url.searchParams.has('preview'))
+    return path;
+  url.searchParams.set('preview', 'synthetic');
+  return url.pathname + url.search + url.hash;
+}
+
 /** Keep in-app links client-side; modified clicks keep browser behavior.
  * @param {import('react').MouseEvent<HTMLAnchorElement>} event */
 function followCloudLink(event) {
@@ -26,7 +43,7 @@ function followCloudLink(event) {
 
 /** Go to another /cloud page without a reload. @param {string} path */
 export function navigate(path) {
-  history.pushState(null, '', path);
+  history.pushState(null, '', withPreview(path));
   window.dispatchEvent(new Event('popstate'));
   window.scrollTo(0, 0);
 }
@@ -46,7 +63,7 @@ export function takeFlash() {
 export function CloudLink({ href, className, children, onClick, ...rest }) {
   return (
     <a
-      href={href}
+      href={withPreview(href)}
       className={
         className ??
         'font-medium text-primary no-underline underline-offset-3 hover:text-cl-primary-strong hover:underline'
