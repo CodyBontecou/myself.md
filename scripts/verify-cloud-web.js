@@ -902,6 +902,14 @@ async function verifyWidth(browser, width) {
   // No storage limit announced: the amount used alone, no bar.
   assert.ok(await page.getByText('1.2 GB used').first().isVisible());
   assert.equal(await page.getByText('[INCLUDED STORAGE]').count(), 0);
+  // The page font is served from /dashboard too, accented letters included.
+  assert.deepEqual(
+    await page.evaluate(
+      `Promise.all(['a', '\u0142'].map((text) => document.fonts.load("16px 'Atkinson Hyperlegible Next'", text))).then((sets) => sets.map((faces) => faces.map((face) => face.status)))`,
+    ),
+    [['loaded'], ['loaded']],
+    'Atkinson Hyperlegible Next loads',
+  );
   // The note marks (#, -) use Geist Mono, served from /dashboard.
   assert.equal(
     await page.evaluate(

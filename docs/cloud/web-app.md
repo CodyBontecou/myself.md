@@ -29,8 +29,7 @@ The look is "Plain note" (owner, 2026-12-27): a page reads like a Markdown note.
 text, purple `#`, `##` and `-` marks (CSS only, so assistive technology and copied text don't get
 them), highlighted answers, sentences that hold their own controls, tables for settings, and no
 cards. Body text is 18 px. Pages use the tokens and `cl-*` classes in `dashboard/cloud.css`, not
-their own colours. The font stack starts with Atkinson Hyperlegible, which isn't bundled yet, so
-pages show Verdana unless a person has it installed. The side menu is one flat list; below 768 px it collapses behind a Menu button. Price and storage placeholders stay out of the pages: the Family plan says it comes later until pricing is set.
+their own colours. The font is Atkinson Hyperlegible Next, served from `/dashboard`. The side menu is one flat list; below 768 px it collapses behind a Menu button. Price and storage placeholders stay out of the pages: the Family plan says it comes later until pricing is set.
 "See myself.md Plus" appears only on the web.
 
 ## Data source
