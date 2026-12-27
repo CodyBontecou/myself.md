@@ -14,6 +14,7 @@ import {
   shortDay,
 } from './ui.js';
 import { accountDeletionNotice } from '../../core/account-deletion.js';
+import { appShown, onlyApp } from './scope.js';
 import { deleteNotes } from './source.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
@@ -272,7 +273,8 @@ export function DeleteData({
           value={app}
           onChange={(event) => setApp(/** @type {AppId|'all'} */ (event.target.value))}
         >
-          <option value="all">All apps</option>
+          {/* On a one-app host, the other apps' data is still deleted with everything. */}
+          <option value="all">{onlyApp ? 'All my data' : 'All apps'}</option>
           {choices.map((id) => (
             <option key={id} value={id}>
               {apps[id].name}
@@ -488,7 +490,15 @@ export function AppsPage({ source, insights }) {
       </>
     );
   const { plan } = overview;
-  const source_app = plan.source_app ? apps[plan.source_app].name : null;
+  // A purchase in an app this host doesn't show (scope.js) is named generally.
+  const source_app = plan.source_app
+    ? appShown(plan.source_app)
+      ? apps[plan.source_app].name
+      : 'app'
+    : null;
+  const otherBytes = overview.apps
+    .filter((entry) => !appShown(entry.app))
+    .reduce((sum, entry) => sum + entry.used_bytes, 0);
   return (
     <>
       {header}
@@ -499,7 +509,7 @@ export function AppsPage({ source, insights }) {
       )}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-start gap-4">
         <div className="flex min-w-0 flex-col gap-4">
-          {appIds.map((app) => {
+          {appIds.filter(appShown).map((app) => {
             const entry = overview.apps.find((item) => item.app === app);
             const connections = [
               ...(entry?.connections ?? []),
@@ -546,6 +556,22 @@ export function AppsPage({ source, insights }) {
               </section>
             );
           })}
+          {otherBytes > 0 && (
+            <section aria-labelledby="app-other" className="flex flex-col gap-2 cl-card p-5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 id="app-other" className="m-0 flex-1 text-[15px] font-semibold">
+                  Other data
+                </h2>
+                <span className="font-mono text-[13px] text-secondary-foreground">
+                  {formatBytes(otherBytes)}
+                </span>
+              </div>
+              <span className="text-muted-foreground">
+                Sent to your account by other apps. It stays stored, counts toward your storage, and
+                is in your export and in Delete data.
+              </span>
+            </section>
+          )}
         </div>
         <div className="flex min-w-0 flex-col gap-4">
           <Panel id="plan" title="Your plan">
@@ -557,8 +583,9 @@ export function AppsPage({ source, insights }) {
                   : plan.tier === 'included' && source_app
                     ? `Included with your ${source_app} purchase.`
                     : `No ${brand.service} plan right now. Uploads are paused; your data stays readable and exportable for 60 days.`}{' '}
-              A paid Health.md, Whereday or screentime.md purchase, on iPhone or Android, each
-              includes {brand.service}.
+              {onlyApp
+                ? `A paid ${apps[onlyApp].name} purchase, on iPhone or Android, includes ${brand.service}.`
+                : `A paid Health.md, Whereday or screentime.md purchase, on iPhone or Android, each includes ${brand.service}.`}
             </p>
             <StorageMeter overview={overview} />
             {/* Questions only exist while Ask your data is offered (owner, 2026-12-24). */}
@@ -706,7 +733,9 @@ export function AppsPage({ source, insights }) {
       )}
       {pending?.kind === 'delete' && (
         <DeleteData
-          choices={overview.apps.filter((entry) => entry.used_bytes > 0).map((entry) => entry.app)}
+          choices={overview.apps
+            .filter((entry) => entry.used_bytes > 0 && appShown(entry.app))
+            .map((entry) => entry.app)}
           connected={overview.apps
             .filter((entry) => entry.connections.some((item) => !item.disconnected_at))
             .map((entry) => entry.app)}

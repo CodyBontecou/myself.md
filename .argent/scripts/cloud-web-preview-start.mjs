@@ -14,7 +14,7 @@ const child = spawn(process.execPath, ['scripts/preview-dashboard.js'], {
   cwd: root,
   detached: true,
   stdio: 'ignore',
-  env: { ...process.env, PORT: port, HOST: '127.0.0.1' },
+  env: { ...process.env, PORT: port, HOST: '127.0.0.1', BRAND: process.env.CLOUD_WEB_BRAND ?? '' },
 });
 child.unref();
 writeFileSync(resolve(tmpdir(), `myselfmd-cloud-web-${port}.pid`), String(child.pid));

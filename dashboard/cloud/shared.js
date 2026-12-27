@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { appShown, otherDataOn } from './scope.js';
 import { buttonClass } from './dialog.js';
 import { addDays, fillDays, metrics, notYet } from './source.js';
 import {
@@ -23,6 +24,8 @@ const days = 14;
 /** "Sleep, steps until Jan 31". @param {Incoming} owner @param {Categories} categories */
 function sharedSummary(owner, categories) {
   const on = categories.filter((c) => owner.categories[c.id] !== 'off').map((c) => c.label);
+  // Shared data this host doesn't show (scope.js) is still shared: named as other data.
+  if (otherDataOn(owner.categories)) on.push('other data');
   const text = on
     .join(', ')
     .toLowerCase()
@@ -77,7 +80,8 @@ export function SharedPage({ source, today }) {
     let active = true;
     const start = addDays(today, 1 - days);
     const chartable = metrics.filter(
-      (item) => selected.categories[item.category] !== 'off' && !notYet(source, item),
+      (item) =>
+        appShown(item.app) && selected.categories[item.category] !== 'off' && !notYet(source, item),
     );
     Promise.all(
       chartable.map(async (metric) => {
@@ -140,7 +144,9 @@ export function SharedPage({ source, today }) {
     ? categories.filter(
         (c) =>
           selected.categories[c.id] !== 'off' &&
-          !metrics.some((item) => item.category === c.id && !notYet(source, item)),
+          !metrics.some(
+            (item) => item.category === c.id && appShown(item.app) && !notYet(source, item),
+          ),
       )
     : [];
   const name = selected?.person.name ?? 'Someone';

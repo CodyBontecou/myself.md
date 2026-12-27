@@ -25,13 +25,14 @@ import { AgentsPage } from './agents.js';
 import { ClinicsPage } from './clinics.js';
 import { CloudLink, PageHeader, setPreviewing } from './ui.js';
 import { claudeOff, featuresOf } from './features.js';
+import { onlyApp, scopedSource } from './scope.js';
 
 /** @typedef {import('./source.js').Viewer} Viewer */
 /** @typedef {import('./features.js').ClaudeFeatures} ClaudeFeatures */
 /** @typedef {{id:string,label:string,path:string,description:string}} CloudPage */
 
 /** The side menu, grouped as in the web canvas. Paths stay under /dashboard. */
-const groups = /** @type {{label:string,pages:CloudPage[]}[]} */ ([
+const allGroups = /** @type {{label:string,pages:CloudPage[]}[]} */ ([
   {
     label: 'Your data',
     pages: [
@@ -108,6 +109,12 @@ const groups = /** @type {{label:string,pages:CloudPage[]}[]} */ ([
     ],
   },
 ]);
+/** A one-app host (scope.js) has no cross-app page: Across apps lines up several apps. */
+const groups = allGroups.map((group) =>
+  Object.assign({}, group, {
+    pages: group.pages.filter((page) => !onlyApp || page.id !== 'across'),
+  }),
+);
 const newShare = {
   id: 'sharing',
   label: 'New share',
@@ -376,6 +383,9 @@ const previewKey = 'myselfmd-cloud-preview';
 const previewInsightsKey = 'myselfmd-cloud-preview-insights';
 /** sessionStorage key: the preview family has only Health.md data, as in the family beta's first week. */
 const previewHealthOnlyKey = 'myselfmd-cloud-preview-health-only';
+/** sessionStorage key: on a one-app host, the preview family also holds other apps' data, as a real
+ * account can (scripts/verify-cloud-web.js checks those pages stay Health.md-only). */
+const previewAllAppsKey = 'myselfmd-cloud-preview-all-apps';
 /** sessionStorage key: the Clinics preview (`?preview=synthetic&clinics=none|ending`). */
 const previewClinicsKey = 'myselfmd-cloud-preview-clinics';
 
@@ -398,7 +408,9 @@ function CloudSignIn({ error, onPreview }) {
         </div>
         <h1 className="m-0 text-[28px] leading-tight">Sign in to {brand.cloud}</h1>
         <p className="m-0 text-muted-foreground">
-          See your data across apps, share it with the people you choose, and manage your family.
+          {onlyApp
+            ? `See your ${brand.name} data, share it with the people you choose, and manage your family.`
+            : 'See your data across apps, share it with the people you choose, and manage your family.'}
         </p>
         {error && (
           <p role="alert" className="m-0 text-destructive">
@@ -518,9 +530,11 @@ export function CloudApp({ pathname }) {
       mode === 'preview'
         ? createSyntheticSource({
             insights: sessionStorage.getItem(previewInsightsKey) === '1',
-            // Another brand's host previews its own app's data only (Health.md).
+            // Another brand's host previews its own app's data only (Health.md), unless a check
+            // asks for an account that also holds other apps' data (previewAllAppsKey).
             healthOnly:
-              brand.key !== 'myselfmd' || sessionStorage.getItem(previewHealthOnlyKey) === '1',
+              (brand.key !== 'myselfmd' && sessionStorage.getItem(previewAllAppsKey) !== '1') ||
+              sessionStorage.getItem(previewHealthOnlyKey) === '1',
             clinics: clinicPreview(sessionStorage.getItem(previewClinicsKey)),
             service: brand.service,
           })
@@ -529,13 +543,15 @@ export function CloudApp({ pathname }) {
           : null,
     [mode],
   );
+  // This host's view of it: a one-app host lists only its own sharing categories (scope.js).
+  const scoped = useMemo(() => (source ? scopedSource(source) : null), [source]);
   if (mode === 'checking')
     return (
       <main className="cloud-app flex min-h-svh items-center justify-center text-muted-foreground">
         <p role="status">Signing in…</p>
       </main>
     );
-  if (!source)
+  if (!scoped)
     return (
       <CloudSignIn
         error={error}
@@ -551,7 +567,7 @@ export function CloudApp({ pathname }) {
   return (
     <CloudShell
       key={mode}
-      source={source}
+      source={scoped}
       pathname={pathname}
       onSignOut={mode === 'live' ? signOut : null}
       onLeavePreview={

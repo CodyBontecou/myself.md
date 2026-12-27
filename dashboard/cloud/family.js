@@ -1,6 +1,7 @@
 import { brand } from './brand.js';
 import QRCode from 'qrcode';
 import { useEffect, useMemo, useState } from 'react';
+import { appShown } from './scope.js';
 import {
   DeleteData,
   deleteReach,
@@ -785,7 +786,7 @@ export function FamilyPage({ source, insights }) {
       )}
       {dialog?.kind === 'delete' && (
         <DeleteData
-          choices={appIds}
+          choices={appIds.filter(appShown)}
           title={`Delete ${nameOf(dialog.member)}’s data`}
           description={`${deleteReach(`${nameOf(dialog.member)}’s store`, insights)} This can’t be undone.`}
           whose={`${nameOf(dialog.member)}’s`}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { otherDataOn } from './scope.js';
 import { Confirm, buttonClass, dangerClass } from './dialog.js';
 import {
   Avatar,
@@ -414,7 +415,10 @@ export function SharingPage({ source }) {
                     <span className="font-medium">{entry.person.name ?? 'Someone'}</span>
                     <span className="text-[13px] text-muted-foreground">
                       {entry.share_ids.map(shareName).join(' + ')}:{' '}
-                      {on.map((c) => c.label.toLowerCase()).join(', ')}
+                      {[
+                        ...on.map((c) => c.label.toLowerCase()),
+                        ...(otherDataOn(entry.categories) ? ['other data'] : []),
+                      ].join(', ')}
                     </span>
                   </div>
                 </div>

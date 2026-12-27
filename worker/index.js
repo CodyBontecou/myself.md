@@ -45,7 +45,7 @@ import { stripeWebhook } from './cloud/guardian-card-check.js';
 import { syntheticLoginAllowed } from './cloud/test-purchases.js';
 import { peopleDatabase } from './identity-people.js';
 import { brandOf } from '../core/brands.js';
-import { brandHead, brandHeadOf } from '../core/brand-theme.js';
+import { brandHeadOf } from '../core/brand-theme.js';
 import { brandPublicRedirect } from '../server/brand-redirects.js';
 import { hostFor, linkOrigin, tokenCheck, withLinkOrigin } from '../server/hosts.js';
 export { Account as MyselfAccount } from './account.js';
@@ -113,10 +113,25 @@ function brandDocument(env, request, html) {
   const app = path.startsWith('/dashboard') || path === '/login' || path === '/login/';
   if (host.brand === 'myselfmd' || !app) return html;
   const brand = brandOf(host.brand);
-  return html
-    .replace('<html lang="en">', `<html lang="en" data-brand="${brand.key}">`)
-    .replace(brandHead, brandHeadOf(brand.key))
-    .replace(/<title>[^<]*<\/title>/, `<title>${brand.cloud}</title>`);
+  // Only the web app itself: myself.md's description, social card, structured data, alternates
+  // and public page content stay on myself.md (owner, 2026-12-26: Health.md-only).
+  const keep = [
+    ...html.matchAll(
+      /<meta (?:charset|name="(?:color-scheme|viewport|style-nonce)")[^>]*>|<link rel="stylesheet"[^>]*>|<script type="module"[^>]*><\/script>/g,
+    ),
+  ].map((match) => match[0]);
+  return `<!doctype html>
+<html lang="en" data-brand="${brand.key}">
+<head>
+${keep.join('\n')}
+<title>${brand.cloud}</title>
+${brandHeadOf(brand.key)}
+</head>
+<body>
+<div id="root"></div>
+<noscript>Enable JavaScript to use ${brand.cloud}.</noscript>
+</body>
+</html>`;
 }
 /** @param {Request} request @param {number} limit */
 async function boundedJson(request, limit) {
