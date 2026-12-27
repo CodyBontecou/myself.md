@@ -1,0 +1,83 @@
+/* Skeleton loaders for the Health.md web app (dashboard/cloud/skeleton.js), in its own stylesheet:
+   scripts/build-dashboard.js adds it to the Health.md host's stylesheet only, so myself.md's
+   style.css stays as it is. Plain CSS, no Tailwind utilities (new ones would change the shared
+   build). Shapes follow the page they stand for, so nothing moves when the data arrives.
+   Colours come from the text colour, so they hold in light and dark. */
+.sk-block {
+  display: block;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  animation: sk-pulse 1.6s ease-in-out infinite;
+}
+@keyframes sk-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk-block {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .sk-block {
+    background: GrayText;
+  }
+}
+.sk-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+.sk-header {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-block: 4px;
+}
+.sk-section {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+.sk-section > .sk-block:first-child {
+  margin-inline: 12px;
+}
+.sk-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+}
+.sk-strand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+}
+.sk-strand-label {
+  display: flex;
+  flex: 0 0 200px;
+  flex-direction: column;
+  gap: 6px;
+}
+.sk-bars {
+  flex: 1 1 320px;
+  min-width: 0;
+  height: 72px;
+}
+.sk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 16px;
+}
+.sk-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

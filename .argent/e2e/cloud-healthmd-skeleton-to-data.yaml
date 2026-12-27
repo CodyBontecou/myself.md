@@ -1,0 +1,78 @@
+# Health.md skeleton -> data (cloud-web-perf): signs in as the synthetic reviewer, reloads, and checks
+# that the reload signs in silently from the cookie, shows the Me skeleton (role status, aria-busy,
+# "Loading your data…") while /api/cloud/series is held back 2.5 s by the local proxy (production
+# takes seconds there), then replaces it with the data.
+# Prerequisites: node_modules installed; port 4319 free (CLOUD_WEB_LOCAL_PORT to change); Google Chrome.
+# The reviewer password is generated per run on this computer and passed as a script output.
+# Side effects: rebuilds dashboard/dist; a throwaway local D1 in a temp folder, removed on stop; signs
+# out in cleanup.
+version: 3
+requires:
+  platform: chromium
+steps:
+  - script:
+      path: ../scripts/cloud-web-local-start.mjs
+      timeout: 180000
+  - launch:
+      chromium:
+        path: /Applications/Google Chrome.app
+        args:
+          - --user-data-dir=/tmp/argent-e2e-cloud-web-chrome-load-speed
+          - --incognito
+          - --no-first-run
+          - --no-default-browser-check
+          - --window-size=1440,1000
+          - about:blank
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard'
+  - tap:
+      role: button
+      text:
+        equals: Reviewer sign-in
+  - type:
+      into:
+        id: password
+      text: '{{output:password}}'
+  - await:
+      visible:
+        role: h2
+        text:
+          equals: Your last 30 days
+  - echo: 'Signed in. Reload: silent sign-in from the cookie, then the Me skeleton
+      while series is held back, then the data.'
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard'
+  - await:
+      visible:
+        id: skeleton-me
+  - await:
+      visible:
+        role: h2
+        text:
+          equals: Your last 30 days
+  - assert:
+      hidden:
+        id: skeleton-me
+  - assert:
+      visible:
+        role: h2
+        text:
+          equals: Sharing
+  - assert:
+      hidden:
+        text: Loading…
+shutdown:
+  - when:
+      visible:
+        role: button
+        text:
+          equals: Sign out
+    steps:
+      - tap:
+          role: button
+          text:
+            equals: Sign out
+  - script:
+      path: ../scripts/cloud-web-local-stop.mjs

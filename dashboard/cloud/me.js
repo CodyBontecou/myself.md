@@ -15,6 +15,7 @@ import {
   PageHeader,
   Panel,
   PrimaryLink,
+  Skeleton,
   StorageMeter,
   ago,
   apps,
@@ -153,6 +154,8 @@ export function MePage({ source, viewer, insights: insightsOn }) {
         <p role="alert" className="m-0 text-destructive">
           {error}
         </p>
+      ) : globalThis.HEALTHMD_WEB && !data ? (
+        <Skeleton label="Loading your data…" variant="me" />
       ) : !data ? (
         <p role="status" className="m-0 text-muted-foreground">
           Loading your data…

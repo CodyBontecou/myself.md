@@ -158,6 +158,29 @@ the guardian's last sign-in decides, as the guardian gets the email.
 healthmd.app zone) and `support@healthmd.app` is in `send_email[0].allowed_sender_addresses` in
 `wrangler.jsonc`; mail to it forwards to the owner.
 
+## Web app loading on cloud.healthmd.app
+
+2026-12-27 (cloud-web-perf). On a `healthmd` host the web app loads its own build:
+`scripts/build-dashboard.js` writes `dashboard/dist/healthmd/app-<hash>.js` and `style-<hash>.css`
+(style.css + analytics.css + `dashboard/cloud-skeleton.css`) with `manifest.json`, compiled with
+`globalThis.HEALTHMD_WEB = true` (`dashboard/build-flags.d.ts`). `brandDocument` swaps the page's
+script and stylesheet for them, and `/dashboard/healthmd/*` is served `immutable` on that host only
+(404 elsewhere). myself.md keeps `/dashboard/app.js` (built with the flag false, so the Health.md
+code is dropped) and its `no-store` assets; verify:hosts checks both.
+
+The page also carries `<meta name="cloud-session">`: issuer, client id, providers, and whether a
+Better Auth session cookie came with the request (presence only, never its value). With it
+`dashboard/session.js` skips `/config` and `get-session`: no cookie shows the sign-in card at once;
+a cookie goes straight to `authorize?prompt=none`. A stale cookie costs one wasted redirect; the
+callback's `login_required` then sets `healthmd-stale-session-cookie` in localStorage, so the next
+load asks `get-session` first, and a successful sign-in clears it.
+
+While signing in and while the Me page loads, the app shows skeletons (`Skeleton` in
+`dashboard/cloud/ui.js`: `role="status"`, `aria-busy`, a hidden label; no animation under
+`prefers-reduced-motion`). Timing: `node scripts/measure-cloud-web.mjs` (results in `.perf/`); e2e:
+`cloud-healthmd-sign-in-page`, `cloud-healthmd-skeleton-to-data` (local Worker,
+`scripts/cloud-web-local.js`).
+
 ## Assistant tools per host
 
 Owner, 2026-12-27, from the standing guardrail of 2026-11-14: on a Health.md host, assistants are

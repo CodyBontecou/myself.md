@@ -5,6 +5,6 @@
     "types": ["react", "react-dom"],
     "tsBuildInfoFile": "../node_modules/.cache/dashboard.tsbuildinfo"
   },
-  "include": ["**/*.js"],
+  "include": ["**/*.js", "build-flags.d.ts"],
   "exclude": ["dist"]
 }
