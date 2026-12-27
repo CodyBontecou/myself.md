@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { brand } from './brand.js';
+import { appShown, onlyApp } from './scope.js';
 import { addDays, fillDays, metrics, notYet, strandMetrics } from './source.js';
 import { comingSoon } from './destinations.js';
 import {
@@ -73,7 +74,7 @@ export function MePage({ source, viewer, insights: insightsOn }) {
       Promise.all(
         // Another brand's host shows its own app only (Health.md on cloud.healthmd.app).
         strandMetrics
-          .filter((strand) => brand.key === 'myselfmd' || strand.app === 'health_md')
+          .filter((strand) => appShown(strand.app))
           .map(async (strand) => {
             // Live screen time has no daily total yet: late phone use stands in for it.
             const item =
@@ -165,7 +166,11 @@ export function MePage({ source, viewer, insights: insightsOn }) {
                 ? selected.heading
                 : `${selected.heading}, since ${new Date(`${viewer.since}T00:00:00Z`).toLocaleDateString('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })}`
             }
-            action={<CloudLink href="/dashboard/across">Line them up in Across apps</CloudLink>}
+            action={
+              onlyApp ? null : (
+                <CloudLink href="/dashboard/across">Line them up in Across apps</CloudLink>
+              )
+            }
             className="gap-[18px]"
           >
             {data.series.map((series) => {
@@ -234,7 +239,7 @@ export function MePage({ source, viewer, insights: insightsOn }) {
                       className={`flex flex-col gap-1.5 ${index < data.insights.insights.length - 1 ? 'border-b border-border pb-3.5' : ''}`}
                     >
                       <div className="flex flex-wrap gap-1.5">
-                        {insight.apps.map((app) => (
+                        {insight.apps.filter(appShown).map((app) => (
                           <AppPill key={app} app={app} />
                         ))}
                       </div>
@@ -257,39 +262,41 @@ export function MePage({ source, viewer, insights: insightsOn }) {
               title="Uploading from"
               action={<CloudLink href="/dashboard/apps">Apps and storage</CloudLink>}
             >
-              {data.cloud.apps.map((entry) => {
-                const live = entry.connections.filter((item) => !item.disconnected_at);
-                const latest = live.reduce(
-                  (newest, item) =>
-                    item.last_upload_at && item.last_upload_at > newest
-                      ? item.last_upload_at
-                      : newest,
-                  '',
-                );
-                const failing = live.find((item) => item.last_failure);
-                return (
-                  <div key={entry.app} className="flex min-h-11 items-center gap-3">
-                    <Dot color={apps[entry.app].color} />
-                    <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="font-medium">{apps[entry.app].name}</span>
-                      <span className="text-[13px] text-muted-foreground">
-                        {live.length
-                          ? live.map((item) => item.device_name).join(' · ')
-                          : 'Not sending'}
+              {data.cloud.apps
+                .filter((entry) => appShown(entry.app))
+                .map((entry) => {
+                  const live = entry.connections.filter((item) => !item.disconnected_at);
+                  const latest = live.reduce(
+                    (newest, item) =>
+                      item.last_upload_at && item.last_upload_at > newest
+                        ? item.last_upload_at
+                        : newest,
+                    '',
+                  );
+                  const failing = live.find((item) => item.last_failure);
+                  return (
+                    <div key={entry.app} className="flex min-h-11 items-center gap-3">
+                      <Dot color={apps[entry.app].color} />
+                      <div className="flex min-w-0 flex-1 flex-col">
+                        <span className="font-medium">{apps[entry.app].name}</span>
+                        <span className="text-[13px] text-muted-foreground">
+                          {live.length
+                            ? live.map((item) => item.device_name).join(' · ')
+                            : 'Not sending'}
+                        </span>
+                      </div>
+                      <span
+                        className={`font-mono text-[13px] ${failing ? 'text-cl-warning' : 'text-secondary-foreground'}`}
+                      >
+                        {failing?.last_failure
+                          ? failure(failing.last_failure.reason, entry.app).short
+                          : latest
+                            ? ago(latest, source.now)
+                            : 'Never'}
                       </span>
                     </div>
-                    <span
-                      className={`font-mono text-[13px] ${failing ? 'text-cl-warning' : 'text-secondary-foreground'}`}
-                    >
-                      {failing?.last_failure
-                        ? failure(failing.last_failure.reason, entry.app).short
-                        : latest
-                          ? ago(latest, source.now)
-                          : 'Never'}
-                    </span>
-                  </div>
-                );
-              })}
+                  );
+                })}
               <StorageMeter overview={data.cloud} className="border-t border-border pt-2" />
             </Panel>
             <Panel

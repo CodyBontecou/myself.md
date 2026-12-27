@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { categoryShown } from './scope.js';
 import { shareCategories } from '../../core/metric-registry.js';
 import { buttonClass } from './dialog.js';
 import { Avatar, CloudLink, PageHeader, Panel, ago, shortDay } from './ui.js';
@@ -55,9 +56,16 @@ function action(entry) {
 
 /** @param {AccessEntry} entry */
 function covered(entry) {
-  const labels = entry.categories.map(
-    (id) => shareCategories.find((category) => category.id === id)?.label ?? 'Other',
-  );
+  // A category this host doesn't show (scope.js) is named as other data, once.
+  const labels = [
+    ...new Set(
+      entry.categories.map((id) =>
+        categoryShown(id)
+          ? (shareCategories.find((category) => category.id === id)?.label ?? 'Other')
+          : 'other data',
+      ),
+    ),
+  ];
   const dates =
     entry.first_date && entry.last_date
       ? entry.first_date === entry.last_date

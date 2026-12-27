@@ -430,6 +430,15 @@ try {
           `${host}${path}: ${answer.status}`,
         );
     }
+    // Health.md-only (owner, 2026-12-26): the Health.md host's web app names no other app and
+    // carries none of myself.md's description, structured data or public content.
+    if (brand)
+      assert.doesNotMatch(
+        page.value,
+        /Whereday|screentime|Across apps|myself\.md/i,
+        `${host}: Health.md-only page`,
+      );
+    else assert.match(page.value, /myself\.md/, `${host}: myself.md's page is myself.md's`);
     // Icons: Health.md's app icon on cloud.healthmd.app, myself.md's own (unchanged) on myself.md.
     if (brand) {
       assert.ok(page.value.includes('href="/favicon-32.png"'), `${host}: Health.md favicon link`);
@@ -461,6 +470,8 @@ try {
     if (brand)
       assert.match(login.value, /<html lang="en" data-brand="healthmd">/, `${host}: /login`);
     else assert.doesNotMatch(login.value, /data-brand/, `${host}: /login`);
+    if (brand)
+      assert.doesNotMatch(login.value, /Whereday|screentime|myself\.md/i, `${host}: /login`);
     // oxlint-disable-next-line no-await-in-loop -- in order
     const token = await target.token('synthetic-hosts-person', 'assistant', signerOf(host));
     // oxlint-disable-next-line no-await-in-loop -- in order

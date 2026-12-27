@@ -58,7 +58,7 @@ const pages = [
 ];
 
 /** @param {import('playwright').Page} page */
-async function serve(page) {
+async function serve(page, brand = '') {
   await page.route(`${origin}/**`, (route) => {
     const asset = assets.get(new URL(route.request().url()).pathname);
     if (!asset) return route.fulfill({ status: 404, body: '' });
@@ -75,6 +75,11 @@ async function serve(page) {
           ? body
               .toString('utf8')
               .replace('__STYLE_NONCE__', 'fixture')
+              // The Worker marks a branded host's web app (worker/index.js brandDocument).
+              .replace(
+                '<html lang="en">',
+                brand ? `<html lang="en" data-brand="${brand}">` : '<html lang="en">',
+              )
               .replace('__PUBLIC_CONTENT__', '')
           : body,
     });
@@ -832,6 +837,9 @@ async function verifyWidth(browser, width) {
   await page.getByRole('heading', { level: 1, name: 'Me' }).waitFor();
   await page.getByRole('heading', { name: 'Your last 30 days' }).waitFor();
   assert.ok(await page.getByText('Preview with synthetic data').isVisible());
+  // myself.md shows every app (a Health.md host shows Health.md only: verifyHealthmdOnly).
+  assert.match(await page.locator('body').innerText(), /Whereday/);
+  assert.ok(await page.getByRole('link', { name: 'Across apps' }).count());
   // No storage limit announced: the amount used alone, no bar.
   assert.ok(await page.getByText('1.2 GB used').first().isVisible());
   assert.equal(await page.getByText('[INCLUDED STORAGE]').count(), 0);
@@ -894,11 +902,76 @@ async function verifyWidth(browser, width) {
   await page.close();
 }
 
+/** Words of other apps that a Health.md host never shows (owner, 2026-12-26). */
+const otherApps = /Whereday|screentime|Screen time|Across apps|Phone use after/i;
+/** Every page of the web app on a Health.md host, in the preview and as an account that also holds
+ * other apps' data (the all-apps preview): nothing names another app; their data is "other data".
+ * @param {import('playwright').Browser} browser @param {boolean} allApps */
+async function verifyHealthmdOnly(browser, allApps) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  await serve(page, 'healthmd');
+  await page.addInitScript(`{
+    ${allApps ? "sessionStorage.setItem('myselfmd-cloud-preview-all-apps', '1');" : ''}
+    const url = new URL(location.href);
+    if (url.pathname.startsWith('/dashboard') && !url.searchParams.has('preview')) {
+      url.searchParams.set('preview', 'synthetic');
+      history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    }
+  }`);
+  const tag = allApps ? 'all-apps' : 'preview';
+  for (const [path, heading] of /** @type {const} */ ([
+    ['/dashboard', 'Me'],
+    ['/dashboard/agents', /Assistants|Agents/],
+    ['/dashboard/shared', 'Shared with me'],
+    ['/dashboard/compare', 'Compare'],
+    ['/dashboard/sharing', 'Sharing'],
+    ['/dashboard/sharing/new', /^Share /],
+    ['/dashboard/family', /./],
+    ['/dashboard/clinics', 'Clinics'],
+    ['/dashboard/access', 'Who looked at my data'],
+    ['/dashboard/apps', 'Apps and storage'],
+  ])) {
+    // oxlint-disable-next-line no-await-in-loop -- one page at a time
+    await page.goto(`${origin}${path}`);
+    // oxlint-disable-next-line no-await-in-loop -- one page at a time
+    await page.getByRole('heading', { level: 1, name: heading }).first().waitFor();
+    const loading = page.getByText(/^Loading/).first();
+    // oxlint-disable-next-line no-await-in-loop -- one page at a time
+    if (await loading.count()) await loading.waitFor({ state: 'hidden', timeout: 10000 });
+    // oxlint-disable-next-line no-await-in-loop -- one page at a time
+    await page.waitForTimeout(300);
+    // oxlint-disable-next-line no-await-in-loop -- one page at a time
+    const text = await page.locator('body').innerText();
+    assert.doesNotMatch(text, otherApps, `${tag} ${path} names another app`);
+    // oxlint-disable-next-line no-await-in-loop -- one page at a time
+    await page.screenshot({
+      path: `.local/cloud-web/healthmd-${tag}${path.replaceAll('/', '-')}.png`,
+      fullPage: true,
+    });
+  }
+  // The cross-app page isn't there.
+  await page.goto(`${origin}/dashboard/across`);
+  await page.getByRole('heading', { level: 1 }).first().waitFor();
+  assert.doesNotMatch(await page.locator('body').innerText(), otherApps);
+  if (allApps) {
+    // Other apps' data still counts and stays deletable as part of everything.
+    await page.goto(`${origin}/dashboard/apps`);
+    await page.getByRole('heading', { name: 'Other data' }).waitFor();
+    await page.getByRole('button', { name: 'By app or dates' }).click();
+    assert.ok(await page.getByRole('option', { name: 'All my data' }).count());
+  }
+  await page.close();
+}
+
 mkdirSync('.local/cloud-web', { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true, headless: true });
 try {
   await Promise.all([1440, 375].map((width) => verifyWidth(browser, width)));
-  console.log('Cloud web app verified at 1440px and 375px. Screenshots: .local/cloud-web/');
+  await verifyHealthmdOnly(browser, false);
+  await verifyHealthmdOnly(browser, true);
+  console.log(
+    'Cloud web app verified at 1440px and 375px, and Health.md-only on a Health.md host. Screenshots: .local/cloud-web/',
+  );
 } finally {
   await browser.close();
 }

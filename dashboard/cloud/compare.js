@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { appShown } from './scope.js';
 import { addDays, fillDays, metrics, notYet, usableMetrics } from './source.js';
 import { PageHeader, apps, formatValue, shortDay } from './ui.js';
 
@@ -99,14 +100,16 @@ function LineChart({ lines, unit, label, colorOf }) {
 /** @param {{source:CloudSource,today:string}} props */
 export function ComparePage({ source, today }) {
   const [owners, setOwners] = useState(/** @type {Incoming[]|null} */ (null));
-  const first = usableMetrics(source)[0] ?? metrics[0];
+  // One measure at a time, of the apps this host shows (scope.js).
+  const shown = metrics.filter((item) => appShown(item.app));
+  const first = usableMetrics(source).find((item) => appShown(item.app)) ?? shown[0] ?? metrics[0];
   const [metricId, setMetricId] = useState(/** @type {string} */ (first.metric));
   const [range, setRange] = useState(/** @type {30|90} */ (30));
   const [people, setPeople] = useState(/** @type {string[]|null} */ (null));
   const [loaded, setLoaded] = useState(/** @type {Loaded|null} */ (null));
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
-  const metric = metrics.find((item) => item.metric === metricId) ?? metrics[0];
+  const metric = shown.find((item) => item.metric === metricId) ?? first;
   useEffect(() => {
     let active = true;
     source
@@ -192,7 +195,7 @@ export function ComparePage({ source, today }) {
             value={metricId}
             onChange={(event) => setMetricId(event.target.value)}
           >
-            {metrics.map((item) => (
+            {shown.map((item) => (
               <option key={item.metric} value={item.metric} disabled={notYet(source, item)}>
                 {item.label} ({apps[item.app].name})
                 {notYet(source, item) ? ' · not available yet' : ''}

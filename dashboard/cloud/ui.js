@@ -1,3 +1,4 @@
+import { otherDataOn } from './scope.js';
 import { brand } from './brand.js';
 /** @typedef {import('./source.js').AppId} AppId */
 /** @typedef {import('./source.js').DayValue} DayValue */
@@ -303,7 +304,11 @@ export function sharedLabel(share, categories) {
     return sensitive.length
       ? `Everything, with ${sensitive.map((c) => c.label.toLowerCase()).join(', ')}`
       : 'Everything';
-  return on.map((category) => category.label).join(', ');
+  // A category this host doesn't show still flows (scope.js): named as other data.
+  return [
+    ...on.map((category) => category.label),
+    ...(otherDataOn(share.grid) ? ['other data'] : []),
+  ].join(', ');
 }
 
 /** Dec 21 (UTC). @param {string} instant */

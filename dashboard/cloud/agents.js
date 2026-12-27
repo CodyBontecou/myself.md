@@ -2,6 +2,10 @@ import { brand } from './brand.js';
 import { useEffect, useState } from 'react';
 import { Confirm, buttonClass, primaryClass } from './dialog.js';
 import { PageHeader, Panel, ago, apps } from './ui.js';
+import { appShown, onlyApp } from './scope.js';
+
+/** What to ask about on this host. */
+const askAbout = onlyApp ? 'sleep, activity or workouts' : 'sleep, places or screen time';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./source.js').Viewer} Viewer */
@@ -281,7 +285,11 @@ export function AgentsPage({ source, viewer, features }) {
             >
               <p className="m-0 text-pretty">{insight.text}</p>
               <span className="text-[13px] text-muted-foreground">
-                {insight.apps.map((app) => apps[app].name).join(' · ')} · {insight.basis}
+                {insight.apps
+                  .filter(appShown)
+                  .map((app) => apps[app].name)
+                  .join(' · ')}{' '}
+                · {insight.basis}
               </span>
             </article>
           ))}
@@ -402,9 +410,9 @@ export function AgentsPage({ source, viewer, features }) {
                 {permission !== undefined && status === 'ready' && messages.length === 0 && (
                   <div className="flex flex-col gap-2.5">
                     <p className="m-0 text-secondary-foreground">
-                      Ask about your sleep, places or screen time. Answers say what they read, and
-                      point out patterns, never diagnoses. Each question is answered on its own, so
-                      say which days you mean.
+                      Ask about your {askAbout}. Answers say what they read, and point out patterns,
+                      never diagnoses. Each question is answered on its own, so say which days you
+                      mean.
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {examples.map((text) => (
@@ -460,7 +468,7 @@ export function AgentsPage({ source, viewer, features }) {
                       <span className="sr-only">Message</span>
                       <input
                         className="cl-field min-w-0 flex-1 rounded-full px-4"
-                        placeholder="Ask about your sleep, places or screen time"
+                        placeholder={`Ask about your ${askAbout}`}
                         maxLength={500}
                         value={question}
                         onChange={(event) => setQuestion(event.target.value)}

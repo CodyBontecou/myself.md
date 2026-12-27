@@ -1,0 +1,335 @@
+# Cloud web app on a Health.md host (cloud.healthmd.app), synthetic preview: Health.md only
+# (owner, 2026-12-26). Visits every page from the side menu and checks that none names Whereday,
+# screentime.md, Screen time or Across apps, that Across apps isn't in the menu, and that the
+# Health.md mark and wording show.
+# Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
+# port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 as a
+# Health.md host (scripts/preview-dashboard.js with BRAND=healthmd: no API, no sign-in); the
+# shutdown script stops it.
+# Side effects: none outside this computer. Synthetic preview data only. Chrome uses its own
+# incognito profile folder under /tmp.
+version: 3
+requires:
+  platform: chromium
+steps:
+  - script:
+      path: ../scripts/cloud-web-healthmd-start.mjs
+      timeout: 120000
+  - launch:
+      chromium:
+        path: /Applications/Google Chrome.app
+        args:
+          - --user-data-dir=/tmp/argent-e2e-cloud-web-chrome-healthmd-only
+          - --incognito
+          - --no-first-run
+          - --no-default-browser-check
+          - --window-size=1440,1000
+          - about:blank
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard?preview=synthetic'
+  - when:
+      visible:
+        role: button
+        text:
+          equals: Keep analytics off
+    steps:
+      - tap:
+          role: button
+          text:
+            equals: Keep analytics off
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Me
+  - assert:
+      visible:
+        text: Everything Health.md uploaded, in one place.
+  - assert:
+      hidden:
+        role: a
+        text:
+          equals: Across apps
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - echo: Assistants
+  - tap:
+      role: a
+      text:
+        equals: Assistants
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Assistants
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - echo: Shared with me
+  - tap:
+      role: a
+      text:
+        equals: Shared with me
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Shared with me
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - echo: Compare
+  - tap:
+      role: a
+      text:
+        equals: Compare
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Compare
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - echo: Sharing
+  - tap:
+      role: a
+      text:
+        equals: Sharing
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sharing
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - echo: Family
+  - tap:
+      role: a
+      text:
+        equals: Family
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Lee family
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - echo: Clinics
+  - tap:
+      role: a
+      text:
+        equals: Clinics
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Clinics
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - echo: Who looked at my data
+  - tap:
+      role: a
+      text:
+        equals: Who looked at my data
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Who looked at my data
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - echo: Apps and storage
+  - tap:
+      role: a
+      text:
+        equals: Apps and storage
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Apps and storage
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - echo: Me
+  - tap:
+      role: a
+      text:
+        equals: Me
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Me
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - echo: Apps and storage offers only Health.md
+  - tap:
+      role: a
+      text:
+        equals: Apps and storage
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h2
+        text:
+          equals: Health.md
+  - assert:
+      visible:
+        text: A paid Health.md purchase, on iPhone or Android, includes Health.md Cloud.
+shutdown:
+  - script:
+      path: ../scripts/cloud-web-preview-stop.mjs
