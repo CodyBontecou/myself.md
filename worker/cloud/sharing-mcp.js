@@ -447,7 +447,7 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
       if (!result.isError)
         Object.assign(result.structuredContent, {
           manage_url: `${linkOrigin(env)}/dashboard/family`,
-          // The parental consent notice a guardian is shown (draft, pending legal review).
+          // The parental consent notice a guardian is shown, in this host's words.
           consent_notice: (await route('GET', '/api/cloud/family/consent-notice'))
             .structuredContent,
         });

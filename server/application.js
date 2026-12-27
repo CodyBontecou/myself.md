@@ -4,6 +4,7 @@ import { boundedWait, waitMsInput } from './bounded-wait.js';
 import { whoopOAuth } from './whoop.js';
 import { registerAnalyticsTools } from './analytics-tools.js';
 import { chatgptDocumentation, chatgptMcpPath, restrictChatgptTools } from './chatgpt-tools.js';
+import { fixedDestinations, restrictHostTools } from './host-tools.js';
 import { brandOf } from '../core/brands.js';
 import { readAccountProfile } from './account-profile.js';
 import { registerBlogTool } from './blog.js';
@@ -186,6 +187,9 @@ export function createApplication(
         mcp,
         chatgptDocumentation(brand.key === 'myselfmd' ? brand.site : linkTo, brand),
       );
+    // A Health.md host withholds the tools that delete, disconnect, pair or download everything
+    // (server/host-tools.js); myself.md keeps every one.
+    restrictHostTools(mcp, brand.key);
     mcp.registerTool(
       'get_account_profile',
       {
@@ -653,7 +657,10 @@ export function createApplication(
         if (client) cloud.observeAgent(subject, client);
       });
     if (!chatgpt) registerWatchTools?.(mcp, subject, client);
-    registerDataTools(mcp, subject, client, { chatgpt });
+    registerDataTools(mcp, subject, client, {
+      chatgpt,
+      fixedDestinations: fixedDestinations(brand.key),
+    });
     registerCloudTools(mcp, subject, client);
     // On the ChatGPT connection only the ones in chatgptToolNames stay.
     registerCloudAppTools?.(mcp, subject, client);

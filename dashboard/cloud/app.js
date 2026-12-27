@@ -544,6 +544,7 @@ export function CloudApp({ pathname }) {
               sessionStorage.getItem(previewHealthOnlyKey) === '1',
             clinics: clinicPreview(sessionStorage.getItem(previewClinicsKey)),
             service: brand.service,
+            brand: brand.key,
           })
         : mode === 'live'
           ? createLiveSource()

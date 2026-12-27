@@ -89,12 +89,7 @@ import { createSyntheticSharing, sharesWithViewer } from './synthetic-sharing.js
 import { createSyntheticAccess } from './synthetic-access.js';
 import { createSyntheticAgents } from './synthetic-agents.js';
 import { createSyntheticClinics } from './synthetic-clinics.js';
-import {
-  noticeSections,
-  noticeStatus,
-  noticeTitle,
-  noticeVersion,
-} from '../../core/parental-notice.js';
+import { noticeFor } from '../../core/parental-notice.js';
 
 /** Daily numeric metrics the pages chart. Health.md ids come from the metric registry; the Whereday
    and screentime.md ids are placeholders until those apps name their daily metrics. `unit` and
@@ -243,8 +238,9 @@ const people = /** @type {const} */ ({
  * before Whereday and screentime.md join (owner, 2026-12-24): only Health.md has stored anything,
  * for everyone, so the other apps' cards are missing (the route lists stored apps only) and their
  * measures have no days. `clinics` picks the Clinics page's preview (connected, none, ending).
- * `service` names the host's service (core/brands.js) in the sample automation.
- * @param {{today?:string,insights?:boolean,healthOnly?:boolean,clinics?:import('./synthetic-clinics.js').ClinicPreview,service?:string}} [options] @returns {CloudSource} */
+ * `service` names the host's service (core/brands.js) in the sample automation; `brand` picks the
+ * parental notice's wording (core/parental-notice.js `noticeFor`).
+ * @param {{today?:string,insights?:boolean,healthOnly?:boolean,clinics?:import('./synthetic-clinics.js').ClinicPreview,service?:string,brand?:string}} [options] @returns {CloudSource} */
 export function createSyntheticSource(options = {}) {
   const today = options.today ?? '2026-12-21';
   const historyStart = '2025-03-01';
@@ -524,12 +520,7 @@ export function createSyntheticSource(options = {}) {
       return disconnect ? { ...job, disconnected_connections: disconnected } : job;
     },
     deleteAccount: async () => ({ state: 'running', error: null }),
-    consentNotice: async () => ({
-      version: noticeVersion,
-      status: noticeStatus,
-      title: noticeTitle,
-      sections: structuredClone([...noticeSections]),
-    }),
+    consentNotice: async () => noticeFor(options.brand),
     job: readJob,
     ...sharing,
     ...familyRoutes,
