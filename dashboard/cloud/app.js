@@ -223,12 +223,17 @@ function IconTile({ id, color }) {
 const accountLinkClass =
   'flex min-h-11 items-center rounded-xl px-2.5 text-left text-[15px] text-foreground no-underline hover:bg-[rgb(20_16_29/0.05)]';
 
+/** Usage analytics exist on myself.md only (server/hosts.js: off on cloud.healthmd.app). */
+const usageAnalytics = brand.key === 'myselfmd';
 /** The account's own settings, signed in only: sign-in methods, the analytics choice, product
  * analytics for operators and account deletion (the old dashboard's account menu). */
 function AccountLinks() {
   const [operator, setOperator] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
+    // No product analytics on another brand's host (server/hosts.js `analytics`), so no
+    // analytics items in its menu (owner, 2026-12-27).
+    if (!usageAnalytics) return undefined;
     let active = true;
     api('/api/analytics/access')
       .then((result) => {
@@ -262,13 +267,15 @@ function AccountLinks() {
       >
         Connected logins
       </button>
-      <button
-        type="button"
-        className={accountLinkClass}
-        onClick={() => window.dispatchEvent(new Event('myself-analytics-preferences'))}
-      >
-        Analytics preferences
-      </button>
+      {usageAnalytics && (
+        <button
+          type="button"
+          className={accountLinkClass}
+          onClick={() => window.dispatchEvent(new Event('myself-analytics-preferences'))}
+        >
+          Analytics preferences
+        </button>
+      )}
       {operator && (
         <a href="/operator/analytics" className={accountLinkClass}>
           Product analytics

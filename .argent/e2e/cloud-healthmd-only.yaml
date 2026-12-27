@@ -1,7 +1,8 @@
 # Cloud web app on a Health.md host (cloud.healthmd.app), synthetic preview: Health.md only
 # (owner, 2026-12-26). Visits every page from the side menu and checks that none names Whereday,
 # screentime.md, Screen time or Across apps, that Across apps isn't in the menu, and that the
-# Health.md mark and wording show.
+# Health.md mark and wording show. No analytics either (owner, 2026-12-27): no consent prompt
+# (on 127.0.0.1 myself.md's would show), no Analytics preferences or Product analytics.
 # Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
 # port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 as a
 # Health.md host (scripts/preview-dashboard.js with BRAND=healthmd: no API, no sign-in); the
@@ -28,16 +29,6 @@ steps:
   - tool: open-url
     args:
       url: '{{output:origin}}/dashboard?preview=synthetic'
-  - when:
-      visible:
-        role: button
-        text:
-          equals: Keep analytics off
-    steps:
-      - tap:
-          role: button
-          text:
-            equals: Keep analytics off
   - await:
       visible:
         role: h1
@@ -63,6 +54,15 @@ steps:
   - assert:
       hidden:
         text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
   - echo: Assistants
   - tap:
       role: a
@@ -91,6 +91,15 @@ steps:
   - assert:
       hidden:
         text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
   - echo: Shared with me
   - tap:
       role: a
@@ -119,6 +128,15 @@ steps:
   - assert:
       hidden:
         text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
   - echo: Compare
   - tap:
       role: a
@@ -147,6 +165,15 @@ steps:
   - assert:
       hidden:
         text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
   - echo: Sharing
   - tap:
       role: a
@@ -175,6 +202,15 @@ steps:
   - assert:
       hidden:
         text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
   - echo: Family
   - tap:
       role: a
@@ -203,6 +239,15 @@ steps:
   - assert:
       hidden:
         text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
   - echo: Clinics
   - tap:
       role: a
@@ -231,6 +276,15 @@ steps:
   - assert:
       hidden:
         text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
   - echo: Who looked at my data
   - tap:
       role: a
@@ -259,6 +313,15 @@ steps:
   - assert:
       hidden:
         text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
   - echo: Apps and storage
   - tap:
       role: a
@@ -287,6 +350,15 @@ steps:
   - assert:
       hidden:
         text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
   - echo: Me
   - tap:
       role: a
@@ -315,6 +387,15 @@ steps:
   - assert:
       hidden:
         text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
   - echo: Apps and storage offers only Health.md
   - tap:
       role: a

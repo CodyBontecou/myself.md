@@ -963,12 +963,74 @@ async function verifyHealthmdOnly(browser, allApps) {
   await page.close();
 }
 
+/** A JSON answer for the signed-in fixture. @param {unknown} body */
+const reply = (body, status = 200) => ({
+  status,
+  contentType: 'application/json',
+  body: JSON.stringify(body),
+});
+
+/**
+ * Signed in (a synthetic operator account, the API answered here): myself.md's menu has Analytics
+ * preferences and, for an operator, Product analytics; a Health.md host's has neither, and sends
+ * no analytics request at all (owner, 2026-12-27: no analytics on cloud.healthmd.app).
+ * @param {import('playwright').Browser} browser @param {'' | 'healthmd'} brand
+ */
+async function verifySignedInMenu(browser, brand) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  await serve(page, brand);
+  /** @type {string[]} */
+  const analytics = [];
+  page.on('request', (request) => {
+    if (/\/api\/analytics\/|cloudflareinsights/.test(request.url())) analytics.push(request.url());
+  });
+  await page.route(`${origin}/dashboard/config`, (route) =>
+    route.fulfill(reply({ issuer: origin, clientId: 'myselfmd-dashboard' })),
+  );
+  await page.route(`${origin}/get-session`, (route) => route.fulfill(reply({}, 404)));
+  await page.route(`${origin}/protocol/openid-connect/token`, (route) =>
+    route.fulfill(reply({ access_token: 'synthetic-fixture', expires_in: 600 })),
+  );
+  await page.route(`${origin}/api/**`, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/analytics/access') return route.fulfill(reply({ operator: true }));
+    if (path === '/api/analytics/preferences') return route.fulfill(reply({ enabled: false }));
+    if (path === '/api/account') return route.fulfill(reply({ subject: 'synthetic-operator' }));
+    if (path === '/api/cloud/profile') return route.fulfill(reply({ name: 'Jordan' }));
+    return route.fulfill(reply({ error: 'Not in this fixture.' }, 404));
+  });
+  await page.goto(`${origin}/dashboard`);
+  await page.evaluate(
+    `sessionStorage.setItem('myselfmd-dashboard-login',JSON.stringify({verifier:'synthetic-pkce',state:'menu',created:Date.now(),returnTo:'/dashboard'}))`,
+  );
+  await page.goto(`${origin}/dashboard/callback?code=synthetic&state=menu`);
+  await page.getByRole('button', { name: 'Connected logins' }).waitFor();
+  await page.waitForTimeout(500);
+  const preferences = page.getByRole('button', { name: 'Analytics preferences' });
+  const report = page.getByRole('link', { name: 'Product analytics' });
+  const text = await page.locator('body').innerText();
+  await page.screenshot({ path: `.local/cloud-web/signed-in-menu-${brand || 'myselfmd'}.png` });
+  if (brand) {
+    assert.equal(await preferences.count(), 0, 'Health.md host: no Analytics preferences');
+    assert.equal(await report.count(), 0, 'Health.md host: no Product analytics');
+    assert.doesNotMatch(text, /Analytics preferences|Product analytics|usage analytics/i);
+    assert.deepEqual(analytics, [], 'Health.md host: no analytics requests');
+  } else {
+    await preferences.waitFor();
+    await report.waitFor();
+    assert.ok(analytics.some((url) => url.endsWith('/api/analytics/access')));
+  }
+  await page.close();
+}
+
 mkdirSync('.local/cloud-web', { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true, headless: true });
 try {
   await Promise.all([1440, 375].map((width) => verifyWidth(browser, width)));
   await verifyHealthmdOnly(browser, false);
   await verifyHealthmdOnly(browser, true);
+  await verifySignedInMenu(browser, '');
+  await verifySignedInMenu(browser, 'healthmd');
   console.log(
     'Cloud web app verified at 1440px and 375px, and Health.md-only on a Health.md host. Screenshots: .local/cloud-web/',
   );

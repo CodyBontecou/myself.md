@@ -326,6 +326,20 @@ try {
   assert.deepEqual([signedIn.status, signedIn.value], [200, { enabled: false }]);
   const on = await ask(first, '/api/analytics/anonymous', { method: 'POST', body: anonymous });
   assert.notDeepEqual(on.value, { enabled: false }, 'the first host still records');
+  // Nor its pages and reads (owner, 2026-12-27): the operator report is myself.md's.
+  const operatorToken = await target.token('synthetic-hosts-person', 'web', cloudSigner);
+  for (const path of [
+    '/operator/analytics',
+    '/api/analytics/access',
+    '/api/analytics/preferences',
+    '/api/analytics/report',
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one path at a time
+    const gone = await ask(cloud, path, { token: operatorToken });
+    assert.equal(gone.status, 404, `${cloud}${path}`);
+  }
+  const report = await ask(first, '/operator/analytics');
+  assert.equal(report.status, 200, 'myself.md keeps its operator report page');
   timings.analytics = performance.now() - begin;
 
   // Sign-in metadata names the request's host and its issuer.
