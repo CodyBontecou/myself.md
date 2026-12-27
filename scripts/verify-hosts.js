@@ -708,13 +708,18 @@ try {
     const text = JSON.stringify(notice.value);
     if (brand === 'healthmd') {
       assert.doesNotMatch(text, /myself\.md/, `${host}: no myself.md in the notice`);
+      // Only Health.md among the apps (owner, 2026-12-27).
+      assert.doesNotMatch(text, /whereday|screentime|screen time/i, `${host}: only Health.md`);
       for (const words of [
         'Health.md Cloud is run by Isotech LLC',
         'support@healthmd.app',
         'https://healthmd.app/privacy-policy.html',
       ])
         assert.ok(text.includes(words), `${host}: ${words}`);
-    } else assert.match(text, /myself\.md is run by Isotech LLC.*myself\.md\/privacy/);
+    } else {
+      assert.match(text, /myself\.md is run by Isotech LLC.*myself\.md\/privacy/);
+      assert.ok(text.includes('(Health.md, Whereday, screentime.md)'), `${host}: every app`);
+    }
     // oxlint-disable-next-line no-await-in-loop -- in order
     const family = await ask(host, '/api/cloud/family', {
       method: 'POST',
