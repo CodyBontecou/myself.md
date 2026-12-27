@@ -164,6 +164,12 @@ Kailua-Kona, HI 96740, (808) 384-1335. Version `2026-12-23`, the approved text. 
 text as `2026-12-23-draft`, and `GET /api/cloud/family/consent-notice` reports its status as
 `reviewed`. Consents recorded under the draft versions (staging tests only) keep their version.
 
+**Health.md wording (27 December 2026).** On a Health.md host (cloud.healthmd.app) the same notice
+names Health.md Cloud, support@healthmd.app and https://healthmd.app/privacy-policy.html instead of
+myself.md (`noticeFor('healthmd')`; docs/cloud/hosts.md, "Parental notice per host"). It is version
+`2026-12-27-healthmd`, served as `draft_pending_legal_review` until the lawyer has reviewed this
+wording too; a consent on that host must name that version.
+
 #### Your consent for your child’s data (version `2026-12-23`)
 
 **Why we’re asking.** The law asks us to get a parent or guardian’s consent before we store or share data from a child under the age of digital consent where they live (13 in the US and UK, 13 to 16 in the EU). Until you consent, we don’t store anything [child]’s apps send, and nothing of theirs is shared.

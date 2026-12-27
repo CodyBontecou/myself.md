@@ -3,6 +3,9 @@
 # screentime.md, Screen time or Across apps, that Across apps isn't in the menu, and that the
 # Health.md mark and wording show. No analytics either (owner, 2026-12-27): no consent prompt
 # (on 127.0.0.1 myself.md's would show), no Analytics preferences or Product analytics.
+# Assistants says what assistants can't do there (server/host-tools.js), and the parental consent
+# notice on Family is Health.md's (Health.md Cloud, support@healthmd.app, healthmd.app's policy;
+# owner, 2026-12-27). The consent dialog is opened and cancelled; nothing is saved.
 # Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
 # port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 as a
 # Health.md host (scripts/preview-dashboard.js with BRAND=healthmd: no API, no sign-in); the
@@ -100,6 +103,11 @@ steps:
   - assert:
       hidden:
         text: usage analytics
+  - echo: Assistants says what assistants can't do on this host
+  - assert:
+      visible:
+        id: assistant-limits
+        text: can’t change where your exports go
   - echo: Shared with me
   - tap:
       role: a
@@ -248,6 +256,47 @@ steps:
   - assert:
       hidden:
         text: usage analytics
+  - echo: The parental consent notice is Health.md's
+  - scroll-to:
+      target:
+        role: button
+        text: Give consent
+  - tap:
+      role: button
+      text: Give consent
+  - await:
+      visible:
+        role: dialog
+        text: Consent to sharing
+  - await:
+      visible:
+        text: can upload to Health.md Cloud
+  - scroll-to:
+      target:
+        text: Draft, pending legal review
+  - assert:
+      visible:
+        text: Health.md Cloud is run by Isotech LLC
+  - assert:
+      visible:
+        text: email support@healthmd.app
+  - assert:
+      visible:
+        text: Our full privacy policy is at https://healthmd.app/privacy
+  - assert:
+      visible:
+        text: Draft, pending legal review · version 2026-12-27-healthmd
+  - assert:
+      hidden:
+        text: myself.md
+  - tap:
+      role: button
+      text:
+        equals: Cancel
+  - await:
+      hidden:
+        role: dialog
+        text: Consent to sharing
   - echo: Clinics
   - tap:
       role: a

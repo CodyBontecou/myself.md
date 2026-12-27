@@ -316,6 +316,14 @@ export function AgentsPage({ source, viewer, features }) {
         They can stop or reduce what you share, but never share more, and never change a child’s
         sharing. ChatGPT added from its app directory can’t change your sharing.
       </p>
+      {brand.key !== 'myselfmd' && (
+        // server/host-tools.js: what assistants on this host can't do (owner, 2026-12-27).
+        <p id="assistant-limits" className="m-0 text-secondary-foreground">
+          On {brand.cloud}, assistants can read your health data but can’t change it. They can
+          suggest export settings, but can’t change where your exports go, delete your account or
+          data, connect or disconnect a phone or watch, or download everything you’ve stored.
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <code className="rounded-xl border border-border bg-muted px-3 py-2 font-mono break-all">
           {mcpUrl}

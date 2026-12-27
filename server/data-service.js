@@ -149,6 +149,13 @@ const querySchema = z
       Date.parse(q.end) - Date.parse(q.start) <= 100000 * 86400000,
     { message: 'Use a positive interval within the supported calendar range.' },
   );
+/** Where a profile's exports go: destination, HTTPS endpoint and local folder.
+ * @param {import('../core/export-files.js').ExportSettings} settings */
+const destinationOf = (settings) =>
+  JSON.stringify([settings.destination, settings.httpUrl, settings.localFolderId ?? null]);
+const localOnly = JSON.stringify(['local', null, null]);
+const destinationRefusal =
+  'Assistants on this host can’t choose where exports go. The person sets the destination in the app; propose the other settings with the destination unchanged.';
 const profileSchema = z.object({
   schema: z
     .literal('myself.md.profile.v1')
@@ -587,8 +594,15 @@ export function createDataService({
       }
     }
   }
-  /** @param {import('@modelcontextprotocol/server').McpServer} mcp @param {string} subject @param {string|null} [client] @param {{chatgpt?:boolean}} [options] */
-  function registerDataTools(mcp, subject, client = null, { chatgpt = false } = {}) {
+  /** `fixedDestinations` (a Health.md host, server/host-tools.js): profile tools can't propose an
+   * export destination, HTTPS endpoint or local folder; the person chooses those in the app.
+   * @param {import('@modelcontextprotocol/server').McpServer} mcp @param {string} subject @param {string|null} [client] @param {{chatgpt?:boolean, fixedDestinations?:boolean}} [options] */
+  function registerDataTools(
+    mcp,
+    subject,
+    client = null,
+    { chatgpt = false, fixedDestinations = false } = {},
+  ) {
     registerDebugTools(mcp, subject, own, phones);
     mcp.registerTool(
       'manage_phone_whoop',
@@ -750,6 +764,12 @@ export function createDataService({
             400,
             'Supply an existing profileId and full profile configuration.',
           );
+        if (fixedDestinations) {
+          const current = value?.state.profiles.find((p) => p.id === profileId);
+          const proposed = parseProfile(profile);
+          if (current && destinationOf(proposed.export) !== destinationOf(current.export))
+            throw new PairingError(403, destinationRefusal);
+        }
         const request = store.propose(subject, deviceId, profileId, profile);
         return content({
           ...request,
@@ -1039,6 +1059,9 @@ export function createDataService({
           ...profile,
           export: { ...profile.export, schema: profile.export?.schema ?? defaultExportSchema },
         });
+        // A new profile keeps the default: local files, no endpoint, no folder handle.
+        if (fixedDestinations && destinationOf(draft.export) !== localOnly)
+          throw new PairingError(403, destinationRefusal);
         const deepLink = profileLink(draft);
         const shareLink = profileShareLink(draft);
         if (!deviceId) return content({ profile: draft, deepLink, shareLink, delivery: null });

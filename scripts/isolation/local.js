@@ -48,7 +48,7 @@ import { fakeStripe } from './fake-stripe.js';
  * @typedef {{
  *   origin: string,
  *   local: boolean,
- *   token(person: string, client: ClientKind, on?: {origin:string, issuer:string}): Promise<string>,
+ *   token(person: string, client: ClientKind, on?: {origin:string, issuer:string}, clientId?: string): Promise<string>,
  *   headers(country: string): Record<string, string>,
  *   enroll(person: string, country: string): void,
  *   forget(person: string): void,
@@ -349,12 +349,14 @@ export default {
         ).json()
       ),
     headers: (country) => ({ 'x-myselfmd-test-country': country }),
-    token: (person, client, on = { origin, issuer }) => {
+    // `clientId` (local only) signs as another first-party client with `client`'s scope and
+    // audience, e.g. the myself.md phone app (myselfmd-phone) for a phone pairing.
+    token: (person, client, on = { origin, issuer }, clientId = clients[client]) => {
       const reads = client === 'web' || client === 'assistant' || client === 'chatgpt';
       const opens = client === 'chatgpt' ? 'mcp/chatgpt' : reads ? 'mcp' : 'v1';
       return new SignJWT({
         scope: reads ? 'myselfmd' : 'myselfmd.connect',
-        azp: clients[client],
+        azp: clientId,
       })
         .setProtectedHeader({ alg: 'RS256', kid: 'fixture' })
         .setIssuer(on.issuer)

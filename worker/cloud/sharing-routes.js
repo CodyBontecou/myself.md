@@ -5,7 +5,7 @@
 // this file maps signed-in callers, opaque per-viewer handles and snake_case JSON onto it.
 // People are never shown by account id, and nothing here can tell a stranger whether an account
 // exists.
-import { linkOrigin } from '../../server/hosts.js';
+import { hostFor, linkOrigin } from '../../server/hosts.js';
 import { z } from 'zod';
 import { dailyUnit } from '../../core/daily-units.js';
 import { combineDaily, dailyName, shiftDate } from '../../core/daily-names.js';
@@ -36,12 +36,7 @@ import {
   requestConsentStatement,
   withdrawConsentStatement,
 } from './guardian-consent.js';
-import {
-  noticeSections,
-  noticeStatus,
-  noticeTitle,
-  noticeVersion,
-} from '../../core/parental-notice.js';
+import { noticeFor } from '../../core/parental-notice.js';
 import { deleteAnswer, deleteRequest } from './storage.js';
 import {
   CardCheckRefused,
@@ -665,14 +660,10 @@ export async function cloudSharingRequest(request, env, caller) {
     // -------------------------------------------------------------- family
     if (path === '/api/cloud/family' || path.startsWith('/api/cloud/family/')) {
       if (path === '/api/cloud/family' && method === 'GET') return json(await familyState(env, me));
-      // The parental consent notice: the same text for the page and for agents.
+      // The parental consent notice: the same text for the page and for agents, in the words of
+      // the request's host (core/parental-notice.js `noticeFor`).
       if (path === '/api/cloud/family/consent-notice' && method === 'GET')
-        return json({
-          version: noticeVersion,
-          status: noticeStatus,
-          title: noticeTitle,
-          sections: noticeSections,
-        });
+        return json(hostNotice(env));
       const blocked = personOnly('/dashboard/family', 'Family changes need you on the web.');
       if (blocked) return blocked;
       return await familyChange(request, env, await ensureMe(), path, method);
@@ -1391,6 +1382,10 @@ async function familyInviteRequest(request, env, invite, me) {
   return json({ status: 'joined' });
 }
 
+/** The parental notice of the host this request came to (myself.md's or Health.md's words).
+ * @param {Env} env */
+const hostNotice = (env) => noticeFor(hostFor(env, linkOrigin(env)).brand);
+
 /**
  * Family changes by a signed-in person.
  * @param {Request} request @param {Env} env @param {Account} me @param {string} path @param {string} method
@@ -1562,7 +1557,9 @@ async function familyChange(request, env, me, path, method) {
       return invalid(
         'Give the child, the purpose (collection or disclosure) and the notice version.',
       );
-    // A consent names the notice that was shown: only the current one (core/parental-notice.js).
+    // A consent names the notice that was shown: only this host's current one
+    // (core/parental-notice.js), so a record always names the text the guardian read.
+    const { version: noticeVersion } = hostNotice(env);
     if (input.data.notice_version !== noticeVersion)
       return json(
         {

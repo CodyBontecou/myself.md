@@ -7,11 +7,17 @@
 
 export const noticeVersion = '2026-12-23';
 /** 'reviewed', or 'draft_pending_legal_review' for a text no lawyer has approved yet. */
-export const noticeStatus = 'reviewed';
-export const noticeTitle = 'Your consent for your child’s data';
+const noticeStatus = 'reviewed';
+/** Health.md's wording of the same notice (`noticeFor`): its own name, contact and privacy policy
+ * (owner, 2026-12-27: the notice is branded by host). A text of its own, so a version of its own:
+ * a consent given on cloud.healthmd.app names the text shown there. The lawyer reviewed the
+ * myself.md wording only, so this one is a draft until that review covers it too. */
+const healthmdNoticeVersion = '2026-12-27-healthmd';
+const healthmdNoticeStatus = 'draft_pending_legal_review';
+const noticeTitle = 'Your consent for your child’s data';
 
 /** Plain-language sections, in order. `{child}` is replaced by the child's name. */
-export const noticeSections = /** @type {const} */ ([
+const noticeSections = /** @type {const} */ ([
   {
     heading: 'Why we’re asking',
     body: 'The law asks us to get a parent or guardian’s consent before we store or share data from a child under the age of digital consent where they live (13 in the US and UK, 13 to 16 in the EU). Until you consent, we don’t store anything {child}’s apps send, and nothing of theirs is shared.',
@@ -53,3 +59,39 @@ export const noticeSections = /** @type {const} */ ([
     body: 'myself.md is run by Isotech LLC, 76-6182 Lehua Rd, Kailua-Kona, HI 96740, USA. Phone (808) 384-1335, email support@myself.md. Our full privacy policy is at myself.md/privacy.',
   },
 ]);
+
+/** Health.md's wording: only the operator's name, its contact and its privacy policy change. */
+const healthmdWords = /** @type {const} */ ([
+  ['upload to myself.md Cloud', 'upload to Health.md Cloud'],
+  ['connects to their own myself.md account', 'connects to their own Health.md Cloud account'],
+  ['email support@myself.md from', 'email support@healthmd.app from'],
+  [
+    'myself.md is run by Isotech LLC, 76-6182 Lehua Rd, Kailua-Kona, HI 96740, USA. Phone (808) 384-1335, email support@myself.md. Our full privacy policy is at myself.md/privacy.',
+    'Health.md Cloud is run by Isotech LLC, 76-6182 Lehua Rd, Kailua-Kona, HI 96740, USA. Phone (808) 384-1335, email support@healthmd.app. Our full privacy policy is at https://healthmd.app/privacy-policy.html.',
+  ],
+]);
+
+/** The notice a host shows (core/brands.js keys): myself.md's reviewed text, or Health.md's.
+ * @param {string|null|undefined} brand
+ * @returns {{version:string, status:string, title:string, sections:{heading:string, body:string}[]}} */
+export function noticeFor(brand) {
+  if (brand !== 'healthmd')
+    return {
+      version: noticeVersion,
+      status: noticeStatus,
+      title: noticeTitle,
+      sections: noticeSections.map((section) => ({ ...section })),
+    };
+  return {
+    version: healthmdNoticeVersion,
+    status: healthmdNoticeStatus,
+    title: noticeTitle,
+    sections: noticeSections.map((section) => ({
+      heading: section.heading,
+      body: healthmdWords.reduce(
+        (/** @type {string} */ text, [from, to]) => text.replace(from, to),
+        String(section.body),
+      ),
+    })),
+  };
+}
