@@ -137,7 +137,7 @@ On a `healthmd` host:
 | The web app (`/dashboard`, and `/login` where the apps sign in)                                                | the Worker marks the page `data-brand="healthmd"` and titles it "Health.md Cloud"; `dashboard/cloud/brand.js` reads it, so the menu, sign-in screen, page titles and running text say Health.md / Health.md Cloud                                  |
 | MCP server (`server/application.js`)                                                                           | name and title "Health.md", website `https://healthmd.app`, icon `https://healthmd.app/assets/app-icon/icon_192x192.png`                                                                                                                           |
 | MCP tools (`server/host-tools.js`)                                                                             | no `delete_account`, `delete_cloud_export`, `disconnect_phone`, `disconnect_watch`, `create_phone_pairing`, `set_usage_analytics_preference` or `export_cloud_data`; the profile tools can't change a destination (see "Assistant tools per host") |
-| Parental consent notice (`core/parental-notice.js` `noticeFor`)                                                | "Health.md Cloud", support@healthmd.app and https://healthmd.app/privacy-policy.html; its own version, `2026-12-27-healthmd`, pending legal review (see "Parental notice per host")                                                                |
+| Parental consent notice (`core/parental-notice.js` `noticeFor`)                                                | "Health.md Cloud", support@healthmd.app and https://healthmd.app/privacy-policy.html; only Health.md among the apps; its own version, `2026-12-27b-healthmd`, pending legal review (see "Parental notice per host")                                |
 | ChatGPT instructions (`server/chatgpt-tools.js`)                                                               | the host's own `/mcp/chatgpt`, docs and `/cloud` links; Health.md's privacy, terms and support (`mailto:support@healthmd.app`); myself.md's embedded terms text is left out                                                                        |
 | Email (`server/email.js`)                                                                                      | `createEmailSender(env, brand)` sends from `Health.md <support@healthmd.app>`                                                                                                                                                                      |
 | myself.md's public site (`server/brand-redirects.js`)                                                          | 302: `/` → `/dashboard`; `/privacy` and `/terms` → healthmd.app's privacy policy and terms; every other marketing page (`/pricing`, `/faq`, `/docs…`, `/blog…`, `/datasets…`, `llms.txt`, sitemap, their `.md` forms) → `https://healthmd.app/`    |
@@ -176,9 +176,10 @@ docs/mcp-parity.md.
 
 The notice a guardian reads before consenting for a child (`core/parental-notice.js`) is in the
 host's words: on a Health.md host it names Health.md Cloud, support@healthmd.app and
-https://healthmd.app/privacy-policy.html; nothing else in it changes. `GET
+https://healthmd.app/privacy-policy.html, and of the apps it names only Health.md, not Whereday or
+screentime.md (owner, 27 December 2026); nothing else in it changes. `GET
 /api/cloud/family/consent-notice` and `myselfmd_get_family` return the request's host's text. Each
-wording has its own version (`2026-12-23` for myself.md, `2026-12-27-healthmd` for Health.md), and
+wording has its own version (`2026-12-23` for myself.md, `2026-12-27b-healthmd` for Health.md), and
 a consent on a host accepts only that host's version, so the record names the text the guardian
 read. The lawyer approved the myself.md wording (23 December 2026); the Health.md wording is
 served as `draft_pending_legal_review` until that review covers it, and the Family page says so

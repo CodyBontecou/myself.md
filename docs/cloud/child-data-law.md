@@ -168,7 +168,11 @@ text as `2026-12-23-draft`, and `GET /api/cloud/family/consent-notice` reports i
 names Health.md Cloud, support@healthmd.app and https://healthmd.app/privacy-policy.html instead of
 myself.md (`noticeFor('healthmd')`; docs/cloud/hosts.md, "Parental notice per host"). It is version
 `2026-12-27-healthmd`, served as `draft_pending_legal_review` until the lawyer has reviewed this
-wording too; a consent on that host must name that version.
+wording too; a consent on that host must name that version. The same day the owner decided that
+the Health.md wording names only Health.md: "Two separate choices" and "What we collect" leave out
+Whereday and screentime.md. That text is version `2026-12-27b-healthmd`. No consent in production
+named `2026-12-27-healthmd` when it was replaced (the table had no consents at all), and the server
+accepts only the current version, so no record names the earlier Health.md text.
 
 #### Your consent for your child’s data (version `2026-12-23`)
 
