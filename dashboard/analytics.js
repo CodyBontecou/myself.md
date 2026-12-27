@@ -40,8 +40,11 @@ function excludedPath() {
     new URLSearchParams(location.search).has('client_id')
   );
 }
+// Never on another brand's host (data-brand, cloud.healthmd.app): it has no usage analytics
+// (server/hosts.js), so no consent prompt and nothing sent.
 const available =
   !excludedPath() &&
+  !document.documentElement.dataset.brand &&
   (location.hostname === 'myself.md' ||
     location.hostname === 'localhost' ||
     location.hostname === '127.0.0.1');

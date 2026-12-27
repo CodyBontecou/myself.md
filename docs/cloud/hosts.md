@@ -118,6 +118,13 @@ Cloudflare Web Analytics off `cloud.healthmd.app` and `staging-cloud.healthmd.ap
 has no exclusion rule. The web app's CSP on such a host also leaves out the Cloudflare beacon, so it
 can't load even if the zone injects it (B5).
 
+Owner, 2026-12-27: nothing about analytics shows there either. The web app's account menu has no
+Analytics preferences or Product analytics, and `dashboard/analytics.js` stays off on any page
+with `data-brand` (no consent prompt, no event sent). `/operator/*` and the other
+`/api/analytics/*` routes (preferences, access, report) answer 404 there: the operator report is
+myself.md's product analytics, and none are recorded on this host. Checked by verify:cloud-web
+(signed-in operator fixture), verify:hosts and the Argent e2e `cloud-healthmd-only`.
+
 ## Brand per host
 
 `core/brands.js` holds what a host calls itself, chosen by the host's `brand`. myself.md's words and

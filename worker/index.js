@@ -194,6 +194,16 @@ const worker = {
             headers: { Location: elsewhere, 'Cache-Control': 'no-store' },
           });
       }
+      // A host without usage analytics (server/hosts.js) has no analytics pages or reads: the
+      // operator report is myself.md's. Event posts still answer { enabled: false } below.
+      if (
+        !host.analytics &&
+        (url.pathname === '/operator' ||
+          url.pathname.startsWith('/operator/') ||
+          (url.pathname.startsWith('/api/analytics/') &&
+            !['/api/analytics/anonymous', '/api/analytics/events'].includes(url.pathname)))
+      )
+        return json({ error: 'Not found.' }, 404);
       if (url.pathname.startsWith('/v1/')) {
         const cloud = await cloudAppRequest(request, env);
         if (cloud) return cloud;
