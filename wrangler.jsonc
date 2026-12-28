@@ -10,6 +10,7 @@
   "preview_urls": false,
   "triggers": { "crons": ["17 3 * * *"] },
   "placement": { "mode": "off" },
+  "services": [{ "binding": "AUTH_SERVICE", "service": "myself-md-auth" }],
   "routes": [
     { "pattern": "myself.md", "custom_domain": true },
     { "pattern": "cloud.healthmd.app", "custom_domain": true },
