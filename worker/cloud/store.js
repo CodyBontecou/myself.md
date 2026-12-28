@@ -313,6 +313,9 @@ function costTracedSql(sql) {
   });
 }
 
+/** The most ranges of missing days `appsSummary` lists for an app; `missing_days` counts them all. */
+const missingRangesShown = 50;
+
 export class CloudStore extends DurableObject {
   /** @param {DurableObjectState} ctx @param {Env} env */
   constructor(ctx, env) {
@@ -952,6 +955,26 @@ export class CloudStore extends DurableObject {
          FROM connections c ORDER BY c.app, c.created`,
       )
       .toArray();
+    // Days with nothing stored, between an app's first and last stored day (counted like `days`, so a
+    // day with only a partial file is stored). Any of the app's
+    // connections counts, so a day another phone sent isn't missing.
+    /** @type {Map<string, {days:number, ranges:{start_date:string, end_date:string}[]}>} */
+    const missing = new Map();
+    for (const row of this.sql.exec(
+      `SELECT app, date(previous, '+1 day') start_date, date(owner_date, '-1 day') end_date,
+         CAST(julianday(owner_date) - julianday(previous) AS INTEGER) - 1 days
+       FROM (SELECT app, owner_date,
+           LAG(owner_date) OVER (PARTITION BY app ORDER BY owner_date) previous
+         FROM (SELECT DISTINCT c.app, v.owner_date FROM revisions v
+           JOIN connections c ON c.id = v.connection_id WHERE ${shown}))
+       WHERE owner_date > date(previous, '+1 day') ORDER BY app, owner_date DESC`,
+    )) {
+      const app = missing.get(String(row.app)) ?? { days: 0, ranges: [] };
+      app.days += Number(row.days);
+      if (app.ranges.length < missingRangesShown)
+        app.ranges.push({ start_date: String(row.start_date), end_date: String(row.end_date) });
+      missing.set(String(row.app), app);
+    }
     return {
       // What the person keeps: files a delete has accepted no longer count (the quota still does,
       // usedBytes, until they're gone).
@@ -965,6 +988,8 @@ export class CloudStore extends DurableObject {
         artifacts: Number(row.artifacts),
         first_date: date(row.first_date),
         last_date: date(row.last_date),
+        missing_days: missing.get(String(row.app))?.days ?? 0,
+        missing_dates: missing.get(String(row.app))?.ranges ?? [],
       })),
       delete_jobs: this.deleteJobs(),
       connections: connections.map((row) => ({
