@@ -32,7 +32,7 @@ export const fixedDestinations = (brand) => brand !== 'myselfmd';
  * its own (as in "open myself.md on the phone") is the myself.md app, which keeps its name, and
  * tool names never change, so connected assistants keep working.
  * @param {string} text @param {string} brand */
-export const hostToolText = (text, brand) =>
+const hostToolText = (text, brand) =>
   brand === 'myselfmd'
     ? text
     : text.replace(
