@@ -205,11 +205,11 @@ function ensureDatabase(name, eu) {
   const known = databases().get(name);
   if (known) return known.uuid;
   // Where production's twin runs, so a rehearsal's sign-in timings mean something (2026-12-28).
-  const location = /-identity-eu$/.test(name)
+  const location = name.endsWith('-identity-eu')
     ? 'eeur'
     : /-(identity|directory)$/.test(name)
       ? 'weur'
-      : /-analytics$/.test(name)
+      : name.endsWith('-analytics')
         ? 'enam'
         : null;
   writes(`create D1 ${name}${eu ? ' (EU jurisdiction)' : ''}`, () =>

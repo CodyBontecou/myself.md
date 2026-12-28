@@ -8,8 +8,13 @@
 /* oxlint-disable no-await-in-loop -- one path at a time */
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { signInGate, signInRequest } from '../worker/sign-in-worker.js';
 import { startLocalWorker } from './cloud-web-local.js';
+
+// Loaded at run time: the Worker modules are typed against the Workers runtime (worker/jsconfig),
+// not this script's Node types.
+const { signInGate, signInRequest } = /** @type {any} */ (
+  await import(String(new URL('../worker/sign-in-worker.js', import.meta.url)))
+);
 
 const started = performance.now();
 /** @type {Record<string, number>} */
