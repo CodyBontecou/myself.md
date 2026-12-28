@@ -9,6 +9,8 @@
 //   --apps <ids>      the app clients that must be able to sign in, separated by commas, instead of
 //                     the ones that are live now; the other apps must be refused
 //   --skip-settings   only the HTTPS part, on a computer without access to the Cloudflare account
+//   --auth-config <path>  the sign-in Worker's config (docs/cloud/sign-in-worker.md), when the
+//                     main config binds AUTH_SERVICE (beta-release.js writes it next to wrangler.json)
 //
 // The settings are read with `wrangler versions view`. Names are printed, never values.
 // Exit 0: everything passed; 1: something didn't.
@@ -30,6 +32,7 @@ const { values: options } = parseArgs({
       default: 'healthmd-phone,whereday-phone,screentime-phone,screentime-desktop',
     },
     'skip-settings': { type: 'boolean', default: false },
+    'auth-config': { type: 'string' },
   },
 });
 const origin = new URL(options.base).origin;
@@ -40,6 +43,24 @@ const config = JSON.parse(
     .replace(/^\s*\/\/.*$/gm, '')
     .replace(/,\s*([}\]])/g, '$1'),
 );
+/** The sign-in Worker, when the main Worker binds it (docs/cloud/sign-in-worker.md). */
+const authBinding = (config.services ?? []).find(
+  (/** @type {{binding:string}} */ s) => s.binding === 'AUTH_SERVICE',
+);
+const authConfig = options['auth-config']
+  ? JSON.parse(
+      readFileSync(resolve(options['auth-config']), 'utf8')
+        .replace(/^\s*\/\/.*$/gm, '')
+        .replace(/,\s*([}\]])/g, '$1'),
+    )
+  : null;
+/** Secrets the sign-in Worker may hold: what it requires, and Health.md's optional sign-in ones. */
+const authAllowedSecrets = new Set([
+  ...(authConfig?.secrets?.required ?? []),
+  'HEALTHMD_APPLE_AUTH_CLIENT_ID',
+  'HEALTHMD_GITHUB_AUTH_CLIENT_ID',
+  'HEALTHMD_GITHUB_AUTH_CLIENT_SECRET',
+]);
 /** Only for staging or local tests; in production each must be missing or not "1". */
 const testSwitches = [
   'ALLOW_HTTP_DEV',
@@ -105,14 +126,96 @@ async function send(path, method = 'GET') {
 const wrangler = promisify(execFile);
 /** What Cloudflare says about this Worker. Two commands exist here, and both only read.
  * @param {['deployments', 'status']|['versions', 'view', string]} command @returns {Promise<any>} */
-async function settings(command) {
+async function settings(command, configPath = options.config) {
   const { stdout } = await wrangler(resolve('node_modules/.bin/wrangler'), [
     ...command,
     '--config',
-    resolve(options.config),
+    resolve(configPath),
     '--json',
   ]);
   return JSON.parse(stdout);
+}
+
+/** One read from the Cloudflare API with wrangler's own sign-in (placement and workers.dev
+ * aren't in `versions view`). @param {string} path @returns {Promise<any>} */
+async function cloudflare(path) {
+  const { stdout } = await wrangler(resolve('node_modules/.bin/wrangler'), ['auth', 'token']);
+  const token = stdout.trim().split('\n').pop() ?? '';
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${config.account_id}/workers/scripts/${path}`,
+    { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20_000) },
+  );
+  const body = /** @type {any} */ (await response.json());
+  assert.ok(body.success, `${path}: ${JSON.stringify(body.errors ?? []).slice(0, 200)}`);
+  return body.result;
+}
+
+/** The sign-in Worker: bound by the main Worker, placed next to its databases, unreachable
+ * otherwise, and holding only what sign-in needs. @param {Map<string, any>} mainBindings */
+async function signInWorkerChecks(mainBindings) {
+  await check('sign-in runs in its own Worker, through the service binding only', async () => {
+    assert.ok(authConfig, '--auth-config names the sign-in Worker config');
+    const bound = mainBindings.get('AUTH_SERVICE');
+    assert.equal(bound?.type, 'service', 'AUTH_SERVICE is a service binding');
+    assert.equal(bound.service, authConfig.name, 'it names the sign-in Worker');
+    const subdomain = await cloudflare(`${authConfig.name}/subdomain`);
+    assert.equal(subdomain.enabled, false, 'no workers.dev address');
+    const placed = await cloudflare(`${authConfig.name}/settings`);
+    assert.deepEqual(placed.placement, authConfig.placement, 'placed next to its databases');
+  });
+  if (!authConfig) return;
+  await check('the sign-in Worker holds only the sign-in databases and secrets', async () => {
+    const { versions } = await settings(['deployments', 'status'], options['auth-config']);
+    assert.deepEqual(
+      versions.map((/** @type {any} */ version) => version.percentage),
+      [100],
+    );
+    const live = await settings(
+      ['versions', 'view', versions[0].version_id],
+      options['auth-config'],
+    );
+    notes.push(`sign-in Worker ${authConfig.name} version ${versions[0].version_id}`);
+    const bindings = /** @type {any[]} */ (live.resources.bindings);
+    const databases = new Set(
+      bindings.filter((b) => b.type === 'd1').map((b) => `${b.name} ${b.database_id}`),
+    );
+    assert.deepEqual(
+      databases,
+      new Set(
+        authConfig.d1_databases.map((/** @type {any} */ d) => `${d.binding} ${d.database_id}`),
+      ),
+      'IDENTITY, IDENTITY_EU and DIRECTORY only',
+    );
+    const other = bindings.filter(
+      (b) => !['d1', 'plain_text', 'secret_text', 'json'].includes(b.type),
+    );
+    assert.deepEqual(
+      other.map((b) => `${b.name} ${b.type}`),
+      [],
+      'no stores, buckets, queues or services',
+    );
+    const secrets = bindings.filter((b) => b.type === 'secret_text').map((b) => b.name);
+    assert.ok(!secrets.includes('CLOUD_MASTER_KEY'), 'never CLOUD_MASTER_KEY');
+    assert.deepEqual(
+      secrets.filter((name) => !authAllowedSecrets.has(name)),
+      [],
+      'only sign-in secrets',
+    );
+    assert.deepEqual(
+      (authConfig.secrets?.required ?? []).filter(
+        (/** @type {string} */ n) => !secrets.includes(n),
+      ),
+      [],
+      'every sign-in secret is set',
+    );
+    const variables = new Map(
+      bindings.filter((b) => b.type === 'plain_text').map((b) => [b.name, b.text]),
+    );
+    const wrong = Object.keys(config.vars).filter(
+      (name) => variables.get(name) !== config.vars[name],
+    );
+    assert.deepEqual(wrong, [], 'the same variables as the main Worker');
+  });
 }
 
 async function httpChecks() {
@@ -302,6 +405,7 @@ async function settingChecks() {
     );
     assert.deepEqual(missing, []);
   });
+  if (authBinding) await signInWorkerChecks(byName);
   await check('people sign in with the EU database', () => {
     // Without it the Worker quietly uses the global one, whose names and emails were removed at the
     // beta release: returning people would look new, and new details would be stored outside the EU.

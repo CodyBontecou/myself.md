@@ -2,7 +2,8 @@
 // e2e tests (scripts/cloud-web-local.js): Health.md on http://localhost:<port>, the synthetic
 // reviewer the only person, a password generated for this run, /api/cloud/series held back
 // CLOUD_WEB_SERIES_DELAY ms (default 2500) so the skeleton shows long enough to check. Port:
-// CLOUD_WEB_LOCAL_PORT (default 4319). cloud-web-local-stop.mjs ends it.
+// CLOUD_WEB_LOCAL_PORT (default 4319). CLOUD_WEB_SIGN_IN_WORKER=1 runs sign-in in its own Worker.
+// cloud-web-local-stop.mjs ends it.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,6 +25,8 @@ const child = spawn(
     process.env.CLOUD_WEB_SERIES_DELAY || '2500',
     '--ready',
     ready,
+    // Sign-in in its own local Worker behind AUTH_SERVICE (docs/cloud/sign-in-worker.md).
+    ...(process.env.CLOUD_WEB_SIGN_IN_WORKER === '1' ? ['--sign-in-worker'] : []),
   ],
   { cwd: root, detached: true, stdio: 'ignore' },
 );
