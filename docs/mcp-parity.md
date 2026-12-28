@@ -1,6 +1,14 @@
+## Health.md host: only Health.md — 28 December 2026 (cloud branch)
+
+A Health.md host also withholds the tools about the myself.md app's own plan, purchases, file format, site and analytics: `get_cloud_storage`, `get_lifetime_access`, `get_public_dataset_catalog`, `get_public_visualization_catalog`, `list_export_schemas`, `read_public_blog` and `get_usage_analytics_preference`. `get_public_documentation` is withheld on `/mcp` and stays on `/mcp/chatgpt`, where it answers with Health.md's setup text. `get_privacy_policy` gives Health.md's own policy, terms and support address. `get_cloud_apps` reports the plan and storage. myself.md is unchanged. Source: `server/host-tools.js`; checked by `npm run verify:hosts`.
+
 ## Missing days per app — 28 December 2026 (cloud branch)
 
 `get_cloud_apps` and `GET /api/cloud/apps` return `missing_days` and `missing_dates` per app: the days with nothing stored inside its date range. Dates only, no health values. Both come from the same route; the Apps and storage page doesn't show them yet. Verified with synthetic data by `npm run verify:cloud-app-api`.
+
+## Health.md host: no tools for the myself.md app — 27 December 2026 (cloud branch)
+
+On a Health.md host the MCP server (`/mcp` and `/mcp/chatgpt`) no longer offers the 51 tools that work only with the myself.md app: 17 that read the files it uploaded before Cloud, 27 for its paired phones and watches (the profile, schedule and `export_phone_data` tools included), and 7 for saved screen-time goals, phone-down experiments and reflections, which can't be set up or reviewed without the others; saved ones are kept (owner decision; it replaces the parts of the two 27 December entries below that kept them). Health.md's data is read with `myselfmd_read_shared_data` and `myselfmd_daily_series`. Handoff: people who also use the myself.md app connect at `https://myself.md/mcp`, which keeps every tool. The ChatGPT setup text on that host leaves those tools out, `/api/v1/queries` answers only on myself.md, and the consent page says only what the remaining tools do. Source: `server/host-tools.js`; checked by `npm run verify:hosts`.
 
 ## Health.md host: names and `setup_watch` — 27 December 2026 (cloud branch)
 
