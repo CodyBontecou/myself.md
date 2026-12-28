@@ -103,6 +103,9 @@ export const healthmdWithheldTools = /** @type {const} */ ([
   'set_usage_analytics_preference',
   // A zip of everything stored, with download links that work without a sign-in for a while.
   'export_cloud_data',
+  // Follows an export or delete, neither of which an assistant can start there (owner, 2026-12-28);
+  // get_cloud_apps still shows deletes that are running.
+  'get_cloud_job',
   ...uploadedFileTools,
   ...pairedDeviceTools,
   ...savedPlanTools,
