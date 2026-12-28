@@ -1,5 +1,5 @@
-# Cloud web app: leaving the synthetic preview (owner's report, 2026-12-26). After "Preview with
-# synthetic data", a full page load without ?preview=synthetic (/dashboard, and /login without an
+# Cloud web app: leaving the synthetic preview (owner's report, 2026-12-26). After "Look around
+# with made-up data", a full page load without ?preview=synthetic (/dashboard, and /login without an
 # OAuth request, which ends on /dashboard; on a Health.md host / redirects there too) must show the
 # sign-in screen, not the preview. Inside the preview, in-app links keep the query, so a reload of a
 # deep link stays in it. "Sign in instead" takes the query off the URL, so a reload stays on sign-in.
@@ -40,19 +40,19 @@ steps:
             equals: Keep analytics off
   - await:
       visible:
-        role: h1
+        role: h2
         text:
           equals: Sign in to myself.md Cloud
   - echo: Open the preview from the sign-in screen
   - tap:
       role: button
       text:
-        equals: Preview with synthetic data
+        equals: Look around with made-up data
   - await:
       visible:
         role: h1
         text:
-          equals: Me
+          equals: Monday, December 21
   - assert:
       visible:
         text: Preview with synthetic data. Nothing here belongs to a real person.
@@ -85,7 +85,7 @@ steps:
       url: '{{output:origin}}/dashboard'
   - await:
       visible:
-        role: h1
+        role: h2
         text:
           equals: Sign in to myself.md Cloud
   - assert:
@@ -97,7 +97,7 @@ steps:
       url: '{{output:origin}}/dashboard/sharing'
   - await:
       visible:
-        role: h1
+        role: h2
         text:
           equals: Sign in to myself.md Cloud
   - echo: /login without an OAuth request ends on the sign-in
@@ -106,26 +106,26 @@ steps:
       url: '{{output:origin}}/login'
   - await:
       visible:
-        role: h1
+        role: h2
         text:
           equals: Sign in to myself.md Cloud
   - echo: Sign in instead, then reload, stays on the sign-in
   - tap:
       role: button
       text:
-        equals: Preview with synthetic data
+        equals: Look around with made-up data
   - await:
       visible:
         role: h1
         text:
-          equals: Me
+          equals: Monday, December 21
   - tap:
       role: button
       text:
         equals: Sign in instead
   - await:
       visible:
-        role: h1
+        role: h2
         text:
           equals: Sign in to myself.md Cloud
   - tool: open-url
@@ -133,7 +133,7 @@ steps:
       url: '{{output:origin}}/dashboard'
   - await:
       visible:
-        role: h1
+        role: h2
         text:
           equals: Sign in to myself.md Cloud
 shutdown:

@@ -1,3 +1,16 @@
+## Health.md host: the health explorer — 28 December 2026 (cloud branch)
+
+| Web capability                              | MCP / handoff                   | Notes                                                                                                |
+| ------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Me, Metrics and metric pages: daily numbers | `healthmd_daily_metrics`        | Same `GET /api/cloud/daily`. The usual range is worked out from these numbers.                       |
+| Days: one day hour by hour                  | `healthmd_day_timeline`         | Same `GET /api/cloud/day`.                                                                           |
+| Patterns                                    | `healthmd_patterns`             | Same `GET /api/cloud/patterns`. "Check a pair yourself" is the same arithmetic on the daily numbers. |
+| Reviews: week, month, year                  | `healthmd_review`               | Same Markdown as "Show the Markdown".                                                                |
+| Read day notes                              | `healthmd_notes`                | Same `GET /api/cloud/notes`.                                                                         |
+| Write or delete a note, choose pins         | Handoff: the person, on the web | Assistants only read health data (owner, 2026-11-14); the routes refuse them.                        |
+
+Offered on `/mcp` and `/mcp/chatgpt` of a Health.md host only; myself.md has neither the pages nor the tools. A child's assistant below the age of digital consent is refused. Rules and routes: [docs/cloud/explorer.md](cloud/explorer.md). Verified with synthetic data by `npm run verify:health-explorer` and `npm run verify:hosts`.
+
 ## Health.md host: `healthmd_*` tools and its own deletion notice — 28 December 2026 (cloud branch)
 
 On `cloud.healthmd.app` the Cloud tools are named `healthmd_*` instead of `myselfmd_*`, with the same inputs, answers and authorization. Account deletion (tools, web app and `/delete-account`) shows Health.md's notice. The browser documentation tools (WebMCP) aren't offered there. myself.md is unchanged. Verified by `npm run verify:hosts`.
@@ -212,7 +225,7 @@ Agents reach every sharing read through `worker/cloud/sharing-mcp.js`. These too
 
 | Web capability                                        | MCP / handoff                                                                                           | Notes                                                                                                                                  |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Shared with me (`/dashboard/shared`)                  | `myselfmd_shared_with_me`                                                                               | Same body as the page.                                                                                                                 |
+| Sharing (`/dashboard/sharing`): what others share     | `myselfmd_shared_with_me`                                                                               | Same body as the page.                                                                                                                 |
 | Hide from my view                                     | `myselfmd_set_shared_hidden`                                                                            | Viewer-only; grants nothing.                                                                                                           |
 | Reading someone's data, and your own                  | `myselfmd_read_shared_data`                                                                             | Agent Data v1 through `readAs`; each read is in the owner's log as the OAuth client.                                                   |
 | Compare (`/dashboard/compare`)                        | `myselfmd_daily_series`                                                                                 | Same `series` body.                                                                                                                    |
@@ -232,7 +245,7 @@ Authorization: the token's own account. An MCP caller is always an agent, even w
 
 ## myself.md Cloud web app: Shared with me, Compare, invite links — 22 December 2026 (cloud branch)
 
-`/dashboard/shared`, `/dashboard/compare` and `/dashboard/invite` use the step-1 sharing routes (`shared-with-me`, `series` with repeated `owner`, invite preview and accept). Agents read the same data through `myselfmd_shared_with_me`, `myselfmd_read_shared_data` and `myselfmd_daily_series`. Accepting an invite is a consent step: the person does it on the page. "Hide from my view" changes only the viewer's own view; agents use `myselfmd_set_shared_hidden`. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
+`/dashboard/shared` (part of `/dashboard/sharing` since 27 December 2026), `/dashboard/compare` and `/dashboard/invite` use the step-1 sharing routes (`shared-with-me`, `series` with repeated `owner`, invite preview and accept). Agents read the same data through `myselfmd_shared_with_me`, `myselfmd_read_shared_data` and `myselfmd_daily_series`. Accepting an invite is a consent step: the person does it on the page. "Hide from my view" changes only the viewer's own view; agents use `myselfmd_set_shared_hidden`. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).
 
 ## myself.md Cloud web app: Sharing and New share — 22 December 2026 (cloud branch)
 
@@ -2546,3 +2559,7 @@ Below 1000 px the homepage hero puts the agent setup command straight after the 
 ## Assistant tools on Health.md hosts — 27 December 2026
 
 On a Health.md host (cloud.healthmd.app, and staging-cloud.healthmd.app on staging) the MCP server follows the owner's standing guardrail (2026-11-14): assistants are read-only on health data, may change app settings such as export profiles, and never touch destinations, endpoints, tokens, connections or purchases. It doesn't offer `delete_account`, `delete_cloud_export`, `disconnect_phone`, `disconnect_watch`, `create_phone_pairing`, `set_usage_analytics_preference` or `export_cloud_data` (the zip of everything stored, with links that work without a sign-in for a while). A call to one of them answers as for any unknown tool (JSON-RPC `-32602`). `manage_phone_profiles` (propose) and `create_phone_export_profile` stay, but refuse a change of export destination, HTTPS endpoint or local folder; the person chooses those in the app. `set_phone_export_schedule_enabled` stays: it turns an existing profile's schedule on or off and can't change where it sends. The same actions remain the person's own on the web and in the apps (account deletion, deletion and export on Apps and storage, phone pairing in the myself.md app). myself.md hosts are unchanged and keep every tool. Source: `server/host-tools.js`; checked by `npm run verify:hosts` (tool lists per host, unknown-tool errors, destination refusals on both profile tools).
+
+## myself.md Cloud web app: Plain note look, one Sharing page — 27 December 2026
+
+The `/dashboard` pages read like a plain note: no cards, larger text, answers in sentences. "Shared with me" is now part of Sharing, one row per person with both directions, and `/dashboard/shared` opens it. New share can start with a person already chosen, Compare draws dots per person instead of lines, and Who looked at my data reads as sentences. The routes, permissions and MCP tools are unchanged: `myselfmd_get_sharing` and `myselfmd_shared_with_me` still answer each direction. Choosing a person and picking people to compare are display state. Inventory: [docs/cloud/web-app.md](cloud/web-app.md#mcp-parity).

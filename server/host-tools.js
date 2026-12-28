@@ -113,6 +113,15 @@ export const healthmdWithheldTools = /** @type {const} */ ([
   ...operatorTools,
 ]);
 
+/** Tools only a Health.md host offers: the health explorer (worker/cloud/explorer-mcp.js), read-only. */
+export const explorerToolNames = /** @type {const} */ ([
+  'myselfmd_daily_metrics',
+  'myselfmd_day_timeline',
+  'myselfmd_notes',
+  'myselfmd_patterns',
+  'myselfmd_review',
+]);
+
 /** Also withheld there, but not on ChatGPT, whose setup text is in Health.md's words
  * (chatgptDocumentation): elsewhere it answers with myself.md's documentation. */
 export const healthmdDocumentationTool = 'get_public_documentation';

@@ -85,11 +85,12 @@ const production = target === 'production';
 // b37812e: retry of the one unsealed sealed-values file, #290),
 // 86eb80c7 (92d0b3f: no operator tools on Health.md hosts, #288),
 // a54b3bb7 (271a6c6: no get_cloud_job on Health.md hosts, #294),
-// fea8604d (a969289: the sign-in Worker's code and tooling, not bound yet, #295); the next one
-// starts from fea8604d.
+// fea8604d (a969289: the sign-in Worker's code and tooling, not bound yet, #295),
+// ec2f537a (b2417b7: health explorer and the Plain note look, #292); the next one starts from
+// ec2f537a.
 const expectedLiveVersion =
   release === 'hosts'
-    ? 'fea8604d-8a70-4e6e-b671-038d8f76e17e'
+    ? 'ec2f537a-cf48-49d4-907d-741bb45efa98'
     : '3ef2aa3a-4420-4413-84be-f434ee2f8c88';
 /** Apps that join the beta now (owner, 2026-12-24): Health.md first; Whereday a week later. */
 const betaApps = new Set(String(options.apps).split(','));

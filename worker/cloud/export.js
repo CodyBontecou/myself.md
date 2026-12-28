@@ -15,6 +15,7 @@ import { withRetries } from './bounded.js';
 import { decryptArtifact } from './crypto.js';
 import { fileHidden } from './delete-jobs.js';
 import { insightFiles } from './insights-export.js';
+import { chosenPins, openNotes } from './explorer-store.js';
 import * as ownerIndex from './owner-index.js';
 
 const exportKeepMs = 7 * 86_400_000;
@@ -187,6 +188,7 @@ function storeAccountFiles(sql) {
         }),
       ),
     },
+    'explorer.json': { pinned_metric_ids: chosenPins(sql) },
     'jobs.json': {
       jobs: rows('SELECT id, kind, status, created, updated, detail FROM jobs ORDER BY created')
         .filter((row) => !(row.kind === 'export' && row.status === 'running'))
@@ -478,6 +480,19 @@ export async function exportStep(host, now, jobId) {
         await addEntry(file, new TextEncoder().encode(text), new Date(now));
       }
       const listed = weeks.map(({ file, insights }) => ({ file, count: insights.length }));
+      const notes = await openNotes({ sql, dataKey: host.dataKey }, accountId);
+      for (const year of new Set(notes.map(({ date }) => date.slice(0, 4)))) {
+        const text = notes
+          .filter(({ date }) => date.startsWith(year))
+          .map((note) => `## ${note.date}\n\n${note.text}\n`)
+          .join('\n');
+        // oxlint-disable-next-line no-await-in-loop -- entries are written in order
+        await addEntry(
+          `notes/${year}.md`,
+          new TextEncoder().encode(`# Notes ${year}\n\n${text}`),
+          new Date(now),
+        );
+      }
       /** @type {Record<string, unknown>} */
       // account/ only in a person's export (startExport).
       const account = detail.person_only

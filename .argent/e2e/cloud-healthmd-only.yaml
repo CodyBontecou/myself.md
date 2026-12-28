@@ -1,7 +1,7 @@
 # Cloud web app on a Health.md host (cloud.healthmd.app), synthetic preview: Health.md only
 # (owner, 2026-12-26). Visits every page from the side menu and checks that none names Whereday,
 # screentime.md, Screen time or Across apps, that Across apps isn't in the menu, and that the
-# Health.md mark and wording show. No analytics either (owner, 2026-12-27): no consent prompt
+# Health.md name and wording show. No analytics either (owner, 2026-12-27): no consent prompt
 # (on 127.0.0.1 myself.md's would show), no Analytics preferences or Product analytics.
 # Assistants says what assistants can't do there (server/host-tools.js), and the parental consent
 # notice on Family is Health.md's (Health.md Cloud, support@healthmd.app, healthmd.app's policy;
@@ -36,15 +36,165 @@ steps:
       visible:
         role: h1
         text:
-          equals: Me
-  - assert:
+          equals: Monday, December 21
+  - await:
       visible:
-        text: Everything Health.md uploaded, in one place.
+        role: h2
+        text:
+          equals: What stands out
   - assert:
       hidden:
         role: a
         text:
           equals: Across apps
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
+  - echo: Metrics
+  - tap:
+      role: a
+      text:
+        equals: Metrics
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Metrics
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
+  - echo: Days
+  - tap:
+      role: a
+      text:
+        equals: Days
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Days
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
+  - echo: Patterns
+  - tap:
+      role: a
+      text:
+        equals: Patterns
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Patterns
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
+  - echo: Reviews
+  - tap:
+      role: a
+      text:
+        equals: Reviews
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: November 2026
+  - await:
+      hidden:
+        role: status
+        text: Loading
   - assert:
       hidden:
         text: Whereday
@@ -108,43 +258,6 @@ steps:
       visible:
         id: assistant-limits
         text: can’t change where your exports go
-  - echo: Shared with me
-  - tap:
-      role: a
-      text:
-        equals: Shared with me
-      within:
-        id: cloud-menu
-  - await:
-      visible:
-        role: h1
-        text:
-          equals: Shared with me
-  - await:
-      hidden:
-        role: status
-        text: Loading
-  - assert:
-      hidden:
-        text: Whereday
-  - assert:
-      hidden:
-        text: screentime
-  - assert:
-      hidden:
-        text: Screen time
-  - assert:
-      hidden:
-        text: Across apps
-  - assert:
-      hidden:
-        text: Analytics preferences
-  - assert:
-      hidden:
-        text: Product analytics
-  - assert:
-      hidden:
-        text: usage analytics
   - echo: Compare
   - tap:
       role: a
@@ -353,7 +466,7 @@ steps:
   - tap:
       role: a
       text:
-        equals: Who looked at my data
+        equals: Who looked
       within:
         id: cloud-menu
   - await:
@@ -434,7 +547,7 @@ steps:
       visible:
         role: h1
         text:
-          equals: Me
+          equals: Monday, December 21
   - await:
       hidden:
         role: status

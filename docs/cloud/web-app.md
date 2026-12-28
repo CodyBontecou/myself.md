@@ -1,8 +1,8 @@
 # myself.md Cloud: web app
 
 Status: in progress on the `cloud` branch (2026-12-22). Owner: the web workstream. Design: the web
-canvas (Me, Across apps, Agents and insights, Shared with me, Compare, Sharing, New share, Family,
-Who looked at my data, Apps and storage) and the myself.md Cloud design doc.
+canvas (Me, Across apps, Agents and insights, Compare, Sharing, New share, Family, Who looked at my
+data, Apps and storage) and the myself.md Cloud design doc.
 
 ## Routes
 
@@ -15,7 +15,7 @@ The web app is part of the existing dashboard single-page app (`dashboard/cloud/
 | `/dashboard`             | Me                                                         | Built |
 | `/dashboard/across`      | Across apps                                                | Built |
 | `/dashboard/agents`      | Assistants (Agents and insights while in-app Claude is on) | Built |
-| `/dashboard/shared`      | Shared with me                                             | Built |
+| `/dashboard/shared`      | Old address of Shared with me; opens Sharing               | Built |
 | `/dashboard/compare`     | Compare                                                    | Built |
 | `/dashboard/invite`      | Share invite (link)                                        | Built |
 | `/dashboard/sharing`     | Sharing                                                    | Built |
@@ -25,10 +25,11 @@ The web app is part of the existing dashboard single-page app (`dashboard/cloud/
 | `/dashboard/access`      | Who looked at my data                                      | Built |
 | `/dashboard/apps`        | Apps and storage                                           | Built |
 
-The look follows the Health.md iPhone app (light theme, 2026-12-26): grey grouped background, white
-cards with small labels above them, purple pill buttons, iOS switches and segmented controls. Pages
-use the tokens and `cl-*` classes in `dashboard/cloud.css`, not their own colours. The side menu groups pages as Your data, People and Account. Below 768 px it collapses behind a
-Menu button. Price and storage placeholders stay out of the pages: the Family plan says it comes later until pricing is set.
+The look is "Plain note" (owner, 2026-12-27): a page reads like a Markdown note. White page, black
+text, purple `#`, `##` and `-` marks (CSS only, so assistive technology and copied text don't get
+them), highlighted answers, sentences that hold their own controls, tables for settings, and no
+cards. Body text is 18 px. Pages use the tokens and `cl-*` classes in `dashboard/cloud.css`, not
+their own colours. The font is Atkinson Hyperlegible Next, served from `/dashboard`. The side menu is one flat list; below 768 px it collapses behind a Menu button. Price and storage placeholders stay out of the pages: the Family plan says it comes later until pricing is set.
 "See myself.md Plus" appears only on the web.
 
 ## Data source
@@ -40,8 +41,8 @@ Pages read only through one `CloudSource` (`dashboard/cloud/source.js`). There a
   return address after sign-in). Signed out, `/dashboard` shows a sign-in screen (Apple, GitHub,
   Google, Reviewer sign-in). "Sign out" sits in the menu footer.
 - **Preview** (`createSyntheticSource()`): the canvas family (Jordan, Riley, Sam 15, Ava 9, Casey,
-  Morgan) with deterministic made-up values. It is chosen with "Preview with synthetic data" on
-  the sign-in screen or `?preview=synthetic`, kept for the tab, and every page says so, with
+  Morgan) with deterministic made-up values. It is chosen with "Look around with made-up data"
+  on the sign-in screen or `?preview=synthetic`, kept for the tab, and every page says so, with
   "Sign in instead".
 
 Gaps in the live source, for the owning sessions:
@@ -98,10 +99,10 @@ Rules the pages keep, whatever the source:
 A clinic can pay for a person's Health.md access; their phone then sends a fixed set of data
 straight to the clinic's own server every day (Health.md clinic sponsorship v1, revision 2,
 "Daily connection"). The data never passes through the cloud. `/dashboard/clinics` shows each
-connection read-only: clinic name, since date, paid by the clinic, an On/Paused pill, and rows
-Sends, When, Last sent and Fresh data on request, with the note that the phone sends it straight to
+connection read-only: clinic name, On or Paused, and a table with Sends, When, Last sent, Fresh
+data on request, Connected since and Paid by, with the note that the phone sends it straight to
 the clinic's server and that it is changed or stopped in the Health.md app. With none it shows
-"No clinics yet". When present, the card adds "Example Clinic ended its access. Free access ends
+"No clinics yet". When present, the page adds "Example Clinic ended its access. Free access ends
 Jan 15." (`grace_ends_on`) and a "Back to <clinic>" link (`return_url`, https only).
 
 Data: `GET /api/cloud/clinics`, which Health.md phones fill with `PUT /v1/connection/clinics`
@@ -151,21 +152,24 @@ preview shows one fictional clinic (Example Clinic,
   delete shows the same lines ("All of Ava's data: Deleting…"), following the job through
   `GET /api/cloud/family/children/:handle/jobs/:id` (`childJob`); the preview runs "All apps" this
   way: running, retrying, and completed after "Try again now".
-- **Sharing:** `GET /api/cloud/shares` as documented: the grid shows every share-screen category
-  (sensitive ones marked) from each share's `grid`, open invites, and `effective` for "What each
-  person ends up seeing". Stop all sharing asks for confirmation first.
-- **New share:** contacts (family, plus people you share with or who share with you) and "Invite
-  someone". There is no lookup by email (privacy: it would reveal who has an account or is a
+- **Sharing:** one page for both directions (owner, 2026-12-27). `GET /api/cloud/shares` and
+  `GET /api/cloud/shared-with-me` make one row per person: what they see of yours (`effective`, so
+  the family share and a share just for them add up) and what you see of theirs. Picking a person
+  (`?person=` opens one) shows both sides: which shares it comes from, with Edit, and their data,
+  from `series` for the last 14 days of every chartable metric in a shared category. Missing days
+  are gaps, and "Not shared with you" lists what stays off. Below: the family share, open invites
+  and your sharing name. "Hide from my view" changes only the viewer's view; the owner isn't told.
+  A hidden person keeps their row if they still see something of yours, marked "Hidden"; otherwise
+  they sit behind "Show n hidden". Stop all my sharing asks for confirmation first. A guardian's page for
+  a child (`?owner=`) has the child's side only.
+- **New share:** contacts (family, plus people you share with or who share with you) and "someone
+  new, by link". There is no lookup by email (privacy: it would reveal who has an account or is a
   minor). People with no sharing name show as "Someone". The form builds the wire intent; "Edit"
-  prefills it from the share's `intent`, and an empty selection can only be saved as "Stop
+  prefills it from the share's `intent`, `?with=` starts with that person chosen, and an empty selection can only be saved as "Stop
   sharing". The notice names the audience and says their assistants can read it too.
-- **Shared with me:** `shared-with-me` for the list (how each person shares: directly, through the
-  family, until when), then `series` for the last 14 days of every chartable metric in a shared
-  category. Missing days are gaps. "Not shared with you" lists the categories that stay off.
-  "Hide from my view" changes only the viewer's view; the owner isn't told. Hidden people sit
-  behind "Show n hidden".
 - **Compare:** one `series` call with you plus up to 5 people. Only people who share the measure's
-  category can be added. Days with no record break the line instead of dropping to zero. The
+  category can be added. Each person is a strip of dots on one shared scale, with
+  their average as a line. Days with no record have no dot; they never drop to zero. The
   canvas's "Source" column (Apple Watch, Pixel Watch) is left out on purpose: device names are
   owner-only, so a viewer never learns which devices someone owns.
 - **Share invite:** `/dashboard/invite#<token>`. The token stays in the fragment (out of server logs).
@@ -250,7 +254,7 @@ preview shows one fictional clinic (Example Clinic,
   assistant", how they read it (on the web, through an MCP client, in an app, a scheduled task),
   what they did in counts (read, opened, listed, downloaded), the categories and the dates
   covered. Never values. The person filter lists everyone who can see your data now plus anyone
-  in the log. "Show older reads" pages with `next_before`. It is always your own log: the route
+  in the log. "Show earlier" pages with `next_before`. It is always your own log: the route
   has no `?owner=`, so there is no view for a ward.
 - **Daily metric ids:** sleep and steps use the server's daily names `health.sleep_minutes` and
   `health.steps` (sharing-api.md, series): the route picks the Health.md id, dates each night by
@@ -259,7 +263,7 @@ preview shows one fictional clinic (Example Clinic,
   away needs a home place (owner, 2026-12-25: the most-visited overnight place, which the person
   can change; ingest builds it) and screentime.md has no daily total yet (ingest), so live pages say so
   (`notYet`): Me shows "Not yet" for Whereday, Across apps and Compare list them as "not
-  available yet", and Shared with me doesn't chart them. The synthetic preview still shows them.
+  available yet", and Sharing doesn't chart them. The synthetic preview still shows them.
 - **No record lists in v1** (owner, 2026-12-25): the dashboard shows charts and summaries only. It
   doesn't call `POST /api/cloud/read` to list individual records; those stay available through
   "Export all my data" and MCP (`myselfmd_read_shared_data`).
@@ -277,7 +281,7 @@ device connected:
   both numbers.
 - Apps and storage says the app can send to myself.md soon and that there's nothing to set up yet,
   instead of telling people to add a destination they can't find.
-- Shared with me says "nothing uploaded in the last 14 days" under an empty measure.
+- Sharing says "no data" beside an empty measure.
 - The Family plan no longer promises agent use, since in-app Claude is deferred.
 
 The preview shows this family with the sessionStorage key `myselfmd-cloud-preview-health-only`;
@@ -372,32 +376,33 @@ Every web capability maps to an MCP operation or a documented handoff. Share cha
 family membership and account actions are human-only by contract (an agent credential may only
 `read`), so MCP links to the web page for those instead of performing them.
 
-| Web capability                   | MCP                                                                                            | Status          |
-| -------------------------------- | ---------------------------------------------------------------------------------------------- | --------------- |
-| Me: series by range              | `myselfmd_daily_series` (`people: ["me"]`) (sharing)                                           | Built (sharing) |
-| Me, Apps: uploads and storage    | `get_cloud_apps` (ingest)                                                                      | Built           |
-| Me: sharing summary              | `myselfmd_get_sharing`, `myselfmd_shared_with_me` (sharing)                                    | Built (sharing) |
-| Shared with me                   | `myselfmd_shared_with_me`, `myselfmd_read_shared_data` (sharing)                               | Built (sharing) |
-| Compare                          | `myselfmd_daily_series` with up to 6 `people` (sharing)                                        | Built (sharing) |
-| Hide someone from my view        | `myselfmd_set_shared_hidden {person, hidden}` (sharing)                                        | Built (sharing) |
-| Accept a share invite            | Handoff: the person opens the link and accepts while signed in                                 | By contract     |
-| Me, Agents: insights             | `myselfmd_list_insights`, off with the page ([agents.md](agents.md))                           | Deferred        |
-| Agents: ask your data            | None by design: an MCP client is the agent, reading the same tools                             | Deferred        |
-| Agents: connected assistants     | `myselfmd_list_assistants` (agents backend)                                                    | Built (agents)  |
-| Apps and storage: agent use      | `myselfmd_agent_use`, off with the page                                                        | Deferred        |
-| Sharing grid, contacts           | `myselfmd_get_sharing` (read-only, `manage_url`) (sharing)                                     | Built (sharing) |
-| Stop or narrow a share, stop all | `myselfmd_stop_share`, `myselfmd_narrow_share`, `myselfmd_stop_all_sharing`                    | Built           |
-| Create or widen a share          | Handoff: `manage_url` `/dashboard/sharing`                                                     | By contract     |
-| Withdraw a sharing invite        | `myselfmd_withdraw_invite`                                                                     | Built           |
-| Create invite links              | Handoff: `manage_url` `/dashboard/sharing/new`                                                 | By contract     |
-| Family                           | `myselfmd_get_family` (read-only, `manage_url`) (sharing)                                      | Built (sharing) |
-| Who looked at my data            | `myselfmd_access_log` (sharing)                                                                | Built (sharing) |
-| Export all my data               | `export_cloud_data`, `get_cloud_job` (ingest)                                                  | Built (ingest)  |
-| Disconnect a device              | Handoff: `403 handoff_required` with `manage_url` (ingest)                                     | Built           |
-| Delete data, delete account      | Handoff: link to `/dashboard/apps`; owner signs in                                             | By contract     |
-| Leave family, invites, guardian  | Handoff: `manage_url` `/dashboard/family`                                                      | By contract     |
-| A ward's sharing (guardian)      | `myselfmd_get_sharing {owner}` (read); changes hand off to `/dashboard/sharing?owner=<handle>` | Built (sharing) |
-| Clinics: daily connections       | `get_cloud_clinics` (read-only); changes are in the Health.md app on the phone                 | Built           |
+| Web capability                    | MCP                                                                                                      | Status          |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------- | --------------- |
+| Me: series by range               | `myselfmd_daily_series` (`people: ["me"]`) (sharing)                                                     | Built (sharing) |
+| Health explorer (Health.md hosts) | `myselfmd_daily_metrics`, `_day_timeline`, `_notes`, `_patterns`, `_review` ([explorer.md](explorer.md)) | Built           |
+| Me, Apps: uploads and storage     | `get_cloud_apps` (ingest)                                                                                | Built           |
+| Me: sharing summary               | `myselfmd_get_sharing`, `myselfmd_shared_with_me` (sharing)                                              | Built (sharing) |
+| Sharing: what others share        | `myselfmd_shared_with_me`, `myselfmd_read_shared_data` (sharing)                                         | Built (sharing) |
+| Compare                           | `myselfmd_daily_series` with up to 6 `people` (sharing)                                                  | Built (sharing) |
+| Hide someone from my view         | `myselfmd_set_shared_hidden {person, hidden}` (sharing)                                                  | Built (sharing) |
+| Accept a share invite             | Handoff: the person opens the link and accepts while signed in                                           | By contract     |
+| Me, Agents: insights              | `myselfmd_list_insights`, off with the page ([agents.md](agents.md))                                     | Deferred        |
+| Agents: ask your data             | None by design: an MCP client is the agent, reading the same tools                                       | Deferred        |
+| Agents: connected assistants      | `myselfmd_list_assistants` (agents backend)                                                              | Built (agents)  |
+| Apps and storage: agent use       | `myselfmd_agent_use`, off with the page                                                                  | Deferred        |
+| Sharing grid, contacts            | `myselfmd_get_sharing` (read-only, `manage_url`) (sharing)                                               | Built (sharing) |
+| Stop or narrow a share, stop all  | `myselfmd_stop_share`, `myselfmd_narrow_share`, `myselfmd_stop_all_sharing`                              | Built           |
+| Create or widen a share           | Handoff: `manage_url` `/dashboard/sharing`                                                               | By contract     |
+| Withdraw a sharing invite         | `myselfmd_withdraw_invite`                                                                               | Built           |
+| Create invite links               | Handoff: `manage_url` `/dashboard/sharing/new`                                                           | By contract     |
+| Family                            | `myselfmd_get_family` (read-only, `manage_url`) (sharing)                                                | Built (sharing) |
+| Who looked at my data             | `myselfmd_access_log` (sharing)                                                                          | Built (sharing) |
+| Export all my data                | `export_cloud_data`, `get_cloud_job` (ingest)                                                            | Built (ingest)  |
+| Disconnect a device               | Handoff: `403 handoff_required` with `manage_url` (ingest)                                               | Built           |
+| Delete data, delete account       | Handoff: link to `/dashboard/apps`; owner signs in                                                       | By contract     |
+| Leave family, invites, guardian   | Handoff: `manage_url` `/dashboard/family`                                                                | By contract     |
+| A ward's sharing (guardian)       | `myselfmd_get_sharing {owner}` (read); changes hand off to `/dashboard/sharing?owner=<handle>`           | Built (sharing) |
+| Clinics: daily connections        | `get_cloud_clinics` (read-only); changes are in the Health.md app on the phone                           | Built           |
 
 The sharing tools are listed with their routes in [sharing-api.md](sharing-api.md#mcp). They call
 the same routes as these pages, so validation, grants and the access log are the same on both.

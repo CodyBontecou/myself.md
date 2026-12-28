@@ -44,6 +44,10 @@ The unmodified GitHub logo comes from the [GitHub Brand Toolkit](https://brand.g
 
 Geist by Vercel is distributed under the SIL Open Font License 1.1. The documentation serves regular, medium and semibold files locally, downloaded from Google Fonts. The complete license is included in dashboard/geist-license.txt and served alongside the font assets. The mobile app embeds the same regular, medium and semibold files under assets/fonts with their license in assets/fonts/Geist-OFL.txt.
 
+## Atkinson Hyperlegible Next web app font
+
+Atkinson Hyperlegible Next by the Braille Institute is distributed under the SIL Open Font License 1.1. The web app at /dashboard serves the unmodified latin and latin-ext variable files locally, from the npm package @fontsource-variable/atkinson-hyperlegible-next 6.0.0. The complete license is in dashboard/atkinson-license.txt and served alongside the font.
+
 ## Agent identity artwork
 
 Unmodified Claude Code, Codex and OpenCode SVG identity artwork was retrieved from the rendered treg.to reference on 19 October 2026: [Claude Code](https://treg.to/media/landing/assets/claudecode-color.svg), [Codex](https://treg.to/media/landing/assets/codex-color.svg), and [OpenCode](https://treg.to/media/landing/assets/opencode.svg). These names and marks belong to their respective owners and are excluded from the project AGPL license. Their use identifies MCP clients and does not imply endorsement. Assets are served locally.

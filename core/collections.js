@@ -8,3 +8,6 @@ export function sorted(values, compare) {
   Array.prototype.sort.call(result, compare);
   return result;
 }
+/** A copy, last first. @template T @param {readonly T[]} items @returns {T[]} */
+export const reversed = (items) =>
+  items.map((_, index) => /** @type {T} */ (items[items.length - 1 - index]));

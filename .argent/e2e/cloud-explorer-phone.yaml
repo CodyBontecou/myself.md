@@ -1,0 +1,69 @@
+# Health explorer on a Health.md host (docs/cloud/explorer.md), synthetic preview at phone width (390 x
+# 844, chromium-phone-viewport.mjs): every explorer page through the Menu button, its heading, and
+# that the menu closed.
+# Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
+# port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 as a
+# Health.md host (scripts/preview-dashboard.js: no API, no sign-in); the shutdown script stops it.
+# Side effects: none outside this computer. Fictional data only; notes and pins live in the page.
+version: 3
+requires:
+  platform: chromium
+steps:
+  - script:
+      path: ../scripts/cloud-web-healthmd-start.mjs
+      timeout: 180000
+  - launch:
+      chromium:
+        path: /Applications/Google Chrome.app
+        args:
+          - --user-data-dir=/tmp/argent-e2e-cloud-web-chrome-explorer-phone
+          - --incognito
+          - --no-first-run
+          - --no-default-browser-check
+          - --window-size=500,1000
+          - about:blank
+  - script:
+      path: ../scripts/chromium-phone-viewport.mjs
+  - tool: open-url
+    args: { url: '{{output:origin}}/dashboard?preview=synthetic' }
+  - await: { visible: { role: 'h1', text: { equals: 'Monday, December 21' } } }
+  - await: { visible: { role: 'h2', text: { equals: 'What stands out' } } }
+  - echo: 'Metrics'
+  - scroll-to: { target: { role: 'button', text: { equals: 'Menu' } }, direction: up }
+  - tap: { role: 'button', text: { equals: 'Menu' } }
+  - await: { visible: { id: cloud-menu } }
+  - tap: { role: 'a', text: { equals: 'Metrics' }, within: { id: cloud-menu } }
+  - await: { visible: { role: 'h1', text: { equals: 'Metrics' } } }
+  - assert: { hidden: { id: cloud-menu } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'Heart' } } }
+  - echo: 'Days'
+  - scroll-to: { target: { role: 'button', text: { equals: 'Menu' } }, direction: up }
+  - tap: { role: 'button', text: { equals: 'Menu' } }
+  - await: { visible: { id: cloud-menu } }
+  - tap: { role: 'a', text: { equals: 'Days' }, within: { id: cloud-menu } }
+  - await: { visible: { role: 'h1', text: { equals: 'Days' } } }
+  - assert: { hidden: { id: cloud-menu } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'Days you wrote about' } } }
+  - echo: 'Patterns'
+  - scroll-to: { target: { role: 'button', text: { equals: 'Menu' } }, direction: up }
+  - tap: { role: 'button', text: { equals: 'Menu' } }
+  - await: { visible: { id: cloud-menu } }
+  - tap: { role: 'a', text: { equals: 'Patterns' }, within: { id: cloud-menu } }
+  - await: { visible: { role: 'h1', text: { equals: 'Patterns' } } }
+  - assert: { hidden: { id: cloud-menu } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'Check a pair yourself' } } }
+  - echo: 'Reviews'
+  - scroll-to: { target: { role: 'button', text: { equals: 'Menu' } }, direction: up }
+  - tap: { role: 'button', text: { equals: 'Menu' } }
+  - await: { visible: { id: cloud-menu } }
+  - tap: { role: 'a', text: { equals: 'Reviews' }, within: { id: cloud-menu } }
+  - await: { visible: { role: 'h1', text: { equals: 'November 2026' } } }
+  - assert: { hidden: { id: cloud-menu } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'Days to remember' } } }
+  - tool: open-url
+    args: { url: '{{output:origin}}/dashboard/day?date=2026-12-20&preview=synthetic' }
+  - await: { visible: { role: 'h1', text: { equals: 'Sunday, December 20' } } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'Outside your usual' } } }
+shutdown:
+  - script:
+      path: ../scripts/cloud-web-preview-stop.mjs

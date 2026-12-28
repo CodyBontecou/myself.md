@@ -47,15 +47,20 @@ const origin = 'https://cloud.fixture';
 const pages = [
   ['/dashboard/across', 'Across apps'],
   ['/dashboard/agents', 'Assistants'],
-  ['/dashboard/shared', 'Shared with me'],
   ['/dashboard/compare', 'Compare'],
   ['/dashboard/sharing', 'Sharing'],
   ['/dashboard/family', 'Family'],
   ['/dashboard/clinics', 'Clinics'],
-  ['/dashboard/access', 'Who looked at my data'],
+  ['/dashboard/access', 'Who looked'],
   ['/dashboard/apps', 'Apps and storage'],
   ['/dashboard', 'Me'],
 ];
+/** What a page is titled when its menu word is different. @type {Record<string, string>} */
+const titles = {
+  Me: 'Monday, December 21',
+  Family: 'Lee family',
+  'Who looked': 'Who looked at my data',
+};
 
 /** @param {import('playwright').Page} page */
 async function serve(page, brand = '') {
@@ -101,13 +106,8 @@ async function visit(page, width, path, title) {
     .click();
   // In the preview, every page carries ?preview=synthetic (reload and back stay in it).
   await page.waitForURL(`${origin}${path}?preview=synthetic`);
-  // The Family page is titled with the family's name.
   await page
-    .getByRole('heading', {
-      level: 1,
-      name: title === 'Family' ? 'Lee family' : title,
-      exact: true,
-    })
+    .getByRole('heading', { level: 1, name: titles[title] ?? title, exact: true })
     .waitFor();
   assert.equal(await page.locator('[aria-current="page"]').textContent(), title);
   if (width < 768) assert.equal(await page.locator('#cloud-menu').isVisible(), false);
@@ -124,7 +124,7 @@ async function verifyApps(page, width) {
   assert.ok(await page.getByText('Daily to myself.md · Every day at 07:00').isVisible());
   assert.ok(await page.getByText('Included with your Health.md purchase.').isVisible());
   // Ask your data is postponed: no questions row (owner, 2026-12-24).
-  await page.getByText(/Stored in the/).waitFor();
+  await page.getByText(/stored in the (US|EU)/).waitFor();
   assert.equal(await page.getByText('Agent use this month').count(), 0);
   await page.screenshot({ path: `.local/cloud-web/apps-${width}.png`, fullPage: true });
 
@@ -215,26 +215,43 @@ async function verifyApps(page, width) {
   assert.ok((await overflow(page)) <= 0, `/dashboard/apps overflows at ${width}px`);
 }
 
-/** Sharing and New share: grid, edit, share with a contact, invite, stop all.
+/** Sharing and New share: the people table, edit, share with a contact, invite, stop all.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifySharing(page, width) {
   await page.goto(`${origin}/dashboard/sharing`);
-  const grid = page.getByRole('region', { name: 'Sharing grid' });
-  await grid.waitFor();
+  const people = page.getByRole('region', { name: 'Sharing with each person' });
+  await people.waitFor();
   const row = (/** @type {string} */ name) =>
-    grid
+    people
       .getByRole('row')
       .filter({ has: page.getByRole('rowheader', { name: new RegExp(`^${name}`) }) });
-  assert.equal(await row('Family').count(), 1);
-  // Riley: everything that isn't sensitive, plus Places; Cycle stays off.
-  const riley = await row('Riley').getByRole('cell').allTextContents();
-  assert.equal(riley[0], 'All');
-  assert.ok(riley.includes('Off'), 'a sensitive category stays off for Riley');
-  assert.ok(await page.getByText('Family share + Riley’s share:').isVisible());
+  await page
+    .getByRole('region', { name: 'Your whole family' })
+    .getByText('The Lee family sees Activity, Sleep', { exact: false })
+    .waitFor();
+  // Riley: everything that isn't sensitive, plus Places; Cycle stays off, so it isn't named.
+  assert.deepEqual(await row('Riley').getByRole('cell').allTextContents(), [
+    'Everything that isn’t sensitive, plus Places',
+    'Activity, Sleep, Screen time',
+  ]);
+  // Morgan isn't in the family and only sees some of one type; an end date is said in the row.
+  assert.deepEqual(await row('Morgan').getByRole('cell').allTextContents(), [
+    'Activity, until Mar 1',
+    'Some Activity, until Jan 31',
+  ]);
+  assert.deepEqual(await row('Ava').getByRole('cell').allTextContents(), [
+    'Activity, Sleep',
+    'Nothing',
+  ]);
+  const both = page.getByRole('region', { name: 'Riley and you' });
+  await both
+    .getByText('From the family share (no end date). From a share just for Riley (no end date).')
+    .waitFor();
   assert.ok((await overflow(page)) <= 0, `/dashboard/sharing overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/sharing-${width}.png`, fullPage: true });
 
-  await grid.getByRole('link', { name: 'Edit what Morgan sees' }).click();
+  await people.getByRole('button', { name: 'Morgan' }).click();
+  await page.getByRole('link', { name: 'Edit Morgan’s share' }).click();
   await page.getByRole('heading', { level: 1, name: 'Edit what Morgan can see' }).waitFor();
   const activity = page.getByRole('checkbox', { name: 'Activity' });
   assert.equal(await activity.isChecked(), true);
@@ -249,9 +266,11 @@ async function verifySharing(page, width) {
   await page.getByText('Morgan can now see sleep.').waitFor();
 
   await page.getByRole('link', { name: 'Share with someone' }).click();
-  await page.getByRole('heading', { level: 1, name: 'Share your data' }).waitFor();
-  assert.ok(await page.getByRole('button', { name: /^Someone/ }).isVisible(), 'unnamed contact');
-  await page.getByRole('button', { name: /^Casey/ }).click();
+  await page.getByRole('heading', { level: 1, name: 'New share' }).waitFor();
+  const audience = page.getByRole('combobox', { name: 'Share with' });
+  assert.equal(await audience.locator('option', { hasText: /^Someone$/ }).count(), 1, 'unnamed');
+  assert.ok(await page.getByText('Choose who to share with.').isVisible());
+  await audience.selectOption({ label: 'Casey' });
   await page.getByRole('checkbox', { name: 'Heart' }).check();
   await page.getByText('Casey, and the AI assistants they connect').waitFor();
   // Weekly insights are off (owner, 2026-12-24): nothing shared can reach Anthropic, so it isn't said.
@@ -263,66 +282,98 @@ async function verifySharing(page, width) {
   assert.equal(await row('Casey').count(), 1);
 
   await page.getByRole('link', { name: 'Share with someone' }).click();
-  await page.getByRole('button', { name: /^Invite someone/ }).click();
+  await audience.selectOption({ label: 'someone new, by link' });
   await page.getByRole('checkbox', { name: 'Everything that isn’t sensitive' }).check();
   await page.getByRole('button', { name: 'Create invite link' }).click();
   await page.getByRole('heading', { level: 1, name: 'Send this link yourself' }).waitFor();
   assert.equal(await page.getByText('Anthropic', { exact: false }).count(), 0);
   await page.getByRole('link', { name: 'Done' }).click();
-  await row('Invite link').waitFor();
+  const invites = page.getByRole('region', { name: 'Invite links' });
+  await invites.getByText('not accepted yet', { exact: false }).waitFor();
   await page.getByRole('button', { name: 'Withdraw' }).click();
   await page.getByText('The invite link no longer works.').waitFor();
-  assert.equal(await row('Invite link').count(), 0);
+  assert.equal(await invites.count(), 0);
 
-  await page.getByRole('button', { name: 'Stop all sharing' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Stop all sharing' }).click();
-  await page.getByRole('heading', { name: 'You don’t share anything' }).waitFor();
+  // From someone's row, the form already names them.
+  await people.getByRole('button', { name: 'Sam' }).click();
+  await page.getByRole('link', { name: 'Share more with Sam' }).click();
+  await page.getByRole('heading', { level: 1, name: 'New share' }).waitFor();
+  assert.equal(await audience.locator('option:checked').textContent(), 'Sam');
+  // "Until a date I pick" needs the date before it can be shared.
+  await page.getByRole('checkbox', { name: 'Heart' }).check();
+  const share = page.getByRole('button', { name: 'Share', exact: true });
+  assert.equal(await share.isDisabled(), false);
+  await page.getByRole('combobox', { name: 'Until' }).selectOption({ label: 'a date I pick' });
+  assert.equal(await share.isDisabled(), true, 'an end date is picked but empty');
+  await page.getByLabel('Last day').fill('2027-01-15');
+  await page.getByText('until Jan 15. You can stop it any time', { exact: false }).waitFor();
+  assert.ok((await overflow(page)) <= 0, `the end date overflows at ${width}px`);
+  await page.getByRole('link', { name: 'Cancel' }).click();
+
+  await page.getByRole('button', { name: 'Stop all my sharing' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Stop all my sharing' }).click();
+  await page.getByText('You share nothing now.').waitFor();
+  // The people who share with you stay on the page.
+  await page.getByText('You share nothing.', { exact: false }).waitFor();
+  const cells = await row('Riley').getByRole('cell').allTextContents();
+  assert.deepEqual(cells, ['Nothing', 'Activity, Sleep, Screen time']);
 }
 
-/** Shared with me, Compare and accepting an invite.
+/** What others share with you (the other side of Sharing), Compare and accepting an invite.
  * @param {import('playwright').Page} page @param {number} width */
 async function verifyPeople(page, width) {
+  // The old "Shared with me" address opens Sharing.
   await page.goto(`${origin}/dashboard/shared`);
-  const people = page.getByRole('navigation', { name: 'People' });
-  await people.getByRole('button', { name: /^Riley/ }).waitFor();
-  assert.equal(await people.getByRole('button').count(), 4);
-  await page.getByText('Shares with you directly and through the family').waitFor();
+  await page.getByRole('heading', { level: 1, name: 'Sharing' }).waitFor();
+  const people = page.getByRole('region', { name: 'Sharing with each person' });
+  await people.getByRole('button', { name: 'Riley' }).waitFor();
+  assert.equal(await people.getByRole('button').count(), 5);
+  await page.getByText('Shares with you directly and through the family. No end date.').waitFor();
   await page.getByRole('img', { name: /^Riley’s sleep for 14 nights/ }).waitFor();
   assert.ok(await page.getByRole('img', { name: /^Riley’s screen time/ }).isVisible());
-  assert.ok((await overflow(page)) <= 0, `/dashboard/shared overflows at ${width}px`);
-  await page.screenshot({ path: `.local/cloud-web/shared-${width}.png`, fullPage: true });
-  await people.getByRole('button', { name: /^Morgan/ }).click();
-  await page.getByText('Shares with you directly · until Jan 31').waitFor();
+  await people.getByRole('button', { name: 'Morgan' }).click();
+  assert.equal(
+    await people.getByRole('button', { name: 'Morgan' }).getAttribute('aria-pressed'),
+    'true',
+  );
+  await page.getByText('Shares with you directly. Ends Jan 31.').waitFor();
   await page.getByRole('button', { name: 'Hide from my view' }).click();
   await page.getByText('Morgan is hidden from your view.', { exact: false }).waitFor();
-  assert.equal(await people.getByRole('button', { name: /^Morgan/ }).count(), 0);
-  await page.getByRole('button', { name: 'Show 1 hidden' }).click();
-  await people.getByRole('button', { name: /^Morgan/ }).click();
+  // Morgan still sees your Activity, so the row stays and says their side is hidden.
+  const morgan = people
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name: 'Morgan' }) });
+  assert.deepEqual(await morgan.getByRole('cell').allTextContents(), [
+    'Activity, until Mar 1',
+    'Hidden',
+  ]);
   await page.getByRole('button', { name: 'Show in my view' }).click();
   await page.getByText('Morgan is back in your view.').waitFor();
 
-  await people.getByRole('button', { name: /^Sam/ }).click();
+  await people.getByRole('button', { name: 'Sam' }).click();
   await page.getByRole('link', { name: 'Compare with me' }).click();
   await page.getByRole('heading', { level: 1, name: 'Compare' }).waitFor();
-  const chart = page.getByRole('img', {
-    name: /^Sleep for You, Sam over 30 nights\. .*Sam.* no data, shown as gaps/,
-  });
-  await chart.waitFor();
-  // Sam's five missing nights split the line: two segments, never a drop to zero.
-  const samPath = await chart.locator('path').nth(1).getAttribute('d');
-  assert.ok((samPath?.match(/M/g) ?? []).length >= 2, 'a gap splits the line');
-  await page.getByRole('button', { name: 'Add person' }).click();
-  await page.getByRole('button', { name: 'Riley', exact: true }).click();
-  await page.getByRole('img', { name: /^Sleep for You, Sam, Riley/ }).waitFor();
-  assert.equal(await page.getByRole('row').count(), 4);
-  await page.getByRole('button', { name: 'Remove Sam' }).click();
-  await page.getByRole('img', { name: /^Sleep for You, Riley over/ }).waitFor();
+  await page.getByText('for you and Sam.', { exact: false }).waitFor();
+  const strip = page.getByRole('img', { name: /^Sam: sleep each night, last 30 days, average/ });
+  await strip.waitFor();
+  // Sam's five missing nights have no dot, never one at zero.
+  assert.equal(await strip.locator('[data-day]').count(), 25);
+  assert.ok(await page.getByText('25 of 30 nights').isVisible());
+  await page.getByRole('button', { name: 'Add or remove people' }).click();
+  await page.getByRole('checkbox', { name: 'Riley' }).check();
+  await page.getByRole('img', { name: /^Riley: sleep each night/ }).waitFor();
+  const strips = page.getByRole('region', { name: 'Sleep a night' }).getByRole('img');
+  assert.equal(await strips.count(), 3);
+  await page.getByRole('checkbox', { name: 'Sam' }).uncheck();
+  await strip.waitFor({ state: 'detached' });
   await page
     .getByRole('combobox', { name: 'Measure' })
-    .selectOption({ label: 'Screen time (screentime.md)' });
+    .selectOption({ label: 'screen time (screentime.md)' });
   // Only Riley shares screen time; Casey and Sam can't be added.
-  await page.getByRole('img', { name: /^Screen time for You, Riley over 30 days/ }).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Add person' }).count(), 0);
+  await page.getByRole('img', { name: /^Riley: screen time each day, last 30 days/ }).waitFor();
+  assert.equal(await page.getByRole('group', { name: 'People' }).getByRole('checkbox').count(), 1);
+  await page.getByRole('combobox', { name: 'Range' }).selectOption({ label: 'the last 90 days' });
+  await page.getByRole('img', { name: /^Riley: screen time each day, last 90 days/ }).waitFor();
   assert.ok((await overflow(page)) <= 0, `/dashboard/compare overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/compare-${width}.png`, fullPage: true });
 
@@ -334,7 +385,8 @@ async function verifyPeople(page, width) {
   await page.screenshot({ path: `.local/cloud-web/invite-${width}.png`, fullPage: true });
   await page.getByRole('button', { name: 'Accept' }).click();
   await page.getByText('Morgan now shares activity, sleep with you.').waitFor();
-  await page.getByRole('heading', { level: 2, name: 'Morgan' }).waitFor();
+  // Straight to that person on Sharing.
+  await page.getByRole('heading', { level: 2, name: 'Morgan and you' }).waitFor();
 }
 
 /** Family: members, guardian consent, child invites, remove, leave rules, joining by link.
@@ -361,7 +413,7 @@ async function verifyFamily(page, width) {
         .allTextContents()
     )[2];
   assert.equal(await storage('Jordan (you)'), '1.2 GB');
-  assert.equal(await storage('Riley'), '—Not shown');
+  assert.equal(await storage('Riley'), 'Not shown');
   assert.ok((await overflow(page)) <= 0, `/dashboard/family overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/family-${width}.png`, fullPage: true });
 
@@ -404,7 +456,9 @@ async function verifyFamily(page, width) {
     0,
   );
   await page.getByRole('link', { name: 'Share with someone' }).click();
-  await page.getByRole('button', { name: /^The whole family/ }).click();
+  await page
+    .getByRole('combobox', { name: 'Share with' })
+    .selectOption({ label: 'the whole family' });
   await page.getByRole('checkbox', { name: 'Sleep' }).check();
   await page.getByRole('button', { name: 'Share', exact: true }).click();
   await page.getByText('The family can now see sleep of Ava’s data.').waitFor();
@@ -508,10 +562,11 @@ async function verifyGuardian(page, width) {
   // The form names Ava's people (her family only, and you), and can't widen without consent.
   await page.goto(`${origin}/dashboard/sharing/new?owner=h_ava`);
   await page.getByRole('heading', { level: 1, name: 'Share Ava’s data' }).waitFor();
-  assert.equal(await page.getByRole('button', { name: /^Morgan/ }).count(), 0, 'family only');
-  await page.getByRole('button', { name: /^You In the family/ }).click();
+  const audience = page.getByRole('combobox', { name: 'Share with' });
+  assert.equal(await audience.locator('option', { hasText: 'Morgan' }).count(), 0, 'family only');
+  await audience.selectOption({ label: 'You' });
   await page.getByRole('checkbox', { name: 'Sleep' }).check();
-  await page.getByRole('heading', { name: 'What Jordan will see' }).waitFor();
+  await page.getByText('Jordan will see Sleep of Ava’s data.', { exact: false }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Share', exact: true }).isDisabled(), true);
   assert.ok((await overflow(page)) <= 0, `ward share form overflows at ${width}px`);
   // A child's data below the age of digital consent is never sent to a model provider.
@@ -537,19 +592,22 @@ async function verifyAccess(page, width) {
   await reads.first().waitFor();
   assert.equal(await reads.count(), 12);
   await reads.first().getByText('Riley’s assistant').waitFor();
-  await reads.first().getByText('Through Claude').waitFor();
-  await reads.first().getByText('Read 14 records · Sleep · Dec 7 – Dec 20').waitFor();
+  await reads
+    .first()
+    .getByText('read 14 records of Sleep, Dec 7 to Dec 20, through Claude.', { exact: false })
+    .waitFor();
+  await page.getByRole('heading', { level: 2, name: 'Yesterday' }).waitFor();
   assert.ok((await overflow(page)) <= 0, `/dashboard/access overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/access-${width}.png`, fullPage: true });
 
   await page.getByRole('checkbox', { name: 'Assistants and agents only' }).check();
-  await page.getByText('On the web').first().waitFor({ state: 'detached' });
+  await page.getByText('on the web.', { exact: false }).first().waitFor({ state: 'detached' });
   assert.equal(await reads.count(), 7);
-  await page.getByLabel('Person').selectOption({ label: 'Morgan' });
+  await page.getByLabel('Show').selectOption({ label: 'Morgan' });
   await page.getByText('Riley’s assistant').first().waitFor({ state: 'detached' });
   assert.equal(await reads.count(), 2);
-  await page.getByText('Looked at what you share · Activity').waitFor();
-  await page.getByLabel('Person').selectOption({ label: 'Sam' });
+  await page.getByText('looked at what you share, through ChatGPT.', { exact: false }).waitFor();
+  await page.getByLabel('Show').selectOption({ label: 'Sam' });
   await page.getByRole('heading', { name: 'Nobody has read anything' }).waitFor();
 }
 
@@ -581,7 +639,7 @@ async function verifyAssistants(page, width) {
   await page.getByRole('heading', { level: 1, name: 'Assistants' }).waitFor();
   assert.equal(await page.title(), 'Assistants · myself.md');
   const assistants = page.getByRole('list', { name: 'Connected assistants' });
-  await assistants.getByText('Last connected 2 h ago').waitFor();
+  await assistants.getByText('last connected 2 h ago', { exact: false }).waitFor();
   await page.getByText(`${origin}/mcp`).waitFor();
   assert.equal(await page.getByRole('region', { name: 'Weekly insights' }).count(), 0);
   assert.equal(await page.getByRole('region', { name: 'Ask your data' }).count(), 0);
@@ -589,7 +647,8 @@ async function verifyAssistants(page, width) {
   assert.equal(await page.getByText(/Anthropic|insight/i).count(), 0);
   // Assistants may narrow sharing, never widen it (agents #204, #209).
   await page
-    .getByText('They can stop or reduce what you share, but never share more', { exact: false })
+    .getByRole('region', { name: 'What they can change' })
+    .getByText('They can’t share more, or change a child’s sharing.')
     .waitFor();
   assert.ok((await overflow(page)) <= 0, `/dashboard/agents overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/assistants-${width}.png`, fullPage: true });
@@ -603,7 +662,7 @@ async function verifyAssistants(page, width) {
   await assistants.getByRole('button', { name: 'Disconnect Claude' }).waitFor();
   // Me and Apps don't mention insights either.
   await page.goto(`${origin}/dashboard`);
-  await page.getByRole('heading', { name: 'Your last 30 days' }).waitFor();
+  await page.getByRole('img', { name: /^Sleep each night/ }).waitFor();
   assert.equal(await page.getByRole('region', { name: "This week's insights" }).count(), 0);
   assert.equal(await page.getByText(/insight/i).count(), 0);
   await page.goto(`${origin}/dashboard/apps`);
@@ -620,7 +679,7 @@ async function verifyInsightsOn(page, width) {
   await page.goto(`${origin}/dashboard`);
   await page.getByRole('region', { name: "This week's insights" }).waitFor();
   await page.goto(`${origin}/dashboard/sharing/new`);
-  await page.getByRole('button', { name: /^Casey/ }).click();
+  await page.getByRole('combobox', { name: 'Share with' }).selectOption({ label: 'Casey' });
   await page.getByRole('checkbox', { name: 'Heart' }).check();
   await page
     .getByText('Their myself.md weekly insights can also send what you share to Anthropic', {
@@ -661,7 +720,7 @@ async function verifyInsightsOn(page, width) {
   await weekly.getByText('Weekly insights are on.').waitFor();
   assert.equal(await consent.count(), 0);
   const assistants = page.getByRole('list', { name: 'Connected assistants' });
-  await assistants.getByText('Last connected 2 h ago').waitFor();
+  await assistants.getByText('last connected 2 h ago', { exact: false }).waitFor();
   await page.getByText(`${origin}/mcp`).waitFor();
   assert.ok((await overflow(page)) <= 0, `/dashboard/agents overflows at ${width}px`);
   await page.screenshot({ path: `.local/cloud-web/agents-${width}.png`, fullPage: true });
@@ -680,9 +739,9 @@ async function verifyHealthOnly(page, width) {
     "sessionStorage.removeItem('myselfmd-cloud-preview-insights'); sessionStorage.setItem('myselfmd-cloud-preview-health-only', '1')",
   );
   await page.goto(`${origin}/dashboard`);
-  await page.getByRole('heading', { name: 'Your last 30 days' }).waitFor();
-  assert.equal(await page.getByText('Not connected', { exact: true }).count(), 2);
-  assert.equal(await page.getByText('connect it in Apps and storage').count(), 2);
+  await page.getByRole('heading', { level: 1, name: 'Monday, December 21' }).waitFor();
+  await page.getByRole('img', { name: /^Sleep each night/ }).waitFor();
+  assert.equal(await page.getByText('Not connected. Connect it in Apps and storage.').count(), 2);
   assert.equal(await page.getByText(/joins soon/).count(), 0);
   await page.getByRole('img', { name: /^Sleep each night/ }).waitFor();
   assert.equal(await page.getByRole('img', { name: /^Screen time/ }).count(), 0);
@@ -708,7 +767,7 @@ async function verifyHealthOnly(page, width) {
     .waitFor();
   assert.equal(await page.getByText(/can send to myself\.md soon/).count(), 0);
   await page.goto(`${origin}/dashboard/shared`);
-  await page.getByText('nothing uploaded in the last 14 days').first().waitFor();
+  await page.getByText('Screen time, no data').waitFor();
   await page.goto(`${origin}/dashboard/family`);
   await page.getByRole('heading', { name: 'Family plan' }).waitFor();
   assert.equal(await page.getByText('agent use', { exact: false }).count(), 0);
@@ -773,23 +832,23 @@ async function verifyCardReturn(page) {
  * @param {import('playwright').Page} page @param {number} width */
 async function verifySignedOut(page, width) {
   await page.goto(`${origin}/dashboard/sharing`);
-  await page.getByRole('heading', { level: 1, name: 'Sign in to myself.md Cloud' }).waitFor();
+  await page.getByRole('heading', { level: 2, name: 'Sign in to myself.md Cloud' }).waitFor();
   await page.getByRole('button', { name: 'Reviewer sign-in' }).waitFor();
   assert.equal(await page.getByText('Preview with synthetic data.').count(), 0);
-  await page.getByRole('button', { name: 'Preview with synthetic data' }).click();
+  await page.getByRole('button', { name: 'Look around with made-up data' }).click();
   await page.getByRole('heading', { level: 1, name: 'Sharing' }).waitFor();
   await page
     .getByText('Preview with synthetic data. Nothing here belongs to a real person.')
     .waitFor();
   await page.getByRole('button', { name: 'Sign in instead' }).click();
-  await page.getByRole('heading', { level: 1, name: 'Sign in to myself.md Cloud' }).waitFor();
+  await page.getByRole('heading', { level: 2, name: 'Sign in to myself.md Cloud' }).waitFor();
   // "Sign in instead" takes the preview off the URL: a reload stays on the sign-in.
   assert.equal(new URL(page.url()).search, '', 'no preview query after Sign in instead');
   await page.reload();
-  await page.getByRole('heading', { level: 1, name: 'Sign in to myself.md Cloud' }).waitFor();
+  await page.getByRole('heading', { level: 2, name: 'Sign in to myself.md Cloud' }).waitFor();
   // The owner's report (2026-12-26): after the preview, a full load without ?preview=synthetic
   // (/ and /login end on /dashboard) is the sign-in, not the preview.
-  await page.getByRole('button', { name: 'Preview with synthetic data' }).click();
+  await page.getByRole('button', { name: 'Look around with made-up data' }).click();
   await page.getByRole('heading', { level: 1, name: 'Sharing' }).waitFor();
   assert.equal(new URL(page.url()).search, '?preview=synthetic', 'the preview is in the URL');
   // In-app navigation keeps it, so reload, deep links and back stay in the preview.
@@ -806,7 +865,7 @@ async function verifySignedOut(page, width) {
     // oxlint-disable-next-line no-await-in-loop -- one page at a time
     await page.goto(`${origin}${path}`);
     // oxlint-disable-next-line no-await-in-loop -- one page at a time
-    await page.getByRole('heading', { level: 1, name: 'Sign in to myself.md Cloud' }).waitFor();
+    await page.getByRole('heading', { level: 2, name: 'Sign in to myself.md Cloud' }).waitFor();
   }
 }
 
@@ -834,8 +893,8 @@ async function verifyWidth(browser, width) {
   }`);
 
   await page.goto(`${origin}/dashboard`);
-  await page.getByRole('heading', { level: 1, name: 'Me' }).waitFor();
-  await page.getByRole('heading', { name: 'Your last 30 days' }).waitFor();
+  await page.getByRole('heading', { level: 1, name: 'Monday, December 21' }).waitFor();
+  await page.getByText(/^You slept .+ a night over the last 30 days/).waitFor();
   assert.ok(await page.getByText('Preview with synthetic data').isVisible());
   // myself.md shows every app (a Health.md host shows Health.md only: verifyHealthmdOnly).
   assert.match(await page.locator('body').innerText(), /Whereday/);
@@ -843,13 +902,21 @@ async function verifyWidth(browser, width) {
   // No storage limit announced: the amount used alone, no bar.
   assert.ok(await page.getByText('1.2 GB used').first().isVisible());
   assert.equal(await page.getByText('[INCLUDED STORAGE]').count(), 0);
-  // Numbers use Geist Mono, served from /dashboard like Geist.
+  // The page font is served from /dashboard too, accented letters included.
+  assert.deepEqual(
+    await page.evaluate(
+      `Promise.all(['a', '\u0142'].map((text) => document.fonts.load("16px 'Atkinson Hyperlegible Next'", text))).then((sets) => sets.map((faces) => faces.map((face) => face.status)))`,
+    ),
+    [['loaded'], ['loaded']],
+    'Atkinson Hyperlegible Next loads',
+  );
+  // The note marks (#, -) use Geist Mono, served from /dashboard.
   assert.equal(
     await page.evaluate(
-      `document.fonts.ready.then(() => document.fonts.load("16px 'Geist Mono'")).then((faces) => faces.length > 0 && getComputedStyle(document.querySelector('.cloud-app .font-mono')).fontFamily.startsWith('"Geist Mono"'))`,
+      `document.fonts.ready.then(() => document.fonts.load("16px 'Geist Mono'")).then((faces) => faces.length > 0 && getComputedStyle(document.querySelector('.cl-notes > li'), '::before').fontFamily.startsWith('"Geist Mono"'))`,
     ),
     true,
-    'Geist Mono loads for numbers',
+    'Geist Mono loads for the marks',
   );
   assert.equal(
     await page
@@ -859,8 +926,9 @@ async function verifyWidth(browser, width) {
     30,
   );
   await page.screenshot({ path: `.local/cloud-web/me-${width}.png`, fullPage: true });
-  await page.getByRole('button', { name: '7 days' }).click();
-  await page.getByRole('heading', { name: 'Your last 7 days' }).waitFor();
+  const range = page.getByRole('combobox', { name: 'Show' });
+  await range.selectOption({ label: 'the last 7 days' });
+  await page.getByText(/^You slept .+ a night over the last 7 days/).waitFor();
   assert.equal(
     await page
       .getByRole('img', { name: /^Sleep each night/ })
@@ -868,8 +936,8 @@ async function verifyWidth(browser, width) {
       .count(),
     7,
   );
-  await page.getByRole('button', { name: 'All' }).click();
-  await page.getByRole('heading', { name: /^All your history, since/ }).waitFor();
+  await range.selectOption({ label: 'all history' });
+  await page.getByText(/^You slept .+ a night over all your history/).waitFor();
   await page.getByRole('img', { name: /^Sleep averaged by month/ }).waitFor();
   assert.ok((await overflow(page)) <= 0, `/dashboard overflows at ${width}px`);
 
@@ -880,7 +948,7 @@ async function verifyWidth(browser, width) {
   await page.goBack();
   await page.getByRole('heading', { level: 1, name: 'Apps and storage' }).waitFor();
   await page.goto(`${origin}/dashboard/sharing/new`);
-  await page.getByRole('heading', { level: 1, name: 'Share your data' }).waitFor();
+  await page.getByRole('heading', { level: 1, name: 'New share' }).waitFor();
   await page.evaluate(
     "history.pushState(null, '', '/dashboard/nope'); window.dispatchEvent(new Event('popstate'))",
   );
@@ -920,12 +988,11 @@ async function verifyHealthmdOnly(browser, allApps) {
   }`);
   const tag = allApps ? 'all-apps' : 'preview';
   for (const [path, heading] of /** @type {const} */ ([
-    ['/dashboard', 'Me'],
+    ['/dashboard', 'Monday, December 21'],
     ['/dashboard/agents', /Assistants|Agents/],
-    ['/dashboard/shared', 'Shared with me'],
     ['/dashboard/compare', 'Compare'],
     ['/dashboard/sharing', 'Sharing'],
-    ['/dashboard/sharing/new', /^Share /],
+    ['/dashboard/sharing/new', 'New share'],
     ['/dashboard/family', /./],
     ['/dashboard/clinics', 'Clinics'],
     ['/dashboard/access', 'Who looked at my data'],

@@ -16,7 +16,6 @@ import {
   CloudLink,
   PageHeader,
   Panel,
-  PrimaryLink,
   formatBytes,
   navigate,
   shortDay,
@@ -92,7 +91,7 @@ function InviteQr({ link }) {
         <rect width="100%" height="100%" fill="white" />
         <path d={qr.path} fill="black" />
       </svg>
-      <p className="m-0 max-w-[26ch] text-[13px] text-muted-foreground">
+      <p className="m-0 max-w-[26ch] cl-small">
         Or let them scan it with their phone’s camera. Anyone who scans it can use it, so show it
         only to them.
       </p>
@@ -133,12 +132,10 @@ function InviteSomeone({ source, state, onState }) {
     <Panel id="invite" title="Invite someone">
       {link ? (
         <div className="flex flex-col gap-2">
-          <p className="m-0 text-secondary-foreground">
+          <p className="m-0">
             Send this link yourself. It works for one person and expires {shortDay(link.expires)}.
           </p>
-          <code className="rounded-2xl border border-border bg-background px-3 py-2 break-all">
-            {link.link}
-          </code>
+          <code className="rounded-md bg-muted px-4 py-3 break-all">{link.link}</code>
           <InviteQr link={link.link} />
           <div className="flex flex-wrap gap-2">
             <button
@@ -171,20 +168,20 @@ function InviteSomeone({ source, state, onState }) {
                 <input
                   type="radio"
                   name="role"
-                  className="mt-1 size-5 accent-primary"
+                  className="mt-1"
                   checked={role === value}
                   onChange={() => setRole(value === 'child' ? 'child' : 'member')}
                 />
                 <span className="flex flex-col">
                   <span>{label}</span>
-                  <span className="text-[13px] text-muted-foreground">{help}</span>
+                  <span className="cl-small">{help}</span>
                 </span>
               </label>
             ))}
           </fieldset>
           {role === 'child' && (
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(150px,100%),1fr))] gap-3">
-              <label className="flex flex-col gap-1.5">
+              <label className="flex max-w-[420px] flex-col gap-1.5">
                 <span className="text-muted-foreground">Birth month</span>
                 <input
                   type="month"
@@ -193,7 +190,7 @@ function InviteSomeone({ source, state, onState }) {
                   onChange={(event) => setBirthMonth(event.target.value)}
                 />
               </label>
-              <label className="flex flex-col gap-1.5">
+              <label className="flex max-w-[420px] flex-col gap-1.5">
                 <span className="text-muted-foreground">Country (2 letters)</span>
                 <input
                   className={`${fieldClass} uppercase`}
@@ -204,29 +201,26 @@ function InviteSomeone({ source, state, onState }) {
                   onChange={(event) => setCountry(event.target.value)}
                 />
               </label>
-              <span className="col-span-full text-[13px] text-muted-foreground">
+              <span className="col-span-full cl-small">
                 Used only to work out when they reach the age of digital consent, then deleted.
               </span>
             </div>
           )}
           {error && (
-            <p role="alert" className="m-0 text-destructive">
+            <p role="alert" className="cl-problem">
               {error}
             </p>
           )}
-          <button type="submit" disabled={!ready || busy} className={`${primaryClass} self-start`}>
+          <button type="submit" disabled={!ready || busy} className={`${primaryClass} w-fit`}>
             {busy ? 'Creating…' : 'Create invite link'}
           </button>
         </form>
       )}
       {open.length > 0 && (
-        <ul className="m-0 flex list-none flex-col gap-2 border-t border-border p-0 pt-3">
+        <ul className="cl-notes">
           {open.map((invite) => (
-            <li
-              key={invite.invite_id}
-              className="flex flex-wrap items-center justify-between gap-2"
-            >
-              <span className="text-secondary-foreground">
+            <li key={invite.invite_id}>
+              <span className="">
                 {invite.role === 'child' ? 'Child' : 'Member'} invite · expires{' '}
                 {shortDay(invite.expires)}
               </span>
@@ -354,27 +348,24 @@ export function FamilyPage({ source, insights }) {
   const noticeLine = (
     <>
       {notice && (
-        <p role="status" className="m-0 cl-card rounded-2xl px-3.5 py-2.5">
+        <p role="status" className="cl-notice">
           {notice}
         </p>
       )}
       <DeleteRuns runs={deleting} onFollow={followDelete} />
       {cardReturn?.kind === 'verified' && (
-        <p role="status" className="m-0 cl-card rounded-2xl px-3.5 py-2.5">
+        <p role="status" className="cl-notice">
           Verified. The 0.50 charge was refunded.
         </p>
       )}
       {cardReturn?.kind === 'cancelled' && (
-        <p role="status" className="m-0 cl-card rounded-2xl px-3.5 py-2.5">
+        <p role="status" className="cl-notice">
           You cancelled the card check, so nothing was charged. Your consent still waits for it.
         </p>
       )}
       {(cardReturn?.kind === 'refused' || cardReturn?.kind === 'retry') && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-3 rounded-2xl border border-cl-danger-border bg-card px-3.5 py-2.5"
-        >
-          <span className="text-destructive">
+        <div role="alert" className="cl-problem flex flex-wrap items-center gap-3">
+          <span>
             {cardReturn.kind === 'refused'
               ? 'The card check didn’t go through, so nothing was verified.'
               : 'The card check couldn’t be finished just now. Nothing was recorded, so it’s safe to try again.'}
@@ -394,11 +385,13 @@ export function FamilyPage({ source, insights }) {
   );
   const plan = (
     <Panel id="plan" title="Family plan">
-      <p className="m-0 text-secondary-foreground">
+      <p className="m-0">
         Everyone who bought one of the apps already has {brand.service} included. A Family plan for
         up to 6 people comes later, with its price and storage on the plans page.
       </p>
-      <PrimaryLink href="/pricing">See plans</PrimaryLink>
+      <a className="cl-link w-fit" href="/pricing">
+        See plans
+      </a>
     </Panel>
   );
   if (!family)
@@ -409,7 +402,7 @@ export function FamilyPage({ source, insights }) {
           description="A family lets you share with everyone in it at once, and lets a guardian look after a child’s data. Being in a family shares nothing by itself."
         />
         {noticeLine}
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4">
+        <div className="flex flex-col gap-12">
           <Panel id="start" title="Start a family">
             <form
               className="flex flex-col gap-3"
@@ -418,7 +411,7 @@ export function FamilyPage({ source, insights }) {
                 void start();
               }}
             >
-              <label className="flex flex-col gap-1.5">
+              <label className="flex max-w-[420px] flex-col gap-1.5">
                 <span className="text-muted-foreground">Family name</span>
                 <input
                   className={fieldClass}
@@ -427,15 +420,11 @@ export function FamilyPage({ source, insights }) {
                   onChange={(event) => setName(event.target.value)}
                 />
               </label>
-              <button
-                type="submit"
-                disabled={!name.trim()}
-                className={`${primaryClass} self-start`}
-              >
+              <button type="submit" disabled={!name.trim()} className={`${primaryClass} w-fit`}>
                 Start a family
               </button>
             </form>
-            <p className="m-0 text-[13px] text-muted-foreground">
+            <p className="m-0 cl-small">
               You can be in one family. To join someone else’s, open the invite link they send you.
             </p>
           </Panel>
@@ -454,7 +443,13 @@ export function FamilyPage({ source, insights }) {
     <>
       <PageHeader
         title={family.name}
-        description={`${family.members.length} ${family.members.length === 1 ? 'person' : 'people'}. Being in a family shares nothing by itself: everyone starts private and picks what to share.`}
+        description={
+          <>
+            {family.members.length} {family.members.length === 1 ? 'person' : 'people'}. Being in a
+            family <mark>shares nothing by itself</mark>: everyone starts private and picks what to
+            share.
+          </>
+        }
         action={
           state.you.under_consent_age ? undefined : (
             <button
@@ -468,81 +463,72 @@ export function FamilyPage({ source, insights }) {
         }
       />
       {noticeLine}
-      <div
-        role="region"
-        aria-label="Family members"
-        tabIndex={0}
-        className="relative overflow-x-auto cl-card"
-      >
-        <table className="w-full min-w-[560px] border-collapse text-left">
-          <thead>
-            <tr className="border-b border-border text-muted-foreground">
-              <th scope="col" className="px-4 py-3 font-medium">
-                Person
-              </th>
-              <th scope="col" className="px-4 py-3 font-medium">
-                Role
-              </th>
-              <th scope="col" className="px-4 py-3 font-medium">
-                Who controls their data
-              </th>
-              <th scope="col" className="px-4 py-3 text-right font-medium">
-                Storage
-              </th>
-              <th scope="col" className="px-4 py-3">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {family.members.map((member) => (
-              <tr key={member.id} className="border-b border-border last:border-0">
-                <th scope="row" className="px-4 py-3 font-medium">
-                  {nameOf(member)}
-                  {member.you && ' (you)'}
+      <Panel id="people" title="People">
+        <div
+          role="region"
+          aria-label="Family members"
+          tabIndex={0}
+          className="relative overflow-x-auto"
+        >
+          <table className="cl-table min-w-[620px]">
+            <thead>
+              <tr>
+                <th scope="col">Person</th>
+                <th scope="col">Role</th>
+                <th scope="col">Who controls their data</th>
+                <th scope="col">Storage</th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
                 </th>
-                <td className="px-4 py-3">
-                  {member.role === 'organizer'
-                    ? 'Organizer'
-                    : member.under_consent_age
-                      ? 'Child'
-                      : 'Member'}
-                </td>
-                <td className="px-4 py-3 text-secondary-foreground">
-                  {member.under_consent_age
-                    ? `${member.guardian?.id === me?.id ? 'You' : (member.guardian?.name ?? 'Someone')}, as guardian`
-                    : member.you
-                      ? 'You'
-                      : nameOf(member)}
-                </td>
-                <td className="px-4 py-3 text-right font-mono text-[13px] whitespace-nowrap">
-                  {/* Only your own and your child's (under the consent age); others stay private. */}
-                  {member.storage_bytes === null ? (
-                    <span className="text-muted-foreground">
-                      <span aria-hidden="true">—</span>
-                      <span className="sr-only">Not shown</span>
-                    </span>
-                  ) : (
-                    formatBytes(member.storage_bytes)
-                  )}
-                </td>
-                <td className="px-4 py-3 text-right">
-                  {canRemove(member) && (
-                    <button
-                      type="button"
-                      className="cl-link-danger"
-                      onClick={() => setDialog({ kind: 'remove', member })}
-                    >
-                      Remove<span className="sr-only"> {nameOf(member)}</span>
-                    </button>
-                  )}
-                </td>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4">
+            </thead>
+            <tbody>
+              {family.members.map((member) => (
+                <tr key={member.id}>
+                  <th scope="row">
+                    {nameOf(member)}
+                    {member.you && ' (you)'}
+                  </th>
+                  <td>
+                    {member.role === 'organizer'
+                      ? 'Organizer'
+                      : member.under_consent_age
+                        ? 'Child'
+                        : 'Member'}
+                  </td>
+                  <td>
+                    {member.under_consent_age
+                      ? `${member.guardian?.id === me?.id ? 'You' : (member.guardian?.name ?? 'Someone')}, as guardian`
+                      : member.you
+                        ? 'You'
+                        : nameOf(member)}
+                  </td>
+                  <td className="whitespace-nowrap">
+                    {/* Only your own and your child's (under the consent age); others stay private. */}
+                    {member.storage_bytes === null ? (
+                      <span className="text-muted-foreground">Not shown</span>
+                    ) : (
+                      formatBytes(member.storage_bytes)
+                    )}
+                  </td>
+                  <td>
+                    {canRemove(member) && (
+                      <button
+                        type="button"
+                        className="cl-link-danger"
+                        onClick={() => setDialog({ kind: 'remove', member })}
+                      >
+                        Remove<span className="sr-only"> {nameOf(member)}</span>
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+      <div className="flex flex-col gap-12">
         {organizer && <InviteSomeone source={source} state={state} onState={setState} />}
         {wards.map((ward) => (
           <Panel
@@ -550,14 +536,14 @@ export function FamilyPage({ source, insights }) {
             id={`guardian-${ward.id}`}
             title={`You’re ${nameOf(ward)}’s guardian`}
           >
-            <p className="m-0 text-secondary-foreground">
+            <p className="m-0">
               You decide what {nameOf(ward)}’s devices upload and who in the family sees it.{' '}
               {nameOf(ward)} can only receive shares from this family, and no outside assistants can
               connect to {nameOf(ward)}’s account. When {nameOf(ward)} reaches the age of digital
               consent, they manage it themselves.
             </p>
             {ward.guardian_consent?.required && (
-              <ul className="m-0 flex list-none flex-col gap-3 border-t border-border p-0 pt-3">
+              <ul className="cl-notes">
                 {purposes.map((purpose) => {
                   const given = ward.guardian_consent?.[purpose.id] === true;
                   const latest = ward.guardian_consent?.records?.find(
@@ -567,67 +553,69 @@ export function FamilyPage({ source, insights }) {
                     (record) => record.purpose === purpose.id && record.status === 'verified',
                   );
                   return (
-                    <li key={purpose.id} className="flex flex-col gap-1.5">
-                      <span className="font-medium">{purpose.title}</span>
-                      {given ? (
-                        <span className="text-[13px] text-muted-foreground">
-                          Parental consent verified
-                          {verified?.verified ? ` ${shortDay(verified.verified)}` : ''}
-                          {verified?.method ? ` · ${verified.method.replaceAll('_', ' ')}` : ''}
-                          {verified ? ` · notice version ${verified.notice_version}` : ''}
-                        </span>
-                      ) : null}
-                      {given ? null : latest?.status === 'pending' &&
-                        ward.guardian_consent?.verification === 'card_check' ? (
-                        <>
-                          <span className="text-[13px] text-cl-warning">
-                            Requested {shortDay(latest.requested)}. Waiting for your card check.
-                            Until then, {purpose.without}.
+                    <li key={purpose.id}>
+                      <div className="flex flex-col items-start gap-2">
+                        <b>{purpose.title}</b>
+                        {given ? (
+                          <span className="cl-small">
+                            Parental consent verified
+                            {verified?.verified ? ` ${shortDay(verified.verified)}` : ''}
+                            {verified?.method ? ` · ${verified.method.replaceAll('_', ' ')}` : ''}
+                            {verified ? ` · notice version ${verified.notice_version}` : ''}
                           </span>
+                        ) : null}
+                        {given ? null : latest?.status === 'pending' &&
+                          ward.guardian_consent?.verification === 'card_check' ? (
+                          <>
+                            <span className="text-cl-warning">
+                              Requested {shortDay(latest.requested)}. Waiting for your card check.
+                              Until then, {purpose.without}.
+                            </span>
+                            <button
+                              type="button"
+                              className={buttonClass}
+                              onClick={() => void tryCardCheck(ward.id)}
+                            >
+                              Finish with a card check
+                              <span className="sr-only"> for {purpose.title.toLowerCase()}</span>
+                            </button>
+                          </>
+                        ) : latest?.status === 'pending' ? (
+                          <span className="text-cl-warning">
+                            Requested {shortDay(latest.requested)}. Verification isn’t available
+                            yet, so until it is, {purpose.without}.
+                          </span>
+                        ) : (
+                          <>
+                            <span className="text-cl-warning">
+                              Needs your verified consent. Until then, {purpose.without}.
+                            </span>
+                            <button
+                              type="button"
+                              className={buttonClass}
+                              onClick={() => {
+                                setAgreed(false);
+                                setDialog({ kind: 'consent', member: ward, purpose: purpose.id });
+                              }}
+                            >
+                              Give consent
+                              <span className="sr-only"> to {purpose.title.toLowerCase()}</span>
+                            </button>
+                          </>
+                        )}
+                        {given || latest?.status === 'pending' ? (
                           <button
                             type="button"
-                            className={buttonClass}
-                            onClick={() => void tryCardCheck(ward.id)}
+                            className="cl-link w-fit"
+                            onClick={() =>
+                              setDialog({ kind: 'withdraw', member: ward, purpose: purpose.id })
+                            }
                           >
-                            Finish with a card check
-                            <span className="sr-only"> for {purpose.title.toLowerCase()}</span>
-                          </button>
-                        </>
-                      ) : latest?.status === 'pending' ? (
-                        <span className="text-[13px] text-cl-warning">
-                          Requested {shortDay(latest.requested)}. Verification isn’t available yet,
-                          so until it is, {purpose.without}.
-                        </span>
-                      ) : (
-                        <>
-                          <span className="text-[13px] text-cl-warning">
-                            Needs your verified consent. Until then, {purpose.without}.
-                          </span>
-                          <button
-                            type="button"
-                            className={buttonClass}
-                            onClick={() => {
-                              setAgreed(false);
-                              setDialog({ kind: 'consent', member: ward, purpose: purpose.id });
-                            }}
-                          >
-                            Give consent
+                            Withdraw consent
                             <span className="sr-only"> to {purpose.title.toLowerCase()}</span>
                           </button>
-                        </>
-                      )}
-                      {given || latest?.status === 'pending' ? (
-                        <button
-                          type="button"
-                          className="cl-link self-start text-sm"
-                          onClick={() =>
-                            setDialog({ kind: 'withdraw', member: ward, purpose: purpose.id })
-                          }
-                        >
-                          Withdraw consent
-                          <span className="sr-only"> to {purpose.title.toLowerCase()}</span>
-                        </button>
-                      ) : null}
+                        ) : null}
+                      </div>
                     </li>
                   );
                 })}
@@ -654,12 +642,12 @@ export function FamilyPage({ source, insights }) {
             id="your-guardian"
             title={`${state.you.guardian.name ?? 'Someone'} is your guardian`}
           >
-            <p className="m-0 text-secondary-foreground">
+            <p className="m-0">
               Until you reach the age of digital consent, your guardian decides what your devices
               upload and who in the family sees it. After that, you manage it yourself.
             </p>
             {me?.guardian_consent?.required && !me.guardian_consent.collection && (
-              <span className="text-[13px] text-cl-warning">
+              <span className="text-cl-warning">
                 Your guardian hasn’t verified consent to storing your data yet, so your apps can’t
                 upload.
               </span>
@@ -724,20 +712,20 @@ export function FamilyPage({ source, insights }) {
             <div
               role="document"
               aria-label="Consent notice"
-              className="flex max-h-[40vh] flex-col gap-3 overflow-auto rounded-2xl border border-border bg-background p-3.5"
+              className="flex max-h-[40vh] flex-col gap-3 overflow-auto rounded-md border border-border bg-background p-3.5"
             >
               {legalNotice.sections.map((section) => (
                 <section key={section.heading} className="flex flex-col gap-1">
-                  <h3 className="m-0 text-[13px] font-semibold">
+                  <h3 className="m-0 font-semibold">
                     {forChild(section.heading, nameOf(dialog.member))}
                   </h3>
-                  <p className="m-0 leading-relaxed text-secondary-foreground">
+                  <p className="m-0 leading-relaxed">
                     {forChild(section.body, nameOf(dialog.member))}
                   </p>
                 </section>
               ))}
               {legalNotice.status === 'draft_pending_legal_review' && (
-                <p className="m-0 text-[13px] text-muted-foreground">
+                <p className="m-0 cl-small">
                   Draft, pending legal review · version {legalNotice.version}
                 </p>
               )}
@@ -746,14 +734,13 @@ export function FamilyPage({ source, insights }) {
           <label className="flex min-h-10 items-center gap-2.5">
             <input
               type="checkbox"
-              className="size-5 accent-primary"
               checked={agreed}
               onChange={(event) => setAgreed(event.target.checked)}
             />
             I’m {nameOf(dialog.member)}’s parent or legal guardian and I’ve read this notice
           </label>
           {dialog.member.guardian_consent?.verification === 'card_check' && (
-            <p className="m-0 text-secondary-foreground">
+            <p className="m-0">
               Next, a card check confirms you’re an adult: a 0.50 charge that is refunded right
               away. Stripe handles your card on its own page; we never see or keep card details.
             </p>

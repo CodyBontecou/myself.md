@@ -142,17 +142,19 @@ writeFileSync(
   'dashboard/dist/style.css',
   readFileSync('dashboard/dist/style.css', 'utf8') + '\n' + publicSiteHeaderStyles,
 );
-// The Health.md page's one stylesheet: the shared one, the analytics notice's and the skeleton
-// loaders' (dashboard/cloud-skeleton.css), hashed like its script. The manifest tells the Worker
+// The Health.md page's one stylesheet: the shared one, the analytics notice's, the skeleton
+// loaders' and the health explorer's (dashboard/cloud-skeleton.css, cloud-explorer.css), hashed like its script. The manifest tells the Worker
 // both names (worker/index.js `brandDocument`).
 const healthmdStyle = [
   readFileSync('dashboard/dist/style.css', 'utf8'),
   readFileSync('dashboard/analytics.css', 'utf8'),
   (
-    await transform(readFileSync('dashboard/cloud-skeleton.css', 'utf8'), {
-      loader: 'css',
-      minify: true,
-    })
+    await transform(
+      ['dashboard/cloud-skeleton.css', 'dashboard/cloud-explorer.css']
+        .map((path) => readFileSync(path, 'utf8'))
+        .join('\n'),
+      { loader: 'css', minify: true },
+    )
   ).code,
 ].join('\n');
 const styleName = `style-${createHash('sha256').update(healthmdStyle).digest('hex').slice(0, 12)}.css`;
@@ -205,6 +207,9 @@ for (const asset of [
   'geist-mono-regular.woff2',
   'geist-mono-medium.woff2',
   'geist-license.txt',
+  'atkinson-next.woff2',
+  'atkinson-next-ext.woff2',
+  'atkinson-license.txt',
   'geist-pixel-square.woff2',
   'geist-pixel-license.txt',
   'select-chevron.svg',

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Dialog } from 'radix-ui';
 
-export const buttonClass = 'cl-btn self-start';
+export const buttonClass = 'cl-btn w-fit';
 export const primaryClass = 'cl-btn-primary';
-export const dangerClass = 'cl-btn-danger self-start';
+export const dangerClass = 'cl-btn-danger w-fit';
 
 /**
  * A confirmation with optional fields. The action runs only from the confirm button.
@@ -23,19 +23,19 @@ export function Confirm({
   return (
     <Dialog.Root open onOpenChange={(open) => !open && !busy && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(20_16_29/0.28)]" />
-        <Dialog.Content className="cloud-app fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-auto rounded-[26px] border border-border bg-card p-6 text-[15px] text-foreground shadow-[0_18px_50px_rgb(20_16_29/0.22)] outline-none">
-          <Dialog.Title className="m-0 text-[20px] font-semibold">{title}</Dialog.Title>
-          <Dialog.Description className="m-0 leading-relaxed text-secondary-foreground">
-            {description}
-          </Dialog.Description>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(22_20_28/0.45)]" />
+        <Dialog.Content className="cloud-app fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2rem)] max-w-[600px] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-auto rounded-md bg-background p-[clamp(20px,5vw,36px)] text-foreground outline-none">
+          <Dialog.Title className="m-0 text-[clamp(24px,3vw,30px)] leading-tight font-bold tracking-[-0.02em]">
+            {title}
+          </Dialog.Title>
+          <Dialog.Description className="m-0">{description}</Dialog.Description>
           {children}
           {error && (
-            <p role="alert" className="m-0 text-destructive">
+            <p role="alert" className="cl-problem">
               {error}
             </p>
           )}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="flex flex-wrap gap-3">
             <Dialog.Close asChild>
               <button type="button" className={buttonClass} disabled={busy}>
                 Cancel
