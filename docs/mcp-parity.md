@@ -1,3 +1,7 @@
+## Missing days per app — 28 December 2026 (cloud branch)
+
+`get_cloud_apps` and `GET /api/cloud/apps` return `missing_days` and `missing_dates` per app: the days with nothing stored inside its date range. Dates only, no health values. Both come from the same route; the Apps and storage page doesn't show them yet. Verified with synthetic data by `npm run verify:cloud-app-api`.
+
 ## Health.md host: names and `setup_watch` — 27 December 2026 (cloud branch)
 
 On `cloud.healthmd.app` the MCP tools' titles and descriptions name Health.md Cloud, the consent page says what is asked for in words instead of the scope's name, and `setup_watch` isn't offered (it opens the myself.md app). myself.md is unchanged, and so are tool names, scopes and authorization. Verified by `npm run verify:hosts` and `npm run verify:two-host-sign-in`.

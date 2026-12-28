@@ -42,6 +42,8 @@ Health-free: names, dates, counts, bytes. Never values.
       "artifacts": 412,
       "first_date": "2024-01-03",
       "last_date": "2026-12-21",
+      "missing_days": 1,
+      "missing_dates": [{ "start_date": "2026-11-02", "end_date": "2026-11-02" }],
       "connections": [
         {
           "connection_id": "c_…",
@@ -86,6 +88,10 @@ Health-free: names, dates, counts, bytes. Never values.
   (`signed_out`, `disconnected`, `wrong_app`, `storage_full`, `plan_inactive`,
   `app_plan_inactive`); it clears on the next accepted upload.
 - `days`, `first_date`, `last_date` per connection count authoritative partitions.
+- `missing_days` and `missing_dates` per app: days with nothing stored between the app's first and
+  last stored day, over all its connections. A day with only a partial file is stored, as in
+  `days`. Ranges are newest first, 50 at most; `missing_days` counts every day. A day may never
+  have been sent or may have been deleted: the store can't tell which.
 - `pending_connections`: connected apps that haven't stored anything yet.
 
 MCP: **`get_cloud_apps`** (read-only, Built) returns the same body as `structuredContent`.
