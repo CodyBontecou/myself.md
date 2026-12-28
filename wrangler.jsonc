@@ -9,6 +9,11 @@
   "workers_dev": true,
   "preview_urls": false,
   "triggers": { "crons": ["17 3 * * *"] },
+  // Run the Worker near what it talks to: the identity databases (WEUR, EEUR) and the Cloud
+  // stores (EU jurisdiction). A US sign-in hop made 6–20 sequential ~130 ms round trips to them
+  // from the visitor's colo. Smart Placement moves it only when that's faster overall; "off"
+  // and a deploy undo it.
+  "placement": { "mode": "smart" },
   "routes": [
     { "pattern": "myself.md", "custom_domain": true },
     { "pattern": "cloud.healthmd.app", "custom_domain": true },
