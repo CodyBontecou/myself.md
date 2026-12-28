@@ -1,0 +1,63 @@
+# Health.md sign-out (cloud-web-followups): signs in as the synthetic reviewer, signs out from the
+# menu, and checks that the identity server sends the browser back to the Health.md sign-in card,
+# not to its "The requested post-logout redirect was not registered." page (the host had
+# https://cloud.healthmd.app/ registered while the app asks for /dashboard; server/host-clients.js).
+# Prerequisites: node_modules installed; port 4319 free (CLOUD_WEB_LOCAL_PORT to change); Google Chrome.
+# Runs the staging config in local workerd on this computer (scripts/cloud-web-local.js), Health.md on
+# http://localhost:4319. The reviewer password is generated per run on this computer and passed as a
+# script output. Synthetic reviewer only; nothing leaves this computer.
+# Side effects: rebuilds dashboard/dist; a throwaway local D1 in a temp folder, removed on stop.
+version: 3
+requires:
+  platform: chromium
+steps:
+  - script:
+      path: ../scripts/cloud-web-local-start.mjs
+      timeout: 180000
+  - launch:
+      chromium:
+        path: /Applications/Google Chrome.app
+        args:
+          - --user-data-dir=/tmp/argent-e2e-cloud-web-chrome-load-speed
+          - --incognito
+          - --no-first-run
+          - --no-default-browser-check
+          - --window-size=1440,1000
+          - about:blank
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard'
+  - tap:
+      role: button
+      text:
+        equals: Reviewer sign-in
+  - type:
+      into:
+        id: password
+      text: '{{output:password}}'
+  - await:
+      visible:
+        role: h2
+        text:
+          equals: Your last 30 days
+  - echo: Signed in. Sign out from the menu; the browser should come back to the sign-in card.
+  - tap:
+      role: button
+      text:
+        equals: Sign out
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sign in to Health.md Cloud
+  - assert:
+      hidden:
+        text: post-logout redirect was not registered
+  - assert:
+      visible:
+        role: button
+        text:
+          equals: Reviewer sign-in
+shutdown:
+  - script:
+      path: ../scripts/cloud-web-local-stop.mjs

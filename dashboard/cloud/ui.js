@@ -362,6 +362,23 @@ function PanelSkeleton({ lines }) {
   );
 }
 
+/** One of Me's strands (me.js): the app's label and number, then its bars. */
+function StrandSkeleton() {
+  return (
+    <div className="sk-strand">
+      <div className="sk-strand-label">
+        <SkeletonBlock width="110px" height={14} />
+        <SkeletonBlock width="70px" height={12} />
+        <SkeletonBlock width="150px" height={30} />
+        <SkeletonBlock width="120px" height={12} />
+      </div>
+      <span className="sk-bars">
+        <SkeletonBlock width="100%" height={72} radius={10} />
+      </span>
+    </div>
+  );
+}
+
 /** Me's data (me.js): one strand per app this host shows, its bars, then the cards below. */
 function MeSkeleton() {
   return (
@@ -369,17 +386,7 @@ function MeSkeleton() {
       <div className="sk-section">
         <SkeletonBlock width="120px" height={14} />
         <div className="cl-card sk-card">
-          <div className="sk-strand">
-            <div className="sk-strand-label">
-              <SkeletonBlock width="110px" height={14} />
-              <SkeletonBlock width="70px" height={12} />
-              <SkeletonBlock width="150px" height={30} />
-              <SkeletonBlock width="120px" height={12} />
-            </div>
-            <span className="sk-bars">
-              <SkeletonBlock width="100%" height={72} radius={10} />
-            </span>
-          </div>
+          <StrandSkeleton />
         </div>
       </div>
       <div className="sk-grid">
@@ -392,9 +399,9 @@ function MeSkeleton() {
 
 /**
  * A busy region shaped like what is loading. `page` is a whole page (header and a card), `me` is
- * the Me page's data under its header. Its id (`skeleton-page`, `skeleton-me`) is for tests; only
- * one shows at a time.
- * @param {{label:string,variant?:'page'|'me'}} props
+ * the Me page's data under its header, `strands` is Me's strands inside their card while series
+ * loads. Its id (`skeleton-page`, `skeleton-me`, `skeleton-strands`) is for tests.
+ * @param {{label:string,variant?:'page'|'me'|'strands'}} props
  */
 export function Skeleton({ label, variant = 'page' }) {
   return (
@@ -408,6 +415,8 @@ export function Skeleton({ label, variant = 'page' }) {
       <span className="sk-label">{label}</span>
       {variant === 'me' ? (
         <MeSkeleton />
+      ) : variant === 'strands' ? (
+        <StrandSkeleton />
       ) : (
         <>
           <HeaderSkeleton />

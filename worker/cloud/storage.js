@@ -470,7 +470,7 @@ export function registerCloudAppTools(env, mcp, subject, client = null) {
     {
       title: 'Check myself.md Cloud apps and storage',
       description:
-        'Read which apps (Health.md, Whereday, screentime.md) send data to myself.md Cloud: per app the bytes stored, days and date range, and each connected device and automation with its last upload and last failure reason (for example signed_out or storage_full). Also the plan, its source app, quota and bytes used. Disconnecting a device or deleting data needs the owner on the web: use manage_url.',
+        'Read which apps (Health.md, Whereday, screentime.md) send data to myself.md Cloud: per app the bytes stored, days, date range and the days in it with nothing stored (missing_days, and missing_dates as ranges, newest first, 50 at most; a missing day may never have been sent, or was deleted), and each connected device and automation with its last upload and last failure reason (for example signed_out or storage_full). Also the plan, its source app, quota and bytes used. Disconnecting a device or deleting data needs the owner on the web: use manage_url.',
       inputSchema: z.object({}).strict(),
       annotations: {
         title: 'Check myself.md Cloud apps and storage',

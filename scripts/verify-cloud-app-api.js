@@ -2005,6 +2005,53 @@ try {
   );
   assert.equal(lapsed.value.reason, 'app_plan_inactive', JSON.stringify(lapsed.value));
 
+  // ------------------------------------------------------------ missing days (storage-api.md)
+  // Over both phones of one person: complete 27 February, 2, 4 and 6 March; 5 March only partial, which counts as stored.
+  const gapToken = await accessToken('person-gaps', 'healthmd-phone');
+  const gapPurchase = testPurchase('com.codybontecou.obsidianhealth.unlock', 'gaps-1');
+  const gapPhone = await connected201(gapToken, { ...healthConnect(), purchase: gapPurchase });
+  const gapSecond = await connected201(gapToken, {
+    ...healthConnect({
+      device: { id: 'fixture-device-gaps', name: 'Fixture second iPhone', platform: 'apple' },
+    }),
+    purchase: gapPurchase,
+  });
+  const gapsNow = async () => {
+    const answer = await bearer(
+      '/api/cloud/apps',
+      await dashboardToken('person-gaps', 'myselfmd-dashboard'),
+    );
+    const { missing_days: days, missing_dates: dates } = answer.value.apps[0];
+    return { days, dates };
+  };
+  for (const [phone, date, partialOnly] of /** @type {const} */ ([
+    [gapPhone, '2026-02-27', false],
+    [gapPhone, '2026-03-02', false],
+    [gapSecond, '2026-03-04', false],
+    [gapPhone, '2026-03-05', true],
+    [gapPhone, '2026-03-06', false],
+  ])) {
+    const bytes = syntheticHealthDay(date, 1);
+    const manifest = healthManifest(
+      bytes,
+      date,
+      ...(partialOnly ? [{ type: 'partial', finalized: true, covered_owner_dates: [date] }] : []),
+    );
+    // oxlint-disable-next-line no-await-in-loop -- one Worker, in turn
+    const sent = await upload(phone.upload_credential, manifest, bytes);
+    assert.equal(sent.value.outcome, 'accepted', sent.text);
+    if (date === '2026-02-27')
+      // oxlint-disable-next-line no-await-in-loop -- one Worker, in turn
+      assert.deepEqual(await gapsNow(), { days: 0, dates: [] }, 'one day has no gap');
+  }
+  assert.deepEqual(await gapsNow(), {
+    days: 3,
+    dates: [
+      { start_date: '2026-03-03', end_date: '2026-03-03' },
+      { start_date: '2026-02-28', end_date: '2026-03-01' },
+    ],
+  });
+
   // ------------------------------------------------------------ timing sample (measure-first)
   // Sequential on purpose: each sample times one request on an otherwise idle Worker.
   await sample(0, 20);
