@@ -591,6 +591,23 @@ try {
       ((toolsOn[host] ??= {})[path] = listed.result.tools.map(
         (/** @type {{name:string}} */ tool) => tool.name,
       )).sort();
+      // In the host's words: Health.md names the service, and "open myself.md" stays the app.
+      for (const tool of listed.result.tools)
+        for (const text of [tool.title, tool.annotations?.title, tool.description])
+          if (host === cloud)
+            assert.doesNotMatch(
+              text ?? '',
+              /myself\.md (?:Cloud|cloud|account|data|family|website)\b/,
+              `${host}${path}: ${tool.name}`,
+            );
+      const apps = listed.result.tools.find(
+        (/** @type {{name:string}} */ tool) => tool.name === 'get_cloud_apps',
+      );
+      assert.equal(
+        apps.title,
+        `Check ${host === cloud ? 'Health.md' : 'myself.md'} Cloud apps and storage`,
+      );
+      assert.equal(apps.annotations.title, apps.title);
       if (host !== cloud) continue;
       for (const name of [...healthmdWithheldTools, 'no_such_tool']) {
         // oxlint-disable-next-line no-await-in-loop -- in order
