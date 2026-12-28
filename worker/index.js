@@ -158,7 +158,9 @@ async function brandDocument(env, request, html) {
   const host = hostFor(env, request);
   const path = new URL(request.url).pathname;
   // The web app's pages: /dashboard, and /login, where the apps' sign-in lands (dashboard/login.js).
-  const app = path.startsWith('/dashboard') || path === '/login' || path === '/login/';
+  // Account deletion, linked from the assistants' tools, says the host's name too.
+  const deletion = path === '/delete-account' || path === '/delete-account/';
+  const app = path.startsWith('/dashboard') || path === '/login' || path === '/login/' || deletion;
   if (host.brand === 'myselfmd' || !app) return html;
   const brand = brandOf(host.brand);
   // Only the web app itself: myself.md's description, social card, structured data, alternates
@@ -168,7 +170,8 @@ async function brandDocument(env, request, html) {
       /<meta (?:charset|name="(?:color-scheme|viewport|style-nonce)")[^>]*>|<link rel="stylesheet"[^>]*>|<script type="module"[^>]*><\/script>/g,
     ),
   ].map((match) => match[0]);
-  const manifest = brand.key === 'healthmd' ? await healthmdManifest(request, env) : null;
+  const manifest =
+    brand.key === 'healthmd' && !deletion ? await healthmdManifest(request, env) : null;
   const head = manifest
     ? keep
         // The analytics notice's styles are in the Health.md stylesheet.

@@ -13,7 +13,7 @@ import {
   formatBytes,
   shortDay,
 } from './ui.js';
-import { accountDeletionNotice } from '../../core/account-deletion.js';
+import { accountDeletionNoticeFor } from '../../core/account-deletion.js';
 import { appShown, onlyApp } from './scope.js';
 import { deleteNotes } from './source.js';
 
@@ -346,7 +346,7 @@ function DeleteAccount({ source, onDone, onClose }) {
   return (
     <Confirm
       title="Delete my account"
-      description={accountDeletionNotice}
+      description={accountDeletionNoticeFor(brand.key)}
       confirmLabel="Delete my account"
       ready={typed.trim().toLowerCase() === 'delete my account'}
       onClose={onClose}

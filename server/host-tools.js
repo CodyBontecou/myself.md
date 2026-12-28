@@ -114,9 +114,31 @@ export const healthmdDocumentationTool = 'get_public_documentation';
  * @param {string} brand */
 export const fixedDestinations = (brand) => brand !== 'myselfmd';
 
+const toolPrefix = /\bmyselfmd_(?=[a-z])/g;
+
+/** A tool's name on this host: the Cloud tools are `healthmd_*` on a Health.md host and
+ * `myselfmd_*` on myself.md (owner, 2026-12-28). @param {string} name @param {string} brand */
+export const hostToolName = (name, brand) =>
+  brand === 'myselfmd' ? name : name.replace(toolPrefix, `${brand}_`);
+
+/** A schema whose published descriptions are in this host's words; it validates as before.
+ * @template T @param {T} schema @param {string} brand @returns {T} */
+function hostToolSchema(schema, brand) {
+  const standard = /** @type {any} */ (schema)?.['~standard'];
+  if (!standard?.jsonSchema) return schema;
+  /** @param {'input'|'output'} io */
+  const published = (io) => (/** @type {unknown} */ options) =>
+    JSON.parse(hostToolText(JSON.stringify(standard.jsonSchema[io](options)), brand));
+  return /** @type {T} */ ({
+    '~standard': {
+      ...standard,
+      jsonSchema: { input: published('input'), output: published('output') },
+    },
+  });
+}
+
 /** A tool's title or description in this host's words. Only the service is renamed: "myself.md" on
- * its own (as in "open myself.md on the phone") is the myself.md app, which keeps its name, and
- * tool names never change, so connected assistants keep working.
+ * its own (as in "open myself.md on the phone") is the myself.md app, which keeps its name.
  * @param {string} text @param {string} brand */
 const hostToolText = (text, brand) =>
   brand === 'myselfmd'
@@ -127,11 +149,13 @@ const hostToolText = (text, brand) =>
         .replace(
           /\bmyself\.md(?= (?:Cloud|cloud|account|data|family|website)\b)/g,
           brandOf(brand).name,
-        );
+        )
+        .replace(toolPrefix, `${brand}_`);
 
 /** Leave the withheld tools out of this server: each is registered as usual (so the code that
  * registers it doesn't change) and removed at once, so it isn't listed and a call to it is
- * refused as an unknown tool. The others are described in the host's words. Apply after any other registerTool wrapper (ChatGPT's).
+ * refused as an unknown tool. The others are named and described in the host's words. Apply before ChatGPT's wrapper, which knows
+ * the tools by their registered names.
  * @param {import('@modelcontextprotocol/server').McpServer} mcp @param {string} brand
  * @param {boolean} [chatgpt] the ChatGPT connection */
 export function restrictHostTools(mcp, brand, chatgpt = false) {
@@ -143,11 +167,13 @@ export function restrictHostTools(mcp, brand, chatgpt = false) {
    * @param {Parameters<typeof mcp.registerTool>[1]} configuration
    * @param {Parameters<typeof mcp.registerTool>[2]} callback */
   const guarded = (name, configuration, callback) => {
-    const { title, description, annotations } = configuration;
+    const { title, description, annotations, inputSchema, outputSchema } = configuration;
     const registration = register(
-      name,
+      hostToolName(name, brand),
       {
         ...configuration,
+        ...(inputSchema ? { inputSchema: hostToolSchema(inputSchema, brand) } : {}),
+        ...(outputSchema ? { outputSchema: hostToolSchema(outputSchema, brand) } : {}),
         ...(title ? { title: hostToolText(title, brand) } : {}),
         ...(description ? { description: hostToolText(description, brand) } : {}),
         ...(annotations?.title

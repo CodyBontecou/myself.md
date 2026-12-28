@@ -197,10 +197,20 @@ It also withholds the 7 about that app's own plan, purchases, file format, site 
 Health.md's policy, terms and support address.
 The withheld tools aren't listed, and a call answers as for any unknown tool. The REST query API (`/api/v1/queries`) queries that app's phones too, so it answers only on myself.md (404 on a Health.md host). myself.md keeps
 every tool. Tool titles and descriptions there say Health.md for the service (`hostToolText`); "open myself.md"
-still means the myself.md app, and tool names, the `myselfmd` scope and the realm path stay, so
-connected assistants keep working. The consent page says what the scopes allow in words
+still means the myself.md app. The consent page says what the scopes allow in words
 (`requestedPermissions` in `worker/identity.js`). `npm run verify:hosts` lists the tools on both hosts and checks the refusals; see also
 docs/mcp-parity.md.
+
+The Cloud tools are named `healthmd_*` there (`hostToolName`; owner, 2026-12-28) and `myselfmd_*` on
+myself.md, in descriptions and input hints too. Code, docs and the ChatGPT allowlist use the
+`myselfmd_*` names; the host's name is applied when a tool is registered. The `myselfmd` scope and
+the realm path stay.
+
+## Account deletion per host
+
+`get_account_deletion`, the web app and `/delete-account` show the host's own notice
+(`accountDeletionNoticeFor` in `core/account-deletion.js`). It is one account under both names, so
+Health.md's says that what myself.md, Whereday or screentime.md stored in it goes too.
 
 ## Parental notice per host
 

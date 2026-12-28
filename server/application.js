@@ -181,6 +181,9 @@ export function createApplication(
         },
       ],
     });
+    // A Health.md host withholds the tools that delete, disconnect, pair or download everything
+    // (server/host-tools.js) and names the Cloud ones healthmd_*; myself.md keeps every one.
+    restrictHostTools(mcp, brand.key, chatgpt);
     // myself.md's text names myself.md's own site wherever it runs, as before; another brand's names its host.
     if (chatgpt)
       restrictChatgptTools(
@@ -188,9 +191,6 @@ export function createApplication(
         chatgptDocumentation(brand.key === 'myselfmd' ? brand.site : linkTo, brand),
         brand.key === 'myselfmd',
       );
-    // A Health.md host withholds the tools that delete, disconnect, pair or download everything
-    // (server/host-tools.js); myself.md keeps every one.
-    restrictHostTools(mcp, brand.key, chatgpt);
     mcp.registerTool(
       'get_account_profile',
       {
