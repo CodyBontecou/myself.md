@@ -82,10 +82,11 @@ const production = target === 'production';
 // Health.md's own deletion notice, #281), a7858533 (067fc78: Smart Placement, #280; it chose DFW
 // and slowed sign-in, so rolled back to c6058040), 63d22bfc (599195b: placement off, #286),
 // 62c65d78 (b37812e: sealed values state log and one-file retry, #289), 06455010 (c729f2a, on
-// b37812e: retry of the one unsealed sealed-values file, #290); the next one starts from 06455010.
+// b37812e: retry of the one unsealed sealed-values file, #290),
+// 86eb80c7 (92d0b3f: no operator tools on Health.md hosts, #288); the next one starts from 86eb80c7.
 const expectedLiveVersion =
   release === 'hosts'
-    ? '06455010-7999-4e8b-aef2-ced222f9dfc6'
+    ? '86eb80c7-972c-4f21-a54c-a9725aef7406'
     : '3ef2aa3a-4420-4413-84be-f434ee2f8c88';
 /** Apps that join the beta now (owner, 2026-12-24): Health.md first; Whereday a week later. */
 const betaApps = new Set(String(options.apps).split(','));
