@@ -4,6 +4,7 @@ import { AnalyticsReport } from './analytics-report.js';
 import { initializeWebAnalytics } from './analytics.js';
 import { createMyselfClient } from './public-client.js';
 import { registerPublicTools } from './webmcp.js';
+import { brand } from './cloud/brand.js';
 import { CloudApp } from './cloud/app.js';
 import { LoginPage } from './login.js';
 import { useSyncExternalStore } from 'react';
@@ -53,8 +54,10 @@ const browserContext =
     .modelContext ??
   /** @type {Navigator & {modelContext?:import('./webmcp.js').ModelContext}} */ (navigator)
     .modelContext;
-void registerPublicTools(browserContext, createMyselfClient({ origin: location.origin })).catch(
-  () => {
-    console.warn('Public browser tools could not be registered. Use /mcp or /docs.');
-  },
-);
+// They read myself.md's public documentation, so Health.md's pages don't offer them.
+if (brand.key === 'myselfmd')
+  void registerPublicTools(browserContext, createMyselfClient({ origin: location.origin })).catch(
+    () => {
+      console.warn('Public browser tools could not be registered. Use /mcp or /docs.');
+    },
+  );

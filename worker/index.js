@@ -55,9 +55,46 @@ export { CloudStore } from './cloud/store.js';
 function json(data, status = 200) {
   return Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 }
+/** The Health.md host's own script and stylesheet (scripts/build-dashboard.js), named by their
+ * content hash: cached for a year, since a change gets a new name. */
+const healthmdFile = /^\/dashboard\/healthmd\/(?:app|style)-[A-Za-z0-9]+\.(js|css)$/;
+/** @param {Request} request @param {Env} env @param {string} path */
+async function healthmdAsset(request, env, path) {
+  const type = path.endsWith('.js') ? 'text/javascript' : 'text/css';
+  const url = new URL(request.url);
+  url.pathname = path.slice('/dashboard'.length);
+  const response = await env.ASSETS.fetch(new Request(url, request));
+  if (!response.ok) return json({ error: 'Not found.' }, 404);
+  const headers = new Headers({
+    'Content-Type': `${type}; charset=utf-8`,
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  const length = response.headers.get('Content-Length');
+  if (length) headers.set('Content-Length', length);
+  return new Response(request.method === 'HEAD' ? null : response.body, { headers });
+}
+/** The hashed names of the Health.md host's script and stylesheet, or null (not built: the page
+ * keeps the shared ones). @param {Request} request @param {Env} env
+ * @returns {Promise<{script:string,style:string}|null>} */
+async function healthmdManifest(request, env) {
+  const url = new URL(request.url);
+  url.pathname = '/healthmd/manifest.json';
+  const response = await env.ASSETS.fetch(new Request(url));
+  if (!response.ok) return null;
+  const value = /** @type {{script?:unknown,style?:unknown}} */ (await response.json());
+  return typeof value.script === 'string' &&
+    typeof value.style === 'string' &&
+    healthmdFile.test(value.script) &&
+    healthmdFile.test(value.style)
+    ? { script: value.script, style: value.style }
+    : null;
+}
 /** @param {Request} request @param {Env} env */
 async function publicAsset(request, env) {
   const path = new URL(request.url).pathname;
+  if (hostFor(env, request).brand === 'healthmd' && healthmdFile.test(path))
+    return healthmdAsset(request, env, path);
   // Another brand's host serves its own icons at the same paths (server/dashboard-assets.js).
   const asset = brandAssets.get(hostFor(env, request).brand)?.get(path) ?? assets.get(path);
   if (!asset) return null;
@@ -68,7 +105,12 @@ async function publicAsset(request, env) {
   const nonce = randomBytes(18).toString('base64');
   const headers = new Headers({
     'Content-Type': `${asset[1]}; charset=utf-8`,
-    'Cache-Control': 'no-store',
+    'Cache-Control':
+      // Health.md host: fonts keep their names and never change in place, so a browser may keep
+      // them a week (and use a stale copy while it checks). myself.md stays as it was.
+      asset[1]?.startsWith('font/') && hostFor(env, request).brand === 'healthmd'
+        ? 'public, max-age=604800, stale-while-revalidate=2592000'
+        : 'no-store',
     Vary: 'Accept',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
@@ -82,10 +124,12 @@ async function publicAsset(request, env) {
     request.method === 'HEAD'
       ? null
       : asset[1] === 'text/html'
-        ? brandDocument(
-            env,
-            request,
-            datasetDocument(await response.text(), new URL(request.url).pathname),
+        ? (
+            await brandDocument(
+              env,
+              request,
+              datasetDocument(await response.text(), new URL(request.url).pathname),
+            )
           )
             .replace('__STYLE_NONCE__', nonce)
             .replace(
@@ -105,12 +149,18 @@ async function publicAsset(request, env) {
 }
 /** The web app on a host with another brand (core/brands.js): the page says so, and the app reads
  * it from `data-brand` (dashboard/cloud/brand.js). Public pages and myself.md stay as they are.
+ * On Health.md the page also loads that host's hashed script and stylesheet, and carries the
+ * sign-in config and whether the browser sent a sign-in cookie (`cloud-session`, read by
+ * dashboard/session.js), so the app doesn't ask for either before it can show anything. Only the
+ * cookie's presence is read here, never its value or the session behind it.
  * @param {Env} env @param {Request} request @param {string} html */
-function brandDocument(env, request, html) {
+async function brandDocument(env, request, html) {
   const host = hostFor(env, request);
   const path = new URL(request.url).pathname;
   // The web app's pages: /dashboard, and /login, where the apps' sign-in lands (dashboard/login.js).
-  const app = path.startsWith('/dashboard') || path === '/login' || path === '/login/';
+  // Account deletion, linked from the assistants' tools, says the host's name too.
+  const deletion = path === '/delete-account' || path === '/delete-account/';
+  const app = path.startsWith('/dashboard') || path === '/login' || path === '/login/' || deletion;
   if (host.brand === 'myselfmd' || !app) return html;
   const brand = brandOf(host.brand);
   // Only the web app itself: myself.md's description, social card, structured data, alternates
@@ -120,10 +170,35 @@ function brandDocument(env, request, html) {
       /<meta (?:charset|name="(?:color-scheme|viewport|style-nonce)")[^>]*>|<link rel="stylesheet"[^>]*>|<script type="module"[^>]*><\/script>/g,
     ),
   ].map((match) => match[0]);
+  const manifest =
+    brand.key === 'healthmd' && !deletion ? await healthmdManifest(request, env) : null;
+  const head = manifest
+    ? keep
+        // The analytics notice's styles are in the Health.md stylesheet.
+        .filter((tag) => !tag.includes('href="/dashboard/analytics.css"'))
+        .map((tag) =>
+          tag
+            .replace('href="/dashboard/style.css"', `href="${manifest.style}"`)
+            .replace('src="/dashboard/app.js"', `src="${manifest.script}"`),
+        )
+    : keep;
+  if (manifest) {
+    const session = JSON.stringify({
+      issuer: host.issuer,
+      clientId: 'myselfmd-dashboard',
+      providers: availableLogins(env, host),
+      cookie: /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=[^;\s]/.test(
+        request.headers.get('cookie') ?? '',
+      ),
+    });
+    head.push(
+      `<meta name="cloud-session" content="${session.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')}" />`,
+    );
+  }
   return `<!doctype html>
 <html lang="en" data-brand="${brand.key}">
 <head>
-${keep.join('\n')}
+${head.join('\n')}
 <title>${brand.cloud}</title>
 ${brandHeadOf(brand.key)}
 </head>

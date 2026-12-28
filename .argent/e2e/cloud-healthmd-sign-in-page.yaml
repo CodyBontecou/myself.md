@@ -1,0 +1,43 @@
+# Health.md sign-in page, signed out (cloud-web-perf): with no session cookie the page renders the
+# sign-in card at once from the server's cloud-session hint, with no "Signing in…" busy state and no
+# silent sign-in round trip first.
+# Prerequisites: node_modules installed; port 4319 free (CLOUD_WEB_LOCAL_PORT to change); Google Chrome.
+# Runs the staging config in local workerd on this computer (scripts/cloud-web-local.js), Health.md on
+# http://localhost:4319. Synthetic reviewer only; nothing leaves this computer.
+# Side effects: rebuilds dashboard/dist; a throwaway local D1 in a temp folder, removed on stop.
+version: 3
+requires:
+  platform: chromium
+steps:
+  - script:
+      path: ../scripts/cloud-web-local-start.mjs
+      timeout: 180000
+  - launch:
+      chromium:
+        path: /Applications/Google Chrome.app
+        args:
+          - --user-data-dir=/tmp/argent-e2e-cloud-web-chrome-load-speed
+          - --incognito
+          - --no-first-run
+          - --no-default-browser-check
+          - --window-size=1440,1000
+          - about:blank
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard'
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sign in to Health.md Cloud
+  - assert:
+      hidden:
+        text: Signing in…
+  - assert:
+      visible:
+        role: button
+        text:
+          equals: Reviewer sign-in
+shutdown:
+  - script:
+      path: ../scripts/cloud-web-local-stop.mjs

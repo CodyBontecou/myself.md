@@ -131,16 +131,16 @@ myself.md's product analytics, and none are recorded on this host. Checked by ve
 links are unchanged (checked by `verify:hosts`, and its ChatGPT text is byte-for-byte the same).
 On a `healthmd` host:
 
-| Where                                                                                                          | What changes                                                                                                                                                                                                                                       |
-| -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign-in, consent, error and sign-out pages; Connected logins (`worker/identity.js`, `server/account-links.js`) | name "Health.md" in titles, headings and text; "Back to Health.md" goes to `https://healthmd.app`; consent links `https://healthmd.app/privacy-policy.html`; no "Return to app" link (that screen is in the myself.md app only)                    |
-| The web app (`/dashboard`, and `/login` where the apps sign in)                                                | the Worker marks the page `data-brand="healthmd"` and titles it "Health.md Cloud"; `dashboard/cloud/brand.js` reads it, so the menu, sign-in screen, page titles and running text say Health.md / Health.md Cloud                                  |
-| MCP server (`server/application.js`)                                                                           | name and title "Health.md", website `https://healthmd.app`, icon `https://healthmd.app/assets/app-icon/icon_192x192.png`                                                                                                                           |
-| MCP tools (`server/host-tools.js`)                                                                             | no `delete_account`, `delete_cloud_export`, `disconnect_phone`, `disconnect_watch`, `create_phone_pairing`, `set_usage_analytics_preference` or `export_cloud_data`; the profile tools can't change a destination (see "Assistant tools per host") |
-| Parental consent notice (`core/parental-notice.js` `noticeFor`)                                                | "Health.md Cloud", support@healthmd.app and https://healthmd.app/privacy-policy.html; only Health.md among the apps; its own version, `2026-12-27b-healthmd`, pending legal review (see "Parental notice per host")                                |
-| ChatGPT instructions (`server/chatgpt-tools.js`)                                                               | the host's own `/mcp/chatgpt`, docs and `/cloud` links; Health.md's privacy, terms and support (`mailto:support@healthmd.app`); myself.md's embedded terms text is left out                                                                        |
-| Email (`server/email.js`)                                                                                      | `createEmailSender(env, brand)` sends from `Health.md <support@healthmd.app>`                                                                                                                                                                      |
-| myself.md's public site (`server/brand-redirects.js`)                                                          | 302: `/` → `/dashboard`; `/privacy` and `/terms` → healthmd.app's privacy policy and terms; every other marketing page (`/pricing`, `/faq`, `/docs…`, `/blog…`, `/datasets…`, `llms.txt`, sitemap, their `.md` forms) → `https://healthmd.app/`    |
+| Where                                                                                                          | What changes                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-in, consent, error and sign-out pages; Connected logins (`worker/identity.js`, `server/account-links.js`) | name "Health.md" in titles, headings and text; "Back to Health.md" goes to `https://healthmd.app`; consent links `https://healthmd.app/privacy-policy.html`; no "Return to app" link (that screen is in the myself.md app only)                                                                                                                                                               |
+| The web app (`/dashboard`, and `/login` where the apps sign in)                                                | the Worker marks the page `data-brand="healthmd"` and titles it "Health.md Cloud"; `dashboard/cloud/brand.js` reads it, so the menu, sign-in screen, page titles and running text say Health.md / Health.md Cloud                                                                                                                                                                             |
+| MCP server (`server/application.js`)                                                                           | name and title "Health.md", website `https://healthmd.app`, icon `https://healthmd.app/assets/app-icon/icon_192x192.png`                                                                                                                                                                                                                                                                      |
+| MCP tools (`server/host-tools.js`)                                                                             | no `delete_account`, `delete_cloud_export`, `disconnect_phone`, `disconnect_watch`, `create_phone_pairing`, `set_usage_analytics_preference`, `export_cloud_data`, nor the 51 tools for the myself.md app's phones, watches, uploaded files and saved goals, nor the operator's `get_product_analytics_report`; titles and descriptions name Health.md Cloud (see "Assistant tools per host") |
+| Parental consent notice (`core/parental-notice.js` `noticeFor`)                                                | "Health.md Cloud", support@healthmd.app and https://healthmd.app/privacy-policy.html; only Health.md among the apps; its own version, `2026-12-27b-healthmd`, pending legal review (see "Parental notice per host")                                                                                                                                                                           |
+| ChatGPT instructions (`server/chatgpt-tools.js`)                                                               | the host's own `/mcp/chatgpt`, docs and `/cloud` links; Health.md's privacy, terms and support (`mailto:support@healthmd.app`); myself.md's embedded terms text is left out                                                                                                                                                                                                                   |
+| Email (`server/email.js`)                                                                                      | `createEmailSender(env, brand)` sends from `Health.md <support@healthmd.app>`                                                                                                                                                                                                                                                                                                                 |
+| myself.md's public site (`server/brand-redirects.js`)                                                          | 302: `/` → `/dashboard`; `/privacy` and `/terms` → healthmd.app's privacy policy and terms; every other marketing page (`/pricing`, `/faq`, `/docs…`, `/blog…`, `/datasets…`, `llms.txt`, sitemap, their `.md` forms) → `https://healthmd.app/`                                                                                                                                               |
 
 Not changed: the reviewer sign-in page (myself.md's directory review), the legacy storage notices
 (`core/cloud-notices.js`, about the myself.md app's plan, sent from support@myself.md) and the public
@@ -158,19 +158,61 @@ the guardian's last sign-in decides, as the guardian gets the email.
 healthmd.app zone) and `support@healthmd.app` is in `send_email[0].allowed_sender_addresses` in
 `wrangler.jsonc`; mail to it forwards to the owner.
 
+## Web app loading on cloud.healthmd.app
+
+2026-12-27 (cloud-web-perf). On a `healthmd` host the web app loads its own build:
+`scripts/build-dashboard.js` writes `dashboard/dist/healthmd/app-<hash>.js` and `style-<hash>.css`
+(style.css + analytics.css + `dashboard/cloud-skeleton.css`) with `manifest.json`, compiled with
+`globalThis.HEALTHMD_WEB = true` (`dashboard/build-flags.d.ts`). `brandDocument` swaps the page's
+script and stylesheet for them, and `/dashboard/healthmd/*` is served `immutable` on that host only
+(404 elsewhere). myself.md keeps `/dashboard/app.js` (built with the flag false, so the Health.md
+code is dropped) and its `no-store` assets; verify:hosts checks both.
+
+The page also carries `<meta name="cloud-session">`: issuer, client id, providers, and whether a
+Better Auth session cookie came with the request (presence only, never its value). With it
+`dashboard/session.js` skips `/config` and `get-session`: no cookie shows the sign-in card at once;
+a cookie goes straight to `authorize?prompt=none`. A stale cookie costs one wasted redirect; the
+callback's `login_required` then sets `healthmd-stale-session-cookie` in localStorage, so the next
+load asks `get-session` first, and a successful sign-in clears it.
+
+While signing in and while the Me page loads, the app shows skeletons (`Skeleton` in
+`dashboard/cloud/ui.js`: `role="status"`, `aria-busy`, a hidden label; no animation under
+`prefers-reduced-motion`). Timing: `node scripts/measure-cloud-web.mjs` (results in `.perf/`); e2e:
+`cloud-healthmd-sign-in-page`, `cloud-healthmd-skeleton-to-data` (local Worker,
+`scripts/cloud-web-local.js`).
+
 ## Assistant tools per host
 
 Owner, 2026-12-27, from the standing guardrail of 2026-11-14: on a Health.md host, assistants are
 read-only on health data, may change app settings such as export profiles, and never touch
 destinations, endpoints, tokens, connections or purchases. So the MCP server there (both `/mcp` and
 `/mcp/chatgpt`) withholds `delete_account`, `delete_cloud_export`, `disconnect_phone`, `disconnect_watch`,
-`create_phone_pairing`, `set_usage_analytics_preference` and `export_cloud_data` (a zip of
-everything stored, with links that work without a sign-in for a while). They aren't listed, and a
-call answers as for any unknown tool. `manage_phone_profiles` and `create_phone_export_profile`
-stay, but refuse a proposal that changes the export destination, HTTPS endpoint or local folder.
-`set_phone_export_schedule_enabled` stays (on or off for an existing profile). myself.md keeps
-every tool. `npm run verify:hosts` lists the tools on both hosts and checks the refusals; see also
+`create_phone_pairing`, `set_usage_analytics_preference`, `export_cloud_data` (a zip of
+everything stored, with links that work without a sign-in for a while). It also withholds the 51 tools that work only with the myself.md app (owner, 2026-12-27; `uploadedFileTools`, `pairedDeviceTools` and `savedPlanTools`): the 17 that read the files that app uploaded before Cloud, such as
+`review_activity_sleep` and `read_cloud_export`, which never find Health.md's data, the 27 for its paired phones and watches, such as `query_phone_data`, `export_phone_data` and the profile tools, and the 7 for saved goals, phone-down experiments and reflections, which can't be set up or reviewed without the others. This
+replaces the earlier decision of the same day to keep `export_phone_data` and the profile tools there.
+Someone who also uses the myself.md app connects their assistant at `https://myself.md/mcp` for those.
+It also withholds the 7 about that app's own plan, purchases, file format, site and analytics
+(`appInformationTools`) and, except on ChatGPT, `get_public_documentation`; `get_privacy_policy` gives
+Health.md's policy, terms and support address.
+The server there is for Health.md's users only (owner, 2026-12-28), so it also withholds the operator's
+`get_product_analytics_report` (`operatorTools`): an operator is offered the same tools as anyone.
+The withheld tools aren't listed, and a call answers as for any unknown tool. The REST query API (`/api/v1/queries`) queries that app's phones too, so it answers only on myself.md (404 on a Health.md host). myself.md keeps
+every tool. Tool titles and descriptions there say Health.md for the service (`hostToolText`); "open myself.md"
+still means the myself.md app. The consent page says what the scopes allow in words
+(`requestedPermissions` in `worker/identity.js`). `npm run verify:hosts` lists the tools on both hosts and checks the refusals; see also
 docs/mcp-parity.md.
+
+The Cloud tools are named `healthmd_*` there (`hostToolName`; owner, 2026-12-28) and `myselfmd_*` on
+myself.md, in descriptions and input hints too. Code, docs and the ChatGPT allowlist use the
+`myselfmd_*` names; the host's name is applied when a tool is registered. The `myselfmd` scope and
+the realm path stay.
+
+## Account deletion per host
+
+`get_account_deletion`, the web app and `/delete-account` show the host's own notice
+(`accountDeletionNoticeFor` in `core/account-deletion.js`). It is one account under both names, so
+Health.md's says that what myself.md, Whereday or screentime.md stored in it goes too.
 
 ## Parental notice per host
 

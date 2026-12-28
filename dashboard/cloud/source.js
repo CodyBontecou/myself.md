@@ -13,7 +13,7 @@
 /** GET /api/cloud/series. Days with no record are absent. @typedef {{metric_id:string,unit:string|null,series:{owner:string|null,days:{date:string,value:number,provisional?:boolean}[]}[]}} SeriesResponse */
 /** @typedef {'signed_out'|'disconnected'|'wrong_app'|'storage_full'|'plan_inactive'|'app_plan_inactive'} FailureReason */
 /** @typedef {{connection_id:string,app:AppId,device_name:string,platform:string,profile_name:string,schedule:string,connected_at:string,disconnected_at:string|null,last_upload_at:string|null,last_failure:{reason:FailureReason,at:string}|null,days:number,first_date:string|null,last_date:string|null}} Connection */
-/** @typedef {{app:AppId,used_bytes:number,artifacts:number,first_date:string|null,last_date:string|null,connections:Connection[]}} StoredApp */
+/** @typedef {{app:AppId,used_bytes:number,artifacts:number,first_date:string|null,last_date:string|null,missing_days?:number,missing_dates?:{start_date:string,end_date:string}[],connections:Connection[]}} StoredApp */
 /** @typedef {{tier:'included'|'plus'|'none',source_app:AppId|null,active:boolean,quota_bytes:number|null,used_bytes:number,apps:{app:AppId,active:boolean,expires_at:string|null}[],beta_until?:string|null}} Plan */
 /** GET /api/cloud/apps. @typedef {{account:{region:'eu'|'us',earliest_owner_date:string|null}|null,plan:Plan,apps:StoredApp[],pending_connections:Connection[],manage_url:string,delete_jobs?:DeleteJobSummary[]}} CloudApps */
 /** A delete warning (ingest): `may_resend` for a dates or metrics delete, `undated_kept` for a dates delete. @typedef {'may_resend'|'undated_kept'} DeleteNote */

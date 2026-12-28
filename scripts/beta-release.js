@@ -72,10 +72,19 @@ const production = target === 'production';
 // preview, providers and icons), 4d5c497f (db3d4f9: Health.md hosts show Health.md only), bd74a2ab
 // (dcb57da: no analytics on Health.md hosts), 63412435 (0a58502: assistant tools withheld and the
 // parental notice in Health.md's words on Health.md hosts), 0819eda9 (c0a78ef: the Health.md
-// parental notice names only Health.md); the next one starts from 0819eda9.
+// parental notice names only Health.md), 0db035b7 (b4b5f4e: Health.md's GitHub sign-in secret),
+// aae67dcb (4bdef54: faster Health.md web load, #269), e51f563a (a219c9b: Health.md's name on the
+// consent page and MCP tools, #270), 3a2d9ca8 (05a1138: web follow-ups, #272),
+// 182a6437 (44aee12: get_cloud_apps lists missing days, #275), 5daea971 (bf903fe: sealed values
+// for daily series, backfill dry, #274), f5d57950 (81674eb: sealed-value backfill on, #279),
+// 800d21ab (f30cb6b: only Health.md's tools on Health.md hosts, #276), 01916977 (b0f78d7: sign-in
+// caches resource rows and signing keys, #277), c6058040 (50e0247: healthmd_* tool names and
+// Health.md's own deletion notice, #281), a7858533 (067fc78: Smart Placement, #280; it chose DFW
+// and slowed sign-in, so rolled back to c6058040), 63d22bfc (599195b: placement off, #286); the
+// next one starts from 63d22bfc.
 const expectedLiveVersion =
   release === 'hosts'
-    ? '0819eda9-1f5e-48fe-a091-eb5ea0fa0320'
+    ? '63d22bfc-7a89-4748-9596-032acdfda462'
     : '3ef2aa3a-4420-4413-84be-f434ee2f8c88';
 /** Apps that join the beta now (owner, 2026-12-24): Health.md first; Whereday a week later. */
 const betaApps = new Set(String(options.apps).split(','));
@@ -232,13 +241,17 @@ function writeConfig() {
     for (const bucket of config.r2_buckets) bucket.bucket_name = named(bucket.bucket_name);
   }
   // wrangler.jsonc binds production's EU database since the release; this config names its own.
+  // A checkout that has no saved state (a new worktree) uses production's id from wrangler.jsonc.
+  const bound = production
+    ? base.d1_databases.find((/** @type {{binding:string}} */ d) => d.binding === 'IDENTITY_EU')
+    : undefined;
   config.d1_databases = config.d1_databases.filter(
     (/** @type {{binding:string}} */ d) => d.binding !== 'IDENTITY_EU',
   );
   config.d1_databases.push({
     binding: 'IDENTITY_EU',
     database_name: names.people,
-    database_id: state.ids?.[names.people] ?? 'not-created-yet',
+    database_id: state.ids?.[names.people] ?? bound?.database_id ?? 'not-created-yet',
   });
   if (!production)
     assert.ok(!namesProductionHost(config.vars), 'the rehearsal names no production host');

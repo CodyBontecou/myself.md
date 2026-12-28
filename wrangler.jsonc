@@ -9,6 +9,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "triggers": { "crons": ["17 3 * * *"] },
+  "placement": { "mode": "off" },
   "routes": [
     { "pattern": "myself.md", "custom_domain": true },
     { "pattern": "cloud.healthmd.app", "custom_domain": true },
@@ -133,6 +134,7 @@
     "REVIEWER_LOGIN_ENABLED": "1",
     "IDENTITY_ENABLED": "1",
     "GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT": "play-rtdn-push@crested-drive-492000-u7.iam.gserviceaccount.com",
+    "SERIES_VALUES_BACKFILL": "dry",
   },
   "secrets": {
     "required": [

@@ -72,6 +72,32 @@ export function decryptArtifact(dataKey, accountId, artifactId, sealed) {
   return open(dataKey, sealed, `myselfmd-cloud:artifact:v1:${accountId}:${artifactId}`);
 }
 
+/**
+ * One small record value kept next to its series run (docs/cloud/series-index.md, "Sealed
+ * values"), so a read needn't fetch and parse the whole file for it. The same data key and
+ * AES-256-GCM as the file; the associated data binds it to the account, the file and the
+ * record's locator, so a value can't be read as another record's or another file's.
+ * @param {webcrypto.CryptoKey} dataKey @param {string} accountId @param {string} artifactId
+ * @param {string} locator the record's locator as JSON @param {Uint8Array} bytes
+ */
+export function sealRecordValue(dataKey, accountId, artifactId, locator, bytes) {
+  return seal(
+    dataKey,
+    bytes,
+    `myselfmd-cloud:record-value:v1:${accountId}:${artifactId}:${locator}`,
+  );
+}
+
+/** @param {webcrypto.CryptoKey} dataKey @param {string} accountId @param {string} artifactId
+ * @param {string} locator @param {Uint8Array} sealed */
+export function openRecordValue(dataKey, accountId, artifactId, locator, sealed) {
+  return open(
+    dataKey,
+    sealed,
+    `myselfmd-cloud:record-value:v1:${accountId}:${artifactId}:${locator}`,
+  );
+}
+
 /** Lowercase hex SHA-256. @param {Uint8Array} bytes */
 export async function sha256Hex(bytes) {
   const digest = new Uint8Array(await subtle.digest('SHA-256', bytes));

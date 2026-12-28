@@ -191,3 +191,67 @@ Measured on synthetic data (node:sqlite, in-memory; scratch scripts, not committ
 Trade-off: a partial delete of a large file costs more CPU (about 0.4 s per 50,000 samples, once
 per affected file, inside the delete job), and every upload costs less and stores half the rows.
 Uploads happen many times a day; partial deletes are rare.
+
+## Sealed values
+
+A daily series (`GET /api/cloud/series`, the dashboard's charts and `myselfmd_daily_series`) needs
+one small number per day, but each number lives in a whole Health.md day file: 0.2–34 MB on
+production, 1.6 MB at the median. Reading a 30-day series fetched, decrypted and parsed every one of
+those files (about 130 MB for 30 days, both sleep sources reading the same files), which took about
+4 s with 2.9 s of CPU on production, and a year ran out of time (503 after 51 s).
+
+A run of one (a record that isn't an array element: a day total like `/sleep/totalDuration`) whose
+value is at most 1,024 bytes of JSON now keeps that value next to its run, in `series.sealed`:
+
+- **Encrypted like its file.** AES-256-GCM with the account's data key, associated data
+  `myselfmd-cloud:record-value:v1:<account>:<file>:<locator>` (crypto.js `sealRecordValue`). It
+  holds `{v, s, e}`: the value and the record's start and end times, exactly as the file read gives
+  them. Nothing is stored in plain text that wasn't before, destroying the data key makes these
+  unreadable with the files, and a value moved to another run doesn't open there.
+- **Written on upload.** The Worker seals while it indexes the bytes it is about to encrypt
+  (routes.js `stageIndex`); array runs never carry a value.
+- **Read without the file.** `ArtifactReader.expand` answers a run of one from its sealed value;
+  `value` returns it. NULL, or a value that doesn't open, reads the file as before, so every answer
+  is the file's answer. Deletes and redactions still read the files they change.
+- **Deleted with its run.** The value is a column of the run, so whatever removes a run (a delete, a
+  redaction, delete everything, a refused upload's staged rows) removes it. A redaction's new runs
+  start with NULL.
+- **Additive.** `seriesValuesSchema` adds the column on wake (no migration number, so other
+  migrations aren't reordered); old code ignores it, so `wrangler rollback` is safe.
+
+**Backfill** (`backfillSeriesValues`, in the alarm): runs stored before this have NULL. Adding the
+column marks the store (meta `series_values_backfill`, the last file done, in artifact id order).
+The alarm reads one file at a time, as a read would, seals its runs of one, and moves on, about 2 s
+per alarm. A file whose step never finished (the store reset while reading it) is skipped, so one
+file can't stop it; it stays on the file path. `SERIES_VALUES_BACKFILL` decides:
+
+| Value          | Effect                                                                                    |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| `off` or unset | nothing (uploads still seal)                                                              |
+| `dry`          | on wake, logs `cloud series values plan`: files, runs and stored bytes left; no file read |
+| `on`           | the alarm fills them in, logging `cloud series values backfill` per step                  |
+| `clear`        | on wake, empties every sealed value and stops (the rollback; reads use the files)         |
+
+**Failures and retries** (2026-12-28: on production one step threw from `SqlStorage.exec` while
+it held a 33 MB file's bytes, text and parse tree, and the next step skipped that file):
+
+- A file is now read for the backfill without the reader's caches (`valuesForSeal`), and only the
+  small sealed strings outlive its parse, so nothing large is held while the store writes.
+- A file that can't be read or written no longer stops the step: its error (name and message,
+  never values) goes in the step's log line, its id in meta `series_values_failed`, and the step
+  goes on. A file the crash marker skips is recorded the same way.
+- `dry` logs `cloud series values state` once the backfill is done: files and runs of one still
+  unsealed, the failed ids, and the first unsealed files with their day, runs and size.
+- `SERIES_VALUES_RETRY=<file id>` (with `on`) seals that one file's unsealed runs of one once
+  (meta `series_values_retried`), logging `cloud series values retry`; no other file is read or
+  written. A reset during the retry is caught by the same marker.
+
+Every series request logs `cloud series` with counts and milliseconds only (runs scanned, files
+read and their bytes, parse time, values answered sealed), never values.
+
+Trade-offs: an upload parses its JSON once more to take the values (about 1 ms for 1.5 MB, 22 ms for
+33 MB, next to 10–196 ms of indexing) and seals a few dozen of them; a store keeps about 60 bytes
+more per run of one. Checked by `npm run verify:series-values` (synthetic data: the same answers as
+the files for daily names, raw metrics and every record, re-sent and partial days, deletes by date,
+metric and everything, a refused upload over the quota, no plain values, the backfill's modes).
+Measured with `node scripts/measure-daily-series.js`.

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { recordIdentity } from '../../core/agent-data-records.js';
 import { sorted } from '../../core/collections.js';
 
-/** @typedef {{exec: (query: string, ...bindings: Array<string|number|null>) => {toArray(): Record<string, any>[], one(): Record<string, any>}}} SqlLike */
+/** @typedef {{exec: (query: string, ...bindings: Array<string|number|null|Uint8Array>) => {toArray(): Record<string, any>[], one(): Record<string, any>}}} SqlLike */
 /** @typedef {import('./owner-index.js').StagedRecord} StagedRecord */
 
 /** Store migration step (appended to store.js `migrations`). */
@@ -49,6 +49,31 @@ export const seriesBoundsMigration = `ALTER TABLE series ADD COLUMN record_id TE
    DELETE FROM series;
    INSERT OR REPLACE INTO meta(key, value)
      SELECT 'series_backfill', '' WHERE EXISTS (SELECT 1 FROM records);`;
+
+/** Record values up to this many bytes (their JSON) are sealed next to their run of one. */
+export const sealedValueLimit = 1024;
+
+/** Whether a staged record is a run of one on its own (not an array element): only those carry a
+ * sealed value. @param {StagedRecord['locator']} locator */
+export const runOfOne = (locator) => element(locator) === null;
+
+/**
+ * Sealed values (docs/cloud/series-index.md, "Sealed values"): a run of one may keep its small
+ * value, encrypted like its file (crypto.js sealRecordValue), so reads needn't open the file.
+ * Additive and idempotent, run on every wake like the other schema functions, so it doesn't take
+ * a migration number: old code ignores the column, and NULL always means "read the file". Adding
+ * it starts the backfill (`backfillSeriesValues`) for the runs already stored.
+ * @param {SqlLike} sql
+ */
+export function seriesValuesSchema(sql) {
+  const columns = sql.exec('PRAGMA table_info(series)').toArray();
+  if (!columns.length || columns.some((column) => column.name === 'sealed')) return;
+  sql.exec('ALTER TABLE series ADD COLUMN sealed BLOB');
+  sql.exec(
+    `INSERT OR REPLACE INTO meta(key, value)
+     SELECT 'series_values_backfill', '' WHERE EXISTS (SELECT 1 FROM series)`,
+  );
+}
 
 /** The earlier (`sign` -1) or later (1) time by instant, keeping the original string. On a tie the
  * one already held stays. Times that don't parse compare as strings, as before.
@@ -164,8 +189,8 @@ export function stageSeries(sql, artifactId, app, records, minting = artifactId)
       item.id = Number(
         sql
           .exec(
-            `INSERT INTO series(artifact_id,minting_artifact_id,app,metric_ids,source_id,schema,schema_version,detail_level,capture_status,owner_date,pointer,idx_base,count,first_start,last_end,byte_length,record_id)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING series_id`,
+            `INSERT INTO series(artifact_id,minting_artifact_id,app,metric_ids,source_id,schema,schema_version,detail_level,capture_status,owner_date,pointer,idx_base,count,first_start,last_end,byte_length,record_id,sealed)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING series_id`,
             artifactId,
             minting,
             app,
@@ -183,6 +208,8 @@ export function stageSeries(sql, artifactId, app, records, minting = artifactId)
             item.last,
             item.bytes,
             minting === null ? record.record_id : null,
+            // Only a run of one keeps a value; an array run never does.
+            item.base === null ? (record.sealed ?? null) : null,
           )
           .one().series_id,
       );

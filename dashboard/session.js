@@ -183,9 +183,108 @@ export function initializeSession() {
   initializing = run;
   return run.promise;
 }
+/* The Health.md build (scripts/build-dashboard.js, dashboard/build-flags.d.ts): its page carries
+   the sign-in config and whether the browser sent a sign-in cookie (worker/index.js
+   `brandDocument`), so a load skips /dashboard/config and /get-session: about 0.1 s and 0.6–1.4 s
+   on production (2026-12-27, scripts/measure-cloud-web.mjs). Every Health.md step is an
+   `if (globalThis.HEALTHMD_WEB …)` block, which the shared build removes whole. */
+/** localStorage key: a silent restore here came back without a session although the browser had
+ * a sign-in cookie (a session ended elsewhere). Until a sign-in finishes, /get-session is asked
+ * first again, so a stale cookie costs one wasted redirect, not one per page load. */
+const staleCookieKey = 'healthmd-stale-session-cookie';
+/** The page's `cloud-session` meta, or null.
+ * @returns {{config:NonNullable<typeof config>,cookie:boolean}|null} */
+function pageSession() {
+  const content = document.querySelector('meta[name="cloud-session"]')?.getAttribute('content');
+  if (!content) return null;
+  try {
+    const value =
+      /** @type {{issuer?:unknown,clientId?:unknown,providers?:unknown,cookie?:unknown}} */ (
+        JSON.parse(content)
+      );
+    if (typeof value.issuer !== 'string' || typeof value.clientId !== 'string') return null;
+    return {
+      config: {
+        issuer: value.issuer,
+        clientId: value.clientId,
+        ...(Array.isArray(value.providers)
+          ? { providers: value.providers.filter((item) => typeof item === 'string') }
+          : {}),
+      },
+      cookie: value.cookie === true,
+    };
+  } catch {
+    return null;
+  }
+}
+/** Health.md build: true when the page says this browser has no sign-in cookie (not on the sign-in
+ * callback), so the sign-in card can show at once; the sign-in config is then ready, as after
+ * initializeSession. */
+export function signedOutByPage() {
+  const page = pageSession();
+  if (!page || page.cookie || location.pathname === '/dashboard/callback') return false;
+  config = page.config;
+  return true;
+}
+/** Health.md build: a /dashboard page (not the sign-in callback, not an app's sign-in) with the
+ * page's config starts here, as startSession below does without asking for the config, and
+ * without asking /get-session when the browser has a sign-in cookie. Undefined: no page config or
+ * another page, startSession goes on as everywhere else.
+ * @returns {Promise<boolean|undefined>} */
+async function startFromPage() {
+  const page = pageSession();
+  const query = new URLSearchParams(location.search);
+  if (
+    !page ||
+    !location.pathname.startsWith('/dashboard') ||
+    location.pathname === '/dashboard/callback' ||
+    query.has('client_id')
+  )
+    return undefined;
+  config = page.config;
+  if (hasSession()) return true;
+  // No sign-in cookie at all: signed out, nothing to ask.
+  if (!page.cookie) return false;
+  // A cookie a silent restore already found stale: ask, as below.
+  let session = localStorage.getItem(staleCookieKey) === null;
+  if (!session) {
+    const identity = await fetch(`${config.issuer}/get-session`, { cache: 'no-store' });
+    session = Boolean(
+      identity.ok &&
+      /** @type {{session?:unknown}|null} */ (await readJSONResponse(identity))?.session,
+    );
+  }
+  if (!session) return false;
+  const last = Number(sessionStorage.getItem(restoreKey) ?? 0);
+  if (Date.now() - last < restorePause) {
+    // The last restore in this tab came back without a session: stop, don't loop.
+    sessionStorage.removeItem(restoreKey);
+    return false;
+  }
+  sessionStorage.setItem(restoreKey, String(Date.now()));
+  const url = await authorizationUrl();
+  url.searchParams.set('prompt', 'none');
+  location.assign(url);
+  return new Promise((done) => {
+    setTimeout(() => done(false), 10000);
+  });
+}
 async function startSession() {
-  const response = await fetch('/dashboard/config', { cache: 'no-store' });
-  config = /** @type {NonNullable<typeof config>} */ (await readJSONResponse(response));
+  if (globalThis.HEALTHMD_WEB) {
+    const restored = await startFromPage();
+    if (restored !== undefined) return restored;
+  }
+  // Health.md: the sign-in callback's page carries the config too, so the code exchange starts
+  // without asking /dashboard/config first (0.06–0.4 s on production, 2026-12-28).
+  const fromPage =
+    globalThis.HEALTHMD_WEB && location.pathname === '/dashboard/callback'
+      ? pageSession()?.config
+      : undefined;
+  if (fromPage) config = fromPage;
+  else {
+    const response = await fetch('/dashboard/config', { cache: 'no-store' });
+    config = /** @type {NonNullable<typeof config>} */ (await readJSONResponse(response));
+  }
   const loginQuery = new URLSearchParams(location.search);
   const selectedProvider = loginQuery.get('kc_idp_hint');
   if (
@@ -244,6 +343,8 @@ async function startSession() {
   sessionStorage.removeItem(loginKey);
   // Take the code out of the address bar; the page stays until sign-in finishes.
   history.replaceState(null, '', '/dashboard');
+  if (globalThis.HEALTHMD_WEB && query.get('error') === 'login_required')
+    localStorage.setItem(staleCookieKey, String(Date.now()));
   if (query.has('error'))
     throw Object.assign(
       new Error(query.get('error_description') ?? query.get('error') ?? 'Sign-in failed.'),
@@ -270,6 +371,7 @@ async function startSession() {
     redirect_uri: `${location.origin}/dashboard/callback`,
   });
   sessionStorage.removeItem(restoreKey);
+  if (globalThis.HEALTHMD_WEB) localStorage.removeItem(staleCookieKey);
   const back = returnPath(login.returnTo ?? '/dashboard') ?? '/dashboard';
   // Only the invite page gets its code back, in the fragment again (never the query or a log).
   // A link can carry a query (messaging apps add some) or a trailing slash: the page needs neither.

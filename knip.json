@@ -36,6 +36,7 @@
     "dashboard/profile-share.js",
     "dashboard/style.css",
     "dashboard/analytics.css",
+    "dashboard/cloud-skeleton.css",
     "dashboard/docs.css",
     "dashboard/blog.css",
     "worker/index.js",

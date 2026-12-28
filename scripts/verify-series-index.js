@@ -16,6 +16,7 @@ const {
   seriesBoundsMigration,
   seriesCheck,
   seriesMigration,
+  seriesValuesSchema,
   stageSeries,
 } = await workerModule('../worker/cloud/series-index.js');
 
@@ -39,6 +40,7 @@ db.exec('CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)');
 db.exec('CREATE TABLE blobs(sha256 TEXT PRIMARY KEY, record_count INTEGER NOT NULL)');
 sql.exec(seriesMigration);
 sql.exec(seriesBoundsMigration);
+seriesValuesSchema(sql);
 
 /** @param {string} text */
 const hex = (text) => createHash('sha256').update(text).digest('hex');

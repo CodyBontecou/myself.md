@@ -181,15 +181,16 @@ export function createApplication(
         },
       ],
     });
+    // A Health.md host withholds the tools that delete, disconnect, pair or download everything
+    // (server/host-tools.js) and names the Cloud ones healthmd_*; myself.md keeps every one.
+    restrictHostTools(mcp, brand.key, chatgpt);
     // myself.md's text names myself.md's own site wherever it runs, as before; another brand's names its host.
     if (chatgpt)
       restrictChatgptTools(
         mcp,
         chatgptDocumentation(brand.key === 'myselfmd' ? brand.site : linkTo, brand),
+        brand.key === 'myselfmd',
       );
-    // A Health.md host withholds the tools that delete, disconnect, pair or download everything
-    // (server/host-tools.js); myself.md keeps every one.
-    restrictHostTools(mcp, brand.key);
     mcp.registerTool(
       'get_account_profile',
       {
@@ -456,12 +457,24 @@ export function createApplication(
         },
       );
     }
+    // Health.md's policy is its own page on healthmd.app; only myself.md's text is in this repository.
+    const policy =
+      brand.key === 'myselfmd'
+        ? privacyPolicy
+        : {
+            title: `${brand.name} Privacy Policy`,
+            url: brand.privacy,
+            termsUrl: brand.terms,
+            supportEmail: brand.sender.email,
+          };
     mcp.registerTool(
       'get_privacy_policy',
       {
         title: 'Read privacy policy',
         description:
-          'Read the public privacy policy and support contact, including health/location collection, cloud retention, deletion and copies held by AI providers. No data grant or user data is needed.',
+          brand.key !== 'myselfmd'
+            ? `Get the links to ${brand.name}'s privacy policy and terms, and the support address.`
+            : 'Read the public privacy policy and support contact, including health/location collection, cloud retention, deletion and copies held by AI providers. No data grant or user data is needed.',
         inputSchema: z.object({}).strict(),
         annotations: {
           title: 'Read privacy policy',
@@ -472,8 +485,8 @@ export function createApplication(
         },
       },
       async () => ({
-        content: [{ type: 'text', text: JSON.stringify(privacyPolicy) }],
-        structuredContent: privacyPolicy,
+        content: [{ type: 'text', text: JSON.stringify(policy) }],
+        structuredContent: policy,
       }),
     );
     mcp.registerTool(
@@ -1057,6 +1070,9 @@ export function createApplication(
       }
 
       if (url.pathname === '/api/v1/queries' || url.pathname.startsWith('/api/v1/queries/')) {
+        // Queries the myself.md app's paired phones, as the tools a Health.md host withholds do
+        // (server/host-tools.js), and its consent page doesn't offer that.
+        if (host.brand !== 'myselfmd') throw new PairingError(404, 'Not found.');
         if (
           typeof payload.azp !== 'string' ||
           ['myselfmd-phone', 'myselfmd-dashboard'].includes(payload.azp)

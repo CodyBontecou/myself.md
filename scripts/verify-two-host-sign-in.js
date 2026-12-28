@@ -663,6 +663,31 @@ try {
       `${host.host}: /dashboard/config providers`,
     );
   }
+  // The consent page: Health.md's says what is asked for in words, never the scope's own name.
+  for (const [host, resource] of /** @type {const} */ ([
+    [first, '/mcp'],
+    [cloud, '/mcp'],
+    [cloud, '/mcp/chatgpt'],
+  ])) {
+    const query = new URLSearchParams({
+      scope: 'myselfmd offline_access other.scope',
+      resource: `${host.origin}${resource}`,
+    });
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const { text } = await ask(host, `${realm}/consent?${query}`);
+    // The hidden form field repeats the request's own query; only the words shown count.
+    const shown = text.slice(text.indexOf('Requested permissions'), text.indexOf('<form'));
+    if (host === first) {
+      assert.ok(shown.includes('<p class="scope">myselfmd offline_access other.scope</p>'));
+      continue;
+    }
+    assert.doesNotMatch(shown, /myself\.?md/, 'no myself.md on the Health.md consent page');
+    for (const words of ['Use your Health.md Cloud data', 'Stay connected', 'other.scope'])
+      assert.ok(shown.includes(words), words);
+    assert.equal(shown.includes('stop or reduce sharing'), resource === '/mcp', resource);
+    // Those tools are myself.md's only (server/host-tools.js).
+    assert.doesNotMatch(shown, /export|device selections/i, 'only what Health.md offers');
+  }
   timings.pages = performance.now() - begin;
 
   // ---- the same person on both hosts

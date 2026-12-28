@@ -19,11 +19,19 @@ import { cloudAppClientsSql } from '../server/cloud-app-clients.js';
 import { brandOf } from '../core/brands.js';
 import { chatgptDocumentation } from '../server/chatgpt-tools.js';
 import { createEmailSender } from '../server/email.js';
-import { healthmdWithheldTools } from '../server/host-tools.js';
+import {
+  healthmdDocumentationTool,
+  healthmdWithheldTools,
+  hostToolName,
+} from '../server/host-tools.js';
+import { accountDeletionNoticeFor } from '../core/account-deletion.js';
 import { noticeFor } from '../core/parental-notice.js';
 import { parseProfile } from '../core/profiles.js';
 
 const started = performance.now();
+/** @param {string[]} list */
+// oxlint-disable-next-line no-array-sort -- Sorts a fresh copy.
+const sorted = (list) => [...list].sort();
 
 // Every file with an `https://myself.md` literal is in host-literals.js, with its count and the
 // reason it stays (a new one has to be sorted before it lands).
@@ -148,7 +156,7 @@ assert.deepEqual(JSON.parse(String(dashboard?.redirectUris)), [
 ]);
 assert.deepEqual(JSON.parse(String(dashboard?.postLogoutRedirectUris)), [
   'https://myself.md/',
-  'https://cloud.healthmd.app/',
+  'https://cloud.healthmd.app/dashboard',
 ]);
 assert.deepEqual(
   db
@@ -208,6 +216,8 @@ assert.ok(
   !/myself\.md\/(privacy|terms|contact|mcp)/.test(healthDocs),
   'no myself.md links for Health.md',
 );
+for (const name of healthmdWithheldTools)
+  assert.ok(!healthDocs.includes(name), `Health.md's ChatGPT text doesn't send anyone to ${name}`);
 /** @type {Array<{from:{email:string,name:string}, replyTo:string}>} */
 const sent = [];
 const binding = {
@@ -230,7 +240,11 @@ assert.deepEqual(
 timings.brand = performance.now() - begin;
 
 const cloud = 'cloud.test';
-const target = await localTarget(false, { HOSTS: `healthmd http://${cloud}` });
+const target = await localTarget(false, {
+  HOSTS: `healthmd http://${cloud}`,
+  // The person whose tools are listed below is an operator, so operator tools are registered too.
+  ANALYTICS_OPERATORS: 'https://myself.example/auth/realms/test|synthetic-hosts-tools',
+});
 const first = new URL(target.origin).host;
 /** How the cloud host's sign-in server would sign (local.js `token`). */
 const cloudSigner = { origin: `http://${cloud}`, issuer: `http://${cloud}/auth/realms/myselfmd` };
@@ -490,6 +504,61 @@ try {
     else assert.doesNotMatch(login.value, /data-brand/, `${host}: /login`);
     if (brand)
       assert.doesNotMatch(login.value, /Whereday|screentime|myself\.md/i, `${host}: /login`);
+    // Load speed on Health.md (scripts/measure-cloud-web.mjs): its own hashed script and
+    // stylesheet, cached for a year, and the sign-in config with whether a sign-in cookie came
+    // (never its value), so the page asks neither /dashboard/config nor /get-session first.
+    // myself.md keeps the shared files, as before.
+    const files = [...page.value.matchAll(/(?:src|href)="(\/dashboard\/healthmd\/[^"]+)"/g)].map(
+      (match) => String(match[1]),
+    );
+    const session = /<meta name="cloud-session" content="([^"]+)"/.exec(page.value)?.[1];
+    if (brand) {
+      assert.equal(files.length, 2, `${host}: Health.md script and stylesheet`);
+      assert.doesNotMatch(page.value, /"\/dashboard\/(?:app\.js|style\.css|analytics\.css)"/);
+      for (const file of files) {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        const asset = await ask(host, file);
+        assert.equal(asset.status, 200, `${host}${file}`);
+        assert.equal(asset.headers['cache-control'], 'public, max-age=31536000, immutable');
+      }
+      const hint = JSON.parse(String(session).replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
+      assert.equal(hint.clientId, 'myselfmd-dashboard', `${host}: sign-in config in the page`);
+      assert.equal(hint.cookie, false, `${host}: no sign-in cookie sent`);
+      for (const cookie of [
+        '__Secure-better-auth.session_token=fixture.value',
+        'other=1; better-auth.session_token=fixture.value',
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        const withCookie = await ask(host, '/dashboard', { headers: { Cookie: cookie } });
+        assert.match(withCookie.value, /&quot;cookie&quot;:true/, `${host}: ${cookie}`);
+        assert.doesNotMatch(withCookie.value, /fixture\.value/, `${host}: cookie value not echoed`);
+      }
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      const empty = await ask(host, '/dashboard', {
+        headers: { Cookie: 'better-auth.session_token=; x=better-auth.session_token=1' },
+      });
+      assert.match(empty.value, /&quot;cookie&quot;:false/, `${host}: empty or foreign cookie`);
+    }
+    // Fonts: a week in the browser on Health.md; myself.md keeps no-store.
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const font = await ask(host, '/dashboard/geist-semibold.ttf');
+    assert.equal(font.status, 200, `${host}: font`);
+    assert.equal(
+      font.headers['cache-control'],
+      brand ? 'public, max-age=604800, stale-while-revalidate=2592000' : 'no-store',
+      `${host}: font caching`,
+    );
+    if (!brand) {
+      assert.equal(files.length, 0, `${host}: shared files only`);
+      assert.equal(session, undefined, `${host}: no page sign-in config`);
+      assert.match(page.value, /src="\/dashboard\/app\.js"/);
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      const other = await ask(
+        host,
+        JSON.parse(readFileSync('dashboard/dist/healthmd/manifest.json', 'utf8')).script,
+      );
+      assert.notEqual(other.status, 200, `${host}: no Health.md files on myself.md`);
+    }
     // oxlint-disable-next-line no-await-in-loop -- in order
     const token = await target.token('synthetic-hosts-person', 'assistant', signerOf(host));
     // oxlint-disable-next-line no-await-in-loop -- in order
@@ -546,8 +615,32 @@ try {
       ((toolsOn[host] ??= {})[path] = listed.result.tools.map(
         (/** @type {{name:string}} */ tool) => tool.name,
       )).sort();
+      // In the host's words: Health.md names the service, and "open myself.md" stays the app.
+      for (const tool of listed.result.tools)
+        for (const text of [tool.title, tool.annotations?.title, tool.description])
+          if (host === cloud)
+            assert.doesNotMatch(
+              text ?? '',
+              /myself\.md (?:Cloud|cloud|account|data|family|website)\b/,
+              `${host}${path}: ${tool.name}`,
+            );
+      const apps = listed.result.tools.find(
+        (/** @type {{name:string}} */ tool) => tool.name === 'get_cloud_apps',
+      );
+      assert.equal(
+        apps.title,
+        `Check ${host === cloud ? 'Health.md' : 'myself.md'} Cloud apps and storage`,
+      );
+      assert.equal(apps.annotations.title, apps.title);
+      // Nowhere in what an assistant reads: names, descriptions or input hints.
+      if (host === cloud)
+        assert.doesNotMatch(JSON.stringify(listed.result.tools), /myselfmd_[a-z]/);
       if (host !== cloud) continue;
-      for (const name of [...healthmdWithheldTools, 'no_such_tool']) {
+      for (const name of [
+        ...healthmdWithheldTools,
+        ...(path === '/mcp' ? [healthmdDocumentationTool] : []),
+        'no_such_tool',
+      ]) {
         // oxlint-disable-next-line no-await-in-loop -- in order
         const called = await mcpCall(host, path, token, {
           method: 'tools/call',
@@ -559,52 +652,62 @@ try {
           `${host}${path}: ${name} is unknown`,
         );
       }
-      // The profile tools stay, but can't choose where exports go.
+      // Health.md's own policy, and nothing that names the other apps.
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      const policy = await mcpCall(host, path, token, {
+        method: 'tools/call',
+        params: { name: 'get_privacy_policy', arguments: {} },
+      });
+      assert.equal(
+        policy.result.structuredContent.url,
+        'https://healthmd.app/privacy-policy.html',
+        `${host}${path}: Health.md's policy`,
+      );
+      assert.doesNotMatch(JSON.stringify(policy.result), /myself\.md/);
+      assert.doesNotMatch(apps.description, /Whereday|screentime\.md/);
+      if (path === '/mcp/chatgpt') {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        const help = await mcpCall(host, path, token, {
+          method: 'tools/call',
+          params: { name: healthmdDocumentationTool, arguments: {} },
+        });
+        assert.match(help.result.content[0].text, /^# Health\.md for ChatGPT/);
+        assert.doesNotMatch(help.result.content[0].text, /myself\.md/);
+      }
+      // myself.md's assistants may propose where exports go.
       if (path === '/mcp') {
         const profile = {
           schema: 'myself.md.profile.v1',
           name: 'Synthetic',
           selection: { health: ['native:stepCount'], time: [], location: [] },
         };
-        for (const [where, withheldHere] of /** @type {const} */ ([
-          [cloud, true],
-          [first, false],
-        ]))
-          for (const exportTo of [
-            { destination: 'http', httpUrl: 'https://receiver.example/upload' },
-            { destination: 'cloud' },
-          ]) {
+        for (const exportTo of [
+          { destination: 'http', httpUrl: 'https://receiver.example/upload' },
+          { destination: 'cloud' },
+        ]) {
+          // oxlint-disable-next-line no-await-in-loop -- in order
+          const created = await mcpCall(
+            first,
+            path,
             // oxlint-disable-next-line no-await-in-loop -- in order
-            const created = await mcpCall(
-              where,
-              path,
-              // oxlint-disable-next-line no-await-in-loop -- in order
-              await target.token('synthetic-hosts-tools', 'assistant', signerOf(where)),
-              {
-                method: 'tools/call',
-                params: {
-                  name: 'create_phone_export_profile',
-                  arguments: { profile: { ...profile, export: exportTo } },
-                },
+            await target.token('synthetic-hosts-tools', 'assistant', signerOf(first)),
+            {
+              method: 'tools/call',
+              params: {
+                name: 'create_phone_export_profile',
+                arguments: { profile: { ...profile, export: exportTo } },
               },
-            );
-            assert.equal(
-              created.result.isError === true,
-              withheldHere,
-              `${where}: ${exportTo.destination} destination ${withheldHere ? 'refused' : 'allowed'}`,
-            );
-          }
-        // oxlint-disable-next-line no-await-in-loop -- in order
-        const local = await mcpCall(host, path, token, {
-          method: 'tools/call',
-          params: { name: 'create_phone_export_profile', arguments: { profile } },
-        });
-        assert.notEqual(local.result.isError, true, `${host}: a local-files profile is allowed`);
+            },
+          );
+          assert.notEqual(
+            created.result.isError,
+            true,
+            `${first}: ${exportTo.destination} destination allowed`,
+          );
+        }
       }
     }
-  // A proposal for a synced profile (manage_phone_profiles) keeps its destination on the
-  // Health.md host; myself.md's assistants may still propose one. The phone pairs on myself.md
-  // (the Health.md host has no create_phone_pairing) and belongs to the same person.
+  // myself.md's assistants may propose a synced profile's destination (manage_phone_profiles).
   const person = 'synthetic-hosts-profiles';
   /** @param {string} host @param {string} name @param {Record<string, unknown>} args */
   const tool = async (host, name, args) =>
@@ -650,46 +753,136 @@ try {
   });
   assert.equal(polled.status, 200, JSON.stringify(polled.value));
   const current = JSON.parse(
-    (await tool(cloud, 'manage_phone_profiles', { action: 'list', deviceId })).content[0].text,
+    (await tool(first, 'manage_phone_profiles', { action: 'list', deviceId })).content[0].text,
   ).state.profiles[0];
-  for (const [host, fixedHere] of /** @type {const} */ ([
-    [cloud, true],
-    [first, false],
-  ])) {
-    for (const exportTo of [
-      { destination: 'http', httpUrl: 'https://receiver.example/upload' },
-      { destination: 'cloud' },
-      { localFolderId: 'synthetic-folder' },
-    ]) {
-      // oxlint-disable-next-line no-await-in-loop -- in order
-      const moved = await tool(host, 'manage_phone_profiles', {
-        action: 'propose',
-        deviceId,
-        profileId: current.id,
-        profile: { ...current, export: { ...current.export, ...exportTo } },
-      });
-      assert.equal(moved.isError === true, fixedHere, `${host}: ${JSON.stringify(exportTo)}`);
-    }
+  for (const exportTo of [
+    { destination: 'http', httpUrl: 'https://receiver.example/upload' },
+    { destination: 'cloud' },
+    { localFolderId: 'synthetic-folder' },
+  ]) {
     // oxlint-disable-next-line no-await-in-loop -- in order
-    const renamed = await tool(host, 'manage_phone_profiles', {
+    const moved = await tool(first, 'manage_phone_profiles', {
       action: 'propose',
       deviceId,
       profileId: current.id,
-      profile: { ...current, name: 'Renamed' },
+      profile: { ...current, export: { ...current.export, ...exportTo } },
     });
-    assert.notEqual(renamed.isError, true, `${host}: other settings can still be proposed`);
+    assert.notEqual(moved.isError, true, `${first}: ${JSON.stringify(exportTo)}`);
   }
+  const renamed = await tool(first, 'manage_phone_profiles', {
+    action: 'propose',
+    deviceId,
+    profileId: current.id,
+    profile: { ...current, name: 'Renamed' },
+  });
+  assert.notEqual(renamed.isError, true, `${first}: other settings can still be proposed`);
   const withheld = new Set(/** @type {readonly string[]} */ (healthmdWithheldTools));
   const firstTools = toolsOn[first]?.['/mcp'] ?? [];
   for (const name of withheld) assert.ok(firstTools.includes(name), `${first} keeps ${name}`);
-  for (const name of ['manage_phone_profiles', 'set_phone_export_schedule_enabled'])
-    assert.ok(toolsOn[cloud]?.['/mcp']?.includes(name), `${cloud} keeps ${name}`);
+  assert.ok(firstTools.includes('get_product_analytics_report'), `${first}: listed as an operator`);
+  // A Health.md host is for its users: an operator is offered exactly what anyone else is.
+  for (const path of ['/mcp', '/mcp/chatgpt']) {
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const token = await target.token(
+      'synthetic-hosts-user',
+      path === '/mcp' ? 'assistant' : 'chatgpt',
+      cloudSigner,
+    );
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const listed = await mcpCall(cloud, path, token, { method: 'tools/list' });
+    assert.deepEqual(
+      toolsOn[cloud]?.[path],
+      sorted(listed.result.tools.map((/** @type {{name:string}} */ entry) => entry.name)),
+      `${cloud}${path}: an operator's tools are a user's`,
+    );
+  }
+  // What reads Health.md's own data stays, on both connections.
+  for (const path of ['/mcp', '/mcp/chatgpt'])
+    for (const name of ['get_cloud_apps', 'healthmd_read_shared_data', 'healthmd_daily_series'])
+      assert.ok(toolsOn[cloud]?.[path]?.includes(name), `${cloud}${path} keeps ${name}`);
+  // The REST query API reads the myself.md app's phones, so only myself.md answers it (here: a phone
+  // nobody paired, refused by the tool).
+  for (const [host, status] of /** @type {const} */ ([
+    [first, 422],
+    [cloud, 404],
+  ])) {
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const asked = await ask(host, '/api/v1/queries', {
+      method: 'POST',
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      token: await target.token(person, 'assistant', signerOf(host)),
+      headers: { 'Idempotency-Key': 'synthetic-hosts-query' },
+      body: JSON.stringify({
+        deviceId: '00000000-0000-4000-8000-000000000000',
+        profileId: 'synthetic',
+        domain: 'health',
+        type: 'sleep',
+        start: '2026-12-01T00:00:00Z',
+        end: '2026-12-02T00:00:00Z',
+      }),
+    });
+    assert.equal(asked.status, status, `${host}: ${JSON.stringify(asked.value)}`);
+  }
   assert.deepEqual(
     toolsOn[cloud]?.['/mcp'],
-    firstTools.filter((name) => !withheld.has(name)),
+    sorted(
+      firstTools
+        .filter((name) => !withheld.has(name) && name !== healthmdDocumentationTool)
+        .map((name) => hostToolName(name, 'healthmd')),
+    ),
     `${cloud}: myself.md's tools without the withheld ones`,
   );
-  assert.deepEqual(toolsOn[cloud]?.['/mcp/chatgpt'], toolsOn[first]?.['/mcp/chatgpt']);
+  assert.deepEqual(
+    toolsOn[cloud]?.['/mcp/chatgpt'],
+    sorted(
+      (toolsOn[first]?.['/mcp/chatgpt'] ?? [])
+        .filter((name) => !withheld.has(name))
+        .map((name) => hostToolName(name, 'healthmd')),
+    ),
+  );
+  // One tool under each host's name, with the same answer; the other host's name is unknown.
+  for (const [host, path, kind] of /** @type {const} */ ([
+    [first, '/mcp', 'assistant'],
+    [cloud, '/mcp', 'assistant'],
+    [cloud, '/mcp/chatgpt', 'chatgpt'],
+  ])) {
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const token = await target.token('synthetic-hosts-names', kind, signerOf(host));
+    const [mine, other] = host === cloud ? ['healthmd', 'myselfmd'] : ['myselfmd', 'healthmd'];
+    /** @param {string} name @param {object} [args] */
+    const run = (name, args = {}) =>
+      mcpCall(host, path, token, { method: 'tools/call', params: { name, arguments: args } });
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const shared = await run(`${mine}_shared_with_me`);
+    assert.ok(
+      shared.result && !shared.result.isError,
+      `${host}${path}: ${JSON.stringify(shared).slice(0, 300)}`,
+    );
+    // The input is still checked: an unknown field is refused, never ignored.
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const wrong = await run(`${mine}_shared_with_me`, { extra: true });
+    assert.ok(wrong.error || wrong.result.isError, `${host}${path}: extra input refused`);
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const unknown = await run(`${other}_shared_with_me`);
+    assert.equal(unknown.error?.message, `Tool ${other}_shared_with_me not found`);
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const guide = path === '/mcp/chatgpt' ? await run('get_public_documentation') : null;
+    if (guide) {
+      assert.match(guide.result.content[0].text, /healthmd_read_shared_data/);
+      assert.doesNotMatch(guide.result.content[0].text, /myselfmd_[a-z]/);
+    }
+    if (path !== '/mcp') continue;
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const deletion = (await run('get_account_deletion')).result.structuredContent;
+    assert.equal(deletion.notice, accountDeletionNoticeFor(mine), `${host}: deletion notice`);
+  }
+  // Account deletion, where those tools send the person, is the host's own page.
+  assert.match(
+    (await ask(cloud, '/delete-account')).value,
+    /<html lang="en" data-brand="healthmd">/,
+  );
+  assert.doesNotMatch((await ask(cloud, '/delete-account')).value, /myself\.md/);
+  assert.doesNotMatch((await ask(first, '/delete-account')).value, /data-brand/);
   timings.tools = performance.now() - begin;
 
   // The parental notice in each host's words (core/parental-notice.js); a consent names the
