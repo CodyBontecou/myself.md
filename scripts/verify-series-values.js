@@ -10,6 +10,7 @@
 // Synthetic accounts and fictional values only.
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import { sorted } from '../core/collections.js';
 import {
   connect,
   env,
@@ -614,6 +615,125 @@ assert.equal(
   );
 }
 
+// ---------------------------------------------------------------- a failed write, the state, a retry
+
+{
+  // 2026-12-28 on production, one backfill step threw from SqlStorage.exec and the next step
+  // skipped that file. Now a failed file is recorded and the step goes on; the state names it; and
+  // SERIES_VALUES_RETRY seals that one file again and leaves every other file as it is.
+  const store = rawStore(owner);
+  const { sql } = store;
+  const ownerIndex = await workerModule('../worker/cloud/owner-index.js');
+  const { sealedValueLimit } = await workerModule('../worker/cloud/series-index.js');
+  const answer = await get(
+    owner,
+    `/api/cloud/series?metric=health.steps&start=${dayAt(0)}&end=${dayAt(29)}`,
+  );
+  const files = sql
+    .exec(
+      `SELECT artifact_id FROM series WHERE idx_base IS NULL GROUP BY artifact_id ORDER BY artifact_id`,
+    )
+    .toArray()
+    .map((/** @type {any} */ row) => String(row.artifact_id));
+  const [failing, , gap] = /** @type {[string, string, string]} */ (files);
+  const sealedIn = (/** @type {string} */ id) =>
+    Number(
+      sql
+        .exec('SELECT COUNT(*) n FROM series WHERE artifact_id = ? AND sealed IS NOT NULL', id)
+        .one().n,
+    );
+  const exec = sql.exec;
+  sql.exec = (/** @type {string} */ query, /** @type {any[]} */ ...bindings) => {
+    if (query.trimStart().startsWith('UPDATE series SET sealed') && bindings[2] === failing)
+      throw new Error('SQLITE_NOMEM: synthetic failure');
+    return exec.call(sql, query, ...bindings);
+  };
+  env.SERIES_VALUES_BACKFILL = 'on';
+  sql.exec("INSERT OR REPLACE INTO meta(key, value) VALUES('series_values_backfill', '')");
+  /** @type {string[]} */
+  const logged = [];
+  const log = console.log;
+  console.log = (/** @type {unknown[]} */ ...args) => {
+    if (String(args[0]).startsWith('cloud series values')) logged.push(`${args[0]} ${args[1]}`);
+  };
+  try {
+    for (let step = 0; step < 100 && ownerIndex.seriesValuesPending(sql); step += 1)
+      // oxlint-disable-next-line no-await-in-loop -- alarm steps in order
+      await store.alarm();
+  } finally {
+    sql.exec = exec;
+  }
+  assert.equal(ownerIndex.seriesValuesPending(sql), false, 'the step went on past the failure');
+  assert.equal(sealedIn(failing), 0, 'the failing file stays on the file path');
+  assert.ok(sealedIn(gap) > 0, 'the files after it are sealed');
+  assert.ok(
+    logged.some((line) => line.includes('SQLITE_NOMEM: synthetic failure')),
+    'the error is logged in full (name and message)',
+  );
+  assert.deepEqual(
+    ownerIndex.seriesValuesState(sql, sealedValueLimit).failed,
+    [failing],
+    'and the file is recorded',
+  );
+  // A file left unsealed some other way (a step lost mid-way) is not a failure.
+  sql.exec('UPDATE series SET sealed = NULL WHERE artifact_id = ?', gap);
+  const state = ownerIndex.seriesValuesState(sql, sealedValueLimit);
+  assert.equal(state.unsealed_files, 2);
+  assert.deepEqual(
+    state.files.map((/** @type {any} */ f) => f.artifact_id),
+    sorted([failing, gap]),
+  );
+  assert.ok(state.files.every((/** @type {any} */ f) => f.owner_date && f.unsealed_runs > 0));
+  assert.deepEqual(state.failed, [failing]);
+  env.SERIES_VALUES_BACKFILL = 'on';
+  // A retry of a file that isn't stored, or a malformed id, is never due.
+  for (const id of ['0'.repeat(64), 'not-an-id']) {
+    env.SERIES_VALUES_RETRY = id;
+    assert.equal(store.valuesRetryDue(), false, id);
+  }
+  // The retry: that one file, once.
+  env.SERIES_VALUES_RETRY = failing;
+  assert.equal(store.valuesDue(), true);
+  const before = new Map(files.map((/** @type {string} */ id) => [id, sealedIn(id)]));
+  await store.alarm();
+  console.log = log;
+  assert.ok(
+    logged.some(
+      (line) => line.startsWith('cloud series values retry') && line.includes('"error":null'),
+    ),
+    logged.join('\n'),
+  );
+  assert.ok(sealedIn(failing) > 0, 'the retried file is sealed');
+  for (const id of files)
+    if (id !== failing) assert.equal(sealedIn(id), before.get(id), 'every other file is untouched');
+  assert.equal(sealedIn(gap), 0, 'including the other unsealed one');
+  assert.deepEqual(ownerIndex.seriesValuesState(sql, sealedValueLimit).failed, []);
+  assert.equal(store.valuesRetryDue(), false, 'a retry runs once');
+  assert.equal(store.valuesDue(), false);
+  // A retry that resets is caught like a backfill step: marked, then recorded, not looped.
+  sql.exec('UPDATE series SET sealed = NULL WHERE artifact_id = ?', failing);
+  sql.exec("DELETE FROM meta WHERE key='series_values_retried'");
+  sql.exec("INSERT OR REPLACE INTO meta(key, value) VALUES('series_values_try', ?)", failing);
+  const reset = await ownerIndex.retrySeriesValues(
+    sql,
+    store.reader(),
+    async () => new Uint8Array(),
+    sealedValueLimit,
+    failing,
+  );
+  assert.match(String(reset.error), /^reset/);
+  assert.deepEqual(ownerIndex.seriesValuesState(sql, sealedValueLimit).failed, [failing]);
+  assert.equal(store.valuesRetryDue(), false);
+  delete env.SERIES_VALUES_RETRY;
+  delete env.SERIES_VALUES_BACKFILL;
+  store.artifactReader = undefined;
+  assert.deepEqual(
+    await get(owner, `/api/cloud/series?metric=health.steps&start=${dayAt(0)}&end=${dayAt(29)}`),
+    answer,
+    'the answers stay the same throughout',
+  );
+}
+
 console.log(
-  'series values: same answers as the files, re-sends, partial days, deletes, quota, privacy and backfill pass',
+  'series values: same answers as the files, re-sends, partial days, deletes, quota, privacy, backfill, failures and retry pass',
 );

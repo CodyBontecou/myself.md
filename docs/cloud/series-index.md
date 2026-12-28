@@ -232,6 +232,20 @@ file can't stop it; it stays on the file path. `SERIES_VALUES_BACKFILL` decides:
 | `on`           | the alarm fills them in, logging `cloud series values backfill` per step                  |
 | `clear`        | on wake, empties every sealed value and stops (the rollback; reads use the files)         |
 
+**Failures and retries** (2026-12-28: on production one step threw from `SqlStorage.exec` while
+it held a 33 MB file's bytes, text and parse tree, and the next step skipped that file):
+
+- A file is now read for the backfill without the reader's caches (`valuesForSeal`), and only the
+  small sealed strings outlive its parse, so nothing large is held while the store writes.
+- A file that can't be read or written no longer stops the step: its error (name and message,
+  never values) goes in the step's log line, its id in meta `series_values_failed`, and the step
+  goes on. A file the crash marker skips is recorded the same way.
+- `dry` logs `cloud series values state` once the backfill is done: files and runs of one still
+  unsealed, the failed ids, and the first unsealed files with their day, runs and size.
+- `SERIES_VALUES_RETRY=<file id>` (with `on`) seals that one file's unsealed runs of one once
+  (meta `series_values_retried`), logging `cloud series values retry`; no other file is read or
+  written. A reset during the retry is caught by the same marker.
+
 Every series request logs `cloud series` with counts and milliseconds only (runs scanned, files
 read and their bytes, parse time, values answered sealed), never values.
 
