@@ -10,6 +10,7 @@ import {
   signIn,
   signInProviders,
   signOut,
+  signedOutByPage,
 } from '../session.js';
 import { MePage } from './me.js';
 import { AppsPage } from './apps.js';
@@ -23,7 +24,7 @@ import { AccessPage } from './access.js';
 import { AcrossPage } from './across.js';
 import { AgentsPage } from './agents.js';
 import { ClinicsPage } from './clinics.js';
-import { CloudLink, PageHeader, setPreviewing } from './ui.js';
+import { CloudLink, PageHeader, Skeleton, setPreviewing } from './ui.js';
 import { claudeOff, featuresOf } from './features.js';
 import { onlyApp, scopedSource } from './scope.js';
 
@@ -384,6 +385,28 @@ function CloudNav({ active, viewer, features, open, onToggle, onNavigate, onSign
   );
 }
 
+/** While sign-in is checked (Health.md build, dashboard/build-flags.d.ts): the menu as it will be and the page's skeleton, so
+ * a signed-in person sees the app's shape at once and nothing moves when it arrives.
+ * @param {{pathname:string}} props */
+function CheckingShell({ pathname }) {
+  return (
+    <div className="cloud-app flex min-h-svh flex-col bg-background text-foreground md:flex-row">
+      <CloudNav
+        active={pageFor(pathname)?.id ?? null}
+        viewer={null}
+        features={claudeOff}
+        open={false}
+        onToggle={() => {}}
+        onNavigate={() => {}}
+        onSignOut={null}
+      />
+      <main className="cloud-main flex min-w-0 flex-1 flex-col gap-6 px-[clamp(16px,3vw,48px)] pt-4 pb-14 md:pt-8">
+        <Skeleton label="Signing in…" />
+      </main>
+    </div>
+  );
+}
+
 /** sessionStorage key: this tab shows the synthetic preview instead of the signed-in account. */
 const previewKey = 'myselfmd-cloud-preview';
 /** sessionStorage key: the preview shows weekly insights, as when the server turns them on. */
@@ -486,7 +509,8 @@ export function CloudApp({ pathname }) {
       const query = new URLSearchParams(location.search);
       if (query.get('preview') !== 'synthetic') {
         sessionStorage.removeItem(previewKey);
-        return 'checking';
+        // The Health.md build (dashboard/build-flags.d.ts): no sign-in cookie, the sign-in at once.
+        return globalThis.HEALTHMD_WEB && signedOutByPage() ? 'signed_out' : 'checking';
       }
       sessionStorage.setItem(previewKey, '1');
       const clinics = query.get('clinics');
@@ -553,6 +577,7 @@ export function CloudApp({ pathname }) {
   );
   // This host's view of it: a one-app host lists only its own sharing categories (scope.js).
   const scoped = useMemo(() => (source ? scopedSource(source) : null), [source]);
+  if (globalThis.HEALTHMD_WEB && mode === 'checking') return <CheckingShell pathname={pathname} />;
   if (mode === 'checking')
     return (
       <main className="cloud-app flex min-h-svh items-center justify-center text-muted-foreground">
@@ -672,7 +697,9 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
             )}
           </p>
         )}
-        {!viewer || !features ? (
+        {globalThis.HEALTHMD_WEB && (!viewer || !features) ? (
+          <Skeleton label="Loading…" />
+        ) : !viewer || !features ? (
           <p role="status" className="m-0 text-muted-foreground">
             Loading…
           </p>

@@ -4,10 +4,20 @@ import { projectSchema } from '../core/project-identity.js';
 import { publicFAQs } from '../core/public-site.js';
 import { buildProfileShare } from './build-profile-share.js';
 import { buildBlog } from './build-blog.js';
-import { mkdirSync, copyFileSync, cpSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import {
+  mkdirSync,
+  copyFileSync,
+  cpSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  existsSync,
+} from 'node:fs';
+import { createHash } from 'node:crypto';
+import { basename } from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { buildScreenTimeReview } from './build-screen-time-review.js';
 import { buildHealthReview } from './build-health-review.js';
 import { buildLocationReview } from './build-location-review.js';
@@ -21,9 +31,9 @@ await buildLocationReview();
 mkdirSync('dashboard/dist', { recursive: true });
 await buildBlog();
 await buildProfileShare();
-await build({
+/** @type {import('esbuild').BuildOptions} */
+const appBuild = {
   entryPoints: ['dashboard/app.js'],
-  outfile: 'dashboard/dist/app.js',
   bundle: true,
   minify: true,
   format: 'esm',
@@ -31,7 +41,24 @@ await build({
   target: ['es2022'],
   jsx: 'automatic',
   loader: { '.js': 'jsx' },
-  define: { 'process.env.NODE_ENV': '"production"' },
+};
+await build({
+  ...appBuild,
+  outfile: 'dashboard/dist/app.js',
+  define: { 'process.env.NODE_ENV': '"production"', 'globalThis.HEALTHMD_WEB': 'false' },
+});
+// The Health.md host's copy (docs/cloud/hosts.md): the same app with HEALTHMD_WEB on (its page
+// carries the sign-in config, skeleton loaders), under content-hashed names the Worker serves as
+// immutable on that host only, so a reload and the sign-in redirect's second page don't download
+// it again. myself.md keeps dashboard/dist/app.js, byte for byte.
+// Last build's hashed files go, so the deployed assets hold only the current ones.
+rmSync('dashboard/dist/healthmd', { recursive: true, force: true });
+const healthmdBundle = await build({
+  ...appBuild,
+  outdir: 'dashboard/dist/healthmd',
+  entryNames: 'app-[hash]',
+  metafile: true,
+  define: { 'process.env.NODE_ENV': '"production"', 'globalThis.HEALTHMD_WEB': 'true' },
 });
 await build({
   entryPoints: ['dashboard/usage-analytics.js'],
@@ -114,6 +141,30 @@ if (css.status !== 0) throw new Error('Dashboard stylesheet build failed.');
 writeFileSync(
   'dashboard/dist/style.css',
   readFileSync('dashboard/dist/style.css', 'utf8') + '\n' + publicSiteHeaderStyles,
+);
+// The Health.md page's one stylesheet: the shared one, the analytics notice's and the skeleton
+// loaders' (dashboard/cloud-skeleton.css), hashed like its script. The manifest tells the Worker
+// both names (worker/index.js `brandDocument`).
+const healthmdStyle = [
+  readFileSync('dashboard/dist/style.css', 'utf8'),
+  readFileSync('dashboard/analytics.css', 'utf8'),
+  (
+    await transform(readFileSync('dashboard/cloud-skeleton.css', 'utf8'), {
+      loader: 'css',
+      minify: true,
+    })
+  ).code,
+].join('\n');
+const styleName = `style-${createHash('sha256').update(healthmdStyle).digest('hex').slice(0, 12)}.css`;
+writeFileSync(`dashboard/dist/healthmd/${styleName}`, healthmdStyle);
+const [scriptOutput] = Object.keys(healthmdBundle.metafile?.outputs ?? {});
+if (!scriptOutput) throw new Error('The Health.md bundle is missing.');
+writeFileSync(
+  'dashboard/dist/healthmd/manifest.json',
+  JSON.stringify({
+    script: `/dashboard/healthmd/${basename(scriptOutput)}`,
+    style: `/dashboard/healthmd/${styleName}`,
+  }),
 );
 writeFileSync(
   'dashboard/dist/index.html',
