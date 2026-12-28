@@ -37,9 +37,7 @@ steps:
       text: '{{output:password}}'
   - await:
       visible:
-        role: h2
-        text:
-          equals: Your last 30 days
+        text: Your phone hasn’t sent anything yet
   - echo: Signed in. Sign out from the menu; the browser should come back to the sign-in card.
   - tap:
       role: button
@@ -47,7 +45,7 @@ steps:
         equals: Sign out
   - await:
       visible:
-        role: h1
+        role: h2
         text:
           equals: Sign in to Health.md Cloud
   - assert:

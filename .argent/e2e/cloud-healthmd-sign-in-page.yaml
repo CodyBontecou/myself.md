@@ -27,7 +27,7 @@ steps:
       url: '{{output:origin}}/dashboard'
   - await:
       visible:
-        role: h1
+        role: h2
         text:
           equals: Sign in to Health.md Cloud
   - assert:

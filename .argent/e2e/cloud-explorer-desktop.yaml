@@ -64,6 +64,8 @@ steps:
   - scroll-to: { target: { role: 'button', text: { equals: 'Next day' } }, direction: up }
   - tap: { role: 'button', text: { equals: 'Next day' } }
   - await: { visible: { role: 'h1', text: { equals: 'Saturday, December 19' } } }
+  - tap: { role: 'button', text: { equals: 'Day before' } }
+  - await: { visible: { role: 'h1', text: { equals: 'Friday, December 18' } } }
   - scroll-to: { target: { role: 'h2', text: { equals: 'Everything from this day' } } }
   - echo: 'Patterns, and a pair of one’s own'
   - tap: { role: 'a', text: { equals: 'Patterns' }, within: { id: cloud-menu } }
@@ -72,7 +74,7 @@ steps:
   - scroll-to: { target: { role: 'h2', text: { equals: 'Checked, nothing clear' } } }
   - scroll-to: { target: { role: 'button', text: { equals: 'Compare my days' } } }
   - tap: { role: 'button', text: { equals: 'Compare my days' } }
-  - await: { visible: { text: 'You chose this pair' } }
+  - scroll-to: { target: { text: 'You chose this pair' } }
   - echo: 'A review, as a page and as Markdown'
   - tap: { role: 'a', text: { equals: 'Reviews' }, within: { id: cloud-menu } }
   - await: { visible: { role: 'h1', text: { equals: 'November 2026' } } }

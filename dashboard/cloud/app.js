@@ -605,7 +605,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
           </p>
         ) : Explorer && page && explores(page) ? (
           <Suspense fallback={<Skeleton label="Loading…" />}>
-            <Explorer key={location.search} path={page.path} source={source} />
+            <Explorer path={page.path} source={source} />
           </Suspense>
         ) : page?.path === '/dashboard' ? (
           <MePage source={source} viewer={viewer} insights={features.insights} />
