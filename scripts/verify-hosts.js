@@ -240,7 +240,11 @@ assert.deepEqual(
 timings.brand = performance.now() - begin;
 
 const cloud = 'cloud.test';
-const target = await localTarget(false, { HOSTS: `healthmd http://${cloud}` });
+const target = await localTarget(false, {
+  HOSTS: `healthmd http://${cloud}`,
+  // The person whose tools are listed below is an operator, so operator tools are registered too.
+  ANALYTICS_OPERATORS: 'https://myself.example/auth/realms/test|synthetic-hosts-tools',
+});
 const first = new URL(target.origin).host;
 /** How the cloud host's sign-in server would sign (local.js `token`). */
 const cloudSigner = { origin: `http://${cloud}`, issuer: `http://${cloud}/auth/realms/myselfmd` };
@@ -775,6 +779,23 @@ try {
   const withheld = new Set(/** @type {readonly string[]} */ (healthmdWithheldTools));
   const firstTools = toolsOn[first]?.['/mcp'] ?? [];
   for (const name of withheld) assert.ok(firstTools.includes(name), `${first} keeps ${name}`);
+  assert.ok(firstTools.includes('get_product_analytics_report'), `${first}: listed as an operator`);
+  // A Health.md host is for its users: an operator is offered exactly what anyone else is.
+  for (const path of ['/mcp', '/mcp/chatgpt']) {
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const token = await target.token(
+      'synthetic-hosts-user',
+      path === '/mcp' ? 'assistant' : 'chatgpt',
+      cloudSigner,
+    );
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const listed = await mcpCall(cloud, path, token, { method: 'tools/list' });
+    assert.deepEqual(
+      toolsOn[cloud]?.[path],
+      sorted(listed.result.tools.map((/** @type {{name:string}} */ entry) => entry.name)),
+      `${cloud}${path}: an operator's tools are a user's`,
+    );
+  }
   // What reads Health.md's own data stays, on both connections.
   for (const path of ['/mcp', '/mcp/chatgpt'])
     for (const name of ['get_cloud_apps', 'healthmd_read_shared_data', 'healthmd_daily_series'])
