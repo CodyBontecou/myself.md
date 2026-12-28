@@ -19,11 +19,19 @@ import { cloudAppClientsSql } from '../server/cloud-app-clients.js';
 import { brandOf } from '../core/brands.js';
 import { chatgptDocumentation } from '../server/chatgpt-tools.js';
 import { createEmailSender } from '../server/email.js';
-import { healthmdDocumentationTool, healthmdWithheldTools } from '../server/host-tools.js';
+import {
+  healthmdDocumentationTool,
+  healthmdWithheldTools,
+  hostToolName,
+} from '../server/host-tools.js';
+import { accountDeletionNoticeFor } from '../core/account-deletion.js';
 import { noticeFor } from '../core/parental-notice.js';
 import { parseProfile } from '../core/profiles.js';
 
 const started = performance.now();
+/** @param {string[]} list */
+// oxlint-disable-next-line no-array-sort -- Sorts a fresh copy.
+const sorted = (list) => [...list].sort();
 
 // Every file with an `https://myself.md` literal is in host-literals.js, with its count and the
 // reason it stays (a new one has to be sorted before it lands).
@@ -620,6 +628,9 @@ try {
         `Check ${host === cloud ? 'Health.md' : 'myself.md'} Cloud apps and storage`,
       );
       assert.equal(apps.annotations.title, apps.title);
+      // Nowhere in what an assistant reads: names, descriptions or input hints.
+      if (host === cloud)
+        assert.doesNotMatch(JSON.stringify(listed.result.tools), /myselfmd_[a-z]/);
       if (host !== cloud) continue;
       for (const name of [
         ...healthmdWithheldTools,
@@ -766,7 +777,7 @@ try {
   for (const name of withheld) assert.ok(firstTools.includes(name), `${first} keeps ${name}`);
   // What reads Health.md's own data stays, on both connections.
   for (const path of ['/mcp', '/mcp/chatgpt'])
-    for (const name of ['get_cloud_apps', 'myselfmd_read_shared_data', 'myselfmd_daily_series'])
+    for (const name of ['get_cloud_apps', 'healthmd_read_shared_data', 'healthmd_daily_series'])
       assert.ok(toolsOn[cloud]?.[path]?.includes(name), `${cloud}${path} keeps ${name}`);
   // The REST query API reads the myself.md app's phones, so only myself.md answers it (here: a phone
   // nobody paired, refused by the tool).
@@ -793,13 +804,64 @@ try {
   }
   assert.deepEqual(
     toolsOn[cloud]?.['/mcp'],
-    firstTools.filter((name) => !withheld.has(name) && name !== healthmdDocumentationTool),
+    sorted(
+      firstTools
+        .filter((name) => !withheld.has(name) && name !== healthmdDocumentationTool)
+        .map((name) => hostToolName(name, 'healthmd')),
+    ),
     `${cloud}: myself.md's tools without the withheld ones`,
   );
   assert.deepEqual(
     toolsOn[cloud]?.['/mcp/chatgpt'],
-    toolsOn[first]?.['/mcp/chatgpt']?.filter((name) => !withheld.has(name)),
+    sorted(
+      (toolsOn[first]?.['/mcp/chatgpt'] ?? [])
+        .filter((name) => !withheld.has(name))
+        .map((name) => hostToolName(name, 'healthmd')),
+    ),
   );
+  // One tool under each host's name, with the same answer; the other host's name is unknown.
+  for (const [host, path, kind] of /** @type {const} */ ([
+    [first, '/mcp', 'assistant'],
+    [cloud, '/mcp', 'assistant'],
+    [cloud, '/mcp/chatgpt', 'chatgpt'],
+  ])) {
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const token = await target.token('synthetic-hosts-names', kind, signerOf(host));
+    const [mine, other] = host === cloud ? ['healthmd', 'myselfmd'] : ['myselfmd', 'healthmd'];
+    /** @param {string} name @param {object} [args] */
+    const run = (name, args = {}) =>
+      mcpCall(host, path, token, { method: 'tools/call', params: { name, arguments: args } });
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const shared = await run(`${mine}_shared_with_me`);
+    assert.ok(
+      shared.result && !shared.result.isError,
+      `${host}${path}: ${JSON.stringify(shared).slice(0, 300)}`,
+    );
+    // The input is still checked: an unknown field is refused, never ignored.
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const wrong = await run(`${mine}_shared_with_me`, { extra: true });
+    assert.ok(wrong.error || wrong.result.isError, `${host}${path}: extra input refused`);
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const unknown = await run(`${other}_shared_with_me`);
+    assert.equal(unknown.error?.message, `Tool ${other}_shared_with_me not found`);
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const guide = path === '/mcp/chatgpt' ? await run('get_public_documentation') : null;
+    if (guide) {
+      assert.match(guide.result.content[0].text, /healthmd_read_shared_data/);
+      assert.doesNotMatch(guide.result.content[0].text, /myselfmd_[a-z]/);
+    }
+    if (path !== '/mcp') continue;
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const deletion = (await run('get_account_deletion')).result.structuredContent;
+    assert.equal(deletion.notice, accountDeletionNoticeFor(mine), `${host}: deletion notice`);
+  }
+  // Account deletion, where those tools send the person, is the host's own page.
+  assert.match(
+    (await ask(cloud, '/delete-account')).value,
+    /<html lang="en" data-brand="healthmd">/,
+  );
+  assert.doesNotMatch((await ask(cloud, '/delete-account')).value, /myself\.md/);
+  assert.doesNotMatch((await ask(first, '/delete-account')).value, /data-brand/);
   timings.tools = performance.now() - begin;
 
   // The parental notice in each host's words (core/parental-notice.js); a consent names the

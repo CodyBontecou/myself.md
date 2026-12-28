@@ -1,3 +1,7 @@
+## Health.md host: `healthmd_*` tools and its own deletion notice — 28 December 2026 (cloud branch)
+
+On `cloud.healthmd.app` the Cloud tools are named `healthmd_*` instead of `myselfmd_*`, with the same inputs, answers and authorization. Account deletion (tools, web app and `/delete-account`) shows Health.md's notice. The browser documentation tools (WebMCP) aren't offered there. myself.md is unchanged. Verified by `npm run verify:hosts`.
+
 ## Health.md host: only Health.md — 28 December 2026 (cloud branch)
 
 A Health.md host also withholds the tools about the myself.md app's own plan, purchases, file format, site and analytics: `get_cloud_storage`, `get_lifetime_access`, `get_public_dataset_catalog`, `get_public_visualization_catalog`, `list_export_schemas`, `read_public_blog` and `get_usage_analytics_preference`. `get_public_documentation` is withheld on `/mcp` and stays on `/mcp/chatgpt`, where it answers with Health.md's setup text. `get_privacy_policy` gives Health.md's own policy, terms and support address. `get_cloud_apps` reports the plan and storage. myself.md is unchanged. Source: `server/host-tools.js`; checked by `npm run verify:hosts`.

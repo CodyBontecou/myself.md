@@ -6,7 +6,7 @@ import { createRemoteSupportCleanup } from '../server/support-remote.js';
 import { deleteLegacySupport } from '../server/support-cleanup.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
-import { accountDeletionNotice } from '../core/account-deletion.js';
+import { accountDeletionNoticeFor } from '../core/account-deletion.js';
 import { deleteIdentity, identityJwks, identityLogins } from './identity.js';
 import { DurableObject } from 'cloudflare:workers';
 import { handleAsNodeRequest } from 'cloudflare:node';
@@ -365,7 +365,7 @@ export class Account extends DurableObject {
             statusUrl: `${linkOrigin(this.linkEnv())}/delete-account?receipt=${this.ctx.storage.kv.get('deletionReceipt')}`,
           }
         : {}),
-      notice: accountDeletionNotice,
+      notice: accountDeletionNoticeFor(hostFor(this.env, linkOrigin(this.linkEnv())).brand),
       error:
         state === 'failed'
           ? String(
