@@ -164,6 +164,7 @@
     "verify:beta": "node scripts/verify-beta.js",
     "verify:access-ended": "node scripts/verify-purchase-recheck.js && node scripts/verify-access-ended.js",
     "verify:series-index": "node scripts/verify-series-index.js",
+    "verify:series-values": "node scripts/verify-series-values.js",
     "verify:cloud-app-clients": "node scripts/verify-cloud-app-clients.js",
     "verify:cloud-crypto": "node scripts/verify-cloud-crypto.js",
     "worker:types": "wrangler types worker/worker-configuration.d.ts --strict-vars=false",

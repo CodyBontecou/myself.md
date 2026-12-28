@@ -2,13 +2,14 @@
 // Read API. Only authoritative revisions are visible. Scans are ordered by id; `after` is
 // exclusive and `next` is null at the end.
 import { indexArtifact, recordIdentity, recordValues } from '../../core/agent-data-records.js';
-import { decryptArtifact, unwrapDataKey } from './crypto.js';
+import { decryptArtifact, openRecordValue, unwrapDataKey } from './crypto.js';
 import { fileHidden, metricHidden, runHidden } from './delete-jobs.js';
 
 /** @typedef {import('./read.js').IndexedRecord} IndexedRecord */
 /** @typedef {import('./read.js').IndexedArtifact} IndexedArtifact */
 /** A record as the Worker sends it for staging: parsed fields plus its id.
- * @typedef {import('../../core/agent-data-records.js').ParsedRecord & {record_id:string}} StagedRecord */
+ * A run of one may carry its value sealed (crypto.js sealRecordValue, series-index.js).
+ * @typedef {import('../../core/agent-data-records.js').ParsedRecord & {record_id:string, sealed?:Uint8Array}} StagedRecord */
 
 /** One row per authoritative blob, described by its earliest authoritative revision. */
 const artifactRows = `
@@ -96,6 +97,92 @@ export class ArtifactReader {
     this.cacheBytes = 0;
     /** @type {Map<string, {records: Map<string, import('../../core/agent-data-records.js').ParsedRecord>, value: (locator: any) => unknown}>|undefined} */
     this.files = undefined;
+    /** Values of records expanded from sealed values, for `value` (no file read). */
+    /** @type {WeakMap<object, unknown>} */
+    this.sealedValues = new WeakMap();
+    /** Running totals, for timing logs (read.js Timing). */
+    this.stats = { files: 0, file_bytes: 0, fetch_ms: 0, decrypt_ms: 0, parse_ms: 0, sealed: 0 };
+    /** @type {{wrapped:string, key:ReturnType<typeof unwrapDataKey>}|undefined} */
+    this.heldKey = undefined;
+  }
+
+  /** The account's data key, unwrapped once while its wrapped form stays the same (a store that
+   * was emptied and used again has a new one). */
+  async dataKey() {
+    const meta = Object.fromEntries(
+      this.host.sql
+        .exec("SELECT key, value FROM meta WHERE key IN ('wrapped_key','account_id')")
+        .toArray()
+        .map((row) => [String(row.key), String(row.value)]),
+    );
+    if (!meta.wrapped_key || !meta.account_id) throw new Error('Artifact is not stored.');
+    const wrapped = `${meta.account_id}\n${meta.wrapped_key}`;
+    if (this.heldKey?.wrapped !== wrapped) {
+      const key = unwrapDataKey(
+        this.host.env.CLOUD_MASTER_KEY,
+        meta.account_id,
+        Uint8Array.from(atob(meta.wrapped_key), (char) => char.charCodeAt(0)),
+      );
+      this.heldKey = { wrapped, key };
+      // A failure isn't kept: the next read tries again.
+      key.catch(() => {
+        if (this.heldKey?.key === key) this.heldKey = undefined;
+      });
+    }
+    return { key: await this.heldKey.key, accountId: meta.account_id };
+  }
+
+  /**
+   * A run of one from its sealed value, without its file: the same row `expand` gives, or null
+   * when the run has no sealed value or it doesn't open (the caller reads the file instead).
+   * @param {SeriesRun} run
+   * @returns {Promise<(IndexedRecord & {idx:number})|null>}
+   */
+  async fromSealed(run) {
+    if (run.idx_base !== null || !run.sealed) return null;
+    const recordId =
+      run.minting_artifact_id === null
+        ? run.record_id
+        : await sha256Hex(
+            recordIdentity(run.minting_artifact_id, JSON.parse(run.pointer), run.metric_ids),
+          );
+    if (!recordId) return null;
+    /** @type {{v:unknown, s:string|null, e:string|null}} */
+    let held;
+    try {
+      const { key, accountId } = await this.dataKey();
+      held = JSON.parse(
+        new TextDecoder().decode(
+          await openRecordValue(key, accountId, run.artifact_id, run.pointer, run.sealed),
+        ),
+      );
+    } catch {
+      return null;
+    }
+    if (!held || typeof held !== 'object' || !('v' in held)) return null;
+    const record = {
+      record_id: recordId,
+      artifact_id: run.artifact_id,
+      app: run.app,
+      metric_ids: run.metric_ids,
+      source_id: run.source_id,
+      detail_level: run.detail_level,
+      owner_date: run.owner_date,
+      start_time: held.s ?? null,
+      end_time: held.e ?? null,
+      capture_status: run.capture_status,
+      artifact: {
+        artifact_id: run.artifact_id,
+        schema: run.schema,
+        schema_version: run.schema_version,
+      },
+      locator: JSON.parse(run.pointer),
+      byte_length: run.byte_length,
+      idx: 0,
+    };
+    this.sealedValues.set(record, held.v);
+    this.stats.sealed += 1;
+    return record;
   }
 
   /** Drop deleted or replaced artifacts from the cache. @param {Iterable<string>} artifactIds */
@@ -127,19 +214,17 @@ export class ArtifactReader {
     );
     if (!blob || !meta.wrapped_key || !meta.account_id) throw new Error('Artifact is not stored.');
     const bucket = meta.region === 'eu' ? env.CLOUD_EU : env.CLOUD_US;
+    let started = performance.now();
     const object = await bucket.get(String(blob.r2_key));
     if (!object) throw new Error('Artifact object is missing.');
-    const key = await unwrapDataKey(
-      env.CLOUD_MASTER_KEY,
-      meta.account_id,
-      Uint8Array.from(atob(meta.wrapped_key), (char) => char.charCodeAt(0)),
-    );
-    const plain = await decryptArtifact(
-      key,
-      meta.account_id,
-      artifactId,
-      new Uint8Array(await object.arrayBuffer()),
-    );
+    const sealed = new Uint8Array(await object.arrayBuffer());
+    this.stats.fetch_ms += performance.now() - started;
+    started = performance.now();
+    const { key } = await this.dataKey();
+    const plain = await decryptArtifact(key, meta.account_id, artifactId, sealed);
+    this.stats.decrypt_ms += performance.now() - started;
+    this.stats.files += 1;
+    this.stats.file_bytes += plain.length;
     this.cache.set(artifactId, plain);
     this.cacheBytes += plain.length;
     for (const [id, bytes] of this.cache) {
@@ -170,9 +255,9 @@ export class ArtifactReader {
       )
       .toArray()[0];
     if (!revision) throw new Error('Artifact is not stored.');
-    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-      await this.bytes(artifactId),
-    );
+    const bytes = await this.bytes(artifactId);
+    const started = performance.now();
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     const parsed = indexArtifact(
       {
         artifact_schema: String(revision.artifact_schema),
@@ -185,7 +270,18 @@ export class ArtifactReader {
     /** @type {Map<string, import('../../core/agent-data-records.js').ParsedRecord>} */
     const records = new Map();
     for (const record of parsed?.records ?? []) records.set(locatorKey(record.locator), record);
-    const file = { records, value: recordValues(text) };
+    const values = recordValues(text);
+    const file = {
+      records,
+      /** @param {any} locator */
+      value: (locator) => {
+        const at = performance.now();
+        const value = values(locator);
+        this.stats.parse_ms += performance.now() - at;
+        return value;
+      },
+    };
+    this.stats.parse_ms += performance.now() - started;
     this.files.set(artifactId, file);
     for (const id of this.files.keys()) {
       if (this.files.size <= 4) break;
@@ -204,6 +300,12 @@ export class ArtifactReader {
    * @returns {Promise<Array<IndexedRecord & {idx:number}>>}
    */
   async expand(run, from = runIndices(run).first, to = runIndices(run).last, parsedFile) {
+    // A run of one with its value sealed needs no file. Deletes and redactions pass the file they
+    // read and are checked against it, as before.
+    if (!parsedFile && from <= to) {
+      const held = await this.fromSealed(run);
+      if (held) return [held];
+    }
     const file = parsedFile ?? (await this.parsed(run.artifact_id));
     /** @type {Array<IndexedRecord & {idx:number}>} */
     const out = [];
@@ -246,6 +348,7 @@ export class ArtifactReader {
 
   /** A record's value, from its file parsed once. @param {IndexedRecord} record */
   async value(record) {
+    if (this.sealedValues.has(record)) return this.sealedValues.get(record);
     const value = (await this.parsed(record.artifact_id)).value(record.locator);
     if (value === undefined) throw new Error('Record locator does not resolve.');
     return value;
@@ -301,6 +404,10 @@ function runOf(row) {
     first_start: row.first_start === null ? null : String(row.first_start),
     last_end: row.last_end === null ? null : String(row.last_end),
     byte_length: Number(row.byte_length),
+    sealed:
+      row.sealed === null || row.sealed === undefined
+        ? null
+        : new Uint8Array(/** @type {ArrayBuffer} */ (row.sealed)),
   };
 }
 
@@ -431,4 +538,147 @@ function locatorKey(locator) {
 async function sha256Hex(text) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+// ---------------------------------------------------------------- sealed values (backfill)
+// docs/cloud/series-index.md, "Sealed values". Runs stored before sealed values keep `sealed` NULL
+// and are read from their files until this fills them in, file by file in artifact id order.
+
+/** Candidate runs: runs of one whose value may be sealed and isn't yet. */
+const unsealed = 'idx_base IS NULL AND sealed IS NULL AND byte_length <= ?';
+
+/** Whether the store still has runs to seal (meta `series_values_backfill`, the last file done).
+ * @param {SqlStorage} sql */
+export function seriesValuesPending(sql) {
+  return sql.exec("SELECT 1 FROM meta WHERE key='series_values_backfill'").toArray().length > 0;
+}
+
+/**
+ * What the backfill would do, from the index alone (no file read): files and runs left, and the
+ * stored bytes it would fetch. Counts only. @param {SqlStorage} sql @param {number} limit
+ */
+export function seriesValuesPlan(sql, limit) {
+  const after = String(
+    sql.exec("SELECT value FROM meta WHERE key='series_values_backfill'").toArray()[0]?.value ?? '',
+  );
+  const row = sql
+    .exec(
+      `SELECT COUNT(*) runs, COUNT(DISTINCT artifact_id) files,
+         (SELECT coalesce(SUM(b.byte_count), 0) FROM blobs b WHERE b.sha256 IN
+           (SELECT artifact_id FROM series WHERE artifact_id > ? AND ${unsealed})) bytes
+       FROM series WHERE artifact_id > ? AND ${unsealed}`,
+      after,
+      limit,
+      after,
+      limit,
+    )
+    .one();
+  return { files: Number(row.files), runs: Number(row.runs), bytes: Number(row.bytes) };
+}
+
+/**
+ * Seal the values of a few files' runs of one, until `budgetMs` has passed (at least one file).
+ * Each file is read and parsed as a read would (ArtifactReader.parsed), so a sealed value is what
+ * the file read gives. A run deleted or redacted meanwhile matches no row and is left alone. A
+ * file that can't be read is skipped: its runs stay NULL and are read from the file.
+ * @param {SqlStorage} sql @param {ArtifactReader} reader
+ * @param {(locator:string, artifactId:string, bytes:Uint8Array) => Promise<Uint8Array>} seal
+ * A file whose step never finished (the store was reset reading it, e.g. out of memory) is
+ * skipped the next time, so one file can't stop the backfill: meta `series_values_try` names the
+ * file being read, made durable (`flush`) before the read.
+ * @param {number} limit see series-index.js sealedValueLimit
+ * @param {number} [budgetMs]
+ * @param {() => Promise<unknown>} [flush] waits until the marker is stored
+ * @returns {Promise<{files:number, sealed:number, skipped:number, pending:boolean}>}
+ */
+export async function backfillSeriesValues(
+  sql,
+  reader,
+  seal,
+  limit,
+  budgetMs = 2000,
+  flush = async () => {},
+) {
+  const deadline = performance.now() + budgetMs;
+  let files = 0;
+  let skipped = 0;
+  let sealedCount = 0;
+  for (;;) {
+    const cursor = sql
+      .exec("SELECT value FROM meta WHERE key='series_values_backfill'")
+      .toArray()[0];
+    if (!cursor) return { files, sealed: sealedCount, skipped, pending: false };
+    const next = sql
+      .exec(
+        `SELECT artifact_id FROM series WHERE artifact_id > ? AND ${unsealed} ORDER BY artifact_id LIMIT 1`,
+        String(cursor.value),
+        limit,
+      )
+      .toArray()[0];
+    if (!next) {
+      sql.exec("DELETE FROM meta WHERE key IN ('series_values_backfill','series_values_try')");
+      return { files, sealed: sealedCount, skipped, pending: false };
+    }
+    const artifactId = String(next.artifact_id);
+    const tried =
+      sql.exec("SELECT value FROM meta WHERE key='series_values_try'").toArray()[0]?.value ===
+      artifactId;
+    /** @type {Awaited<ReturnType<ArtifactReader['parsed']>>|null} */
+    let file = null;
+    if (tried) skipped += 1;
+    else {
+      sql.exec(
+        "INSERT OR REPLACE INTO meta(key, value) VALUES('series_values_try', ?)",
+        artifactId,
+      );
+      // oxlint-disable-next-line no-await-in-loop -- the marker first
+      await flush();
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one file at a time (memory)
+        file = await reader.parsed(artifactId);
+      } catch {
+        file = null;
+      }
+    }
+    if (file) {
+      const runs = sql
+        .exec(
+          `SELECT series_id, pointer FROM series WHERE artifact_id = ? AND ${unsealed}`,
+          artifactId,
+          limit,
+        )
+        .toArray();
+      for (const run of runs) {
+        const pointer = String(run.pointer);
+        const locator = JSON.parse(pointer);
+        const parsed = file.records.get(locatorKey(locator));
+        const value = parsed ? file.value(locator) : undefined;
+        if (!parsed || value === undefined || parsed.byte_length > limit) continue;
+        // oxlint-disable-next-line no-await-in-loop -- small, in order
+        const sealedValue = await seal(
+          pointer,
+          artifactId,
+          new TextEncoder().encode(
+            JSON.stringify({ v: value, s: parsed.start_time, e: parsed.end_time }),
+          ),
+        );
+        sealedCount += sql
+          .exec(
+            `UPDATE series SET sealed = ? WHERE series_id = ? AND artifact_id = ? AND pointer = ?
+               AND idx_base IS NULL AND sealed IS NULL RETURNING 1`,
+            sealedValue,
+            Number(run.series_id),
+            artifactId,
+            pointer,
+          )
+          .toArray().length;
+      }
+      reader.forget([artifactId]);
+    }
+    sql.exec("UPDATE meta SET value = ? WHERE key='series_values_backfill'", artifactId);
+    sql.exec("DELETE FROM meta WHERE key='series_values_try'");
+    files += 1;
+    if (performance.now() >= deadline)
+      return { files, sealed: sealedCount, skipped, pending: true };
+  }
 }

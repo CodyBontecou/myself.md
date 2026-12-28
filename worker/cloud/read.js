@@ -27,7 +27,8 @@ import { lateUseDays } from './late-use-store.js';
  *   record_id:string|null, app:string, metric_ids:string[], source_id:string, schema:string,
  *   schema_version:number|null, detail_level:'common'|'lossless', capture_status:string,
  *   owner_date:string|null, pointer:string, idx_base:number|null, count:number,
- *   first_start:string|null, last_end:string|null, byte_length:number}} SeriesRun */
+ *   first_start:string|null, last_end:string|null, byte_length:number,
+ *   sealed?:Uint8Array|null}} SeriesRun */
 /** @typedef {{date:string|null, series:number, idx:number}} SeriesPosition */
 /** Hints the SQL can use: a detail level, an owner date range, and whether undated runs can match.
  * @typedef {{detailLevel?:string, from?:string, to?:string, undated?:boolean}} SeriesHint */
@@ -56,13 +57,17 @@ import { lateUseDays } from './late-use-store.js';
  *   scanArtifacts(after:string|null, limit:number):{artifacts:IndexedArtifact[], next:string|null},
  *   getArtifact(artifactId:string):IndexedArtifact|null,
  *   readArtifactChunk(artifactId:string, offset:number, maxBytes:number):Promise<Uint8Array>,
+ *   readerStats?():Record<string, number>,
  * }} OwnerIndex
  * Scans are ordered by id (record_id, artifact_id); `after` is the last id already seen
  * (exclusive) and `next` is null when nothing follows. A null filter means every promoted record.
  */
 /** The reader, resolved by the Worker from a session or OAuth token, never from a request body.
  * @typedef {{account:string, principal:'person'|'agent', client:{kind:'web'|'mcp'|'in_app_agent'|'scheduled', id:string, name:string}}} Viewer */
-/** @typedef {{share_ms:number, index_ms:number, r2_ms:number}} Timing */
+/** Where a read's time went. `files`/`file_bytes`: files fetched and decrypted; `parse_ms`: their
+ * parsing; `sealed`: records answered from sealed values without their file (owner-index.js).
+ * @typedef {{share_ms:number, index_ms:number, r2_ms:number, runs?:number, files?:number,
+ *   file_bytes?:number, fetch_ms?:number, decrypt_ms?:number, parse_ms?:number, sealed?:number}} Timing */
 /** @typedef {Awaited<ReturnType<typeof crypto.subtle.importKey>>} HmacKey */
 
 const scanBatch = 256;
@@ -328,6 +333,7 @@ export async function readAs(store, viewerInput, input) {
   const key = await cursorKey(secret);
   /** @type {Timing} */
   const timing = { share_ms: 0, index_ms: 0, r2_ms: 0 };
+  const statsBefore = host.readerStats?.();
   const nowMs = Date.now();
 
   // 1. Who covers this viewer, decided here from the owner's own shares and D1 directory.
@@ -484,6 +490,7 @@ export async function readAs(store, viewerInput, input) {
           }
         }
         timing.index_ms = performance.now() - started;
+        timing.runs = scanned;
         started = performance.now();
         const values = await Promise.all(
           chosen.map((record) =>
@@ -738,6 +745,18 @@ export async function readAs(store, viewerInput, input) {
       policy_enforced: true,
     },
   };
+  const statsAfter = host.readerStats?.();
+  if (statsBefore && statsAfter)
+    // Totals of the store's reader: a read running beside this one adds to them too.
+    for (const name of /** @type {const} */ ([
+      'files',
+      'file_bytes',
+      'fetch_ms',
+      'decrypt_ms',
+      'parse_ms',
+      'sealed',
+    ]))
+      timing[name] = (statsAfter[name] ?? 0) - (statsBefore[name] ?? 0);
   return { response, timing };
 }
 

@@ -685,6 +685,8 @@ try {
     for (const words of ['Use your Health.md Cloud data', 'Stay connected', 'other.scope'])
       assert.ok(shown.includes(words), words);
     assert.equal(shown.includes('stop or reduce sharing'), resource === '/mcp', resource);
+    // Those tools are myself.md's only (server/host-tools.js).
+    assert.doesNotMatch(shown, /export|device selections/i, 'only what Health.md offers');
   }
   timings.pages = performance.now() - begin;
 

@@ -28,7 +28,13 @@ import {
   storedInsights,
   takeAsk,
 } from './insights-schema.js';
-import { encryptArtifact, newWrappedDataKey, sha256Hex, unwrapDataKey } from './crypto.js';
+import {
+  encryptArtifact,
+  newWrappedDataKey,
+  sealRecordValue,
+  sha256Hex,
+  unwrapDataKey,
+} from './crypto.js';
 import { redactArtifact } from '../../core/artifact-redaction.js';
 import { boundedPool, withRetries } from './bounded.js';
 import { expireExports, exportStep, runningExports, startExport } from './export.js';
@@ -51,6 +57,8 @@ import {
   seriesBoundsMigration,
   seriesCheck,
   seriesMigration,
+  seriesValuesSchema,
+  sealedValueLimit,
   stageSeries,
 } from './series-index.js';
 import { classifyUpload } from '../../core/data-share.js';
@@ -336,7 +344,36 @@ export class CloudStore extends DurableObject {
       this.migrate();
       if (seriesBackfillPending(this.sql)) await this.scheduleWork();
       else dropRecordsTable(this.sql);
+      if (ownerIndex.seriesValuesPending(this.sql)) {
+        if (this.valuesMode() === 'dry')
+          // The backfill's plan, counts only (docs/cloud/series-index.md, "Sealed values").
+          console.log(
+            'cloud series values plan',
+            JSON.stringify(ownerIndex.seriesValuesPlan(this.sql, sealedValueLimit)),
+          );
+        else if (this.valuesMode() === 'on') await this.scheduleWork();
+      }
     });
+  }
+
+  /**
+   * The sealed-value backfill (docs/cloud/series-index.md): `off` (default) does nothing, `dry`
+   * logs its plan when the store wakes, `on` runs it in the alarm, and `clear` empties every sealed
+   * value (the rollback: reads then go to the files again) and stops it.
+   * @returns {'off'|'dry'|'on'|'clear'}
+   */
+  valuesMode() {
+    const mode = /** @type {{SERIES_VALUES_BACKFILL?:string}} */ (this.env).SERIES_VALUES_BACKFILL;
+    return mode === 'dry' || mode === 'on' || mode === 'clear' ? mode : 'off';
+  }
+
+  /** Whether the alarm has sealed values to fill in now. */
+  valuesDue() {
+    return (
+      this.valuesMode() === 'on' &&
+      !seriesBackfillPending(this.sql) &&
+      ownerIndex.seriesValuesPending(this.sql)
+    );
   }
 
   migrate() {
@@ -353,6 +390,12 @@ export class CloudStore extends DurableObject {
     sharingSchema(this.sql);
     insightsSchema(this.sql);
     lateUseSchema(this.sql);
+    seriesValuesSchema(this.sql);
+    if (this.valuesMode() === 'clear')
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec('UPDATE series SET sealed = NULL WHERE sealed IS NOT NULL');
+        this.sql.exec("DELETE FROM meta WHERE key='series_values_backfill'");
+      });
   }
 
   /** Changes whenever promotion or deletion changes what the index returns. */
@@ -1920,6 +1963,7 @@ export class CloudStore extends DurableObject {
         !this.sql.exec('SELECT 1 FROM pending_writes LIMIT 1').toArray().length) &&
       !lateUsePending(this.sql) &&
       !seriesBackfillPending(this.sql) &&
+      !this.valuesDue() &&
       !(!this.deleteRunning && (this.nextDeleteTry() ?? Number.POSITIVE_INFINITY) <= Date.now())
     )
       return;
@@ -2045,6 +2089,24 @@ export class CloudStore extends DurableObject {
       await refreshLateUse(this.sql, (artifactId) => this.reader().bytes(artifactId));
     if (seriesBackfillPending(this.sql))
       await backfillSeries(this.sql, (text) => sha256Hex(new TextEncoder().encode(text)));
+    if (this.valuesDue()) {
+      const started = performance.now();
+      const done = await ownerIndex.backfillSeriesValues(
+        this.sql,
+        this.reader(),
+        async (locator, artifactId, bytes) => {
+          const { key, accountId } = await this.reader().dataKey();
+          return sealRecordValue(key, accountId, artifactId, locator, bytes);
+        },
+        sealedValueLimit,
+        2000,
+        async () => /** @type {any} */ (this.ctx.storage).sync?.(),
+      );
+      console.log(
+        'cloud series values backfill',
+        JSON.stringify({ ...done, ms: Math.round(performance.now() - started) }),
+      );
+    }
     const nextExpiry = await expireExports(host, now);
     const nextPrune = pruneAccessLog(this.sql, now);
     const nextDelete = this.nextDeleteTry();
@@ -2053,7 +2115,8 @@ export class CloudStore extends DurableObject {
     else if (
       this.sql.exec('SELECT 1 FROM object_garbage LIMIT 1').toArray().length ||
       lateUsePending(this.sql) ||
-      seriesBackfillPending(this.sql)
+      seriesBackfillPending(this.sql) ||
+      this.valuesDue()
     )
       await this.ctx.storage.setAlarm(Date.now());
     else if (nextExpiry !== null || nextDelete !== null || nextPrune !== null)
@@ -2173,6 +2236,10 @@ export class CloudStore extends DurableObject {
   reader() {
     this.artifactReader ??= new ownerIndex.ArtifactReader({ env: this.env, sql: this.sql });
     return this.artifactReader;
+  }
+  /** The reader's running totals (read.js Timing). */
+  readerStats() {
+    return { ...this.reader().stats };
   }
 
   /** The consent gate copy (consent-gate.js): whether it refuses an upload now. @param {number} now */

@@ -128,6 +128,8 @@
     // Store sweep (worker/cloud/store-sweep.js): wakes every store so migrations and backfills
     // finish; needs STORE_SWEEP_SECRET (generated into .local/staging/secrets.json).
     "STORE_SWEEP_ENABLED": "1",
+    // Sealed-value backfill (docs/cloud/series-index.md): off, dry, on or clear.
+    "SERIES_VALUES_BACKFILL": "on",
     // Sign-in requests per IP per minute (production: 60). Test sessions on the dev host share one
     // IP; ignored on myself.md whatever this says (worker/cloud/test-purchases.js signInRateLimit).
     "SIGN_IN_RATE_LIMIT": "600",
