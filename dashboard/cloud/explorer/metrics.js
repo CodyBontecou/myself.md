@@ -75,6 +75,7 @@ export function MetricsPage({ explorer }) {
               <label className="hx-find">
                 Find
                 <input
+                  id="find-metric"
                   type="search"
                   className="cl-field"
                   placeholder="sleep, heart, water"

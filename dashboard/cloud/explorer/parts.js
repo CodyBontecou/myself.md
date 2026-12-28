@@ -146,6 +146,7 @@ export function NoteBox({ explorer, date, label, placeholder }) {
       <label>
         {label}
         <textarea
+          id="note-text"
           rows={Math.min(8, Math.max(2, text.split('\n').length))}
           maxLength={4000}
           placeholder={placeholder}

@@ -37,14 +37,164 @@ steps:
         role: h1
         text:
           equals: Monday, December 21
-  - assert:
+  - await:
       visible:
-        text: a night over the last 30 days
+        role: h2
+        text:
+          equals: What stands out
   - assert:
       hidden:
         role: a
         text:
           equals: Across apps
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
+  - echo: Metrics
+  - tap:
+      role: a
+      text:
+        equals: Metrics
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Metrics
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
+  - echo: Days
+  - tap:
+      role: a
+      text:
+        equals: Days
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Days
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
+  - echo: Patterns
+  - tap:
+      role: a
+      text:
+        equals: Patterns
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Patterns
+  - await:
+      hidden:
+        role: status
+        text: Loading
+  - assert:
+      hidden:
+        text: Whereday
+  - assert:
+      hidden:
+        text: screentime
+  - assert:
+      hidden:
+        text: Screen time
+  - assert:
+      hidden:
+        text: Across apps
+  - assert:
+      hidden:
+        text: Analytics preferences
+  - assert:
+      hidden:
+        text: Product analytics
+  - assert:
+      hidden:
+        text: usage analytics
+  - echo: Reviews
+  - tap:
+      role: a
+      text:
+        equals: Reviews
+      within:
+        id: cloud-menu
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: November 2026
+  - await:
+      hidden:
+        role: status
+        text: Loading
   - assert:
       hidden:
         text: Whereday
