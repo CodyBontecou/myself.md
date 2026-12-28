@@ -1,0 +1,620 @@
+/* The health explorer (dashboard/cloud/explorer/, docs/cloud/explorer.md), in its own stylesheet:
+   scripts/build-dashboard.js adds it to the Health.md host's stylesheet only, as for the skeleton
+   loaders. Plain CSS over the web app's tokens (dashboard/cloud.css). */
+.cloud-app {
+  --hx-line: #5b34d0;
+  --hx-band: #efe8ff;
+  --hx-band-edge: #d5c8f7;
+  --hx-grid: #e4e1ea;
+  --hx-1: #efe8ff;
+  --hx-2: #cdbbf8;
+  --hx-3: #a587ee;
+  --hx-4: #7a55e0;
+  --hx-5: #45229e;
+}
+.cloud-main.hx-wide {
+  max-width: 1040px;
+}
+.hx-tools,
+.hx-key,
+.hx-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.hx-tools label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hx-tools .hx-find {
+  flex: 1 1 280px;
+}
+.hx-find input {
+  flex: 1;
+  min-width: 0;
+}
+.hx-tools .cl-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  font-weight: 500;
+}
+.hx-tools .cl-btn[aria-pressed='true'] {
+  background: var(--foreground);
+  color: var(--background);
+}
+.hx-crumb {
+  margin: 0 0 -36px;
+}
+.hx-readout {
+  margin: 0;
+  font-size: 21px;
+  line-height: 1.4;
+}
+
+/* Charts */
+.hx-chart {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+.hx-axes {
+  margin-left: 62px;
+}
+.hx-plot {
+  position: relative;
+}
+.hx-live {
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.hx-plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.hx-band {
+  fill: var(--hx-band);
+}
+.hx-line {
+  fill: none;
+  stroke: var(--hx-line);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.hx-line.hx-thick {
+  stroke-width: 3;
+}
+.hx-points {
+  fill: none;
+  stroke: var(--cl-bar);
+  stroke-width: 4;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.hx-points.hx-lone {
+  stroke: var(--hx-line);
+  stroke-width: 5;
+}
+.hx-grid {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--hx-grid);
+}
+.hx-grid > span {
+  position: absolute;
+  right: 100%;
+  margin-right: 8px;
+  transform: translateY(-50%);
+  color: var(--muted-foreground);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hx-dot {
+  position: absolute;
+  box-sizing: content-box;
+  width: 8px;
+  height: 8px;
+  margin: -6px 0 0 -6px;
+  border: 2px solid var(--background);
+  border-radius: 50%;
+  background: var(--hx-line);
+  pointer-events: none;
+}
+.hx-dot.hx-picked {
+  width: 12px;
+  height: 12px;
+  margin: -8px 0 0 -8px;
+  background: var(--foreground);
+}
+.hx-dot.hx-many {
+  background: #8f6de6;
+}
+.hx-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--muted-foreground);
+  pointer-events: none;
+}
+.hx-note-mark {
+  position: absolute;
+  top: -26px;
+  bottom: 0;
+  border-left: 1.5px solid var(--foreground);
+  pointer-events: none;
+}
+.hx-note-mark > span {
+  position: absolute;
+  top: -2px;
+  left: 0;
+  padding: 0 7px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.hx-note-mark > .hx-left {
+  right: 0;
+  left: auto;
+}
+.hx-with-notes {
+  padding-top: 28px;
+}
+.hx-dates {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted-foreground);
+  font-size: 16px;
+}
+.hx-slider {
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--hx-line);
+}
+.hx-key,
+.hx-legend {
+  color: var(--muted-foreground);
+  font-size: 16px;
+}
+.hx-key > span,
+.hx-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hx-key-line {
+  width: 22px;
+  height: 2px;
+  background: var(--hx-line);
+}
+.hx-key-band {
+  box-sizing: border-box;
+  width: 22px;
+  height: 14px;
+  border: 1px solid var(--hx-band-edge);
+  background: var(--hx-band);
+}
+.hx-key-note {
+  height: 16px;
+  border-left: 1.5px solid var(--foreground);
+}
+
+/* A metric's name and number beside its small chart: Me's pins, the Metrics list */
+.hx-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+}
+.hx-row > .hx-number {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 2px;
+}
+.hx-row > .hx-chart {
+  flex: 3 1 300px;
+}
+.hx-value {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.hx-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hx-list > li {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hx-grid);
+}
+.hx-list .hx-name {
+  flex: 1 1 190px;
+}
+.hx-list .hx-chart {
+  flex: 2 1 220px;
+}
+.hx-list .hx-number {
+  flex: 1.6 1 230px;
+}
+.hx-list .hx-value {
+  font-size: 21px;
+  letter-spacing: 0;
+}
+.hx-list .cl-btn {
+  width: 92px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 16px;
+  font-weight: 500;
+}
+.hx-list .cl-btn[aria-pressed='true'] {
+  background: var(--cl-mark);
+}
+.hx-out {
+  color: var(--foreground);
+  font-weight: 700;
+}
+
+/* Notes and tables */
+.hx-note-form,
+.hx-note-form > label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hx-note-form textarea {
+  width: 100%;
+  padding: 10px 12px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.hx-written {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.hx-scroll {
+  overflow-x: auto;
+}
+.hx-table {
+  min-width: 520px;
+  font-variant-numeric: tabular-nums;
+}
+.cl-table.hx-table tbody th {
+  font-weight: 500;
+}
+.hx-markdown {
+  margin: 0;
+  padding: 24px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: var(--muted);
+  font: 400 16px/1.6 var(--font-mono);
+}
+
+/* Patterns */
+.hx-finding {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.hx-strips {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.hx-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+}
+.hx-strip > span {
+  display: flex;
+  flex: 1 1 190px;
+  flex-direction: column;
+}
+.hx-strip > div {
+  position: relative;
+  flex: 3 1 300px;
+  height: 64px;
+}
+.hx-strip > .hx-strip-axis {
+  height: 22px;
+  color: var(--muted-foreground);
+  font-size: 16px;
+}
+.hx-strip-axis > span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.hx-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--hx-grid);
+}
+.hx-average {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--foreground);
+}
+.hx-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+/* One day */
+.hx-day {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  margin-left: 62px;
+  touch-action: pan-y;
+}
+.hx-day > .hx-readout,
+.hx-lane > p {
+  margin: 0 0 0 -62px;
+}
+.hx-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hx-lane > p > b {
+  margin-right: 12px;
+}
+.hx-hour {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--hx-grid);
+}
+.hx-hour.hx-midnight {
+  border-left: 1.5px solid var(--foreground);
+}
+.hx-stage {
+  position: absolute;
+  height: 17%;
+  border-radius: 3px;
+}
+.hx-stage-awake {
+  background: var(--foreground);
+}
+.hx-stage-rem {
+  background: var(--hx-3);
+}
+.hx-stage-light,
+.hx-stage-asleep {
+  background: var(--hx-4);
+}
+.hx-stage-deep {
+  background: var(--hx-line);
+}
+.hx-steps-bar {
+  position: absolute;
+  bottom: 0;
+  border-radius: 3px 3px 0 0;
+  background: var(--hx-4);
+}
+.hx-base {
+  border-bottom: 1.5px solid var(--foreground);
+}
+.hx-workout {
+  position: absolute;
+  top: 0;
+  padding: 0 8px;
+  background: rgb(255 255 255 / 85%);
+  font-size: 15px;
+  white-space: nowrap;
+}
+.hx-hours {
+  position: relative;
+  height: 24px;
+  color: var(--muted-foreground);
+  font-size: 15px;
+}
+.hx-hours > span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.hx-hours > span:first-child {
+  transform: none;
+}
+
+/* A year of days */
+.hx-legend i {
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+}
+.hx-none {
+  border: 1.5px dashed var(--cl-gap);
+}
+.hx-months {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
+  gap: 32px 28px;
+}
+.hx-months h3 {
+  margin: 0 0 8px;
+  font-size: 19px;
+  font-weight: 700;
+}
+.hx-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+.hx-cell {
+  box-sizing: border-box;
+  display: flex;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid transparent;
+  border-radius: 4px;
+  padding: 0;
+  background: none;
+  color: var(--foreground);
+  font-size: 14px;
+  cursor: pointer;
+}
+span.hx-cell {
+  color: var(--muted-foreground);
+  cursor: default;
+}
+.hx-cell.hx-none {
+  border: 1.5px dashed var(--cl-gap);
+}
+.hx-cell.hx-noted {
+  font-weight: 700;
+  text-decoration: underline;
+}
+.hx-cell[aria-current='date'] {
+  border: 2.5px solid var(--foreground);
+}
+.hx-c1 {
+  background: var(--hx-1);
+}
+.hx-c2 {
+  background: var(--hx-2);
+}
+.hx-c3 {
+  background: var(--hx-3);
+}
+.hx-c4 {
+  background: var(--hx-4);
+}
+.hx-c5 {
+  background: var(--hx-5);
+}
+.hx-cell.hx-c4,
+.hx-cell.hx-c5 {
+  color: #ffffff;
+}
+
+/* By weekday, reviews */
+.hx-weekdays {
+  display: grid;
+  max-width: 560px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  text-align: center;
+}
+.hx-weekdays b {
+  font-size: 17px;
+}
+.hx-weekdays .hx-plot {
+  height: 90px;
+  margin: 6px 0;
+  border-bottom: 1.5px solid var(--foreground);
+}
+.hx-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 32px 40px;
+}
+.hx-charts > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+.hx-charts p {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin: 0;
+}
+.hx-year {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  padding-top: 28px;
+}
+.hx-year .hx-note-mark {
+  top: 0;
+  bottom: 24px;
+}
+.hx-year .hx-note-mark > span {
+  top: 0;
+  font-weight: 700;
+}
+.hx-year p {
+  position: relative;
+  margin: 0 0 4px;
+}
+.hx-year p > span {
+  padding-right: 14px;
+  background: var(--background);
+}
+.hx-year .hx-hours > span {
+  padding-right: 4px;
+  transform: none;
+  background: var(--background);
+}
+.hx-numbered {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding-left: 28px;
+  list-style: decimal;
+}
+
+@media (max-width: 640px) {
+  .hx-axes {
+    margin-left: 52px;
+  }
+}
+@media (forced-colors: active) {
+  .hx-dot,
+  .hx-stage,
+  .hx-steps-bar,
+  .hx-average,
+  .hx-cell,
+  .hx-legend i {
+    forced-color-adjust: none;
+  }
+}
+@media print {
+  .cloud-nav,
+  .hx-tools,
+  .hx-note-form,
+  .hx-scroll + .hx-tools,
+  .cloud-main .cl-link {
+    display: none !important;
+  }
+  .cloud-main.hx-wide {
+    max-width: none;
+  }
+  .hx-cell,
+  .hx-dot,
+  .hx-key i,
+  .cloud-app mark {
+    print-color-adjust: exact;
+  }
+}

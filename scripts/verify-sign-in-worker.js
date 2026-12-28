@@ -98,11 +98,11 @@ await step('two Workers', async () => {
     await page.getByRole('button', { name: 'Reviewer sign-in' }).click();
     await page.locator('#password').fill(local.password);
     await page.getByRole('button', { name: 'Sign in as reviewer' }).click();
-    await page.getByRole('heading', { name: 'Uploading from' }).waitFor({ timeout: 30000 });
+    await page.getByRole('heading', { name: 'Who can see this' }).waitFor({ timeout: 30000 });
     // A reload: the silent sign-in (authorize, callback, token) through the sign-in Worker.
     await page.reload();
     await page.waitForURL(/\/dashboard/, { timeout: 30000 });
-    await page.getByRole('heading', { name: 'Uploading from' }).waitFor({ timeout: 30000 });
+    await page.getByRole('heading', { name: 'Who can see this' }).waitFor({ timeout: 30000 });
     const token = await page.evaluate(() =>
       performance
         .getEntriesByType('resource')

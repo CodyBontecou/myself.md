@@ -41,7 +41,7 @@ steps:
       visible:
         role: h2
         text:
-          equals: Uploading from
+          equals: Who can see this
   - echo: Signed in through the sign-in Worker. Reload; the silent sign-in runs there too.
   - tool: open-url
     args:
@@ -50,15 +50,13 @@ steps:
       visible:
         role: h2
         text:
-          equals: Uploading from
+          equals: Who can see this
   - await:
       hidden:
-        id: skeleton-strands
+        id: skeleton-page
   - assert:
       visible:
-        role: h2
-        text:
-          equals: Your last 30 days
+        text: Your phone hasn’t sent anything yet
   - echo: Sign out; the sign-in Worker ends the session and sends the browser back.
   - tap:
       role: button
@@ -66,7 +64,7 @@ steps:
         equals: Sign out
   - await:
       visible:
-        role: h1
+        role: h2
         text:
           equals: Sign in to Health.md Cloud
   - assert:

@@ -65,10 +65,7 @@ export function CloudLink({ href, className, children, onClick, ...rest }) {
   return (
     <a
       href={withPreview(href)}
-      className={
-        className ??
-        'font-medium text-primary no-underline underline-offset-3 hover:text-cl-primary-strong hover:underline'
-      }
+      className={className ?? 'cl-link w-fit'}
       onClick={(event) => {
         followCloudLink(event);
         onClick?.();
@@ -83,24 +80,24 @@ export function CloudLink({ href, className, children, onClick, ...rest }) {
 /** @param {{href:string,children:import('react').ReactNode}} props */
 export function PrimaryLink({ href, children }) {
   return (
-    <CloudLink href={href} className="cl-btn-primary self-start">
+    <CloudLink href={href} className="cl-btn-primary w-fit">
       {children}
     </CloudLink>
   );
 }
 
-/** A card with its small label above it, as in the iPhone app's grouped lists. `className` styles
- * the card. @param {{id:string,title:string,action?:import('react').ReactNode,children:import('react').ReactNode,className?:string}} props */
+/** A section of the note: its ## heading, an optional link or value beside it, then the content.
+ * `className` styles the content. @param {{id:string,title:string,action?:import('react').ReactNode,children:import('react').ReactNode,className?:string}} props */
 export function Panel({ id, title, action, children, className = '' }) {
   return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-2">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3">
-        <h2 id={id} className="m-0 text-[15px] font-semibold text-muted-foreground">
+    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1">
+        <h2 id={id} className="cl-h2">
           {title}
         </h2>
         {action}
       </div>
-      <div className={`cl-card flex flex-col gap-3 p-5 ${className}`}>{children}</div>
+      <div className={`flex min-w-0 flex-col gap-4 ${className}`}>{children}</div>
     </section>
   );
 }
@@ -110,7 +107,7 @@ export function AppPill({ app }) {
   const style = apps[app];
   return (
     <span
-      className="rounded-full px-2.5 py-0.5 text-[13px] font-medium"
+      className="rounded-[4px] px-2 py-0.5"
       style={{ background: style.pill, color: style.pillText }}
     >
       {style.name}
@@ -118,29 +115,31 @@ export function AppPill({ app }) {
   );
 }
 
-/** @param {{color:string}} props */
-export function Dot({ color }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="size-2.5 shrink-0 rounded-full"
-      style={{ background: color }}
-    />
-  );
-}
-
-/** @param {{title:string,description:string,action?:import('react').ReactNode}} props */
+/** The page's # title, the sentence that sums it up (with the words that matter in <mark>), and
+ * what can be done from here.
+ * @param {{title:string,description:import('react').ReactNode,action?:import('react').ReactNode}} props */
 export function PageHeader({ title, description, action }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="m-0 text-[34px] leading-tight">{title}</h1>
-        <p className="m-0 max-w-[640px] text-muted-foreground">{description}</p>
-      </div>
+    <header className="flex flex-col gap-6">
+      <h1>{title}</h1>
+      <p className="cl-lead">{description}</p>
       {action}
     </header>
   );
 }
+
+/** "Riley", "Riley and Sam", "Riley, Sam and Casey". @param {string[]} words */
+export const listed = (words) =>
+  words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : (words[0] ?? '');
+
+/** "Monday, December 21" for a calendar date. @param {string} date `YYYY-MM-DD` */
+export const longDay = (date) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString('en', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
 
 /** 425 → "7 h 05 min". @param {number} minutes */
 export function formatMinutes(minutes) {
@@ -172,33 +171,61 @@ export function ago(instant, now) {
 }
 
 /**
- * Bars for a daily series. Missing days stay empty gaps, never zero.
- * @param {{values:{key:string,value:number|null}[],color:string,label:string}} props
+ * Bars for a daily series, the newest one darker. A missing day is a dashed line, never a zero.
+ * The line below names the first and last day, and what the dashes are.
+ * @param {{values:{key:string,value:number|null}[],label:string,dates?:boolean}} props
  */
-export function Bars({ values, color, label }) {
+export function Bars({ values, label, dates = false }) {
   const known = values.flatMap((bar) => (bar.value === null ? [] : [bar.value]));
   const top = known.length ? Math.max(...known) : 1;
+  const missing = values.filter((bar) => bar.value === null);
+  const first = values[0]?.key;
+  const last = values.at(-1)?.key;
+  // A long range is named by month and year; a short one by its days.
+  const long = first && last && Date.parse(last) - Date.parse(first) > 200 * 86400000;
+  const day = (/** @type {string} */ date) =>
+    long
+      ? new Date(`${date}T00:00:00Z`).toLocaleDateString('en', {
+          month: 'short',
+          year: 'numeric',
+          timeZone: 'UTC',
+        })
+      : shortDay(`${date}T00:00:00Z`);
   return (
-    <div
-      role="img"
-      aria-label={label}
-      className="flex h-[72px] min-w-0 flex-[1_1_320px] items-end gap-[3px] border-b border-border"
-    >
-      {values.map(({ key, value }, index) => (
-        <span
-          key={key}
-          className="min-w-[2px] flex-[1_1_0] rounded-t-[2px]"
-          style={
-            value === null
-              ? { height: 0 }
-              : {
-                  background: color,
-                  opacity: index === values.length - 1 ? 1 : 0.72,
-                  height: `${Math.max(6, (value / top) * 100)}%`,
-                }
-          }
-        />
-      ))}
+    <div className="flex min-w-0 flex-col gap-2">
+      <div
+        role="img"
+        aria-label={label}
+        className={`flex min-w-0 items-end border-b-[1.5px] border-foreground ${dates ? 'h-[130px]' : 'h-20'} ${values.length > 40 ? 'gap-px' : 'gap-[clamp(2px,0.45vw,6px)]'}`}
+      >
+        {values.map(({ key, value }, index) => (
+          <span
+            key={key}
+            className="min-w-px flex-[1_1_0]"
+            style={
+              value === null
+                ? { height: '100%', borderLeft: '1.5px dashed var(--cl-gap)' }
+                : {
+                    background:
+                      index === values.length - 1 ? 'var(--cl-bar-last)' : 'var(--cl-bar)',
+                    height: `${Math.max(3, (value / top) * 100)}%`,
+                  }
+            }
+          />
+        ))}
+      </div>
+      {dates && first && last && (
+        <div className="cl-small flex justify-between gap-3">
+          <span>{day(first)}</span>
+          {missing.length > 0 && missing.length < values.length && (
+            <span>
+              dashed: no data
+              {missing.length === 1 && missing[0] && !long ? ` ${day(missing[0].key)}` : ''}
+            </span>
+          )}
+          <span>{day(last)}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -246,17 +273,14 @@ export function StorageMeter({ overview, className = '' }) {
     <div className={`flex flex-col gap-1.5 ${className}`}>
       <div className="flex justify-between gap-3">
         <span className="text-muted-foreground">Storage</span>
-        <span className="font-mono text-[13px]">
+        <span>
           {quota === null
             ? `${formatBytes(plan.used_bytes)} used`
             : `${formatBytes(plan.used_bytes)} of ${formatBytes(quota)}`}
         </span>
       </div>
       {quota === null ? null : (
-        <div
-          aria-hidden="true"
-          className="flex h-2 gap-0.5 overflow-hidden rounded bg-[rgb(20_16_29/0.08)]"
-        >
+        <div aria-hidden="true" className="flex h-3 gap-0.5 overflow-hidden bg-muted">
           {overview.apps.map((entry) =>
             entry.used_bytes > 0 ? (
               <span
@@ -264,7 +288,7 @@ export function StorageMeter({ overview, className = '' }) {
                 className="h-2"
                 style={{
                   width: `${Math.min(100, (entry.used_bytes / Math.max(quota, 1)) * 100)}%`,
-                  background: apps[entry.app].color,
+                  background: 'var(--cl-bar)',
                 }}
               />
             ) : null,
@@ -272,18 +296,6 @@ export function StorageMeter({ overview, className = '' }) {
         </div>
       )}
     </div>
-  );
-}
-
-/** @param {{initial:string|null,size?:'sm'|'md'}} props */
-export function Avatar({ initial, size = 'sm' }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`flex shrink-0 items-center justify-center rounded-full bg-secondary text-foreground ${size === 'sm' ? 'size-7 text-[13px] font-semibold' : 'size-11 text-[15px] font-semibold'}`}
-    >
-      {initial ?? '·'}
-    </span>
   );
 }
 
@@ -310,6 +322,9 @@ export function sharedLabel(share, categories) {
     ...(otherDataOn(share.grid) ? ['other data'] : []),
   ].join(', ');
 }
+
+/** Dec 21, for a calendar date. @param {string} date `YYYY-MM-DD` */
+export const dateDay = (date) => shortDay(`${date}T00:00:00Z`);
 
 /** Dec 21 (UTC). @param {string} instant */
 export function shortDay(instant) {

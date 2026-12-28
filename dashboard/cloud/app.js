@@ -1,6 +1,5 @@
 import { brand } from './brand.js';
-import { useEffect, useMemo, useState } from 'react';
-import { brandStrands, healthmdMarkPath } from '../../core/brand-mark.js';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { createSyntheticSource } from './source.js';
 import { createLiveSource } from './live-source.js';
 import {
@@ -16,7 +15,6 @@ import { MePage, warmMe } from './me.js';
 import { AppsPage } from './apps.js';
 import { SharingPage, viewerChanged } from './sharing.js';
 import { SharePage } from './share.js';
-import { SharedPage } from './shared.js';
 import { ComparePage } from './compare.js';
 import { InvitePage } from './invite.js';
 import { FamilyPage } from './family.js';
@@ -30,105 +28,74 @@ import { onlyApp, scopedSource } from './scope.js';
 
 /** @typedef {import('./source.js').Viewer} Viewer */
 /** @typedef {import('./features.js').ClaudeFeatures} ClaudeFeatures */
-/** @typedef {{id:string,label:string,path:string,description:string}} CloudPage */
+/** `label` is the menu's word, `title` the page's when it says more.
+ * @typedef {{id:string,label:string,title?:string,path:string}} CloudPage */
 
-/** The side menu, grouped as in the web canvas. Paths stay under /dashboard. */
-const allGroups = /** @type {{label:string,pages:CloudPage[]}[]} */ ([
-  {
-    label: 'Your data',
-    pages: [
-      {
-        id: 'me',
-        label: 'Me',
-        path: '/dashboard',
-        description: 'Everything your apps uploaded, in one place.',
-      },
-      {
-        id: 'across',
-        label: 'Across apps',
-        path: '/dashboard/across',
-        description: 'Line up your health, places and screen time on one timeline.',
-      },
-      {
-        id: 'agents',
-        label: 'Agents and insights',
-        path: '/dashboard/agents',
-        description: 'Your agents read your own data, plus what people have shared with you.',
-      },
-    ],
-  },
-  {
-    label: 'People',
-    pages: [
-      {
-        id: 'shared',
-        label: 'Shared with me',
-        path: '/dashboard/shared',
-        description: 'People who chose to share some of their data with you.',
-      },
-      {
-        id: 'compare',
-        label: 'Compare',
-        path: '/dashboard/compare',
-        description: 'One measure, up to six people, on one chart.',
-      },
-      {
-        id: 'sharing',
-        label: 'Sharing',
-        path: '/dashboard/sharing',
-        description: 'What each person can see of your data.',
-      },
-      {
-        id: 'family',
-        label: 'Family',
-        path: '/dashboard/family',
-        description: 'Who is in your family, guardians and the Family plan.',
-      },
-      {
-        id: 'clinics',
-        label: 'Clinics',
-        path: '/dashboard/clinics',
-        description: 'Clinics your phone sends data to every day.',
-      },
-    ],
-  },
-  {
-    label: 'Account',
-    pages: [
-      {
-        id: 'access',
-        label: 'Who looked at my data',
-        path: '/dashboard/access',
-        description: 'Every read of something you share, by a person, their assistant or an agent.',
-      },
-      {
-        id: 'apps',
-        label: 'Apps and storage',
-        path: '/dashboard/apps',
-        description: 'Connected apps and devices, your plan, export and deletion.',
-      },
-    ],
-  },
-]);
-/** A one-app host (scope.js) has no cross-app page: Across apps lines up several apps. */
-const groups = allGroups.map((group) =>
-  Object.assign({}, group, {
-    pages: group.pages.filter((page) => !onlyApp || page.id !== 'across'),
-  }),
+/** The health explorer (docs/cloud/explorer.md): the Health.md build only, so myself.md's bundle
+ * holds none of it (dashboard/build-flags.d.ts). */
+const Explorer = globalThis.HEALTHMD_WEB ? lazy(() => import('./explorer/index.js')) : null;
+const explorerMenu = /** @type {CloudPage[]} */ (
+  globalThis.HEALTHMD_WEB
+    ? [
+        { id: 'metrics', label: 'Metrics', path: '/dashboard/metrics' },
+        { id: 'days', label: 'Days', path: '/dashboard/days' },
+        { id: 'patterns', label: 'Patterns', path: '/dashboard/patterns' },
+        { id: 'reviews', label: 'Reviews', path: '/dashboard/review' },
+      ]
+    : []
 );
-const newShare = {
-  id: 'sharing',
-  label: 'New share',
-  path: '/dashboard/sharing/new',
-  description: 'Share your data with a person or your whole family.',
-};
+/** Pages opened from the explorer's own; the menu marks the page they belong to. */
+const explorerDetails = /** @type {CloudPage[]} */ (
+  globalThis.HEALTHMD_WEB
+    ? [
+        { id: 'metrics', label: 'Metric', path: '/dashboard/metric' },
+        { id: 'days', label: 'Day', path: '/dashboard/day' },
+      ]
+    : []
+);
+/** @param {CloudPage|null} page */
+const explores = (page) =>
+  Boolean(Explorer && page && [...explorerMenu, ...explorerDetails].includes(page)) ||
+  Boolean(Explorer && page?.id === 'me');
 
-const invite = {
-  id: 'shared',
-  label: 'Share invite',
-  path: '/dashboard/invite',
-  description: 'Accept what someone wants to share with you.',
-};
+/** @type {CloudPage} */
+const agents = { id: 'agents', label: 'Agents and insights', path: '/dashboard/agents' };
+/** The menu, in the order of the design. Paths stay under /dashboard. A one-app host (scope.js) has
+ * no cross-app page: Across apps lines up several apps. */
+const menu = /** @type {CloudPage[]} */ ([
+  { id: 'me', label: 'Me', path: '/dashboard' },
+  ...explorerMenu,
+  { id: 'across', label: 'Across apps', path: '/dashboard/across' },
+  ...(globalThis.HEALTHMD_WEB ? [] : [agents]),
+  { id: 'compare', label: 'Compare', path: '/dashboard/compare' },
+  { id: 'sharing', label: 'Sharing', path: '/dashboard/sharing' },
+  { id: 'family', label: 'Family', path: '/dashboard/family' },
+  { id: 'clinics', label: 'Clinics', path: '/dashboard/clinics' },
+  ...(globalThis.HEALTHMD_WEB ? [agents] : []),
+  {
+    id: 'access',
+    label: 'Who looked',
+    title: 'Who looked at my data',
+    path: '/dashboard/access',
+  },
+  { id: 'apps', label: 'Apps and storage', path: '/dashboard/apps' },
+]).filter((page) => !onlyApp || page.id !== 'across');
+/** The Health.md menu in three groups: the person's health, who it is shared with, and what reads
+ * and stores it. One list elsewhere. */
+const groups = globalThis.HEALTHMD_WEB
+  ? [
+      ['me', 'metrics', 'days', 'patterns', 'reviews'],
+      ['compare', 'sharing', 'family', 'clinics'],
+      ['agents', 'access', 'apps'],
+    ].map((ids) => menu.filter(({ id }) => ids.includes(id)))
+  : [menu];
+/** @type {CloudPage} */
+const newShare = { id: 'sharing', label: 'New share', path: '/dashboard/sharing/new' };
+/** @type {CloudPage} */
+const invite = { id: 'sharing', label: 'Share invite', path: '/dashboard/invite' };
+/** "Shared with me" is part of Sharing (owner, 2026-12-27). Its old address, in bookmarks and
+ * older links, opens Sharing and keeps `?person=`. */
+const oldSharedPath = '/dashboard/shared';
 
 /** With in-app Claude off (owner, 2026-12-24), the Agents page is only the assistants people connect
  * over MCP. @param {CloudPage} page @param {ClaudeFeatures} features */
@@ -142,87 +109,19 @@ function pageFor(pathname) {
   const path = pathname.replace(/\/+$/, '') || '/dashboard';
   if (path === newShare.path) return newShare;
   if (path === invite.path) return invite;
-  return groups.flatMap((group) => group.pages).find((page) => page.path === path) ?? null;
-}
-
-function StrandsMark() {
-  // Another brand's host shows its own mark (Health.md's heart, bundled; core/brand-mark.js).
-  if (brand.key === 'healthmd')
-    return <img src={healthmdMarkPath} width="26" height="26" alt="" className="shrink-0" />;
   return (
-    <svg width="26" height="26" viewBox="0 0 22 22" aria-hidden="true">
-      {brandStrands.map(({ path, color }) => (
-        <path
-          key={color}
-          d={path}
-          fill="none"
-          stroke={color}
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      ))}
-    </svg>
+    [...menu, ...explorerDetails].find(
+      (page) => page.path === (path === oldSharedPath ? '/dashboard/sharing' : path),
+    ) ?? null
   );
 }
 
-/** The wordmark in Geist, as in the canvas. */
 function Wordmark() {
-  return (
-    <>
-      <StrandsMark />
-      <span className="cl-wordmark">{brand.name}</span>
-    </>
-  );
-}
-
-/** Menu icons (24 px grid, stroked) and the tile colour of each group, after the iPhone app's
- * settings list: one quiet colour per group. */
-const icons = /** @type {Record<string, string>} */ ({
-  me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
-  across: 'M3 12h4l3-7 4 14 3-7h4',
-  agents:
-    'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
-  shared: 'M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z',
-  compare: 'M5 20V11M12 20V4M19 20v-6',
-  sharing: 'M12 15V3M7 8l5-5 5 5M5 13v7h14v-7',
-  family:
-    'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 12 0v1M17 11a3 3 0 1 0 0-6M22 21v-1a5 5 0 0 0-4-4.9',
-  clinics: 'M12 5v14M5 12h14',
-  access: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
-  apps: 'M7 2h10v20H7zM11 18h2',
-});
-const tileColors = /** @type {Record<string, string>} */ ({
-  'Your data': '#6A3FE0',
-  People: '#2F6BD6',
-  Account: '#6E6A7C',
-});
-
-/** @param {{id:string,color:string}} props */
-function IconTile({ id, color }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="flex size-7 shrink-0 items-center justify-center rounded-[7px]"
-      style={{ background: color }}
-    >
-      <svg
-        width="17"
-        height="17"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="#FFFFFF"
-        strokeWidth="2.1"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d={icons[id]} />
-      </svg>
-    </span>
-  );
+  return <span className="cl-wordmark">{brand.name}</span>;
 }
 
 const accountLinkClass =
-  'flex min-h-11 items-center rounded-xl px-2.5 text-left text-[15px] text-foreground no-underline hover:bg-[rgb(20_16_29/0.05)]';
+  'flex min-h-10 items-center text-left text-[16px] text-muted-foreground no-underline underline-offset-3 hover:text-foreground hover:underline';
 
 /** Usage analytics exist on myself.md only (server/hosts.js: off on cloud.healthmd.app). */
 const usageAnalytics = brand.key === 'myselfmd';
@@ -247,8 +146,7 @@ function AccountLinks() {
     };
   }, []);
   return (
-    <div className="flex flex-col gap-0.5">
-      <div className="px-2.5 pb-1.5 text-sm font-semibold text-muted-foreground">Settings</div>
+    <div className="flex flex-col">
       <button
         type="button"
         className={accountLinkClass}
@@ -286,7 +184,7 @@ function AccountLinks() {
         Delete account
       </a>
       {error && (
-        <p role="alert" className="px-2 text-[13px] text-destructive">
+        <p role="alert" className="cl-problem">
           {error}
         </p>
       )}
@@ -299,87 +197,60 @@ function CloudNav({ active, viewer, features, open, onToggle, onNavigate, onSign
   return (
     <nav
       aria-label={brand.name}
-      className="cloud-nav bg-background text-foreground md:w-[260px] md:shrink-0 md:border-r md:border-sidebar-border md:bg-sidebar"
+      className="cloud-nav flex flex-col gap-7 md:sticky md:top-0 md:max-h-svh md:w-[210px] md:shrink-0 md:self-start md:overflow-y-auto lg:w-[240px]"
     >
-      <div className="flex flex-col gap-3 px-4 pt-3 pb-2 md:sticky md:top-0 md:h-svh md:gap-[22px] md:overflow-y-auto md:px-3.5 md:py-6">
-        <div className="flex min-h-11 items-center justify-between gap-3">
-          <CloudLink href="/dashboard" className="flex items-center gap-2.5 px-2 no-underline">
-            <Wordmark />
-          </CloudLink>
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls="cloud-menu"
-            onClick={onToggle}
-            className="flex min-h-11 items-center gap-2 rounded-full border border-[rgb(20_16_29/0.12)] bg-card px-4 font-medium text-foreground shadow-[0_1px_2px_rgb(20_16_29/0.05)] md:hidden"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d={open ? 'M6 6l12 12M18 6L6 18' : 'M4 7h16M4 12h16M4 17h16'} />
-            </svg>
-            {open ? 'Close' : 'Menu'}
-          </button>
-        </div>
-        <div
-          id="cloud-menu"
-          className={`${open ? 'flex' : 'hidden'} flex-1 flex-col gap-[22px] max-md:rounded-[26px] max-md:border max-md:border-border max-md:bg-card max-md:p-3 max-md:shadow-[0_18px_50px_rgb(20_16_29/0.16)] md:flex`}
-        >
-          {groups.map((group) => (
-            <div key={group.label} className="flex flex-col gap-0.5">
-              <div className="px-2.5 pb-1.5 text-sm font-semibold text-muted-foreground">
-                {group.label}
-              </div>
-              {group.pages.map((page) => (
-                <CloudLink
-                  key={page.id}
-                  href={page.path}
-                  aria-current={page.id === active ? 'page' : undefined}
-                  onClick={onNavigate}
-                  className={`flex min-h-11 items-center gap-3 rounded-xl px-2 text-[15px] no-underline ${
-                    page.id === active
-                      ? 'bg-[rgb(106_63_224/0.12)] font-semibold text-cl-primary-strong'
-                      : 'font-medium text-foreground hover:bg-[rgb(20_16_29/0.05)]'
-                  }`}
-                >
-                  <IconTile id={page.id} color={tileColors[group.label] ?? '#6E6A7C'} />
-                  {labelOf(page, features)}
-                </CloudLink>
-              ))}
-            </div>
-          ))}
-          {onSignOut && <AccountLinks />}
+      <div className="flex min-h-11 items-center justify-between gap-3">
+        <CloudLink href="/dashboard" className="flex min-w-0 flex-col text-foreground no-underline">
+          <Wordmark />
           {viewer && (
-            <div className="mt-auto flex items-center gap-2.5 border-t border-border px-2 pt-3">
-              <span
-                aria-hidden="true"
-                className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-[#E6E4EC] text-[15px] font-semibold text-foreground"
-              >
-                {viewer.name.slice(0, 1)}
-              </span>
-              <div className="flex min-w-0 flex-col">
-                <span className="truncate font-semibold">{viewer.name}</span>
-                <span className="truncate text-sm text-muted-foreground">{viewer.plan}</span>
-              </div>
-              {onSignOut && (
-                <button
-                  type="button"
-                  className="ml-auto shrink-0 text-sm whitespace-nowrap text-muted-foreground underline-offset-3 hover:text-cl-primary-strong hover:underline"
-                  onClick={onSignOut}
-                >
-                  Sign out
-                </button>
-              )}
-            </div>
+            <span className="cl-small truncate">
+              {viewer.name}
+              <span className="sr-only">, {viewer.plan}</span>
+            </span>
           )}
-        </div>
+        </CloudLink>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="cloud-menu"
+          onClick={onToggle}
+          className="cl-btn min-h-11 px-4 md:hidden"
+        >
+          {open ? 'Close' : 'Menu'}
+        </button>
+      </div>
+      <div id="cloud-menu" className={`${open ? 'flex' : 'hidden'} flex-col gap-7 md:flex`}>
+        {groups.map((group) => (
+          <div key={group[0]?.id} className="flex flex-col">
+            {group.map((page) => (
+              <CloudLink
+                key={page.id}
+                href={page.path}
+                aria-current={page.id === active ? 'page' : undefined}
+                onClick={onNavigate}
+                className={`flex min-h-12 items-center text-[20px] no-underline underline-offset-3 hover:underline md:min-h-11 md:text-[18px] ${
+                  page.id === active
+                    ? 'font-bold text-foreground'
+                    : 'text-foreground md:text-muted-foreground md:hover:text-foreground'
+                }`}
+              >
+                {page.id === active ? (
+                  <mark>{labelOf(page, features)}</mark>
+                ) : (
+                  labelOf(page, features)
+                )}
+              </CloudLink>
+            ))}
+          </div>
+        ))}
+        {onSignOut && (
+          <div className="flex flex-col">
+            <AccountLinks />
+            <button type="button" className={accountLinkClass} onClick={onSignOut}>
+              Sign out
+            </button>
+          </div>
+        )}
       </div>
     </nav>
   );
@@ -430,69 +301,94 @@ function CloudSignIn({ error, onPreview }) {
     setBusy(true);
     signIn(provider).catch(() => setBusy(false));
   };
+  const problem = signInProviders()?.length === 0;
   return (
-    <main className="cloud-app flex min-h-svh items-center justify-center px-4 text-foreground">
-      <section className="cl-card flex w-full max-w-[420px] flex-col gap-4 p-7">
-        <div className="flex items-center gap-2.5">
-          <Wordmark />
+    <div className="cloud-app flex min-h-svh flex-col justify-between gap-10 px-[clamp(20px,5vw,72px)] py-10">
+      <header className="cl-wordmark">{brand.cloud}</header>
+      <main className="cloud-main flex flex-wrap items-end gap-x-[72px] gap-y-12">
+        <div className="flex min-w-0 flex-[1.7_1_min(560px,100%)] flex-col gap-8">
+          <h1 className="lg:text-[clamp(56px,6vw,82px)]">
+            {onlyApp ? 'Your health notes, on any screen' : 'Your data, on any screen'}
+          </h1>
+          <ul className="cl-notes">
+            <li>
+              <span>
+                <b>Read</b> the history your {onlyApp ? 'phone' : 'apps'} sent.
+              </span>
+            </li>
+            <li>
+              <span>
+                <b>Share</b> a type of data with one person, until the day you choose.
+              </span>
+            </li>
+            <li>
+              <span>
+                <b>Check</b> who looked, and when.
+              </span>
+            </li>
+          </ul>
         </div>
-        <h1 className="m-0 text-[28px] leading-tight">Sign in to {brand.cloud}</h1>
-        <p className="m-0 text-muted-foreground">
-          {onlyApp
-            ? `See your ${brand.name} data, share it with the people you choose, and manage your family.`
-            : 'See your data across apps, share it with the people you choose, and manage your family.'}
-        </p>
-        {error && (
-          <p role="alert" className="m-0 text-destructive">
-            {error}
-          </p>
-        )}
-        {
-          /** @type {const} */ ([
-            ['apple', 'Apple'],
-            ['github', 'GitHub'],
-            ['google', 'Google'],
-          ])
-            // A host lists the providers that work there (/dashboard/config); myself.md lists none: all.
-            .filter(([provider]) => signInProviders()?.includes(provider) ?? true)
-            .map(([provider, label]) => (
-              <button
-                key={provider}
-                type="button"
-                className={`min-h-[52px] w-full ${
-                  provider === 'apple' ? 'cl-btn-primary bg-black hover:bg-[#2b2b2b]' : 'cl-btn'
-                }`}
-                disabled={busy}
-                onClick={() => start(provider)}
-              >
-                Continue with {label}
-              </button>
-            ))
-        }
-        {signInProviders()?.length === 0 && (
-          <p role="status" className="m-0 text-muted-foreground">
-            Signing in on this website isn’t available yet. Use the app in the meantime.
-          </p>
-        )}
-        <div className="flex flex-wrap justify-between gap-3 text-sm">
-          <button
-            type="button"
-            className="min-h-11 text-muted-foreground underline underline-offset-3 hover:text-cl-primary-strong"
-            disabled={busy}
-            onClick={() => start('reviewer')}
-          >
-            Reviewer sign-in
-          </button>
-          <button
-            type="button"
-            className="min-h-11 font-medium text-primary underline decoration-primary/35 underline-offset-3 hover:text-cl-primary-strong"
-            onClick={onPreview}
-          >
-            Preview with synthetic data
-          </button>
-        </div>
-      </section>
-    </main>
+        <section
+          aria-labelledby="sign-in"
+          className="flex max-w-[420px] min-w-0 flex-[1_1_min(320px,100%)] flex-col gap-3"
+        >
+          <h2 id="sign-in" className="m-0 text-[22px] font-bold">
+            Sign in to {brand.cloud}
+          </h2>
+          {error && (
+            <p role="alert" className="cl-problem">
+              {error}
+            </p>
+          )}
+          {
+            /** @type {const} */ ([
+              ['apple', 'Apple'],
+              ['google', 'Google'],
+              ['github', 'GitHub'],
+            ])
+              // A host lists the providers that work there (/dashboard/config); myself.md lists none: all.
+              .filter(([provider]) => signInProviders()?.includes(provider) ?? true)
+              .map(([provider, label]) => (
+                <button
+                  key={provider}
+                  type="button"
+                  className={`min-h-[52px] w-full ${provider === 'apple' ? 'cl-btn-primary' : 'cl-btn'}`}
+                  disabled={busy}
+                  onClick={() => start(provider)}
+                >
+                  Continue with {label}
+                </button>
+              ))
+          }
+          {problem ? (
+            <p role="status" className="cl-notice">
+              Signing in on this website isn’t available yet. Use the app in the meantime.
+            </p>
+          ) : (
+            <p className="m-0 mt-1 text-muted-foreground">
+              Use the same account as in {onlyApp ? `the ${brand.name} app` : 'your apps'}, so your
+              data and purchases stay together.
+            </p>
+          )}
+        </section>
+      </main>
+      <footer className="flex flex-wrap gap-x-7 gap-y-2">
+        <button type="button" className="cl-link min-h-11" onClick={onPreview}>
+          Look around with made-up data
+        </button>
+        <button
+          type="button"
+          className="cl-link min-h-11"
+          disabled={busy}
+          onClick={() => start('reviewer')}
+        >
+          Reviewer sign-in
+        </button>
+        <a className="cl-link min-h-11" href="/privacy">
+          Privacy
+        </a>
+      </footer>
+    </div>
   );
 }
 
@@ -580,7 +476,7 @@ export function CloudApp({ pathname }) {
   if (globalThis.HEALTHMD_WEB && mode === 'checking') return <CheckingShell pathname={pathname} />;
   if (mode === 'checking')
     return (
-      <main className="cloud-app flex min-h-svh items-center justify-center text-muted-foreground">
+      <main className="cloud-app cloud-main flex min-h-svh items-center justify-center text-muted-foreground">
         <p role="status">Signing in…</p>
       </main>
     );
@@ -633,7 +529,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
   const page = pageFor(pathname);
   useEffect(() => {
     // Health.md: Me's series starts with the first requests, not after viewer and permission.
-    if (globalThis.HEALTHMD_WEB && pageFor(location.pathname)?.path === '/dashboard')
+    if (!Explorer && globalThis.HEALTHMD_WEB && pageFor(location.pathname)?.path === '/dashboard')
       warmMe(source);
   }, [source]);
   useEffect(() => {
@@ -668,10 +564,14 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
     };
   }, [source]);
   useEffect(() => {
-    document.title = page ? `${labelOf(page, shown)} · ${brand.name}` : `Not found · ${brand.name}`;
+    // The explorer's pages name the metric, day or period they show.
+    if (explores(page)) return;
+    document.title = page
+      ? `${page.title ?? labelOf(page, shown)} · ${brand.name}`
+      : `Not found · ${brand.name}`;
   }, [page, shown]);
   return (
-    <div className="cloud-app flex min-h-svh flex-col bg-background text-foreground md:flex-row">
+    <div className="cloud-app flex min-h-svh flex-col gap-x-[clamp(32px,5vw,64px)] gap-y-7 px-[clamp(20px,5vw,72px)] pt-5 pb-16 md:flex-row md:pt-10">
       <CloudNav
         active={page?.id ?? null}
         viewer={viewer}
@@ -681,21 +581,16 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
         onNavigate={() => setMenuOpen(false)}
         onSignOut={onSignOut}
       />
-      <main className="cloud-main flex min-w-0 flex-1 flex-col gap-6 px-[clamp(16px,3vw,48px)] pt-4 pb-14 md:pt-8">
+      <main
+        className={`cloud-main ${menuOpen ? 'max-md:hidden' : ''} ${explores(page) ? 'hx-wide' : ''} flex max-w-[900px] min-w-0 flex-1 flex-col gap-12`}
+      >
         {source.synthetic && (
-          <p
-            role="note"
-            className="m-0 self-start rounded-full bg-[rgb(118_118_128/0.12)] px-3.5 py-1.5 text-[13px] text-secondary-foreground"
-          >
+          <p role="note" className="cl-small m-0 -mb-4">
             Preview with synthetic data. Nothing here belongs to a real person.
             {onLeavePreview && (
               <>
                 {' '}
-                <button
-                  type="button"
-                  className="font-medium text-cl-primary-strong underline underline-offset-3"
-                  onClick={onLeavePreview}
-                >
+                <button type="button" className="cl-link min-h-0" onClick={onLeavePreview}>
                   Sign in instead
                 </button>
               </>
@@ -708,12 +603,16 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
           <p role="status" className="m-0 text-muted-foreground">
             Loading…
           </p>
+        ) : Explorer && page && explores(page) ? (
+          <Suspense fallback={<Skeleton label="Loading…" />}>
+            <Explorer path={page.path} source={source} />
+          </Suspense>
         ) : page?.path === '/dashboard' ? (
           <MePage source={source} viewer={viewer} insights={features.insights} />
         ) : page?.path === '/dashboard/apps' ? (
           <AppsPage source={source} insights={features.insights} />
         ) : page?.path === '/dashboard/sharing' ? (
-          <SharingPage key={location.search} source={source} />
+          <SharingPage key={location.search} source={source} today={source.today} />
         ) : page?.path === '/dashboard/sharing/new' ? (
           <SharePage
             key={pathname + location.search}
@@ -722,8 +621,6 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
             today={source.today}
             insights={features.insights}
           />
-        ) : page?.path === '/dashboard/shared' ? (
-          <SharedPage key={location.search} source={source} today={source.today} />
         ) : page?.path === '/dashboard/compare' ? (
           <ComparePage key={location.search} source={source} today={source.today} />
         ) : page?.path === '/dashboard/family' ? (
@@ -739,7 +636,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
         ) : page?.path === '/dashboard/invite' ? (
           <InvitePage source={source} />
         ) : page ? (
-          <PageHeader title={page.label} description={`${page.description} This page is next.`} />
+          <PageHeader title={page.label} description="This page is next." />
         ) : (
           <PageHeader
             title="Page not found"

@@ -1,0 +1,92 @@
+# Health explorer on a Health.md host (docs/cloud/explorer.md), synthetic preview, 1440 px: Me, finding
+# and pinning a metric, a metric's ranges and note, the year of days, one day hour by hour,
+# patterns with a pair of one's own, and a review as Markdown.
+# Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
+# port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 as a
+# Health.md host (scripts/preview-dashboard.js: no API, no sign-in); the shutdown script stops it.
+# Side effects: none outside this computer. Fictional data only; notes and pins live in the page.
+version: 3
+requires:
+  platform: chromium
+steps:
+  - script:
+      path: ../scripts/cloud-web-healthmd-start.mjs
+      timeout: 180000
+  - launch:
+      chromium:
+        path: /Applications/Google Chrome.app
+        args:
+          - --user-data-dir=/tmp/argent-e2e-cloud-web-chrome-explorer
+          - --incognito
+          - --no-first-run
+          - --no-default-browser-check
+          - --window-size=1440,1000
+          - about:blank
+  - tool: open-url
+    args: { url: '{{output:origin}}/dashboard?preview=synthetic' }
+  - await: { visible: { role: 'h1', text: { equals: 'Monday, December 21' } } }
+  - await: { visible: { role: 'h2', text: { equals: 'What stands out' } } }
+  - await: { visible: { text: '3 days in a row' } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'Pinned' } } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'Who can see this' } } }
+  - echo: 'Metrics: find, only outside, pin'
+  - tap: { role: 'a', text: { equals: 'Metrics' }, within: { id: cloud-menu } }
+  - await: { visible: { role: 'h1', text: { equals: 'Metrics' } } }
+  - await: { visible: { role: 'h2', text: { equals: 'Sleep' } } }
+  - type: { into: { id: find-metric }, text: temperature, submit: false }
+  - await: { visible: { role: 'a', text: { equals: 'Wrist temperature' } } }
+  - await: { hidden: { role: 'a', text: { equals: 'Resting heart rate' } } }
+  - tap: { role: 'button', text: 'Pin Wrist temperature to Me' }
+  - await: { visible: { text: { equals: 'Pinned' } } }
+  - tap: { role: 'a', text: { equals: 'Me' }, within: { id: cloud-menu } }
+  - scroll-to: { target: { role: 'a', text: { equals: 'Wrist temperature' } } }
+  - echo: 'A metric: ranges, a note on the picked day'
+  - tap: { role: 'a', text: { equals: 'Wrist temperature' } }
+  - await: { visible: { role: 'h1', text: { equals: 'Wrist temperature' } } }
+  - tap: { role: 'button', text: { equals: '30 days' } }
+  - await: { visible: { role: 'button', text: { equals: '30 days' } } }
+  - tap: { role: 'button', text: { equals: 'This year' } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'In numbers' } } }
+  - scroll-to: { target: { role: 'button', text: { equals: 'Save note' } } }
+  - type: { into: { id: note-text }, text: Slept with the window open, submit: false }
+  - tap: { role: 'button', text: { equals: 'Save note' } }
+  - await: { visible: { role: status, text: Saved. } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'By weekday' } } }
+  - echo: 'Days, then one day'
+  - tap: { role: 'a', text: { equals: 'Days' }, within: { id: cloud-menu } }
+  - await: { visible: { role: 'h1', text: { equals: 'Days' } } }
+  - await: { visible: { text: '345 of 354 days' } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'Days you wrote about' } } }
+  - scroll-to: { target: { role: button, text: 'Friday, December 18, has a note' }, direction: up }
+  - tap: { role: 'button', text: 'Friday, December 18, has a note' }
+  - await: { visible: { role: 'h1', text: { equals: 'Friday, December 18' } } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'Outside your usual' } } }
+  - scroll-to: { target: { role: 'button', text: { equals: 'Next day' } }, direction: up }
+  - tap: { role: 'button', text: { equals: 'Next day' } }
+  - await: { visible: { role: 'h1', text: { equals: 'Saturday, December 19' } } }
+  - tap: { role: 'button', text: { equals: 'Day before' } }
+  - await: { visible: { role: 'h1', text: { equals: 'Friday, December 18' } } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'Everything from this day' } } }
+  - echo: 'Patterns, and a pair of one’s own'
+  - tap: { role: 'a', text: { equals: 'Patterns' }, within: { id: cloud-menu } }
+  - await: { visible: { role: 'h1', text: { equals: 'Patterns' } } }
+  - await: { visible: { text: 'It doesn’t say one caused the other' } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'Checked, nothing clear' } } }
+  - scroll-to: { target: { role: 'button', text: { equals: 'Compare my days' } } }
+  - tap: { role: 'button', text: { equals: 'Compare my days' } }
+  - scroll-to: { target: { text: 'You chose this pair' } }
+  - echo: 'A review, as a page and as Markdown'
+  - tap: { role: 'a', text: { equals: 'Reviews' }, within: { id: cloud-menu } }
+  - await: { visible: { role: 'h1', text: { equals: 'November 2026' } } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'Compared with October' } } }
+  - scroll-to: { target: { role: 'button', text: { equals: 'Show the Markdown' } }, direction: up }
+  - tap: { role: 'button', text: { equals: 'Show the Markdown' } }
+  - await: { exists: { text: '## Compared with October' } }
+  - tool: open-url
+    args: { url: '{{output:origin}}/dashboard/review?period=2026&preview=synthetic' }
+  - await: { visible: { role: 'h1', text: { equals: 'Your 2026 so far' } } }
+  - await: { visible: { role: 'h2', text: { equals: 'The year in one picture' } } }
+  - scroll-to: { target: { role: 'h2', text: { equals: 'Month by month' } } }
+shutdown:
+  - script:
+      path: ../scripts/cloud-web-preview-stop.mjs

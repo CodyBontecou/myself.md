@@ -87,6 +87,14 @@ Cloud replaces.
 | PUT    | /api/cloud/shared-with-me/:handle/hidden             | person, agent            | cloud/sharing-api.md        |
 | POST   | /api/cloud/read                                      | person, agent            | cloud/sharing-api.md        |
 | GET    | /api/cloud/series                                    | person, agent            | cloud/sharing-api.md        |
+| GET    | /api/cloud/daily                                     | person, agent            | cloud/explorer.md           |
+| GET    | /api/cloud/day                                       | person, agent            | cloud/explorer.md           |
+| GET    | /api/cloud/patterns                                  | person, agent            | cloud/explorer.md           |
+| GET    | /api/cloud/review                                    | person, agent            | cloud/explorer.md           |
+| GET    | /api/cloud/notes                                     | person, agent            | cloud/explorer.md           |
+| PUT    | /api/cloud/notes/:date                               | person                   | cloud/explorer.md           |
+| DELETE | /api/cloud/notes/:date                               | person                   | cloud/explorer.md           |
+| PUT    | /api/cloud/pins                                      | person                   | cloud/explorer.md           |
 | GET    | /api/cloud/access-log                                | person, agent            | cloud/sharing-api.md        |
 | GET    | /api/cloud/family                                    | person, agent            | cloud/sharing-api.md        |
 | POST   | /api/cloud/family                                    | person                   | cloud/sharing-api.md        |

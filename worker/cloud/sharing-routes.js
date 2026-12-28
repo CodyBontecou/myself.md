@@ -38,6 +38,7 @@ import {
 } from './guardian-consent.js';
 import { noticeFor } from '../../core/parental-notice.js';
 import { deleteAnswer, deleteRequest } from './storage.js';
+import { explorerPath, explorerRequest } from './explorer-routes.js';
 import {
   CardCheckRefused,
   CardCheckUnavailable,
@@ -371,6 +372,19 @@ export async function cloudSharingRequest(request, env, caller) {
             'Assistants can’t use a child’s myself.md until they reach the age of digital consent.',
         },
         403,
+      );
+    // -------------------------------------------------------------- the health explorer
+    if (explorerPath(path))
+      return await explorerRequest(
+        request,
+        env,
+        isPerson,
+        me && viewerOf(caller, me.accountId),
+        () => ownStore(/** @type {Account} */ (me)),
+        async () => {
+          const account = await ensureMe();
+          return { viewer: viewerOf(caller, account.accountId), store: ownStore(account) };
+        },
       );
     // -------------------------------------------------------------- profile
     if (path === '/api/cloud/profile') {

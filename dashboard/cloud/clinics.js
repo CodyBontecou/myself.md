@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { brand } from './brand.js';
-import { PageHeader, shortDay } from './ui.js';
+import { PageHeader, listed, shortDay } from './ui.js';
 import { clinicDataLabels } from './synthetic-clinics.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
@@ -35,49 +35,48 @@ function DailyConnection({ connection, now }) {
     ['When', `Every day at ${clockTime(connection.send_at)}`],
     ['Last sent', connection.last_sent_hour ? lastSent(connection.last_sent_hour, now) : 'Not yet'],
     ['Fresh data on request', connection.fresh_data_on_request ? 'On' : 'Off'],
+    ['Connected since', shortDay(`${connection.joined_on}T00:00:00Z`)],
+    ['Paid by', connection.clinic_name],
   ]);
-  const since = `Since ${shortDay(`${connection.joined_on}T00:00:00Z`)}`;
   const back = safeLink(connection.return_url);
+  const title = `clinic-name-${connection.connection_id}-${connection.clinic_id}`;
   return (
-    <div
+    <section
+      aria-labelledby={title}
       data-testid={`clinic-${connection.clinic_id}`}
-      className="cl-card flex flex-col gap-3.5 p-6"
+      className="flex min-w-0 flex-col gap-4"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <div className="flex items-baseline gap-2">
-          <span className="text-[18px] font-semibold">{connection.clinic_name}</span>
-          <span
-            className={`rounded-full px-2.5 py-0.5 text-[13px] font-medium ${
-              connection.sharing === 'on'
-                ? 'bg-cl-success-bg text-cl-success'
-                : 'border border-input text-secondary-foreground'
-            }`}
-          >
-            {connection.sharing === 'on' ? 'On' : 'Paused'}
-          </span>
-        </div>
-        <span className="text-sm text-muted-foreground">
-          {since} · paid by {connection.clinic_name}
-        </span>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1">
+        <h2 id={title} className="cl-h2">
+          {connection.clinic_name}
+        </h2>
+        <span>{connection.sharing === 'on' ? 'On' : 'Paused'}</span>
       </div>
       {connection.grace_ends_on && (
-        <p
-          data-testid="clinic-grace"
-          className="m-0 rounded-2xl bg-cl-warning-bg px-4 py-3 text-[15px] font-medium text-cl-warning"
-        >
+        <p data-testid="clinic-grace" className="cl-warn">
           {connection.clinic_name} ended its access. Free access ends{' '}
           {shortDay(`${connection.grace_ends_on}T00:00:00Z`)}.
         </p>
       )}
-      <dl className="m-0 flex flex-col">
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex justify-between gap-4 border-t border-border py-2.5">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="m-0 text-right">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="m-0 text-sm text-muted-foreground">
+      <table aria-label={`${connection.clinic_name} connection`} className="cl-table">
+        <thead className="sr-only">
+          <tr>
+            <th scope="col">Detail</th>
+            <th scope="col">Setting</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, value]) => (
+            <tr key={label}>
+              <th scope="row" className="w-[38%]">
+                {label}
+              </th>
+              <td>{value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="m-0 text-muted-foreground">
         Your phone sends this straight to {connection.endpoint_host}. It doesn’t pass through{' '}
         {brand.cloud}. Change or stop it in the Health.md app.
       </p>
@@ -86,12 +85,12 @@ function DailyConnection({ connection, now }) {
           href={back}
           rel="noopener noreferrer"
           data-testid="clinic-return"
-          className="cl-link self-start"
+          className="cl-link w-fit"
         >
           Back to {connection.clinic_name}
         </a>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -115,11 +114,25 @@ export function ClinicsPage({ source }) {
       active = false;
     };
   }, [source]);
+  const sending = (connections ?? []).filter((item) => item.sharing === 'on');
   return (
     <>
-      <PageHeader title="Clinics" description="Clinics only see what you agree to." />
+      <PageHeader
+        title="Clinics"
+        description={
+          <>
+            {sending.length > 0 && (
+              <>
+                Your phone sends to <mark>{listed(sending.map((item) => item.clinic_name))}</mark>{' '}
+                every day.{' '}
+              </>
+            )}
+            Clinics only see what you agree to.
+          </>
+        }
+      />
       {error ? (
-        <p role="alert" className="m-0 text-destructive">
+        <p role="alert" className="cl-problem">
           {error}
         </p>
       ) : !connections ? (
@@ -127,30 +140,23 @@ export function ClinicsPage({ source }) {
           Loading…
         </p>
       ) : connections.length ? (
-        <section aria-labelledby="daily-connection" className="flex flex-col gap-2">
-          <h2 id="daily-connection" className="cl-label">
-            Daily connection
-          </h2>
-          {connections.map((connection) => (
-            <DailyConnection
-              key={`${connection.connection_id}/${connection.clinic_id}`}
-              connection={connection}
-              now={source.now}
-            />
-          ))}
-        </section>
+        connections.map((connection) => (
+          <DailyConnection
+            key={`${connection.connection_id}/${connection.clinic_id}`}
+            connection={connection}
+            now={source.now}
+          />
+        ))
       ) : (
         <section
           aria-labelledby="no-clinics"
           data-testid="clinics-empty"
-          className="cl-card flex flex-col items-center gap-2 px-6 py-12 text-center"
+          className="flex flex-col gap-4"
         >
-          <h2 id="no-clinics" className="m-0 text-[18px] font-semibold">
+          <h2 id="no-clinics" className="cl-h2">
             No clinics yet
           </h2>
-          <p className="m-0 max-w-[460px] text-muted-foreground">
-            Got a code from a clinic? Scan it in the Health.md app.
-          </p>
+          <p className="m-0">Got a code from a clinic? Scan it in the Health.md app.</p>
         </section>
       )}
     </>

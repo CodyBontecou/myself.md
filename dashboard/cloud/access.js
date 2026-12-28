@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react';
 import { categoryShown } from './scope.js';
 import { shareCategories } from '../../core/metric-registry.js';
 import { buttonClass } from './dialog.js';
-import { Avatar, CloudLink, PageHeader, Panel, ago, shortDay } from './ui.js';
+import { CloudLink, PageHeader, Panel, ago, listed, longDay, dateDay } from './ui.js';
+import { addDays } from './source.js';
 
 /** @typedef {import('./source.js').CloudSource} CloudSource */
 /** @typedef {import('./synthetic-access.js').AccessEntry} AccessEntry */
 /** @typedef {import('./synthetic-sharing.js').Person} Person */
 
-const fieldClass = 'cl-field';
 const pageSize = 50;
 
 /** @param {number} count @param {string} one @param {string} many */
@@ -24,37 +24,37 @@ function reader(entry) {
 function through(entry) {
   switch (entry.client.kind) {
     case 'web':
-      return 'On the web';
+      return 'on the web';
     case 'mcp':
-      return `Through ${entry.client.name}`;
+      return `through ${entry.client.name}`;
     case 'in_app_agent':
-      return `In ${entry.client.name}`;
+      return `in ${entry.client.name}`;
     case 'scheduled':
-      return `Scheduled task in ${entry.client.name}`;
+      return `through a scheduled task in ${entry.client.name}`;
     default:
-      return entry.client.name;
+      return `through ${entry.client.name}`;
   }
 }
 
-/** What they did, in counts only. @param {AccessEntry} entry */
+/** What they did, in counts only: "read 14 records". @param {AccessEntry} entry */
 function action(entry) {
   switch (entry.operation) {
     case 'catalog':
-      return 'Looked at what you share';
+      return 'looked at what you share';
     case 'records':
-      return `Read ${counted(entry.records, 'record', 'records')}`;
+      return `read ${counted(entry.records, 'record', 'records')}`;
     case 'record_read':
-      return `Opened ${counted(entry.records, 'record', 'records')}`;
+      return `opened ${counted(entry.records, 'record', 'records')}`;
     case 'artifacts':
-      return `Listed ${counted(entry.artifacts, 'file', 'files')}`;
+      return `listed ${counted(entry.artifacts, 'file', 'files')}`;
     case 'artifact_read':
-      return `Downloaded ${counted(entry.artifacts, 'file', 'files')}`;
+      return `downloaded ${counted(entry.artifacts, 'file', 'files')}`;
     default:
-      return 'Read your data';
+      return 'read your data';
   }
 }
 
-/** @param {AccessEntry} entry */
+/** " of Sleep, Dec 13 to Dec 26". @param {AccessEntry} entry */
 function covered(entry) {
   // A category this host doesn't show (scope.js) is named as other data, once.
   const labels = [
@@ -69,11 +69,18 @@ function covered(entry) {
   const dates =
     entry.first_date && entry.last_date
       ? entry.first_date === entry.last_date
-        ? shortDay(`${entry.first_date}T00:00:00Z`)
-        : `${shortDay(`${entry.first_date}T00:00:00Z`)} – ${shortDay(`${entry.last_date}T00:00:00Z`)}`
+        ? dateDay(entry.first_date)
+        : `${dateDay(entry.first_date)} to ${dateDay(entry.last_date)}`
       : '';
-  return [labels.join(', '), dates].filter(Boolean).join(' · ');
+  return [labels.length && entry.operation !== 'catalog' ? ` of ${listed(labels)}` : '', dates]
+    .filter(Boolean)
+    .join(', ');
 }
+
+/** "Today", "Yesterday" or "Wednesday, December 23", in UTC like the log's days.
+ * @param {string} date @param {string} today */
+const dayName = (date, today) =>
+  date === today ? 'Today' : date === addDays(today, -1) ? 'Yesterday' : longDay(date);
 
 /** @param {{source:CloudSource}} props */
 export function AccessPage({ source }) {
@@ -148,23 +155,32 @@ export function AccessPage({ source }) {
     else groups.push({ key, entries: [entry] });
     return groups;
   }, /** @type {{key:string,entries:AccessEntry[]}[]} */ ([]));
+  const newest = !viewer && !assistantsOnly ? entries?.[0] : undefined;
   return (
     <>
       <PageHeader
         title="Who looked at my data"
-        description="Every read of something you share, by a person, their assistant or an agent. It shows what and when, never the values themselves."
-      />
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <section aria-label="Reads" className="flex min-w-0 flex-col gap-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="flex min-w-[180px] flex-col gap-1.5">
-              <span className="text-muted-foreground">Person</span>
+        description={
+          <>
+            {newest && (
+              <>
+                <mark>{reader(newest)}</mark> was the last to look, {ago(newest.at, source.now)}
+                .{' '}
+              </>
+            )}
+            You see who read what and when, never the values.
+          </>
+        }
+        action={
+          <div className="flex flex-wrap items-center gap-x-7 gap-y-3">
+            <label className="flex flex-wrap items-center gap-2.5">
+              Show
               <select
-                className={fieldClass}
+                className="cl-field font-medium"
                 value={viewer}
                 onChange={(event) => setViewer(event.target.value)}
               >
-                <option value="">Everyone</option>
+                <option value="">everyone</option>
                 {choices.map((person) => (
                   <option key={person.id} value={person.id}>
                     {person.name ?? 'Someone'}
@@ -175,100 +191,76 @@ export function AccessPage({ source }) {
             <label className="flex min-h-11 items-center gap-3">
               <input
                 type="checkbox"
-                className="cl-switch"
                 checked={assistantsOnly}
                 onChange={(event) => setAssistantsOnly(event.target.checked)}
               />
               Assistants and agents only
             </label>
           </div>
-          {error && (
-            <p role="alert" className="m-0 text-destructive">
-              {error}
-            </p>
-          )}
-          {!entries && !error && (
-            <p role="status" className="m-0 text-muted-foreground">
-              Loading the log…
-            </p>
-          )}
-          {entries?.length === 0 && (
-            <Panel id="empty" title="Nobody has read anything">
-              <p className="m-0 text-secondary-foreground">
-                {viewer || assistantsOnly
-                  ? 'No reads match these filters in the last year.'
-                  : 'Nobody has read anything you share in the last year.'}
-              </p>
-            </Panel>
-          )}
+        }
+      />
+      {error && (
+        <p role="alert" className="cl-problem">
+          {error}
+        </p>
+      )}
+      {!entries && !error && (
+        <p role="status" className="m-0 text-muted-foreground">
+          Loading the log…
+        </p>
+      )}
+      {entries?.length === 0 && (
+        <Panel id="empty" title="Nobody has read anything">
+          <p className="m-0">
+            {viewer || assistantsOnly
+              ? 'No reads match these filters in the last year.'
+              : 'Nobody has read anything you share in the last year.'}
+          </p>
+        </Panel>
+      )}
+      {days.length > 0 && (
+        <section aria-label="Reads" className="flex min-w-0 flex-col gap-12">
           {days.map((group) => (
-            <section
-              key={group.key}
-              aria-labelledby={`day-${group.key}`}
-              className="flex flex-col cl-card"
-            >
-              <h2
-                id={`day-${group.key}`}
-                className="m-0 border-b border-border px-4 py-2.5 text-[13px] font-medium text-muted-foreground"
-              >
-                {shortDay(`${group.key}T00:00:00Z`)}
-              </h2>
-              <ul className="m-0 flex list-none flex-col p-0">
+            <Panel key={group.key} id={`day-${group.key}`} title={dayName(group.key, source.today)}>
+              <ul className="cl-notes">
                 {group.entries.map((entry) => (
-                  <li
-                    key={entry.id}
-                    className="flex items-start gap-3 border-b border-border px-4 py-3 last:border-0"
-                  >
-                    <Avatar initial={entry.viewer.initial} size="md" />
-                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span>
-                        <span className="font-medium">{reader(entry)}</span>
-                        <span className="text-muted-foreground"> · {through(entry)}</span>
-                      </span>
-                      <span className="text-secondary-foreground">
-                        {action(entry)}
-                        {covered(entry) && ` · ${covered(entry)}`}
-                      </span>
-                    </div>
+                  <li key={entry.id}>
+                    <span>
+                      <b>{reader(entry)}</b> {action(entry)}
+                      {covered(entry)}, {through(entry)}.
+                    </span>
                     <time
                       dateTime={entry.at}
                       title={new Date(entry.at).toUTCString()}
-                      className="shrink-0 text-[13px] text-muted-foreground"
+                      className="cl-small"
                     >
                       {ago(entry.at, source.now)}
                     </time>
                   </li>
                 ))}
               </ul>
-            </section>
+            </Panel>
           ))}
           {nextBefore !== null && (
             <button
               type="button"
-              className={`${buttonClass} self-start`}
+              className={buttonClass}
               disabled={loadingMore}
               onClick={() => void more()}
             >
-              {loadingMore ? 'Loading…' : 'Show older reads'}
+              {loadingMore ? 'Loading…' : 'Show earlier'}
             </button>
           )}
         </section>
-        <aside className="flex flex-col gap-4">
-          <Panel id="kept" title="What the log keeps">
-            <p className="m-0 text-secondary-foreground">
-              Who read, how, which categories and dates, and how many records or files. Never the
-              values. Reads are kept for a year. Your own reads aren’t listed.
-            </p>
-          </Panel>
-          <Panel id="stop" title="Don’t want someone reading?">
-            <p className="m-0 text-secondary-foreground">
-              Stop or narrow what you share with them. Their assistants lose access at the same
-              time. What they already read can’t be called back.
-            </p>
-            <CloudLink href="/dashboard/sharing">Go to Sharing</CloudLink>
-          </Panel>
-        </aside>
-      </div>
+      )}
+      <Panel id="stop" title="Don’t want someone reading?">
+        <p className="m-0">
+          Stop or narrow what you share with them. Their assistants lose access at the same time.
+          What they already read can’t be called back.
+        </p>
+        <CloudLink href="/dashboard/sharing">Go to Sharing</CloudLink>
+        <p className="cl-small m-0">Reads are kept for a year. Your own reads aren’t listed.</p>
+      </Panel>
     </>
   );
 }

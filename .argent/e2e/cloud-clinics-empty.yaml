@@ -58,7 +58,7 @@ steps:
         id: clinic-clinic_example
   - assert:
       hidden:
-        text: Daily connection
+        text: Example Clinic
 shutdown:
   - script:
       path: ../scripts/cloud-web-preview-stop.mjs

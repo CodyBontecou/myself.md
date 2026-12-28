@@ -1,7 +1,29 @@
-/* myself.md Cloud web app (/dashboard): a light theme after the Health.md iPhone app (web canvas,
-   2026-12-26). Grey grouped background, white cards with small section labels above them, purple
-   pill buttons, iOS-style switches and segmented controls. System text, Geist for the wordmark and
-   Geist Mono for numbers. Pages use the tokens and the cl-* classes below, not their own colours. */
+/* The Cloud web app (/dashboard): the "Plain note" look (design canvas, owner 2026-12-27). Black text
+   on white, like a Markdown note: # and ## before the headings, - before list lines, a violet
+   highlighter for the words that matter, no cards. Pages use the tokens and the cl-* classes below,
+   not their own colours. The typeface is Atkinson Hyperlegible Next, served from
+   here (Verdana until it loads); numbers in charts and the note marks are Geist Mono. */
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  src: url('/dashboard/atkinson-next-ext.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range:
+    U+20, U+A0, U+100-107, U+10A-113, U+116-11B, U+11E-123, U+126-127, U+12A-12B, U+12E-130,
+    U+132-133, U+136-137, U+139-13E, U+141-148, U+150-151, U+154-155, U+158-15B, U+15E-165,
+    U+16A-16B, U+16E-17E, U+192, U+218-21B, U+237, U+2C7, U+2C9, U+2DD, U+300-301, U+303-304, U+308,
+    U+1E80-1E85, U+1E9E, U+1EF2-1EF3, U+2020, U+20B9, U+2113;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  src: url('/dashboard/atkinson-next.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range:
+    U+20-7E, U+A0-AC, U+AE-B4, U+B6-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304,
+    U+308, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044,
+    U+20AC, U+2122, U+2212, U+2215;
+}
 @font-face {
   font-family: Geist;
   src: url('/dashboard/geist-regular.ttf') format('truetype');
@@ -35,134 +57,198 @@
 /* The light palette, scoped to the web app; the public site keeps the dark one in style.css. */
 .cloud-app {
   color-scheme: light;
-  --background: #f2f2f7;
-  --foreground: #14101d;
+  --background: #ffffff;
+  --foreground: #16141c;
   --card: #ffffff;
-  --card-foreground: #14101d;
+  --card-foreground: #16141c;
   --popover: #ffffff;
-  --popover-foreground: #14101d;
-  --primary: #6a3fe0;
+  --popover-foreground: #16141c;
+  --primary: #16141c;
   --primary-foreground: #ffffff;
-  --secondary: #efedf4;
-  --secondary-foreground: #3a3550;
-  --muted: #f4f3f8;
-  --muted-foreground: #5e5a6e;
-  --accent: #ece7fb;
-  --accent-foreground: #4f2fa8;
-  --destructive: #b4261a;
-  --border: rgb(20 16 29 / 0.09);
-  --input: #8e8a9b;
-  --ring: #6a3fe0;
-  --sidebar: #f7f7fa;
-  --sidebar-foreground: #14101d;
-  --sidebar-border: rgb(20 16 29 / 0.09);
-  --cl-primary-strong: #4f2fa8;
-  --cl-primary-hover: #5a33cc;
-  --cl-faint: #717178;
-  --cl-warning: #8a4b00;
-  --cl-warning-bg: #fff4e0;
-  --cl-warning-border: #f0d3a4;
-  --cl-danger-bg: #fcedea;
-  --cl-danger-border: #f0c9c3;
-  --cl-success: #1e6b3a;
-  --cl-success-bg: #e3f5e9;
-  --cl-shadow: 0 1px 2px rgb(20 16 29 / 0.04), 0 10px 28px rgb(20 16 29 / 0.05);
+  --secondary: #f1ecff;
+  --secondary-foreground: #16141c;
+  --muted: #f6f4fa;
+  --muted-foreground: #565264;
+  --accent: #e6dbff;
+  --accent-foreground: #16141c;
+  --destructive: #a3261a;
+  --border: #d9d6e2;
+  --input: #16141c;
+  --ring: #5b34d0;
+  --cl-link: #4b28b8;
+  --cl-mark: #e6dbff;
+  --cl-hash: #7a55e0;
+  --cl-bar: #b7a0f2;
+  --cl-bar-last: #5b34d0;
+  --cl-gap: #8e8a9b;
+  --cl-warning: #7a4300;
+  --cl-warning-bg: #fff1d6;
+  --cl-danger-text: #7e1c12;
+  --cl-danger-bg: #fbe9e6;
+  --cl-font: 'Atkinson Hyperlegible Next', 'Atkinson Hyperlegible', Verdana, sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, monospace;
 }
 @theme inline {
-  --color-cl-primary-strong: var(--cl-primary-strong);
-  --color-cl-faint: var(--cl-faint);
+  --color-cl-link: var(--cl-link);
   --color-cl-warning: var(--cl-warning);
   --color-cl-warning-bg: var(--cl-warning-bg);
-  --color-cl-warning-border: var(--cl-warning-border);
-  --color-cl-danger-bg: var(--cl-danger-bg);
-  --color-cl-danger-border: var(--cl-danger-border);
-  --color-cl-success: var(--cl-success);
-  --color-cl-success-bg: var(--cl-success-bg);
 }
 /* The page behind the app (overscroll, short pages) matches it, without the site's dot grid. */
 body:has(.cloud-app) {
-  background: #f2f2f7;
+  background: #ffffff;
   color-scheme: light;
 }
 @layer base {
   .cloud-app {
-    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Geist, system-ui, sans-serif;
+    font-family: var(--cl-font);
     background: var(--background);
     color: var(--foreground);
-    font-size: 15px;
+    font-size: 18px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
   }
-  .cloud-main {
-    background: var(--background);
-  }
   .cloud-app :focus-visible {
-    outline: 3px solid rgb(106 63 224 / 0.45);
-    outline-offset: 2px;
+    outline: 3px solid var(--ring);
+    outline-offset: 3px;
   }
-  .cloud-app h1 {
+  /* The note marks. The second `content` gives them empty alternative text, so a screen reader
+     reads "Sleep", not "number sign number sign Sleep"; older browsers use the first. */
+  .cloud-main h1,
+  .cloud-main .cl-h2 {
+    display: flex;
+    margin: 0;
     font-weight: 700;
-    letter-spacing: -0.022em;
+  }
+  .cloud-main h1 {
+    gap: 0.28em;
+    font-size: clamp(32px, 4.4vw, 56px);
+    line-height: 1.08;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+  .cloud-main .cl-h2 {
+    gap: 0.4em;
+    font-size: clamp(23px, 2.2vw, 28px);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  .cloud-main h1::before,
+  .cloud-main .cl-h2::before {
+    flex: none;
+    font-family: var(--font-mono);
+    font-weight: 400;
+    color: var(--cl-hash);
+  }
+  .cloud-main h1::before {
+    content: '#';
+    content: '#' / '';
+  }
+  .cloud-main .cl-h2::before {
+    content: '##';
+    content: '##' / '';
+  }
+  .cloud-app mark {
+    background: var(--cl-mark);
+    color: inherit;
+    padding: 0 0.12em;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
 }
-/* The wordmark keeps Geist. */
 .cl-wordmark {
-  font-family: Geist, system-ui, sans-serif;
-  font-weight: 590;
-  font-size: 19px;
-  letter-spacing: -0.04em;
-  color: #111113;
+  font-weight: 700;
+  font-size: 22px;
+  letter-spacing: -0.02em;
 }
 @layer components {
-  /* A white grouped card. */
-  .cl-card {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 26px;
-    box-shadow: var(--cl-shadow);
-  }
-  /* The small grey label above a card, as in the iPhone app's grouped lists. */
-  .cl-label {
+  /* The sentence under a page's title. */
+  .cl-lead {
     margin: 0;
-    padding: 0 12px;
-    font-size: 15px;
-    font-weight: 600;
+    font-size: clamp(20px, 2.1vw, 27px);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+  /* A line of a note: "- Family sees Activity and Sleep.   Edit" */
+  .cl-notes {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .cl-notes > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 16px;
+    position: relative;
+    padding: 9px 0 9px 1.45em;
+    line-height: 1.45;
+  }
+  .cl-notes > li::before {
+    position: absolute;
+    left: 0;
+    content: '-';
+    content: '-' / '';
+    font-family: var(--font-mono);
+    color: var(--cl-hash);
+  }
+  .cl-notes > li > :first-child {
+    flex: 1 1 280px;
+    min-width: 0;
+  }
+  .cl-small {
+    font-size: 16px;
     color: var(--muted-foreground);
+  }
+  /* A message about what just happened; `cl-problem` for one that needs attention. */
+  .cl-notice,
+  .cl-problem,
+  .cl-warn {
+    margin: 0;
+    padding: 14px 16px;
+    border-radius: 6px;
+    background: var(--secondary);
+    line-height: 1.45;
+  }
+  .cl-problem {
+    background: var(--cl-danger-bg);
+    color: var(--cl-danger-text);
+  }
+  .cl-warn {
+    background: var(--cl-warning-bg);
+    color: var(--cl-warning);
   }
   .cl-btn,
   .cl-btn-primary,
   .cl-btn-danger {
     display: inline-flex;
-    min-height: 44px;
+    min-height: 48px;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    border-radius: 999px;
-    padding: 0 18px;
+    border: 1.5px solid var(--foreground);
+    border-radius: 6px;
+    padding: 0 20px;
+    background: var(--background);
+    color: var(--foreground);
     font-weight: 600;
     text-decoration: none;
-    white-space: nowrap;
+    cursor: pointer;
   }
   .cl-btn-primary {
     background: var(--primary);
     color: var(--primary-foreground);
   }
   .cl-btn-primary:hover:not(:disabled) {
-    background: var(--cl-primary-hover);
+    background: #35313f;
     color: var(--primary-foreground);
   }
-  .cl-btn {
-    border: 1px solid rgb(20 16 29 / 0.14);
-    background: var(--card);
-    color: var(--foreground);
-  }
   .cl-btn:hover:not(:disabled) {
-    background: var(--muted);
+    background: var(--secondary);
   }
   .cl-btn-danger {
-    border: 1px solid var(--cl-danger-border);
-    background: var(--card);
+    border-color: var(--destructive);
     color: var(--destructive);
   }
   .cl-btn-danger:hover:not(:disabled) {
@@ -174,98 +260,88 @@ body:has(.cloud-app) {
     cursor: not-allowed;
     opacity: 0.45;
   }
-  /* iOS segmented control: a grey track with the chosen option on a white pill. */
-  .cl-seg {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 2px;
-    padding: 2px;
-    border-radius: 999px;
-    background: rgb(118 118 128 / 0.12);
-  }
-  .cl-seg > button {
-    min-height: 36px;
-    padding: 0 16px;
-    border-radius: 999px;
-    color: var(--foreground);
-    font-weight: 500;
-  }
-  .cl-seg > button[aria-pressed='true'] {
-    background: var(--card);
-    font-weight: 600;
-    box-shadow: 0 1px 3px rgb(20 16 29 / 0.12);
-  }
-  /* An on/off checkbox drawn as an iOS switch. It stays a checkbox for assistive technology
-     unless the markup also says role="switch". */
-  .cl-switch {
-    appearance: none;
-    flex: none;
-    position: relative;
-    width: 51px;
-    height: 31px;
-    margin: 0;
-    border-radius: 16px;
-    background: #b4b0c0;
-    box-shadow: inset 0 0 0 1px rgb(20 16 29 / 0.08);
-    cursor: pointer;
-    transition: background 0.2s;
-  }
-  .cl-switch::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 27px;
-    height: 27px;
-    border-radius: 14px;
-    background: #ffffff;
-    box-shadow: 0 2px 6px rgb(0 0 0 / 0.18);
-    transition: left 0.2s;
-  }
-  .cl-switch:checked {
-    background: var(--primary);
-  }
-  .cl-switch:checked::after {
-    left: 22px;
-  }
-  .cl-switch:disabled {
-    cursor: not-allowed;
-    opacity: 0.45;
-  }
-  /* A text action: purple like the canvas links, red for removing something. */
+  /* A text action, underlined like any link; red for removing something. */
   .cl-link,
   .cl-link-danger {
     display: inline-flex;
-    min-height: 36px;
+    min-height: 32px;
     align-items: center;
-    font-weight: 500;
-    color: var(--primary);
-    text-decoration: none;
+    color: var(--cl-link);
+    text-decoration: underline;
     text-underline-offset: 3px;
+    cursor: pointer;
   }
   .cl-link-danger {
     color: var(--destructive);
   }
   .cl-link:hover,
   .cl-link-danger:hover {
-    text-decoration: underline;
+    color: var(--foreground);
   }
-  .cl-link:hover {
-    color: var(--cl-primary-strong);
-  }
-  /* Text fields and selects on the light cards. */
+  /* Text fields and selects. */
   .cl-field {
-    min-height: 44px;
-    border: 1px solid var(--input);
-    border-radius: 12px;
-    background: var(--card);
+    min-height: 48px;
+    max-width: 100%;
+    border: 1.5px solid var(--input);
+    border-radius: 6px;
+    background: var(--background);
     color: var(--foreground);
     padding: 0 12px;
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cl-switch,
-  .cl-switch::after {
-    transition: none;
+  /* A choice inside a sentence: "Share with [Casey] ... until [I stop it]". */
+  .cl-inline {
+    min-height: 46px;
+    max-width: 100%;
+    border: 0;
+    border-bottom: 3px solid var(--ring);
+    border-radius: 4px 4px 0 0;
+    background: var(--cl-mark);
+    color: var(--foreground);
+    padding: 0 8px;
+    font-weight: 600;
+  }
+  /* A tick box with its label, in a dashed frame that fills in when it is on. */
+  .cl-pick {
+    display: inline-flex;
+    min-height: 46px;
+    align-items: center;
+    gap: 10px;
+    border: 1.5px dashed #6f6a80;
+    border-radius: 6px;
+    padding: 0 16px 0 12px;
+    cursor: pointer;
+  }
+  .cl-pick:has(input:checked) {
+    background: var(--cl-mark);
+  }
+  .cloud-app input[type='checkbox'],
+  .cloud-app input[type='radio'] {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    accent-color: var(--ring);
+    cursor: pointer;
+  }
+  .cl-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    line-height: 1.4;
+  }
+  .cl-table thead th {
+    padding: 0 14px 8px 0;
+    font-size: 16px;
+    font-weight: 400;
+    color: var(--muted-foreground);
+  }
+  .cl-table tbody th,
+  .cl-table tbody td {
+    padding: 11px 14px 11px 0;
+    border-top: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  .cl-table tbody th {
+    font-weight: 700;
   }
 }

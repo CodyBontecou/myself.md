@@ -4,7 +4,7 @@
 //
 //   node scripts/cloud-web-local.js --port 4319 [--delay-series 2500] --ready <file>
 //     Serves until SIGTERM: Health.md on http://localhost:<port>, myself.md on 127.0.0.1, through a
-//     proxy that holds /api/cloud/series back by the given milliseconds (production takes seconds
+//     proxy that holds /api/cloud/series and /api/cloud/daily back by the given milliseconds (production takes seconds
 //     there, so the tests can see the page while it loads). Writes {origin, password} to <file>
 //     (0600) once it answers.
 //   --sign-in-worker  sign-in runs in its own local Worker (worker/sign-in-worker.js) behind the
@@ -261,7 +261,7 @@ export async function startLocalWorker({ publicPort, signInWorker = false } = {}
 }
 
 /** Serve on `port` through a proxy that keeps the Host header (the Worker tells its hosts apart
- * by it) and holds /api/cloud/series back by `delay` ms. @param {number} port @param {number} delay
+ * by it) and holds /api/cloud/series and /api/cloud/daily back by `delay` ms. @param {number} port @param {number} delay
  * @param {string} ready @param {boolean} [signInWorker] */
 async function serve(port, delay, ready, signInWorker = false) {
   const worker = await startLocalWorker({ publicPort: port, signInWorker });
@@ -283,7 +283,7 @@ async function serve(port, delay, ready, signInWorker = false) {
       upstream.on('error', () => outgoing.destroy());
       incoming.pipe(upstream);
     };
-    if (incoming.url?.startsWith('/api/cloud/series')) setTimeout(forward, delay);
+    if (/^\/api\/cloud\/(?:series|daily)\?/.test(incoming.url ?? '')) setTimeout(forward, delay);
     else forward();
   });
   await new Promise((done) => {

@@ -39,6 +39,9 @@ export const assets = new Map([
   ['/dashboard/geist-pixel-square.woff2', ['geist-pixel-square.woff2', 'font/woff2']],
   ['/dashboard/geist-pixel-license.txt', ['geist-pixel-license.txt', 'text/plain']],
   ['/dashboard/select-chevron.svg', ['select-chevron.svg', 'image/svg+xml']],
+  ['/dashboard/atkinson-next.woff2', ['atkinson-next.woff2', 'font/woff2']],
+  ['/dashboard/atkinson-next-ext.woff2', ['atkinson-next-ext.woff2', 'font/woff2']],
+  ['/dashboard/atkinson-license.txt', ['atkinson-license.txt', 'text/plain']],
   ['/dashboard/geist-license.txt', ['geist-license.txt', 'text/plain']],
   ['/', ['index.html', 'text/html']],
   ['/datasets', ['index.html', 'text/html']],
@@ -62,6 +65,13 @@ export const assets = new Map([
   ...[
     '',
     '/across',
+    // The health explorer (docs/cloud/explorer.md); myself.md's app has no such pages.
+    '/metrics',
+    '/metric',
+    '/days',
+    '/day',
+    '/patterns',
+    '/review',
     '/agents',
     '/shared',
     '/compare',

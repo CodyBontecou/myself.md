@@ -12,16 +12,28 @@ const port = Number(process.env.PORT ?? 4317);
 const host = process.env.HOST ?? '127.0.0.1';
 const origin = `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`;
 const brand = process.env.BRAND === 'healthmd' ? 'healthmd' : '';
+/** The Health.md host has its own script and stylesheet (worker/index.js brandDocument).
+ * @type {{script:string, style:string}|null} */
+const own = brand
+  ? JSON.parse(readFileSync('dashboard/dist/healthmd/manifest.json', 'utf8'))
+  : null;
+const ownFiles = new Map([
+  [own?.script, 'text/javascript'],
+  [own?.style, 'text/css'],
+]);
 
 createServer((req, res) => {
   const path = new URL(req.url ?? '/', origin).pathname;
-  const asset = brandAssets.get(brand)?.get(path) ?? assets.get(path);
+  const ownType = ownFiles.get(path);
+  const asset = ownType
+    ? [path.slice('/dashboard/'.length), ownType]
+    : (brandAssets.get(brand)?.get(path) ?? assets.get(path));
   if (!asset) {
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'not_found', message: 'Not served by the local preview.' }));
     return;
   }
-  const [file, type] = asset;
+  const [file = '', type = ''] = asset;
   const body = readFileSync(`dashboard/dist/${file}`);
   if (type !== 'text/html') {
     res.writeHead(200, { 'Content-Type': type });
@@ -35,6 +47,8 @@ createServer((req, res) => {
   res.end(
     body
       .toString('utf8')
+      .replace('href="/dashboard/style.css"', `href="${own?.style ?? '/dashboard/style.css'}"`)
+      .replace('src="/dashboard/app.js"', `src="${own?.script ?? '/dashboard/app.js'}"`)
       .replace('__STYLE_NONCE__', 'preview')
       .replace('__PUBLIC_CONTENT__', '')
       .replace(

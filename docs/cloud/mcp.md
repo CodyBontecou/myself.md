@@ -28,6 +28,11 @@ everything the person stored, and the four tools that share less, because that c
 | `myselfmd_get_family {}`                                           | `GET /api/cloud/family`         | Members, roles, guardians, open invites, consent notice.                                                            |
 | `myselfmd_access_log {person?, assistants_only?, limit?, before?}` | `GET /api/cloud/access-log`     | The person's own log only. Counts and dates, never values.                                                          |
 | `myselfmd_list_assistants {}`                                      | `GET /api/cloud/assistants`     | Assistants the person connected.                                                                                    |
+| `myselfmd_daily_metrics {metrics?, start, end}`                    | `GET /api/cloud/daily`          | Health.md hosts only, like the four below ([explorer.md](explorer.md)). Every metric by day.                        |
+| `myselfmd_day_timeline {date}`                                     | `GET /api/cloud/day`            | One day, 6 am to 9 am the next morning.                                                                             |
+| `myselfmd_notes {start?, end?}`                                    | `GET /api/cloud/notes`          | The person's own day notes. Writing is on the web.                                                                  |
+| `myselfmd_patterns {today?}`                                       | `GET /api/cloud/patterns`       | What went together in 8 weeks.                                                                                      |
+| `myselfmd_review {period, today?}`                                 | `GET /api/cloud/review`         | A week, month or year as Markdown.                                                                                  |
 | `get_cloud_apps {}`                                                | `GET /api/cloud/apps`           | Apps, devices, storage, plan.                                                                                       |
 | `get_cloud_job {job_id}`                                           | `GET /api/cloud/jobs/:id`       | An export or delete, with download links.                                                                           |
 

@@ -3,11 +3,12 @@
 // access log and the rule that an assistant only shares less are one code path. The store decides
 // what is less (sharing-store.js). Sharing more, invites and family are the person's own: those
 // answers carry `manage_url`.
-import { linkOrigin } from '../../server/hosts.js';
+import { hostFor, linkOrigin } from '../../server/hosts.js';
 import { z } from 'zod';
 import { sensitiveClasses } from '../../core/data-share.js';
 import { shareCategories } from '../../core/metric-registry.js';
 import { cloudSharingRequest } from './sharing-routes.js';
+import { registerExplorerTools } from './explorer-mcp.js';
 
 const handle = z
   .string()
@@ -235,6 +236,8 @@ export function registerCloudSharingTools(env, mcp, subject, client) {
     };
   };
   const manage = `${linkOrigin(env)}/dashboard/sharing`;
+  // The explorer's pages are the Health.md host's (docs/cloud/explorer.md), and so are its tools.
+  if (hostFor(env, linkOrigin(env))?.brand === 'healthmd') registerExplorerTools(mcp, route);
 
   mcp.registerTool(
     'myselfmd_shared_with_me',

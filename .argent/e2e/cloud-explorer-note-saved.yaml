@@ -1,0 +1,51 @@
+# Health explorer against the real Worker, on this computer: the synthetic reviewer signs in, sees
+# the page for someone whose phone sent nothing, writes a note, finds it after a reload, and
+# deletes it.
+# Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
+# port 4319 free. The start script runs the web app with its Worker on this computer
+# (scripts/cloud-web-local.js) with a throwaway database, removed on stop.
+# Side effects: rebuilds dashboard/dist; one note, written and deleted in that database.
+version: 3
+requires:
+  platform: chromium
+steps:
+  - script:
+      path: ../scripts/cloud-web-local-start.mjs
+      timeout: 180000
+  - launch:
+      chromium:
+        path: /Applications/Google Chrome.app
+        args:
+          - --user-data-dir=/tmp/argent-e2e-cloud-web-chrome-explorer-note
+          - --incognito
+          - --no-first-run
+          - --no-default-browser-check
+          - --window-size=1440,1000
+          - about:blank
+  - tool: open-url
+    args: { url: '{{output:origin}}/dashboard' }
+  - tap: { role: 'button', text: { equals: 'Reviewer sign-in' } }
+  - type: { into: { id: password }, text: '{{output:password}}' }
+  - await: { visible: { text: 'Your phone hasn’t sent anything yet' } }
+  - scroll-to: { target: { role: 'button', text: { equals: 'Save note' } } }
+  - type: { into: { id: note-text }, text: Synthetic note for this test, submit: false }
+  - tap: { role: 'button', text: { equals: 'Save note' } }
+  - await: { visible: { role: status, text: Saved. } }
+  - echo: 'A reload reads it back from the Worker'
+  - tool: open-url
+    args: { url: '{{output:origin}}/dashboard' }
+  - scroll-to: { target: { text: 'Synthetic note for this test' } }
+  - await: { visible: { text: 'Synthetic note for this test' } }
+  - tap: { role: 'button', text: { equals: 'Delete note' } }
+  - await: { visible: { role: status, text: Note removed. } }
+  - echo: 'Gone after a reload too'
+  - tool: open-url
+    args: { url: '{{output:origin}}/dashboard' }
+  - scroll-to: { target: { role: 'button', text: { equals: 'Save note' } } }
+  - await: { hidden: { text: 'Synthetic note for this test' } }
+shutdown:
+  - when: { visible: { role: button, text: { equals: Sign out } } }
+    steps:
+      - tap: { role: button, text: { equals: Sign out } }
+  - script:
+      path: ../scripts/cloud-web-local-stop.mjs

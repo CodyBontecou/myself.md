@@ -20,7 +20,7 @@ export function brandMark(size = 22) {
 
 /** Health.md's mark (its app's heart, as on healthmd.app), bundled with the Worker
  * (dashboard/healthmd-icons, served at this path on every host). */
-export const healthmdMarkPath = '/dashboard/healthmd-mark.png';
+const healthmdMarkPath = '/dashboard/healthmd-mark.png';
 
 /** A brand's inline mark: myself.md's strands, or Health.md's heart. @param {string} [key] */
 function brandMarkOf(key = 'myselfmd', size = 22) {

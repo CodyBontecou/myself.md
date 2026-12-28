@@ -36,6 +36,11 @@ steps:
           role: button
           text:
             equals: Keep analytics off
+  - scroll-to:
+      target:
+        role: button
+        text:
+          equals: By app or dates
   - tap:
       role: button
       text:

@@ -1,9 +1,9 @@
-# Cloud web app, light restyle at phone width (390 x 844 viewport), synthetic preview as the mocked
+# Cloud web app, Plain note look at phone width (390 x 844 viewport), synthetic preview as the mocked
 # login. Chrome on macOS can't make a window narrower than 500 px, so chromium-phone-viewport.mjs holds
 # a DevTools device-metrics override (390 x 844, mobile) for the run; the shutdown script ends it.
 # Opens every page through the Menu button, checks its heading and that the menu closed, plus the
-# states the restyle touched: the Me range segmented control, a New share category switch
-# (cancelled, nothing saved), the "Assistants and agents only" switch, the Delete data dialog
+# states the restyle touched: Me's opening sentence, both sides of a person on Sharing, a New share type
+# (cancelled, nothing saved), the "Assistants and agents only" box, the Delete data dialog
 # (cancelled), Clinics with a connection and with none, and the sign-in screen.
 # Prerequisites: Node 24+, npm ci in this checkout, Google Chrome at /Applications/Google Chrome.app,
 # port 4318 free. The start script builds dashboard/dist and serves it on 127.0.0.1:4318 with
@@ -46,29 +46,19 @@ steps:
       visible:
         role: h1
         text:
-          equals: Me
+          equals: Monday, December 21
   - assert:
       visible:
         text: Preview with synthetic data. Nothing here belongs to a real person.
-  - echo: Me, range segmented control
-  - tap:
-      role: button
-      text:
-        equals: 7 days
-  - await:
+  - echo: Me opens with the day's averages
+  - assert:
       visible:
+        text: a night over the last 30 days
+  - scroll-to:
+      target:
         role: h2
         text:
-          equals: Your last 7 days
-  - tap:
-      role: button
-      text:
-        equals: 30 days
-  - await:
-      visible:
-        role: h2
-        text:
-          equals: Your last 30 days
+          equals: Who can see this
   - echo: Across apps
   - scroll-to:
       target:
@@ -122,34 +112,6 @@ steps:
         role: h1
         text:
           equals: Assistants
-  - assert:
-      hidden:
-        id: cloud-menu
-  - echo: Shared with me
-  - scroll-to:
-      target:
-        role: button
-        text:
-          equals: Menu
-      direction: up
-  - tap:
-      role: button
-      text:
-        equals: Menu
-  - await:
-      visible:
-        id: cloud-menu
-  - tap:
-      role: a
-      text:
-        equals: Shared with me
-      within:
-        id: cloud-menu
-  - await:
-      visible:
-        role: h1
-        text:
-          equals: Shared with me
   - assert:
       hidden:
         id: cloud-menu
@@ -209,6 +171,36 @@ steps:
   - assert:
       hidden:
         id: cloud-menu
+  - echo: One Sharing page; picking a person shows both sides
+  - assert:
+      hidden:
+        role: a
+        text:
+          equals: Shared with me
+  - scroll-to:
+      target:
+        role: button
+        text:
+          equals: Sam
+  - tap:
+      role: button
+      text:
+        equals: Sam
+  - await:
+      visible:
+        role: h2
+        text:
+          equals: Sam and you
+  - scroll-to:
+      target:
+        text:
+          equals: Compare with me
+  - scroll-to:
+      target:
+        role: a
+        text:
+          equals: Share with someone
+      direction: up
   - tap:
       role: a
       text:
@@ -217,8 +209,8 @@ steps:
       visible:
         role: h1
         text:
-          equals: Share your data
-  - echo: New share, category switch turns on
+          equals: New share
+  - echo: New share, tick a type
   - scroll-to:
       target:
         role: label
@@ -313,7 +305,7 @@ steps:
       visible:
         role: h2
         text:
-          equals: Daily connection
+          equals: Example Clinic
   - echo: Who looked at my data
   - scroll-to:
       target:
@@ -331,7 +323,7 @@ steps:
   - tap:
       role: a
       text:
-        equals: Who looked at my data
+        equals: Who looked
       within:
         id: cloud-menu
   - await:
@@ -433,7 +425,7 @@ steps:
       visible:
         role: h1
         text:
-          equals: Me
+          equals: Monday, December 21
   - assert:
       hidden:
         id: cloud-menu
@@ -456,7 +448,7 @@ steps:
         equals: Sign in instead
   - await:
       visible:
-        role: h1
+        role: h2
         text:
           equals: Sign in to myself.md Cloud
   - assert:
