@@ -1,7 +1,8 @@
 import { AccountError } from './account-error.js';
 import { errorJSON } from '../packages/support-chat/errors.js';
 import { useEffect, useState } from 'react';
-import { accountDeletionNotice } from '../core/account-deletion.js';
+import { accountDeletionNoticeFor } from '../core/account-deletion.js';
+import { brand } from './cloud/brand.js';
 import { api, initializeSession, hasSession, signIn } from './session.js';
 import { Button } from './components/ui/button.js';
 import { AccountPage, AccountSignIn } from './account-page.js';
@@ -25,7 +26,7 @@ export function AccountDeletion() {
             /** @type {Pick<import('../core/account-deletion.js').DeletionStatus,'state'|'error'>} */ (
               await response.json()
             );
-          setStatus({ ...result, subject: '', notice: accountDeletionNotice });
+          setStatus({ ...result, subject: '', notice: accountDeletionNoticeFor(brand.key) });
           return undefined;
         })
         .catch((reason) => setError(errorJSON(reason)))
@@ -103,6 +104,15 @@ export function AccountDeletion() {
                 conversation and its Discord thread, and account-linked Lifetime access.
               </p>
             </li>
+            {brand.key === 'healthmd' && (
+              <li>
+                <strong>Other apps on this sign-in are included</strong>
+                <p>
+                  If you also use myself.md, Whereday or screentime.md with this sign-in, it is the
+                  same account. What they stored in it is deleted too.
+                </p>
+              </li>
+            )}
             <li>
               <strong>Your own files stay where they are</strong>
               <p>
@@ -120,7 +130,7 @@ export function AccountDeletion() {
           </ul>
           <details className="account-disclosure">
             <summary>Full deletion and retention notice</summary>
-            <p>{accountDeletionNotice}</p>
+            <p>{accountDeletionNoticeFor(brand.key)}</p>
           </details>
         </section>
         <section className="account-actions" aria-label="Account verification and deletion">
