@@ -72,11 +72,11 @@ const production = target === 'production';
 // preview, providers and icons), 4d5c497f (db3d4f9: Health.md hosts show Health.md only), bd74a2ab
 // (dcb57da: no analytics on Health.md hosts), 63412435 (0a58502: assistant tools withheld and the
 // parental notice in Health.md's words on Health.md hosts), 0819eda9 (c0a78ef: the Health.md
-// parental notice names only Health.md), 0db035b7 (b4b5f4e: Health.md's GitHub sign-in secret);
-// the next one starts from 0db035b7.
+// parental notice names only Health.md), 0db035b7 (b4b5f4e: Health.md's GitHub sign-in secret),
+// aae67dcb (4bdef54: faster Health.md web load, #269); the next one starts from aae67dcb.
 const expectedLiveVersion =
   release === 'hosts'
-    ? '0db035b7-b87a-413c-8933-934772398c14'
+    ? 'aae67dcb-d963-439f-a320-17edfe9e48e9'
     : '3ef2aa3a-4420-4413-84be-f434ee2f8c88';
 /** Apps that join the beta now (owner, 2026-12-24): Health.md first; Whereday a week later. */
 const betaApps = new Set(String(options.apps).split(','));
