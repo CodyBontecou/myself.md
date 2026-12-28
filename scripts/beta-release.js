@@ -641,6 +641,8 @@ const steps = {
     d1(names.directory, readFileSync('worker/directory.sql', 'utf8'));
     wrangler(['d1', 'migrations', 'apply', names.analytics, '--remote']);
     execFileSync('npm', ['run', '-s', 'dashboard:build'], { stdio: 'ignore' });
+    // The main Worker's AUTH_SERVICE binding needs the sign-in Worker there first.
+    if (authBinding) run.authBase = deployAuth('hosts rehearsal base');
     wrangler(['deploy', '--secrets-file', rehearsalSecrets(), '--message', 'hosts rehearsal base']);
     return { live: liveVersion().live };
   },
