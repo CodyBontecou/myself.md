@@ -64,7 +64,10 @@ async function identity(env, host) {
   // A host without its own client keeps the first host's in the configuration, unused: its
   // login page and availableLogins don't offer that provider, and the callback isn't registered.
   const appleId = clients.apple ?? env.APPLE_AUTH_CLIENT_ID;
-  const secret = await appleSecret(env, appleId);
+  // In the sign-in Worker the main Worker signs Apple's client secret and passes it (or withholds
+  // it) per request (signInSecrets below); it never holds the Apple private key.
+  const passed = /** @type {{APPLE_WEB_CLIENT_SECRET?:string}} */ (env).APPLE_WEB_CLIENT_SECRET;
+  const secret = passed ?? (await appleSecret(env, appleId));
   const people = peopleDatabase(env);
   // Resource rows and signing keys come from a short per-isolate cache (identity-config-cache.js).
   const auth = createIdentity(withIdentityConfigCache(env.IDENTITY), {
@@ -91,6 +94,67 @@ async function identity(env, host) {
   const context = await auth.$context;
   await context.checkSchema?.();
   return auth;
+}
+/** Stands in for a secret the main Worker has but a sign-in request doesn't need, so the sign-in
+ * Worker configures the same providers; sent to a provider by mistake, it is simply refused. */
+const withheldSecret = 'withheld-by-the-main-worker';
+/** Names the sign-in Worker may be handed (worker/sign-in-worker.js). Never CLOUD_MASTER_KEY. */
+export const signInSecretNames = /** @type {const} */ ([
+  'IDENTITY_SECRET',
+  'GOOGLE_AUTH_CLIENT_ID',
+  'GOOGLE_AUTH_CLIENT_SECRET',
+  'GITHUB_AUTH_CLIENT_ID',
+  'GITHUB_AUTH_CLIENT_SECRET',
+  'APPLE_AUTH_CLIENT_ID',
+  'APPLE_IAP_BUNDLE_ID',
+  'APPLE_WEB_CLIENT_SECRET',
+  'APPLE_NATIVE_CLIENT_SECRET',
+  'HEALTHMD_GITHUB_AUTH_CLIENT_ID',
+  'HEALTHMD_GITHUB_AUTH_CLIENT_SECRET',
+  'HEALTHMD_APPLE_AUTH_CLIENT_ID',
+  'SYNTHETIC_PASSWORD',
+]);
+/**
+ * The secrets one sign-in request needs, from the main Worker's own (docs/cloud/sign-in-worker.md):
+ * IDENTITY_SECRET and the public client ids always; a provider's client secret only on that
+ * provider's callback, for this host's client; Apple's client secret as a short-lived JWT the main
+ * Worker signs (never the private key), on Apple's callback or a native Apple sign-in. Anything
+ * else the main Worker has comes as `withheldSecret`, so the sign-in server configures the same
+ * providers as before.
+ * @param {Env} env @param {Host} host @param {string} path the request path under the realm
+ * @returns {Promise<Record<string, string>>}
+ */
+export async function signInSecrets(env, host, path) {
+  const any = /** @type {Record<string, string|undefined>} */ (/** @type {unknown} */ (env));
+  /** @type {Record<string, string>} */
+  const out = {};
+  /** @param {string} name @param {boolean} needed */
+  const pass = (name, needed) => {
+    if (any[name]) out[name] = needed ? String(any[name]) : withheldSecret;
+  };
+  for (const name of [
+    'IDENTITY_SECRET',
+    'GOOGLE_AUTH_CLIENT_ID',
+    'GITHUB_AUTH_CLIENT_ID',
+    'APPLE_AUTH_CLIENT_ID',
+    'APPLE_IAP_BUNDLE_ID',
+    'HEALTHMD_GITHUB_AUTH_CLIENT_ID',
+    'HEALTHMD_APPLE_AUTH_CLIENT_ID',
+  ])
+    pass(name, true);
+  pass('GOOGLE_AUTH_CLIENT_SECRET', path === '/broker/google/endpoint');
+  const github = path === '/broker/github/endpoint';
+  pass('GITHUB_AUTH_CLIENT_SECRET', github && host.brand !== 'healthmd');
+  pass('HEALTHMD_GITHUB_AUTH_CLIENT_SECRET', github && host.brand === 'healthmd');
+  out.APPLE_WEB_CLIENT_SECRET =
+    path === '/broker/apple/endpoint' && env.APPLE_AUTH_PRIVATE_KEY
+      ? await appleSecret(env, webClients(env, host).apple ?? env.APPLE_AUTH_CLIENT_ID)
+      : withheldSecret;
+  if (path === '/native/sign-in' && env.APPLE_IAP_BUNDLE_ID && env.APPLE_AUTH_PRIVATE_KEY)
+    out.APPLE_NATIVE_CLIENT_SECRET = await appleSecret(env, env.APPLE_IAP_BUNDLE_ID);
+  // Staging's synthetic testers only (production has no SYNTHETIC_PASSWORD).
+  if (syntheticLoginAllowed(env)) pass('SYNTHETIC_PASSWORD', path === '/reviewer-login');
+  return out;
 }
 /** @param {Env} env @param {string} clientId */
 function appleSecret(env, clientId) {
@@ -171,7 +235,9 @@ async function nativeSignIn(request, env, host, auth) {
     try {
       ({ accessToken } = await exchangeAppleCode({
         clientId: env.APPLE_IAP_BUNDLE_ID,
-        clientSecret: await appleSecret(env, env.APPLE_IAP_BUNDLE_ID),
+        clientSecret:
+          /** @type {{APPLE_NATIVE_CLIENT_SECRET?:string}} */ (env).APPLE_NATIVE_CLIENT_SECRET ??
+          (await appleSecret(env, env.APPLE_IAP_BUNDLE_ID)),
         code: input.authorizationCode,
         subject,
       }));

@@ -27,7 +27,7 @@ import { migrationRequest } from './import.js';
 import { digest, findTicket, registerTicket } from './tickets.js';
 import { availableLogins, continueProviderLogin, reviewerActive } from './identity.js';
 import { reviewerUserId } from '../server/reviewer.js';
-import { signInGate, signInRequest } from './sign-in-worker.js';
+import { signInGate, signInRequest } from './sign-in-service.js';
 import { cloudAppRequest } from './cloud/routes.js';
 import { cloudExportDownload, cloudStorageRequest } from './cloud/storage.js';
 import { withErrorShape } from './cloud/error-shape.js';

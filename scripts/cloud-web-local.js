@@ -101,7 +101,7 @@ export async function startLocalWorker({ publicPort, signInWorker = false } = {}
   if (signInWorker) {
     config.services = [{ binding: 'AUTH_SERVICE', service: 'local-sign-in' }];
     if (signInWorker === true) {
-      // Its own folder, so it reads only its own .dev.vars (written below).
+      // Its own folder, with no .dev.vars: it holds no secrets.
       const auth = JSON.parse(
         readFileSync('wrangler.auth.jsonc', 'utf8')
           .replace(/^\s*\/\/.*$/gm, '')
@@ -143,17 +143,8 @@ export async function startLocalWorker({ publicPort, signInWorker = false } = {}
     GITHUB_AUTH_CLIENT_SECRET: 'measure-disabled',
   });
   writeVars(join(directory, '.dev.vars'), devVars);
-  // The sign-in Worker gets only the sign-in secrets, with the same values (the main Worker checks
-  // the signed login query the sign-in Worker makes, with the same IDENTITY_SECRET).
-  for (const path of extraConfigs)
-    writeVars(
-      join(path, '..', '.dev.vars'),
-      Object.fromEntries(
-        Object.entries(devVars).filter(([key]) =>
-          /^(IDENTITY_SECRET|(APPLE|GITHUB|GOOGLE)_AUTH_|SYNTHETIC_PASSWORD$)/.test(key),
-        ),
-      ),
-    );
+  // The sign-in Worker gets no secrets: the main Worker hands each request the ones it needs.
+
   /** @param {string[]} args */
   const wrangler = async (args) => {
     const command = spawn(resolve('node_modules/.bin/wrangler'), args, {
@@ -247,6 +238,9 @@ export async function startLocalWorker({ publicPort, signInWorker = false } = {}
     );
   return {
     origin: second,
+    log,
+    /** Every secret value this run uses, for tests that check none leaks. */
+    secretValues: Object.values(devVars).filter((value) => value.length >= 16),
     port,
     password,
     async stop() {

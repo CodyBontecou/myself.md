@@ -292,6 +292,11 @@ writeFileSync(
 );
 
 const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*([}\]])/g, '$1'));
+// Sign-in in-process, unless SIGN_IN_WORKER=1: then in a second local Worker behind AUTH_SERVICE,
+// as in production, with no secrets of its own (docs/cloud/sign-in-worker.md).
+const signInWorker = process.env.SIGN_IN_WORKER === '1';
+if (signInWorker) config.services = [{ binding: 'AUTH_SERVICE', service: 'two-host-sign-in' }];
+else delete config.services;
 // Global-only, as verify:identity runs.
 config.d1_databases = config.d1_databases.filter(
   (/** @type {{binding:string}} */ d) => d.binding !== 'IDENTITY_EU',
@@ -315,6 +320,24 @@ Object.assign(config.vars, {
   HEALTHMD_APPLE_AUTH_CLIENT_ID: 'fixture.apple.healthmd',
 });
 writeFileSync(configPath, JSON.stringify(config));
+/** The sign-in Worker's local config: its own folder, no .dev.vars, the three sign-in databases. */
+const signInConfigPath = join(directory, 'sign-in', 'wrangler.json');
+if (signInWorker) {
+  const wanted = new Set(['IDENTITY', 'IDENTITY_EU', 'DIRECTORY']);
+  mkdirSync(join(directory, 'sign-in'));
+  writeFileSync(
+    signInConfigPath,
+    JSON.stringify({
+      name: 'two-host-sign-in',
+      main: resolve('worker/sign-in-worker.js'),
+      compatibility_date: config.compatibility_date,
+      compatibility_flags: config.compatibility_flags,
+      alias: config.alias,
+      vars: config.vars,
+      d1_databases: config.d1_databases.filter((/** @type {any} */ d) => wanted.has(d.binding)),
+    }),
+  );
+}
 const appleKey = await exportPKCS8(
   (await generateKeyPair('ES256', { extractable: true })).privateKey,
 );
@@ -528,7 +551,16 @@ try {
   await execute('myself-md-analytics', resolve('worker/analytics-migrations/0001_events.sql'));
   child = spawn(
     resolve('node_modules/.bin/wrangler'),
-    ['dev', '--config', configPath, '--port', port, '--persist-to', state],
+    [
+      'dev',
+      '--config',
+      configPath,
+      ...(signInWorker ? ['--config', signInConfigPath] : []),
+      '--port',
+      port,
+      '--persist-to',
+      state,
+    ],
     { stdio: ['ignore', output, output] },
   );
   for (let tries = 0; ; tries += 1) {

@@ -214,7 +214,7 @@ async function signedIn(browser, origin, password) {
   await page.getByRole('button', { name: 'Reviewer sign-in' }).click();
   await page.locator('#password').fill(password);
   await page.getByRole('button', { name: 'Sign in as reviewer' }).click();
-  await page.getByRole('heading', { name: 'Me', exact: true }).waitFor({ timeout: 30000 });
+  await meShell(page).waitFor({ timeout: 30000 });
   await dataShown(page);
   const network = await instrument(context, page);
   const list = [];
@@ -227,10 +227,11 @@ async function signedIn(browser, origin, password) {
     });
     // The first thing the person sees that isn't blank.
     await page.waitForURL(/\/dashboard\/callback/, { timeout: 30000 });
-    await page.getByRole('heading', { name: 'Me', exact: true }).waitFor({ timeout: 30000 });
+    await meShell(page).waitFor({ timeout: 30000 });
     const shell = Date.now() - start;
-    // The cards under the strands (Uploading from): on Health.md they no longer wait for series.
-    await page.locator('h2#uploads').waitFor({ timeout: 30000 });
+    // The cards (Who can see this, on the Me page since the 2026-12-28 redesign): on Health.md
+    // they don't wait for series.
+    await page.locator('h2#sharing').waitFor({ timeout: 30000 });
     const cards = Date.now() - start;
     await dataShown(page);
     const data = Date.now() - start;
@@ -287,6 +288,10 @@ async function signedIn(browser, origin, password) {
     from_cache: of('cached'),
   };
 }
+
+/** The Me page's shell: its page heading (the day's date since the 2026-12-28 redesign) next to
+ * the range picker. @param {import('playwright').Page} page */
+const meShell = (page) => page.locator('main h1').first();
 
 /** The Me page has its data: no busy region and no loading line left. @param {import('playwright').Page} page */
 async function dataShown(page) {
