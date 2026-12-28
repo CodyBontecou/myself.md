@@ -17,6 +17,7 @@ import { reviewerLoginPage, reviewerUserId } from '../server/reviewer.js';
 import { identityPageSources, identityPageStyles } from '../server/identity-page-style.js';
 import { brandLockupOf } from '../core/brand-mark.js';
 import { brandOf } from '../core/brands.js';
+import { chatgptMcpPath } from '../server/chatgpt-tools.js';
 import { recordSignInHost } from './cloud/sign-in-hosts.js';
 import { brandHeadOf } from '../core/brand-theme.js';
 import { providerLogos } from '../server/provider-logos.js';
@@ -297,6 +298,39 @@ function escape(value) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
 }
+/** What the consent page says an application asks for. A Health.md host says it in words, because
+ * the scope's name (`myselfmd`) is myself.md's; a scope without words shows as it is, never hidden.
+ * myself.md shows the scopes, as before. @param {URLSearchParams} query
+ * @param {import('../core/brands.js').Brand} brand */
+function requestedPermissions(query, brand) {
+  const scopes = (query.get('scope') ?? '').split(/\s+/).filter(Boolean);
+  if (!scopes.length) return '<p class="scope">No additional permissions requested.</p>';
+  if (brand.key === 'myselfmd') return `<p class="scope">${escape(scopes.join(' '))}</p>`;
+  // The ChatGPT connection has fewer tools (server/chatgpt-tools.js).
+  const narrow = query.getAll('resource').some((resource) => resource.endsWith(chatgptMcpPath));
+  /** @type {Record<string, [string, string]>} */
+  const words = {
+    myselfmd: [
+      `Use your ${brand.cloud} data`,
+      `Read the data you store and what others share with you, and start exports you have set up.${narrow ? '' : ' It can also change export profiles and schedules, and stop or reduce sharing.'}`,
+    ],
+    offline_access: ['Stay connected', 'Keep this access until you disconnect the application.'],
+  };
+  const known = scopes.flatMap((scope) => (Object.hasOwn(words, scope) ? [words[scope]] : []));
+  const other = scopes.filter((scope) => !Object.hasOwn(words, scope));
+  return [
+    ...known.map(
+      (item) =>
+        `<div class="permission-detail"><h3>${escape(item?.[0] ?? '')}</h3><p>${escape(item?.[1] ?? '')}</p></div>`,
+    ),
+    ...(other.length
+      ? [
+          `<div class="permission-detail"><h3>Also requested</h3><p>${escape(other.join(' '))}</p></div>`,
+        ]
+      : []),
+  ].join('');
+}
+
 /** @param {string} title @param {string} content @param {string[]} [formDestinations] @param {string} [styles]
  * @param {import('../core/brands.js').Brand} [brand] the host's name (core/brands.js) */
 function page(title, content, formDestinations = [], styles = '', brand = brandOf('myselfmd')) {
@@ -433,7 +467,7 @@ export async function identityRequest(request, env) {
         `<p class="intro"><strong>${escape(typeof client?.name === 'string' ? client.name : 'This application')}</strong> requests access to your ${escape(brand.name)} account.</p>
         <section class="permissions" aria-labelledby="permissions-title">
           <h2 id="permissions-title">Requested permissions</h2>
-          <p class="scope">${escape(url.searchParams.get('scope')?.trim() || 'No additional permissions requested.')}</p>
+          ${requestedPermissions(url.searchParams, brand)}
           <div class="permission-detail"><h3>Your sharing choices stay in place</h3><p>This application can receive data from profiles you have already approved for agent access, including shared cloud exports. Your existing device selections and data grants still limit what it can read.</p></div>
           <div class="permission-detail"><h3>AI providers may keep copies</h3><p>Your approved data can reach this application and any AI providers it uses. They use their own privacy and retention policies. Revoking access stops future reads; it cannot recall copies already received.</p></div>
           <div class="permission-detail"><h3>Queries use your export allowance</h3><p>Agent queries count toward your export allowance.</p></div>

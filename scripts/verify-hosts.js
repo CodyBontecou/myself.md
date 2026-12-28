@@ -490,6 +490,51 @@ try {
     else assert.doesNotMatch(login.value, /data-brand/, `${host}: /login`);
     if (brand)
       assert.doesNotMatch(login.value, /Whereday|screentime|myself\.md/i, `${host}: /login`);
+    // Load speed on Health.md (scripts/measure-cloud-web.mjs): its own hashed script and
+    // stylesheet, cached for a year, and the sign-in config with whether a sign-in cookie came
+    // (never its value), so the page asks neither /dashboard/config nor /get-session first.
+    // myself.md keeps the shared files, as before.
+    const files = [...page.value.matchAll(/(?:src|href)="(\/dashboard\/healthmd\/[^"]+)"/g)].map(
+      (match) => String(match[1]),
+    );
+    const session = /<meta name="cloud-session" content="([^"]+)"/.exec(page.value)?.[1];
+    if (brand) {
+      assert.equal(files.length, 2, `${host}: Health.md script and stylesheet`);
+      assert.doesNotMatch(page.value, /"\/dashboard\/(?:app\.js|style\.css|analytics\.css)"/);
+      for (const file of files) {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        const asset = await ask(host, file);
+        assert.equal(asset.status, 200, `${host}${file}`);
+        assert.equal(asset.headers['cache-control'], 'public, max-age=31536000, immutable');
+      }
+      const hint = JSON.parse(String(session).replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
+      assert.equal(hint.clientId, 'myselfmd-dashboard', `${host}: sign-in config in the page`);
+      assert.equal(hint.cookie, false, `${host}: no sign-in cookie sent`);
+      for (const cookie of [
+        '__Secure-better-auth.session_token=fixture.value',
+        'other=1; better-auth.session_token=fixture.value',
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        const withCookie = await ask(host, '/dashboard', { headers: { Cookie: cookie } });
+        assert.match(withCookie.value, /&quot;cookie&quot;:true/, `${host}: ${cookie}`);
+        assert.doesNotMatch(withCookie.value, /fixture\.value/, `${host}: cookie value not echoed`);
+      }
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      const empty = await ask(host, '/dashboard', {
+        headers: { Cookie: 'better-auth.session_token=; x=better-auth.session_token=1' },
+      });
+      assert.match(empty.value, /&quot;cookie&quot;:false/, `${host}: empty or foreign cookie`);
+    } else {
+      assert.equal(files.length, 0, `${host}: shared files only`);
+      assert.equal(session, undefined, `${host}: no page sign-in config`);
+      assert.match(page.value, /src="\/dashboard\/app\.js"/);
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      const other = await ask(
+        host,
+        JSON.parse(readFileSync('dashboard/dist/healthmd/manifest.json', 'utf8')).script,
+      );
+      assert.notEqual(other.status, 200, `${host}: no Health.md files on myself.md`);
+    }
     // oxlint-disable-next-line no-await-in-loop -- in order
     const token = await target.token('synthetic-hosts-person', 'assistant', signerOf(host));
     // oxlint-disable-next-line no-await-in-loop -- in order
@@ -546,6 +591,23 @@ try {
       ((toolsOn[host] ??= {})[path] = listed.result.tools.map(
         (/** @type {{name:string}} */ tool) => tool.name,
       )).sort();
+      // In the host's words: Health.md names the service, and "open myself.md" stays the app.
+      for (const tool of listed.result.tools)
+        for (const text of [tool.title, tool.annotations?.title, tool.description])
+          if (host === cloud)
+            assert.doesNotMatch(
+              text ?? '',
+              /myself\.md (?:Cloud|cloud|account|data|family|website)\b/,
+              `${host}${path}: ${tool.name}`,
+            );
+      const apps = listed.result.tools.find(
+        (/** @type {{name:string}} */ tool) => tool.name === 'get_cloud_apps',
+      );
+      assert.equal(
+        apps.title,
+        `Check ${host === cloud ? 'Health.md' : 'myself.md'} Cloud apps and storage`,
+      );
+      assert.equal(apps.annotations.title, apps.title);
       if (host !== cloud) continue;
       for (const name of [...healthmdWithheldTools, 'no_such_tool']) {
         // oxlint-disable-next-line no-await-in-loop -- in order

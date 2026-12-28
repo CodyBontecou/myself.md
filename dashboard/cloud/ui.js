@@ -319,3 +319,101 @@ export function shortDay(instant) {
     timeZone: 'UTC',
   });
 }
+
+/* Skeleton loaders: the shape of a page while its data loads, in place of a "Loading…" line.
+   Health.md build only for now (globalThis.HEALTHMD_WEB, dashboard/build-flags.d.ts); styles in
+   dashboard/cloud-skeleton.css. Kept here, in a module every page already loads: a module of its
+   own would change the shared bundle's minified names even unused (myself.md keeps its bytes).
+   Each one is a single busy region with its words for screen readers; the blocks are hidden
+   from them. */
+
+/** @param {{width:string,height:number,radius?:number}} props */
+function SkeletonBlock({ width, height, radius }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="sk-block"
+      style={{ width, height, ...(radius === undefined ? {} : { borderRadius: radius }) }}
+    />
+  );
+}
+
+/** A page's title and description (ui.js PageHeader). */
+function HeaderSkeleton() {
+  return (
+    <div className="sk-header">
+      <SkeletonBlock width="180px" height={34} />
+      <SkeletonBlock width="min(520px, 80%)" height={16} />
+    </div>
+  );
+}
+
+/** A labelled card (ui.js Panel) with `lines` rows of text. @param {{lines:number}} props */
+function PanelSkeleton({ lines }) {
+  return (
+    <div className="sk-section">
+      <SkeletonBlock width="140px" height={14} />
+      <div className="cl-card sk-card">
+        {Array.from({ length: lines }, (_, index) => (
+          <SkeletonBlock key={index} width={index % 2 ? '62%' : '88%'} height={14} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Me's data (me.js): one strand per app this host shows, its bars, then the cards below. */
+function MeSkeleton() {
+  return (
+    <>
+      <div className="sk-section">
+        <SkeletonBlock width="120px" height={14} />
+        <div className="cl-card sk-card">
+          <div className="sk-strand">
+            <div className="sk-strand-label">
+              <SkeletonBlock width="110px" height={14} />
+              <SkeletonBlock width="70px" height={12} />
+              <SkeletonBlock width="150px" height={30} />
+              <SkeletonBlock width="120px" height={12} />
+            </div>
+            <span className="sk-bars">
+              <SkeletonBlock width="100%" height={72} radius={10} />
+            </span>
+          </div>
+        </div>
+      </div>
+      <div className="sk-grid">
+        <PanelSkeleton lines={3} />
+        <PanelSkeleton lines={3} />
+      </div>
+    </>
+  );
+}
+
+/**
+ * A busy region shaped like what is loading. `page` is a whole page (header and a card), `me` is
+ * the Me page's data under its header. Its id (`skeleton-page`, `skeleton-me`) is for tests; only
+ * one shows at a time.
+ * @param {{label:string,variant?:'page'|'me'}} props
+ */
+export function Skeleton({ label, variant = 'page' }) {
+  return (
+    <div
+      id={`skeleton-${variant}`}
+      role="status"
+      aria-busy="true"
+      aria-live="polite"
+      className="sk-page"
+    >
+      <span className="sk-label">{label}</span>
+      {variant === 'me' ? (
+        <MeSkeleton />
+      ) : (
+        <>
+          <HeaderSkeleton />
+          <PanelSkeleton lines={4} />
+        </>
+      )}
+    </div>
+  );
+}
