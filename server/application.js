@@ -1093,14 +1093,9 @@ export function createApplication(
           json(res, 405, { error: 'Method not allowed.' });
           return;
         }
-        const server = await makeMcp(
-          subject,
-          payload.azp,
-          token,
-          payload.scope.split(' '),
-          false,
-          host.origin,
-        );
+        // The same tools on every host: a Health.md host withholds them from assistants
+        // (server/host-tools.js), not from this API.
+        const server = await makeMcp(subject, payload.azp, token, payload.scope.split(' '));
         const agent = new Client({ name: 'myself-rest-adapter', version: '1.0.0' });
         const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
         try {

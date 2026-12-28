@@ -208,6 +208,8 @@ assert.ok(
   !/myself\.md\/(privacy|terms|contact|mcp)/.test(healthDocs),
   'no myself.md links for Health.md',
 );
+for (const name of healthmdWithheldTools)
+  assert.ok(!healthDocs.includes(name), `Health.md's ChatGPT text doesn't send anyone to ${name}`);
 /** @type {Array<{from:{email:string,name:string}, replyTo:string}>} */
 const sent = [];
 const binding = {
@@ -631,52 +633,40 @@ try {
           `${host}${path}: ${name} is unknown`,
         );
       }
-      // The profile tools stay, but can't choose where exports go.
+      // myself.md's assistants may propose where exports go.
       if (path === '/mcp') {
         const profile = {
           schema: 'myself.md.profile.v1',
           name: 'Synthetic',
           selection: { health: ['native:stepCount'], time: [], location: [] },
         };
-        for (const [where, withheldHere] of /** @type {const} */ ([
-          [cloud, true],
-          [first, false],
-        ]))
-          for (const exportTo of [
-            { destination: 'http', httpUrl: 'https://receiver.example/upload' },
-            { destination: 'cloud' },
-          ]) {
+        for (const exportTo of [
+          { destination: 'http', httpUrl: 'https://receiver.example/upload' },
+          { destination: 'cloud' },
+        ]) {
+          // oxlint-disable-next-line no-await-in-loop -- in order
+          const created = await mcpCall(
+            first,
+            path,
             // oxlint-disable-next-line no-await-in-loop -- in order
-            const created = await mcpCall(
-              where,
-              path,
-              // oxlint-disable-next-line no-await-in-loop -- in order
-              await target.token('synthetic-hosts-tools', 'assistant', signerOf(where)),
-              {
-                method: 'tools/call',
-                params: {
-                  name: 'create_phone_export_profile',
-                  arguments: { profile: { ...profile, export: exportTo } },
-                },
+            await target.token('synthetic-hosts-tools', 'assistant', signerOf(first)),
+            {
+              method: 'tools/call',
+              params: {
+                name: 'create_phone_export_profile',
+                arguments: { profile: { ...profile, export: exportTo } },
               },
-            );
-            assert.equal(
-              created.result.isError === true,
-              withheldHere,
-              `${where}: ${exportTo.destination} destination ${withheldHere ? 'refused' : 'allowed'}`,
-            );
-          }
-        // oxlint-disable-next-line no-await-in-loop -- in order
-        const local = await mcpCall(host, path, token, {
-          method: 'tools/call',
-          params: { name: 'create_phone_export_profile', arguments: { profile } },
-        });
-        assert.notEqual(local.result.isError, true, `${host}: a local-files profile is allowed`);
+            },
+          );
+          assert.notEqual(
+            created.result.isError,
+            true,
+            `${first}: ${exportTo.destination} destination allowed`,
+          );
+        }
       }
     }
-  // A proposal for a synced profile (manage_phone_profiles) keeps its destination on the
-  // Health.md host; myself.md's assistants may still propose one. The phone pairs on myself.md
-  // (the Health.md host has no create_phone_pairing) and belongs to the same person.
+  // myself.md's assistants may propose a synced profile's destination (manage_phone_profiles).
   const person = 'synthetic-hosts-profiles';
   /** @param {string} host @param {string} name @param {Record<string, unknown>} args */
   const tool = async (host, name, args) =>
@@ -722,46 +712,61 @@ try {
   });
   assert.equal(polled.status, 200, JSON.stringify(polled.value));
   const current = JSON.parse(
-    (await tool(cloud, 'manage_phone_profiles', { action: 'list', deviceId })).content[0].text,
+    (await tool(first, 'manage_phone_profiles', { action: 'list', deviceId })).content[0].text,
   ).state.profiles[0];
-  for (const [host, fixedHere] of /** @type {const} */ ([
-    [cloud, true],
-    [first, false],
-  ])) {
-    for (const exportTo of [
-      { destination: 'http', httpUrl: 'https://receiver.example/upload' },
-      { destination: 'cloud' },
-      { localFolderId: 'synthetic-folder' },
-    ]) {
-      // oxlint-disable-next-line no-await-in-loop -- in order
-      const moved = await tool(host, 'manage_phone_profiles', {
-        action: 'propose',
-        deviceId,
-        profileId: current.id,
-        profile: { ...current, export: { ...current.export, ...exportTo } },
-      });
-      assert.equal(moved.isError === true, fixedHere, `${host}: ${JSON.stringify(exportTo)}`);
-    }
+  for (const exportTo of [
+    { destination: 'http', httpUrl: 'https://receiver.example/upload' },
+    { destination: 'cloud' },
+    { localFolderId: 'synthetic-folder' },
+  ]) {
     // oxlint-disable-next-line no-await-in-loop -- in order
-    const renamed = await tool(host, 'manage_phone_profiles', {
+    const moved = await tool(first, 'manage_phone_profiles', {
       action: 'propose',
       deviceId,
       profileId: current.id,
-      profile: { ...current, name: 'Renamed' },
+      profile: { ...current, export: { ...current.export, ...exportTo } },
     });
-    assert.notEqual(renamed.isError, true, `${host}: other settings can still be proposed`);
+    assert.notEqual(moved.isError, true, `${first}: ${JSON.stringify(exportTo)}`);
   }
+  const renamed = await tool(first, 'manage_phone_profiles', {
+    action: 'propose',
+    deviceId,
+    profileId: current.id,
+    profile: { ...current, name: 'Renamed' },
+  });
+  assert.notEqual(renamed.isError, true, `${first}: other settings can still be proposed`);
   const withheld = new Set(/** @type {readonly string[]} */ (healthmdWithheldTools));
   const firstTools = toolsOn[first]?.['/mcp'] ?? [];
   for (const name of withheld) assert.ok(firstTools.includes(name), `${first} keeps ${name}`);
-  for (const name of ['manage_phone_profiles', 'set_phone_export_schedule_enabled'])
-    assert.ok(toolsOn[cloud]?.['/mcp']?.includes(name), `${cloud} keeps ${name}`);
+  // What reads Health.md's own data stays, on both connections.
+  for (const path of ['/mcp', '/mcp/chatgpt'])
+    for (const name of ['get_cloud_apps', 'myselfmd_read_shared_data', 'myselfmd_daily_series'])
+      assert.ok(toolsOn[cloud]?.[path]?.includes(name), `${cloud}${path} keeps ${name}`);
+  // The REST query API still answers there (a phone nobody paired: refused by the tool, not unknown).
+  const asked = await ask(cloud, '/api/v1/queries', {
+    method: 'POST',
+    token: await target.token(person, 'assistant', cloudSigner),
+    headers: { 'Idempotency-Key': 'synthetic-hosts-query' },
+    body: JSON.stringify({
+      deviceId: '00000000-0000-4000-8000-000000000000',
+      profileId: 'synthetic',
+      domain: 'health',
+      type: 'sleep',
+      start: '2026-12-01T00:00:00Z',
+      end: '2026-12-02T00:00:00Z',
+    }),
+  });
+  assert.equal(asked.status, 422, JSON.stringify(asked.value));
+  assert.doesNotMatch(JSON.stringify(asked.value), /Tool query_phone_data not found/);
   assert.deepEqual(
     toolsOn[cloud]?.['/mcp'],
     firstTools.filter((name) => !withheld.has(name)),
     `${cloud}: myself.md's tools without the withheld ones`,
   );
-  assert.deepEqual(toolsOn[cloud]?.['/mcp/chatgpt'], toolsOn[first]?.['/mcp/chatgpt']);
+  assert.deepEqual(
+    toolsOn[cloud]?.['/mcp/chatgpt'],
+    toolsOn[first]?.['/mcp/chatgpt']?.filter((name) => !withheld.has(name)),
+  );
   timings.tools = performance.now() - begin;
 
   // The parental notice in each host's words (core/parental-notice.js); a consent names the

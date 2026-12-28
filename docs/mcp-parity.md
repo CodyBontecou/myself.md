@@ -2,6 +2,10 @@
 
 `get_cloud_apps` and `GET /api/cloud/apps` return `missing_days` and `missing_dates` per app: the days with nothing stored inside its date range. Dates only, no health values. Both come from the same route; the Apps and storage page doesn't show them yet. Verified with synthetic data by `npm run verify:cloud-app-api`.
 
+## Health.md host: no tools for the myself.md app — 27 December 2026 (cloud branch)
+
+On a Health.md host the MCP server (`/mcp` and `/mcp/chatgpt`) no longer offers the 51 tools that work only with the myself.md app: 17 that read the files it uploaded before Cloud, 27 for its paired phones and watches (the profile, schedule and `export_phone_data` tools included), and 7 for saved screen-time goals, phone-down experiments and reflections, which can't be set up or reviewed without the others; saved ones are kept (owner decision; it replaces the parts of the two 27 December entries below that kept them). Health.md's data is read with `myselfmd_read_shared_data` and `myselfmd_daily_series`. Handoff: people who also use the myself.md app connect at `https://myself.md/mcp`, which keeps every tool. The ChatGPT setup text on that host leaves those tools out, and `/api/v1/queries` works as before. Source: `server/host-tools.js`; checked by `npm run verify:hosts`.
+
 ## Health.md host: names and `setup_watch` — 27 December 2026 (cloud branch)
 
 On `cloud.healthmd.app` the MCP tools' titles and descriptions name Health.md Cloud, the consent page says what is asked for in words instead of the scope's name, and `setup_watch` isn't offered (it opens the myself.md app). myself.md is unchanged, and so are tool names, scopes and authorization. Verified by `npm run verify:hosts` and `npm run verify:two-host-sign-in`.
