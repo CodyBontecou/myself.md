@@ -95,7 +95,7 @@ The steps use `node scripts/beta-release.js <step> --target production --release
 3. `deploy` puts up the sign-in Worker first, then the main Worker with the binding. The receipt
    records both versions and both rollback targets.
 4. `smoke` and `verify:production` follow, with
-   `--auth-config .local/beta-release/production/wrangler.auth.json`. The latter checks the RPC
+   `--auth-config .local/beta-release/production/wrangler.auth.json`. The latter checks the
    binding, the placement, that workers.dev is off, the three databases, and that the sign-in
    Worker holds no secrets.
 5. Rollback is `wrangler rollback <saved main version>`, so the old version no longer binds it.
