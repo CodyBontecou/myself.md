@@ -344,15 +344,21 @@ export class CloudStore extends DurableObject {
       this.migrate();
       if (seriesBackfillPending(this.sql)) await this.scheduleWork();
       else dropRecordsTable(this.sql);
-      if (ownerIndex.seriesValuesPending(this.sql)) {
-        if (this.valuesMode() === 'dry')
-          // The backfill's plan, counts only (docs/cloud/series-index.md, "Sealed values").
-          console.log(
-            'cloud series values plan',
-            JSON.stringify(ownerIndex.seriesValuesPlan(this.sql, sealedValueLimit)),
-          );
-        else if (this.valuesMode() === 'on') await this.scheduleWork();
-      }
+      if (this.valuesMode() === 'dry')
+        // The backfill's plan, or where the values stand once it is done: ids and counts only
+        // (docs/cloud/series-index.md, "Sealed values").
+        console.log(
+          ...(ownerIndex.seriesValuesPending(this.sql)
+            ? [
+                'cloud series values plan',
+                JSON.stringify(ownerIndex.seriesValuesPlan(this.sql, sealedValueLimit)),
+              ]
+            : [
+                'cloud series values state',
+                JSON.stringify(ownerIndex.seriesValuesState(this.sql, sealedValueLimit)),
+              ]),
+        );
+      else if (this.valuesDue()) await this.scheduleWork();
     });
   }
 
@@ -367,12 +373,20 @@ export class CloudStore extends DurableObject {
     return mode === 'dry' || mode === 'on' || mode === 'clear' ? mode : 'off';
   }
 
-  /** Whether the alarm has sealed values to fill in now. */
+  /** Whether the alarm has sealed values to fill in now: the backfill, or a retry of one file. */
   valuesDue() {
     return (
       this.valuesMode() === 'on' &&
       !seriesBackfillPending(this.sql) &&
-      ownerIndex.seriesValuesPending(this.sql)
+      (ownerIndex.seriesValuesPending(this.sql) || this.valuesRetryDue())
+    );
+  }
+
+  /** `SERIES_VALUES_RETRY`: one file (its id) whose sealed values are tried once more. */
+  valuesRetryDue() {
+    return ownerIndex.seriesValuesRetryDue(
+      this.sql,
+      /** @type {{SERIES_VALUES_RETRY?:string}} */ (this.env).SERIES_VALUES_RETRY,
     );
   }
 
@@ -2091,21 +2105,39 @@ export class CloudStore extends DurableObject {
       await backfillSeries(this.sql, (text) => sha256Hex(new TextEncoder().encode(text)));
     if (this.valuesDue()) {
       const started = performance.now();
-      const done = await ownerIndex.backfillSeriesValues(
-        this.sql,
-        this.reader(),
-        async (locator, artifactId, bytes) => {
-          const { key, accountId } = await this.reader().dataKey();
-          return sealRecordValue(key, accountId, artifactId, locator, bytes);
-        },
-        sealedValueLimit,
-        2000,
-        async () => /** @type {any} */ (this.ctx.storage).sync?.(),
-      );
-      console.log(
-        'cloud series values backfill',
-        JSON.stringify({ ...done, ms: Math.round(performance.now() - started) }),
-      );
+      /** @type {ownerIndex.Sealer} */
+      const seal = async (locator, artifactId, bytes) => {
+        const { key, accountId } = await this.reader().dataKey();
+        return sealRecordValue(key, accountId, artifactId, locator, bytes);
+      };
+      const flush = async () => /** @type {any} */ (this.ctx.storage).sync?.();
+      if (ownerIndex.seriesValuesPending(this.sql)) {
+        const done = await ownerIndex.backfillSeriesValues(
+          this.sql,
+          this.reader(),
+          seal,
+          sealedValueLimit,
+          2000,
+          flush,
+        );
+        console.log(
+          'cloud series values backfill',
+          JSON.stringify({ ...done, ms: Math.round(performance.now() - started) }),
+        );
+      } else {
+        const done = await ownerIndex.retrySeriesValues(
+          this.sql,
+          this.reader(),
+          seal,
+          sealedValueLimit,
+          String(/** @type {{SERIES_VALUES_RETRY?:string}} */ (this.env).SERIES_VALUES_RETRY),
+          flush,
+        );
+        console.log(
+          'cloud series values retry',
+          JSON.stringify({ ...done, ms: Math.round(performance.now() - started) }),
+        );
+      }
     }
     const nextExpiry = await expireExports(host, now);
     const nextPrune = pruneAccessLog(this.sql, now);
