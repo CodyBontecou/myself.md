@@ -765,17 +765,37 @@ export async function cloudSharingRequest(request, env, caller) {
         return invalid('Choose a range of up to 10 years.');
       const owners = url.searchParams.getAll('owner').slice(0, maxCompare + 1);
       if (owners.length > maxCompare) return invalid(`Compare up to ${maxCompare} people.`);
+      const started = performance.now();
+      /** @type {Array<Record<string, number>>} */
+      const timings = [];
       const series = await Promise.all(
         (owners.length ? owners : ['']).map(async (handle) => {
           const owner = await ownerOf(handle);
           return {
             owner: handle || null,
             days: owner
-              ? await dailySeries(ownStore(owner), viewer, owner.accountId, metric, start, end)
+              ? await dailySeries(
+                  ownStore(owner),
+                  viewer,
+                  owner.accountId,
+                  metric,
+                  start,
+                  end,
+                  timings,
+                )
               : [],
           };
         }),
       );
+      // Where the time went (measure-first): counts and milliseconds only, never values.
+      /** @type {Record<string, number>} */
+      const spent = { span_days: span + 1, owners: series.length, reads: timings.length };
+      for (const timing of timings)
+        for (const [name, value] of Object.entries(timing))
+          if (typeof value === 'number') spent[name] = (spent[name] ?? 0) + value;
+      for (const [name, value] of Object.entries(spent)) spent[name] = Math.round(value);
+      spent.total_ms = Math.round(performance.now() - started);
+      console.log('cloud series', JSON.stringify(spent));
       if (series.some((s) => s.days === null)) return invalid('That metric isn’t a daily number.');
       return json({
         metric_id: metric,
@@ -895,9 +915,10 @@ async function sharesOut(env, me, state) {
  * One number per owner date for a daily metric, as the viewer may read it. Days without a record
  * are absent. Returns null when the metric's records aren't numbers.
  * @param {any} store @param {object} viewer @param {string} owner @param {string} metric @param {string} start @param {string} end
+ * @param {Array<Record<string, number>>} [timings] each read's timing is added here
  * @returns {Promise<Array<{date:string, value:number, provisional?:boolean}>|null>}
  */
-async function dailySeries(store, viewer, owner, metric, start, end) {
+async function dailySeries(store, viewer, owner, metric, start, end, timings = []) {
   // A daily name (core/daily-names.js): each source read as itself, with its own checks, from
   // `start` to the day after `end` (a night filed under its morning), then converted and
   // re-dated. A source whose records aren't numbers makes the name fail like the metric would.
@@ -905,7 +926,7 @@ async function dailySeries(store, viewer, owner, metric, start, end) {
   if (name) {
     const perSource = await Promise.all(
       name.sources.map((source) =>
-        dailyItems(store, viewer, owner, source.metric, start, shiftDate(end, 1)),
+        dailyItems(store, viewer, owner, source.metric, start, shiftDate(end, 1), timings),
       ),
     );
     if (perSource.some((items) => items === null)) return null;
@@ -916,7 +937,7 @@ async function dailySeries(store, viewer, owner, metric, start, end) {
     return /** @type {Array<{date:string, value:number, provisional:boolean}>} */ (
       refusalThrown(await store.lateUseAs(viewer, { owner, start, end }))
     );
-  const items = await dailyItems(store, viewer, owner, metric, start, end);
+  const items = await dailyItems(store, viewer, owner, metric, start, end, timings);
   if (items === null) return null;
   /** @type {Map<string, {source:string, value:number}>} */
   const days = new Map();
@@ -936,15 +957,16 @@ async function dailySeries(store, viewer, owner, metric, start, end) {
  * A metric's numeric `common` records from start to end, as the viewer may read them, with their
  * stored date and file schema version. Null when they aren't numbers.
  * @param {any} store @param {object} viewer @param {string} owner @param {string} metric @param {string} start @param {string} end
+ * @param {Array<Record<string, number>>} [timings]
  * @returns {Promise<DailyItem[]|null>}
  */
-async function dailyItems(store, viewer, owner, metric, start, end) {
+async function dailyItems(store, viewer, owner, metric, start, end, timings = []) {
   /** @type {DailyItem[]} */
   const items = [];
   /** @type {string|null} */
   let cursor = null;
   for (let page = 0; page < 100; page += 1) {
-    const { response } = /** @type {any} */ (
+    const { response, timing } = /** @type {any} */ (
       // oxlint-disable-next-line eslint/no-await-in-loop -- each page needs the previous cursor
       await readVia(store, viewer, {
         owner,
@@ -963,6 +985,7 @@ async function dailyItems(store, viewer, owner, metric, start, end) {
         },
       })
     );
+    if (timing) timings.push(timing);
     for (const item of response.items) {
       if (!item.owner_date || !item.inline) continue;
       if (typeof item.value !== 'number' || !Number.isFinite(item.value)) return null;
