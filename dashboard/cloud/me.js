@@ -55,6 +55,60 @@ function bucket(days) {
   return { bars, unit: size === 1 ? 'day' : size === 7 ? 'week' : 'month' };
 }
 
+/** Me's strands for the range starting `start`, one series request per app this host shows.
+ * @param {CloudSource} source @param {string} start @returns {Promise<Series[]>} */
+function loadStrands(source, start) {
+  return Promise.all(
+    // Another brand's host shows its own app only (Health.md on cloud.healthmd.app).
+    strandMetrics
+      .filter((strand) => appShown(strand.app))
+      .map(async (strand) => {
+        // Live screen time has no daily total yet: late phone use stands in for it.
+        const item =
+          notYet(source, strand) && strand.app === 'screentime_md'
+            ? (metrics.find((m) => m.metric === 'screentime.late_phone_minutes') ?? strand)
+            : strand;
+        if (notYet(source, item))
+          return Object.assign(
+            { owner: null, days: fillDays([], start, source.today), unavailable: true },
+            item,
+          );
+        const response = await source.series({
+          metric: item.metric,
+          owners: [null],
+          start,
+          end: source.today,
+        });
+        return Object.assign(
+          { owner: null, days: fillDays(response.series[0]?.days ?? [], start, source.today) },
+          item,
+        );
+      }),
+  );
+}
+
+/** Strands started before Me mounted, by source: used once, for the same start day. */
+const warm = /** @type {WeakMap<CloudSource,{start:string,strands:Promise<Series[]>}>} */ (
+  new WeakMap()
+);
+
+/** Start Me's default range (30 days) while the shell still loads the viewer and permission, so
+ * the slow series request runs alongside them instead of after. @param {CloudSource} source */
+export function warmMe(source) {
+  const start = addDays(source.today, -29);
+  const strands = loadStrands(source, start);
+  // Me reports a failure when it takes the promise; nothing is unhandled meanwhile.
+  strands.catch(() => undefined);
+  warm.set(source, { start, strands });
+}
+
+/** @param {CloudSource} source @param {string} start */
+function takeWarm(source, start) {
+  const entry = warm.get(source);
+  warm.delete(source);
+  return entry?.start === start ? entry.strands : null;
+}
+
 /** @param {Series} series */
 function average(series) {
   const known = series.days.flatMap((entry) => (entry.value === null ? [] : [entry.value]));
@@ -65,40 +119,26 @@ function average(series) {
  * @param {{source:CloudSource,viewer:import('./source.js').Viewer,insights:boolean}} props */
 export function MePage({ source, viewer, insights: insightsOn }) {
   const [range, setRange] = useState(/** @type {RangeId} */ ('30d'));
-  const [data, setData] = useState(/** @type {MeData|null} */ (null));
+  const [rest, setRest] = useState(/** @type {Omit<MeData,'series'>|null} */ (null));
   const [error, setError] = useState('');
+  // Series by the range it was loaded for: Health.md shows a skeleton until the current one is in.
+  const [strands, setStrands] = useState(
+    /** @type {{range:RangeId,series:Series[]}|null} */ (null),
+  );
   useEffect(() => {
     let active = true;
     const selected = ranges.find((item) => item.id === range) ?? ranges[1];
     const start = selected.days ? addDays(source.today, 1 - selected.days) : viewer.since;
+    // Series is the slow request: the rest of Me shows without waiting for it (Health.md).
+    (takeWarm(source, start) ?? loadStrands(source, start))
+      .then((value) => {
+        if (active) setStrands({ range, series: value });
+        return undefined;
+      })
+      .catch(() => {
+        if (active) setError('Your data could not be loaded. Reload the page to try again.');
+      });
     Promise.all([
-      Promise.all(
-        // Another brand's host shows its own app only (Health.md on cloud.healthmd.app).
-        strandMetrics
-          .filter((strand) => appShown(strand.app))
-          .map(async (strand) => {
-            // Live screen time has no daily total yet: late phone use stands in for it.
-            const item =
-              notYet(source, strand) && strand.app === 'screentime_md'
-                ? (metrics.find((m) => m.metric === 'screentime.late_phone_minutes') ?? strand)
-                : strand;
-            if (notYet(source, item))
-              return Object.assign(
-                { owner: null, days: fillDays([], start, source.today), unavailable: true },
-                item,
-              );
-            const response = await source.series({
-              metric: item.metric,
-              owners: [null],
-              start,
-              end: source.today,
-            });
-            return Object.assign(
-              { owner: null, days: fillDays(response.series[0]?.days ?? [], start, source.today) },
-              item,
-            );
-          }),
-      ),
       source.apps(),
       source.shares(),
       source.sharedWithMe(),
@@ -107,10 +147,9 @@ export function MePage({ source, viewer, insights: insightsOn }) {
         ? source.insights({ limit: 2 }).catch(() => ({ insights: [], note: '' }))
         : { insights: [], note: '' },
     ])
-      .then(([series, cloud, shares, sharedWithMe, insights]) => {
+      .then(([cloud, shares, sharedWithMe, insights]) => {
         if (active)
-          setData({
-            series,
+          setRest({
             cloud,
             shares,
             sharedWithMe: sharedWithMe.owners.filter((owner) => !owner.hidden),
@@ -125,6 +164,15 @@ export function MePage({ source, viewer, insights: insightsOn }) {
       active = false;
     };
   }, [source, viewer, range, insightsOn]);
+  // myself.md waits for everything and keeps the last range's numbers until the new ones are in,
+  // as before; Health.md shows the cards while series loads.
+  const loaded = globalThis.HEALTHMD_WEB
+    ? strands?.range === range
+      ? strands.series
+      : null
+    : (strands?.series ?? null);
+  const data =
+    rest && (globalThis.HEALTHMD_WEB || loaded) ? { ...rest, series: loaded ?? [] } : null;
   const selected = ranges.find((item) => item.id === range) ?? ranges[1];
   return (
     <>
@@ -176,6 +224,9 @@ export function MePage({ source, viewer, insights: insightsOn }) {
             }
             className="gap-[18px]"
           >
+            {globalThis.HEALTHMD_WEB && !loaded ? (
+              <Skeleton label="Loading your numbers…" variant="strands" />
+            ) : null}
             {data.series.map((series) => {
               const color = apps[series.app].color;
               const mean = average(series);

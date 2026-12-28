@@ -105,7 +105,12 @@ async function publicAsset(request, env) {
   const nonce = randomBytes(18).toString('base64');
   const headers = new Headers({
     'Content-Type': `${asset[1]}; charset=utf-8`,
-    'Cache-Control': 'no-store',
+    'Cache-Control':
+      // Health.md host: fonts keep their names and never change in place, so a browser may keep
+      // them a week (and use a stale copy while it checks). myself.md stays as it was.
+      asset[1]?.startsWith('font/') && hostFor(env, request).brand === 'healthmd'
+        ? 'public, max-age=604800, stale-while-revalidate=2592000'
+        : 'no-store',
     Vary: 'Accept',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',

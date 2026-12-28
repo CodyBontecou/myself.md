@@ -12,7 +12,7 @@ import {
   signOut,
   signedOutByPage,
 } from '../session.js';
-import { MePage } from './me.js';
+import { MePage, warmMe } from './me.js';
 import { AppsPage } from './apps.js';
 import { SharingPage, viewerChanged } from './sharing.js';
 import { SharePage } from './share.js';
@@ -631,6 +631,11 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
   const [features, setFeatures] = useState(/** @type {ClaudeFeatures|null} */ (null));
   const [menuOpen, setMenuOpen] = useState(false);
   const page = pageFor(pathname);
+  useEffect(() => {
+    // Health.md: Me's series starts with the first requests, not after viewer and permission.
+    if (globalThis.HEALTHMD_WEB && pageFor(location.pathname)?.path === '/dashboard')
+      warmMe(source);
+  }, [source]);
   useEffect(() => {
     let active = true;
     source

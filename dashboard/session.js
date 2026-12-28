@@ -274,8 +274,17 @@ async function startSession() {
     const restored = await startFromPage();
     if (restored !== undefined) return restored;
   }
-  const response = await fetch('/dashboard/config', { cache: 'no-store' });
-  config = /** @type {NonNullable<typeof config>} */ (await readJSONResponse(response));
+  // Health.md: the sign-in callback's page carries the config too, so the code exchange starts
+  // without asking /dashboard/config first (0.06–0.4 s on production, 2026-12-28).
+  const fromPage =
+    globalThis.HEALTHMD_WEB && location.pathname === '/dashboard/callback'
+      ? pageSession()?.config
+      : undefined;
+  if (fromPage) config = fromPage;
+  else {
+    const response = await fetch('/dashboard/config', { cache: 'no-store' });
+    config = /** @type {NonNullable<typeof config>} */ (await readJSONResponse(response));
+  }
   const loginQuery = new URLSearchParams(location.search);
   const selectedProvider = loginQuery.get('kc_idp_hint');
   if (
