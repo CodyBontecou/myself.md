@@ -65,6 +65,13 @@ export const assets = new Map([
   ...[
     '',
     '/across',
+    // The health explorer (docs/cloud/explorer.md); myself.md's app has no such pages.
+    '/metrics',
+    '/metric',
+    '/days',
+    '/day',
+    '/patterns',
+    '/review',
     '/agents',
     '/shared',
     '/compare',

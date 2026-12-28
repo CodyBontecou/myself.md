@@ -63,6 +63,15 @@ import {
 } from './series-index.js';
 import { classifyUpload } from '../../core/data-share.js';
 import { partitionView, unauthorizedReason } from '../../core/cloud-ingest.js';
+import {
+  clearExplorer,
+  dailyAs,
+  dayAs,
+  explorerSchema,
+  notesAs,
+  setNote,
+  setPins,
+} from './explorer-store.js';
 
 const uploadIdleMs = 30 * 86_400_000;
 
@@ -405,6 +414,7 @@ export class CloudStore extends DurableObject {
     insightsSchema(this.sql);
     lateUseSchema(this.sql);
     seriesValuesSchema(this.sql);
+    explorerSchema(this.sql);
     if (this.valuesMode() === 'clear')
       this.ctx.storage.transactionSync(() => {
         this.sql.exec('UPDATE series SET sealed = NULL WHERE sealed IS NOT NULL');
@@ -1308,6 +1318,7 @@ export class CloudStore extends DurableObject {
     // Deleting everything clears the clinic reports too (owner, 2026-12-26); a still-connected
     // phone reports again on its next change (docs/cloud/clinic-connections.md).
     if (type === 'all') this.sql.exec('DELETE FROM clinic_connections');
+    if (type === 'all') clearExplorer(this.sql);
     for (const row of this.sql
       .exec(
         `SELECT DISTINCT connection_id, artifact_kind, owner_date FROM revisions WHERE ${fileHidden('revisions.sha256')}`,
@@ -2322,6 +2333,22 @@ export class CloudStore extends DurableObject {
    * @param {unknown} viewer @param {unknown} input */
   async lateUseAs(viewer, input) {
     return this.logged(await refusalAsData(() => lateUseAs(this, viewer, input)));
+  }
+
+  // ---------------------------------------------------------------- explorer (docs/cloud/explorer.md)
+
+  /** The owner's own daily numbers, day, notes and pins (explorer-store.js).
+   * @param {'daily'|'day'|'notes'|'set_note'|'set_pins'} action
+   * @param {import('./read.js').Viewer} viewer @param {Record<string, unknown>} input */
+  explorer(action, viewer, input) {
+    const run = {
+      daily: dailyAs,
+      day: dayAs,
+      notes: notesAs,
+      set_note: setNote,
+      set_pins: setPins,
+    };
+    return refusalAsData(() => run[action](/** @type {any} */ (this), viewer, input));
   }
 
   /** Whether a viewer may read all these records now (insights), delegated to sharing.

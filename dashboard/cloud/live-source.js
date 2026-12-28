@@ -24,7 +24,7 @@ function readable(reason) {
 }
 
 /** @template T @param {string} path @param {string} [method] @param {unknown} [body] @returns {Promise<T>} */
-async function call(path, method = 'GET', body = undefined) {
+export async function call(path, method = 'GET', body = undefined) {
   try {
     return /** @type {T} */ (await api(path, method, body));
   } catch (reason) {

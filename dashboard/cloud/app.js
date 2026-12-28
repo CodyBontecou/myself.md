@@ -1,5 +1,5 @@
 import { brand } from './brand.js';
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { createSyntheticSource } from './source.js';
 import { createLiveSource } from './live-source.js';
 import {
@@ -31,16 +31,47 @@ import { onlyApp, scopedSource } from './scope.js';
 /** `label` is the menu's word, `title` the page's when it says more.
  * @typedef {{id:string,label:string,title?:string,path:string}} CloudPage */
 
+/** The health explorer (docs/cloud/explorer.md): the Health.md build only, so myself.md's bundle
+ * holds none of it (dashboard/build-flags.d.ts). */
+const Explorer = globalThis.HEALTHMD_WEB ? lazy(() => import('./explorer/index.js')) : null;
+const explorerMenu = /** @type {CloudPage[]} */ (
+  globalThis.HEALTHMD_WEB
+    ? [
+        { id: 'metrics', label: 'Metrics', path: '/dashboard/metrics' },
+        { id: 'days', label: 'Days', path: '/dashboard/days' },
+        { id: 'patterns', label: 'Patterns', path: '/dashboard/patterns' },
+        { id: 'reviews', label: 'Reviews', path: '/dashboard/review' },
+      ]
+    : []
+);
+/** Pages opened from the explorer's own; the menu marks the page they belong to. */
+const explorerDetails = /** @type {CloudPage[]} */ (
+  globalThis.HEALTHMD_WEB
+    ? [
+        { id: 'metrics', label: 'Metric', path: '/dashboard/metric' },
+        { id: 'days', label: 'Day', path: '/dashboard/day' },
+      ]
+    : []
+);
+/** @param {CloudPage|null} page */
+const explores = (page) =>
+  Boolean(Explorer && page && [...explorerMenu, ...explorerDetails].includes(page)) ||
+  Boolean(Explorer && page?.id === 'me');
+
+/** @type {CloudPage} */
+const agents = { id: 'agents', label: 'Agents and insights', path: '/dashboard/agents' };
 /** The menu, in the order of the design. Paths stay under /dashboard. A one-app host (scope.js) has
  * no cross-app page: Across apps lines up several apps. */
 const menu = /** @type {CloudPage[]} */ ([
   { id: 'me', label: 'Me', path: '/dashboard' },
+  ...explorerMenu,
   { id: 'across', label: 'Across apps', path: '/dashboard/across' },
-  { id: 'agents', label: 'Agents and insights', path: '/dashboard/agents' },
+  ...(globalThis.HEALTHMD_WEB ? [] : [agents]),
   { id: 'compare', label: 'Compare', path: '/dashboard/compare' },
   { id: 'sharing', label: 'Sharing', path: '/dashboard/sharing' },
   { id: 'family', label: 'Family', path: '/dashboard/family' },
   { id: 'clinics', label: 'Clinics', path: '/dashboard/clinics' },
+  ...(globalThis.HEALTHMD_WEB ? [agents] : []),
   {
     id: 'access',
     label: 'Who looked',
@@ -49,6 +80,15 @@ const menu = /** @type {CloudPage[]} */ ([
   },
   { id: 'apps', label: 'Apps and storage', path: '/dashboard/apps' },
 ]).filter((page) => !onlyApp || page.id !== 'across');
+/** The Health.md menu in three groups: the person's health, who it is shared with, and what reads
+ * and stores it. One list elsewhere. */
+const groups = globalThis.HEALTHMD_WEB
+  ? [
+      ['me', 'metrics', 'days', 'patterns', 'reviews'],
+      ['compare', 'sharing', 'family', 'clinics'],
+      ['agents', 'access', 'apps'],
+    ].map((ids) => menu.filter(({ id }) => ids.includes(id)))
+  : [menu];
 /** @type {CloudPage} */
 const newShare = { id: 'sharing', label: 'New share', path: '/dashboard/sharing/new' };
 /** @type {CloudPage} */
@@ -70,8 +110,9 @@ function pageFor(pathname) {
   if (path === newShare.path) return newShare;
   if (path === invite.path) return invite;
   return (
-    menu.find((page) => page.path === (path === oldSharedPath ? '/dashboard/sharing' : path)) ??
-    null
+    [...menu, ...explorerDetails].find(
+      (page) => page.path === (path === oldSharedPath ? '/dashboard/sharing' : path),
+    ) ?? null
   );
 }
 
@@ -179,27 +220,29 @@ function CloudNav({ active, viewer, features, open, onToggle, onNavigate, onSign
         </button>
       </div>
       <div id="cloud-menu" className={`${open ? 'flex' : 'hidden'} flex-col gap-7 md:flex`}>
-        <div className="flex flex-col">
-          {menu.map((page) => (
-            <CloudLink
-              key={page.id}
-              href={page.path}
-              aria-current={page.id === active ? 'page' : undefined}
-              onClick={onNavigate}
-              className={`flex min-h-12 items-center text-[20px] no-underline underline-offset-3 hover:underline md:min-h-11 md:text-[18px] ${
-                page.id === active
-                  ? 'font-bold text-foreground'
-                  : 'text-foreground md:text-muted-foreground md:hover:text-foreground'
-              }`}
-            >
-              {page.id === active ? (
-                <mark>{labelOf(page, features)}</mark>
-              ) : (
-                labelOf(page, features)
-              )}
-            </CloudLink>
-          ))}
-        </div>
+        {groups.map((group) => (
+          <div key={group[0]?.id} className="flex flex-col">
+            {group.map((page) => (
+              <CloudLink
+                key={page.id}
+                href={page.path}
+                aria-current={page.id === active ? 'page' : undefined}
+                onClick={onNavigate}
+                className={`flex min-h-12 items-center text-[20px] no-underline underline-offset-3 hover:underline md:min-h-11 md:text-[18px] ${
+                  page.id === active
+                    ? 'font-bold text-foreground'
+                    : 'text-foreground md:text-muted-foreground md:hover:text-foreground'
+                }`}
+              >
+                {page.id === active ? (
+                  <mark>{labelOf(page, features)}</mark>
+                ) : (
+                  labelOf(page, features)
+                )}
+              </CloudLink>
+            ))}
+          </div>
+        ))}
         {onSignOut && (
           <div className="flex flex-col">
             <AccountLinks />
@@ -486,7 +529,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
   const page = pageFor(pathname);
   useEffect(() => {
     // Health.md: Me's series starts with the first requests, not after viewer and permission.
-    if (globalThis.HEALTHMD_WEB && pageFor(location.pathname)?.path === '/dashboard')
+    if (!Explorer && globalThis.HEALTHMD_WEB && pageFor(location.pathname)?.path === '/dashboard')
       warmMe(source);
   }, [source]);
   useEffect(() => {
@@ -521,6 +564,8 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
     };
   }, [source]);
   useEffect(() => {
+    // The explorer's pages name the metric, day or period they show.
+    if (explores(page)) return;
     document.title = page
       ? `${page.title ?? labelOf(page, shown)} · ${brand.name}`
       : `Not found · ${brand.name}`;
@@ -537,7 +582,7 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
         onSignOut={onSignOut}
       />
       <main
-        className={`cloud-main ${menuOpen ? 'max-md:hidden' : ''} flex max-w-[900px] min-w-0 flex-1 flex-col gap-12`}
+        className={`cloud-main ${menuOpen ? 'max-md:hidden' : ''} ${explores(page) ? 'hx-wide' : ''} flex max-w-[900px] min-w-0 flex-1 flex-col gap-12`}
       >
         {source.synthetic && (
           <p role="note" className="cl-small m-0 -mb-4">
@@ -558,6 +603,10 @@ function CloudShell({ source, pathname, onSignOut, onLeavePreview }) {
           <p role="status" className="m-0 text-muted-foreground">
             Loading…
           </p>
+        ) : Explorer && page && explores(page) ? (
+          <Suspense fallback={<Skeleton label="Loading…" />}>
+            <Explorer key={location.search} path={page.path} source={source} />
+          </Suspense>
         ) : page?.path === '/dashboard' ? (
           <MePage source={source} viewer={viewer} insights={features.insights} />
         ) : page?.path === '/dashboard/apps' ? (

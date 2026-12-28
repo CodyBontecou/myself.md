@@ -20,6 +20,7 @@ import { brandOf } from '../core/brands.js';
 import { chatgptDocumentation } from '../server/chatgpt-tools.js';
 import { createEmailSender } from '../server/email.js';
 import {
+  explorerToolNames,
   healthmdDocumentationTool,
   healthmdWithheldTools,
   hostToolName,
@@ -778,6 +779,8 @@ try {
   assert.notEqual(renamed.isError, true, `${first}: other settings can still be proposed`);
   const withheld = new Set(/** @type {readonly string[]} */ (healthmdWithheldTools));
   const firstTools = toolsOn[first]?.['/mcp'] ?? [];
+  for (const name of explorerToolNames)
+    assert.ok(!firstTools.includes(name), `${first} doesn't offer ${name}`);
   for (const name of withheld) assert.ok(firstTools.includes(name), `${first} keeps ${name}`);
   assert.ok(firstTools.includes('get_product_analytics_report'), `${first}: listed as an operator`);
   // A Health.md host is for its users: an operator is offered exactly what anyone else is.
@@ -826,16 +829,16 @@ try {
   assert.deepEqual(
     toolsOn[cloud]?.['/mcp'],
     sorted(
-      firstTools
+      [...firstTools, ...explorerToolNames]
         .filter((name) => !withheld.has(name) && name !== healthmdDocumentationTool)
         .map((name) => hostToolName(name, 'healthmd')),
     ),
-    `${cloud}: myself.md's tools without the withheld ones`,
+    `${cloud}: myself.md's tools without the withheld ones, and the explorer's`,
   );
   assert.deepEqual(
     toolsOn[cloud]?.['/mcp/chatgpt'],
     sorted(
-      (toolsOn[first]?.['/mcp/chatgpt'] ?? [])
+      [...(toolsOn[first]?.['/mcp/chatgpt'] ?? []), ...explorerToolNames]
         .filter((name) => !withheld.has(name))
         .map((name) => hostToolName(name, 'healthmd')),
     ),

@@ -98,6 +98,16 @@ export function openRecordValue(dataKey, accountId, artifactId, locator, sealed)
   );
 }
 
+/** @param {string} accountId @param {string} date */
+const noteContext = (accountId, date) => `myselfmd-cloud:day-note:v1:${accountId}:${date}`;
+/** A day's note (explorer-store.js), bound to the account and its date.
+ * @param {webcrypto.CryptoKey} dataKey @param {string} accountId @param {string} date @param {Uint8Array} bytes */
+export const sealDayNote = (dataKey, accountId, date, bytes) =>
+  seal(dataKey, bytes, noteContext(accountId, date));
+/** @param {webcrypto.CryptoKey} dataKey @param {string} accountId @param {string} date @param {Uint8Array} sealed */
+export const openDayNote = (dataKey, accountId, date, sealed) =>
+  open(dataKey, sealed, noteContext(accountId, date));
+
 /** Lowercase hex SHA-256. @param {Uint8Array} bytes */
 export async function sha256Hex(bytes) {
   const digest = new Uint8Array(await subtle.digest('SHA-256', bytes));

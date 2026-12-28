@@ -505,6 +505,22 @@ export function scanSeries(sql, hint, after, limit) {
   return runs.length > limit ? { runs: runs.slice(0, limit), more: true } : { runs, more: false };
 }
 
+/** The visible single values of these metric ids by date, oldest first (explorer-store.js).
+ * @param {SqlStorage} sql @param {readonly string[]} metricIds @param {string} start @param {string} end */
+export function dailyRuns(sql, metricIds, start, end) {
+  return sql
+    .exec(
+      `SELECT s.* FROM series s WHERE s.owner_date BETWEEN ? AND ? AND s.detail_level = 'common'
+         AND s.idx_base IS NULL AND s.metric_ids IN (SELECT value FROM json_each(?)) AND ${runVisible}
+       ORDER BY s.owner_date, s.series_id`,
+      start,
+      end,
+      JSON.stringify(metricIds.map((id) => JSON.stringify([id]))),
+    )
+    .toArray()
+    .map(runOf);
+}
+
 /** Every run of one file, visible or not (deletes cover history), in run order.
  * @param {SqlStorage} sql @param {string} artifactId */
 export function allRunsOfArtifact(sql, artifactId) {

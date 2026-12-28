@@ -1,3 +1,16 @@
+## Health.md host: the health explorer — 28 December 2026 (cloud branch)
+
+| Web capability                              | MCP / handoff                   | Notes                                                                                                |
+| ------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Me, Metrics and metric pages: daily numbers | `healthmd_daily_metrics`        | Same `GET /api/cloud/daily`. The usual range is worked out from these numbers.                       |
+| Days: one day hour by hour                  | `healthmd_day_timeline`         | Same `GET /api/cloud/day`.                                                                           |
+| Patterns                                    | `healthmd_patterns`             | Same `GET /api/cloud/patterns`. "Check a pair yourself" is the same arithmetic on the daily numbers. |
+| Reviews: week, month, year                  | `healthmd_review`               | Same Markdown as "Show the Markdown".                                                                |
+| Read day notes                              | `healthmd_notes`                | Same `GET /api/cloud/notes`.                                                                         |
+| Write or delete a note, choose pins         | Handoff: the person, on the web | Assistants only read health data (owner, 2026-11-14); the routes refuse them.                        |
+
+Offered on `/mcp` and `/mcp/chatgpt` of a Health.md host only; myself.md has neither the pages nor the tools. A child's assistant below the age of digital consent is refused. Rules and routes: [docs/cloud/explorer.md](cloud/explorer.md). Verified with synthetic data by `npm run verify:health-explorer` and `npm run verify:hosts`.
+
 ## Health.md host: `healthmd_*` tools and its own deletion notice — 28 December 2026 (cloud branch)
 
 On `cloud.healthmd.app` the Cloud tools are named `healthmd_*` instead of `myselfmd_*`, with the same inputs, answers and authorization. Account deletion (tools, web app and `/delete-account`) shows Health.md's notice. The browser documentation tools (WebMCP) aren't offered there. myself.md is unchanged. Verified by `npm run verify:hosts`.

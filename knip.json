@@ -37,6 +37,8 @@
     "dashboard/style.css",
     "dashboard/analytics.css",
     "dashboard/cloud-skeleton.css",
+    "dashboard/cloud-explorer.css",
+    "dashboard/cloud/explorer/index.js",
     "dashboard/docs.css",
     "dashboard/blog.css",
     "worker/index.js",
