@@ -1,5 +1,5 @@
 // The sign-in Worker path (docs/cloud/sign-in-worker.md), on this computer with synthetic data:
-//   1. what the main Worker hands over: only sign-in names, a provider's client secret only on
+//   1. what the main Worker hands over, in the body of its call only: only sign-in names, a provider's client secret only on
 //      its callback (this host's), Apple's as a signed JWT (never the private key), never
 //      CLOUD_MASTER_KEY; a failing binding or a missing IDENTITY_SECRET answers 503 (fail closed),
 //      never sign-in run here; what the sign-in Worker accepts; error text is redacted; the
@@ -18,7 +18,7 @@ import { startLocalWorker } from './cloud-web-local.js';
 
 // Loaded at run time: the Worker modules are typed against the Workers runtime (worker/jsconfig),
 // not this script's Node types.
-const { acceptedSecrets, redacted, signInGate, signInRequest } = /** @type {any} */ (
+const { acceptedSecrets, openEnvelope, redacted, signInGate, signInRequest } = /** @type {any} */ (
   await import(String(new URL('../worker/sign-in-service.js', import.meta.url)))
 );
 
@@ -67,11 +67,13 @@ await step('handover', async () => {
       ...env,
       ...over,
       AUTH_SERVICE: {
-        signIn: async (
-          /** @type {Request} */ _request,
-          /** @type {Record<string, string>} */ s,
-        ) => {
-          got = s;
+        fetch: async (/** @type {string} */ address, /** @type {RequestInit} */ init) => {
+          // The request and secrets travel in the body only: never the address or a header.
+          assert.equal(address, 'https://sign-in.internal/');
+          assert.deepEqual(Object.keys(/** @type {object} */ (init.headers)), ['Content-Type']);
+          assert.equal(init.redirect, 'manual', 'redirects go back to the browser');
+          const opened = await openEnvelope(new Request(address, init));
+          got = opened.secrets;
           return new Response('from the sign-in Worker');
         },
       },
@@ -139,7 +141,7 @@ await step('handover', async () => {
     {
       ...env,
       AUTH_SERVICE: {
-        signIn: async () => {
+        fetch: async () => {
           throw new Error('unreachable');
         },
       },

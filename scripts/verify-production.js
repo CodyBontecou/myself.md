@@ -151,7 +151,6 @@ async function signInWorkerChecks(mainBindings) {
     const bound = mainBindings.get('AUTH_SERVICE');
     assert.equal(bound?.type, 'service', 'AUTH_SERVICE is a service binding');
     assert.equal(bound.service, authConfig.name, 'it names the sign-in Worker');
-    assert.equal(bound.entrypoint, 'SignIn', 'by RPC, through its SignIn entrypoint');
     const subdomain = await cloudflare(`${authConfig.name}/subdomain`);
     assert.equal(subdomain.enabled, false, 'no workers.dev address');
     const placed = await cloudflare(`${authConfig.name}/settings`);

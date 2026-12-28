@@ -99,7 +99,7 @@ export async function startLocalWorker({ publicPort, signInWorker = false } = {}
   /** @type {string[]} */
   const extraConfigs = [];
   if (signInWorker) {
-    config.services = [{ binding: 'AUTH_SERVICE', service: 'local-sign-in', entrypoint: 'SignIn' }];
+    config.services = [{ binding: 'AUTH_SERVICE', service: 'local-sign-in' }];
     if (signInWorker === true) {
       // Its own folder, with no .dev.vars: it holds no secrets.
       const auth = JSON.parse(

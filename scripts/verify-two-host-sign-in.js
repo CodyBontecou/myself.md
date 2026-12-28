@@ -295,10 +295,7 @@ const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*([
 // Sign-in in-process, unless SIGN_IN_WORKER=1: then in a second local Worker behind AUTH_SERVICE,
 // as in production, with no secrets of its own (docs/cloud/sign-in-worker.md).
 const signInWorker = process.env.SIGN_IN_WORKER === '1';
-if (signInWorker)
-  config.services = [
-    { binding: 'AUTH_SERVICE', service: 'two-host-sign-in', entrypoint: 'SignIn' },
-  ];
+if (signInWorker) config.services = [{ binding: 'AUTH_SERVICE', service: 'two-host-sign-in' }];
 else delete config.services;
 // Global-only, as verify:identity runs.
 config.d1_databases = config.d1_databases.filter(

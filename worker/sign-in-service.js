@@ -2,9 +2,61 @@
 // signInRequest, and the checks the sign-in Worker (worker/sign-in-worker.js) applies to what it
 // is handed. No Workers-only imports, so plain Node tests can load it.
 import { identityRequest, signInSecretNames, signInSecrets } from './identity.js';
+import { Buffer } from 'node:buffer';
 import { hostFor } from '../server/hosts.js';
 
-/** @typedef {{signIn(request: Request, secrets: Record<string, string>): Promise<Response>}} SignInService */
+/** @typedef {{fetch(url: string, init: RequestInit): Promise<Response>}} SignInService */
+
+/** The internal address the binding is called at (it has no route; the host is a label). */
+export const signInAddress = 'https://sign-in.internal/';
+/** The largest sign-in request body passed on (identity.js reads at most 32 KiB of any). */
+const maxBody = 64 * 1024;
+
+/** One sign-in request and its secrets as the body of the binding's call: never a URL or header
+ * (those can reach logs), and never logged. @param {Request} request
+ * @param {Record<string, string>} secrets */
+async function envelope(request, secrets) {
+  const bytes =
+    request.method === 'GET' || request.method === 'HEAD'
+      ? null
+      : new Uint8Array(await request.arrayBuffer());
+  if (bytes && bytes.byteLength > maxBody) throw new Error('sign-in request too large');
+  return JSON.stringify({
+    url: request.url,
+    method: request.method,
+    headers: [...request.headers],
+    body: bytes ? Buffer.from(bytes).toString('base64') : null,
+    secrets,
+  });
+}
+
+/** The request and secrets back out of the binding's call, or null when it isn't one.
+ * @param {Request} call @returns {Promise<{request: Request, secrets: unknown}|null>} */
+export async function openEnvelope(call) {
+  if (call.method !== 'POST' || call.url !== signInAddress) return null;
+  const text = await call.text();
+  if (text.length > maxBody * 2) return null;
+  /** @type {any} */
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (
+    typeof value?.url !== 'string' ||
+    typeof value.method !== 'string' ||
+    !Array.isArray(value.headers) ||
+    (value.body !== null && typeof value.body !== 'string')
+  )
+    return null;
+  const request = new Request(value.url, {
+    method: value.method,
+    headers: value.headers,
+    body: value.body === null ? null : Buffer.from(value.body, 'base64'),
+  });
+  return { request, secrets: value.secrets };
+}
 
 export const noStore = { 'Cache-Control': 'no-store' };
 export const unavailable = () =>
@@ -54,7 +106,15 @@ export async function signInRequest(request, env) {
   try {
     const secrets = await signInSecrets(env, hostFor(env, request), realmPath(env, request));
     if (!secrets.IDENTITY_SECRET) return unavailable();
-    return await service.signIn(request, secrets);
+    // A POST to the binding's fetch, which (unlike an RPC method) runs where the sign-in Worker is
+    // placed; the request and its secrets travel in the body.
+    return await service.fetch(signInAddress, {
+      method: 'POST',
+      // Sign-in answers with redirects (authorize, callbacks): they go back to the browser.
+      redirect: 'manual',
+      headers: { 'Content-Type': 'application/json' },
+      body: await envelope(request, secrets),
+    });
   } catch {
     return unavailable();
   }

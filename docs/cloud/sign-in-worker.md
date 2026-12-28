@@ -24,12 +24,17 @@ reloads):
 
 ## Shape
 
-- **Entry and config:** `worker/sign-in-worker.js` is the entry, with a `SignIn` RPC entrypoint.
+- **Entry and config:** `worker/sign-in-worker.js` is the entry.
   `wrangler.auth.jsonc` holds its own settings. Its variables are the main Worker's:
   `beta-release.js` merges them when it writes the deployed config.
-- **Binding:** the main Worker's `AUTH_SERVICE` binding names the `SignIn` entrypoint. The main
-  Worker calls `signIn(request, secrets)` by RPC (`worker/sign-in-service.js`). Its `fetch` handler
-  answers 404 to everything.
+- **Binding:** the main Worker's `AUTH_SERVICE` binding names the Worker. The main Worker
+  (`worker/sign-in-service.js`) POSTs to `https://sign-in.internal/` through it, with
+  `redirect: 'manual'`. The body carries the sign-in request (URL, method, headers, body) and its
+  secrets. The sign-in Worker answers 404 to anything else.
+- **Why not RPC:** a `WorkerEntrypoint` method would keep the secrets in a typed argument, but
+  placement applies only to `fetch`. Measured on the rehearsal (2026-12-28), an RPC `signIn` ran
+  next to the caller, with token exchange ~1.5 s as before. The `fetch` path ran in Frankfurt, at
+  818 ms.
 - **Bindings on the sign-in Worker:** IDENTITY, IDENTITY_EU and DIRECTORY only. No Cloud stores,
   buckets, queues or services.
 - **Secrets:** none of its own (owner, 2026-12-28). It never holds `CLOUD_MASTER_KEY`, and
@@ -61,7 +66,9 @@ hands them over the binding (2026-12-28). There is no copy and no rotation. `sig
 The sign-in Worker refuses a handover that names anything outside that list or lacks
 `IDENTITY_SECRET`, answering 503. If it fails, its error log text has every handed value blanked.
 
-Secrets travel only as an RPC argument: never in a URL, header or response, and never logged. The
+Secrets travel only in the body of that internal POST: never in a URL, query string, header or
+response, and never logged. `wrangler tail` and Workers Logs show request URLs and headers, not
+bodies. The
 Health.md GitHub and Apple secrets travel the same way, so there is one place to set or rotate
 anything, and the three copies `auth-base` once put on `myself-md-auth` are deleted.
 
@@ -100,6 +107,8 @@ A rehearsal deploys its own twin (`<rehearsal>-auth`) and deletes it at teardown
 ## Tests
 
 - `npm run verify:sign-in-worker` (in CI) checks:
+  - that the call carries everything in its body: the internal address, only a `Content-Type`
+    header, `redirect: 'manual'`;
   - what is handed over on each path: only sign-in names, a provider secret only on its callback,
     Apple as a JWT, never `CLOUD_MASTER_KEY`;
   - what the sign-in Worker accepts, and that its error text is redacted;
