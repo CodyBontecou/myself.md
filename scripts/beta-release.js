@@ -73,10 +73,11 @@ const production = target === 'production';
 // (dcb57da: no analytics on Health.md hosts), 63412435 (0a58502: assistant tools withheld and the
 // parental notice in Health.md's words on Health.md hosts), 0819eda9 (c0a78ef: the Health.md
 // parental notice names only Health.md), 0db035b7 (b4b5f4e: Health.md's GitHub sign-in secret),
-// aae67dcb (4bdef54: faster Health.md web load, #269); the next one starts from aae67dcb.
+// aae67dcb (4bdef54: faster Health.md web load, #269), e51f563a (a219c9b: Health.md's name on the
+// consent page and MCP tools, #270); the next one starts from e51f563a.
 const expectedLiveVersion =
   release === 'hosts'
-    ? 'aae67dcb-d963-439f-a320-17edfe9e48e9'
+    ? 'e51f563a-2faa-4d9a-8a83-0d7674db7442'
     : '3ef2aa3a-4420-4413-84be-f434ee2f8c88';
 /** Apps that join the beta now (owner, 2026-12-24): Health.md first; Whereday a week later. */
 const betaApps = new Set(String(options.apps).split(','));
@@ -233,13 +234,17 @@ function writeConfig() {
     for (const bucket of config.r2_buckets) bucket.bucket_name = named(bucket.bucket_name);
   }
   // wrangler.jsonc binds production's EU database since the release; this config names its own.
+  // A checkout that has no saved state (a new worktree) uses production's id from wrangler.jsonc.
+  const bound = production
+    ? base.d1_databases.find((/** @type {{binding:string}} */ d) => d.binding === 'IDENTITY_EU')
+    : undefined;
   config.d1_databases = config.d1_databases.filter(
     (/** @type {{binding:string}} */ d) => d.binding !== 'IDENTITY_EU',
   );
   config.d1_databases.push({
     binding: 'IDENTITY_EU',
     database_name: names.people,
-    database_id: state.ids?.[names.people] ?? 'not-created-yet',
+    database_id: state.ids?.[names.people] ?? bound?.database_id ?? 'not-created-yet',
   });
   if (!production)
     assert.ok(!namesProductionHost(config.vars), 'the rehearsal names no production host');
