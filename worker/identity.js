@@ -1,4 +1,5 @@
 import { signInRateLimit, syntheticLoginAllowed } from './cloud/test-purchases.js';
+import { withIdentityConfigCache } from './identity-config-cache.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { accountLogins, connectedAccountsPage } from '../server/account-links.js';
 import { revokeAppleToken } from '../server/apple-revocation.js';
@@ -65,7 +66,8 @@ async function identity(env, host) {
   const appleId = clients.apple ?? env.APPLE_AUTH_CLIENT_ID;
   const secret = await appleSecret(env, appleId);
   const people = peopleDatabase(env);
-  const auth = createIdentity(env.IDENTITY, {
+  // Resource rows and signing keys come from a short per-isolate cache (identity-config-cache.js).
+  const auth = createIdentity(withIdentityConfigCache(env.IDENTITY), {
     ...(people === env.IDENTITY ? {} : { people }),
     issuer: host.issuer,
     secret: env.IDENTITY_SECRET,
