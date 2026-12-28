@@ -24,7 +24,9 @@ export function hostClientsSql(origin) {
     ['v1', `${origin}/v1`],
   ]);
   const callback = `${origin}/dashboard/callback`;
-  const signedOut = `${origin}/`;
+  // Where the web app goes after signing out (dashboard/session.js signOut): /dashboard, as on
+  // myself.md. Before 2026-12-28 this was `${origin}/`, which the app never sends.
+  const signedOut = `${origin}/dashboard`;
   /** Append a value to a JSON array column once. @param {string} column @param {string} value */
   const append = (column, value) =>
     `UPDATE "oauthClient" SET "${column}"=json_insert(COALESCE("${column}",'[]'),'$[#]',${quote(value)}) WHERE "clientId"='myselfmd-dashboard' AND NOT EXISTS (SELECT 1 FROM json_each(COALESCE("${column}",'[]')) WHERE value=${quote(value)});`;

@@ -229,6 +229,9 @@ async function signedIn(browser, origin, password) {
     await page.waitForURL(/\/dashboard\/callback/, { timeout: 30000 });
     await page.getByRole('heading', { name: 'Me', exact: true }).waitFor({ timeout: 30000 });
     const shell = Date.now() - start;
+    // The cards under the strands (Uploading from): on Health.md they no longer wait for series.
+    await page.locator('h2#uploads').waitFor({ timeout: 30000 });
+    const cards = Date.now() - start;
     await dataShown(page);
     const data = Date.now() - start;
     const legs = await page.evaluate(() => {
@@ -249,6 +252,11 @@ async function signedIn(browser, origin, password) {
         token_ms: Math.round(token?.duration ?? 0),
         api_calls: api.length,
         api_waves: new Set(api.map((item) => Math.round(item.startTime / 50))).size,
+        // How long after the first API request the series request started (0: same wave).
+        series_after_first_api_ms: Math.round(
+          (api.find((item) => item.name.includes('/api/cloud/series'))?.startTime ?? 0) -
+            Math.min(...api.map((item) => item.startTime)),
+        ),
         api_span_ms: api.length
           ? Math.round(
               Math.max(...api.map((item) => item.responseEnd)) -
@@ -257,14 +265,16 @@ async function signedIn(browser, origin, password) {
           : 0,
       };
     });
-    list.push({ shell_ms: shell, data_ms: data, ...legs, ...network.transfer });
+    list.push({ shell_ms: shell, cards_ms: cards, data_ms: data, ...legs, ...network.transfer });
   }
   await context.close();
   /** @param {string} key */
   const of = (key) => median(list.map((item) => /** @type {any} */ (item)[key]));
   return {
     reload_to_me_heading_ms: of('shell_ms'),
+    reload_to_cards_ms: of('cards_ms'),
     reload_to_data_ms: of('data_ms'),
+    series_after_first_api_ms: of('series_after_first_api_ms'),
     first_leg_ms: of('first_leg_ms'),
     authorize_redirect_ms: of('authorize_redirect_ms'),
     callback_ttfb_ms: of('callback_ttfb_ms'),

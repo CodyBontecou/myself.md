@@ -148,7 +148,7 @@ assert.deepEqual(JSON.parse(String(dashboard?.redirectUris)), [
 ]);
 assert.deepEqual(JSON.parse(String(dashboard?.postLogoutRedirectUris)), [
   'https://myself.md/',
-  'https://cloud.healthmd.app/',
+  'https://cloud.healthmd.app/dashboard',
 ]);
 assert.deepEqual(
   db
@@ -524,7 +524,17 @@ try {
         headers: { Cookie: 'better-auth.session_token=; x=better-auth.session_token=1' },
       });
       assert.match(empty.value, /&quot;cookie&quot;:false/, `${host}: empty or foreign cookie`);
-    } else {
+    }
+    // Fonts: a week in the browser on Health.md; myself.md keeps no-store.
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const font = await ask(host, '/dashboard/geist-semibold.ttf');
+    assert.equal(font.status, 200, `${host}: font`);
+    assert.equal(
+      font.headers['cache-control'],
+      brand ? 'public, max-age=604800, stale-while-revalidate=2592000' : 'no-store',
+      `${host}: font caching`,
+    );
+    if (!brand) {
       assert.equal(files.length, 0, `${host}: shared files only`);
       assert.equal(session, undefined, `${host}: no page sign-in config`);
       assert.match(page.value, /src="\/dashboard\/app\.js"/);
