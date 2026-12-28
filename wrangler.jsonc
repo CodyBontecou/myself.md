@@ -9,6 +9,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "triggers": { "crons": ["17 3 * * *"] },
+  "placement": { "mode": "smart" },
   "routes": [
     { "pattern": "myself.md", "custom_domain": true },
     { "pattern": "cloud.healthmd.app", "custom_domain": true },
