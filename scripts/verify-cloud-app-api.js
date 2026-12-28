@@ -82,6 +82,8 @@ globalThis.fetch = async (input, init) => {
 const namespace = 'https://myself.example/auth/realms/test';
 
 const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*([}\]])/g, '$1'));
+// Sign-in in-process here: the sign-in Worker path has its own check (verify-sign-in-worker.js).
+delete config.services;
 // Production binds IDENTITY_EU; this local run starts global-only unless it sets the split up itself.
 config.d1_databases = config.d1_databases.filter(
   (/** @type {{binding:string}} */ d) => d.binding !== 'IDENTITY_EU',

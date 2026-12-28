@@ -54,13 +54,6 @@ const authConfig = options['auth-config']
         .replace(/,\s*([}\]])/g, '$1'),
     )
   : null;
-/** Secrets the sign-in Worker may hold: what it requires, and Health.md's optional sign-in ones. */
-const authAllowedSecrets = new Set([
-  ...(authConfig?.secrets?.required ?? []),
-  'HEALTHMD_APPLE_AUTH_CLIENT_ID',
-  'HEALTHMD_GITHUB_AUTH_CLIENT_ID',
-  'HEALTHMD_GITHUB_AUTH_CLIENT_SECRET',
-]);
 /** Only for staging or local tests; in production each must be missing or not "1". */
 const testSwitches = [
   'ALLOW_HTTP_DEV',
@@ -158,13 +151,14 @@ async function signInWorkerChecks(mainBindings) {
     const bound = mainBindings.get('AUTH_SERVICE');
     assert.equal(bound?.type, 'service', 'AUTH_SERVICE is a service binding');
     assert.equal(bound.service, authConfig.name, 'it names the sign-in Worker');
+    assert.equal(bound.entrypoint, 'SignIn', 'by RPC, through its SignIn entrypoint');
     const subdomain = await cloudflare(`${authConfig.name}/subdomain`);
     assert.equal(subdomain.enabled, false, 'no workers.dev address');
     const placed = await cloudflare(`${authConfig.name}/settings`);
     assert.deepEqual(placed.placement, authConfig.placement, 'placed next to its databases');
   });
   if (!authConfig) return;
-  await check('the sign-in Worker holds only the sign-in databases and secrets', async () => {
+  await check('the sign-in Worker holds only the sign-in databases, and no secret', async () => {
     const { versions } = await settings(['deployments', 'status'], options['auth-config']);
     assert.deepEqual(
       versions.map((/** @type {any} */ version) => version.percentage),
@@ -194,20 +188,9 @@ async function signInWorkerChecks(mainBindings) {
       [],
       'no stores, buckets, queues or services',
     );
+    // The main Worker hands each request the secrets it needs; none is kept here.
     const secrets = bindings.filter((b) => b.type === 'secret_text').map((b) => b.name);
-    assert.ok(!secrets.includes('CLOUD_MASTER_KEY'), 'never CLOUD_MASTER_KEY');
-    assert.deepEqual(
-      secrets.filter((name) => !authAllowedSecrets.has(name)),
-      [],
-      'only sign-in secrets',
-    );
-    assert.deepEqual(
-      (authConfig.secrets?.required ?? []).filter(
-        (/** @type {string} */ n) => !secrets.includes(n),
-      ),
-      [],
-      'every sign-in secret is set',
-    );
+    assert.deepEqual(secrets, [], 'no secrets (never CLOUD_MASTER_KEY)');
     const variables = new Map(
       bindings.filter((b) => b.type === 'plain_text').map((b) => [b.name, b.text]),
     );

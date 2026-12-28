@@ -293,6 +293,8 @@ writeFileSync(peopleSeedPath, seedSql(people, personalTables).join('\n'), { mode
 const seedPath = join(directory, 'seed.sql');
 writeFileSync(seedPath, seed.join('\n'), { mode: 0o600 });
 const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*([}\]])/g, '$1'));
+// Sign-in in-process here: the sign-in Worker path has its own check (verify-sign-in-worker.js).
+delete config.services;
 // Production binds IDENTITY_EU; this local run starts global-only unless it sets the split up itself.
 config.d1_databases = config.d1_databases.filter(
   (/** @type {{binding:string}} */ d) => d.binding !== 'IDENTITY_EU',

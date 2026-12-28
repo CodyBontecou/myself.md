@@ -146,9 +146,8 @@ const authBinding = (base.services ?? []).find(
 const authBase = jsonc('wrangler.auth.jsonc');
 const authName = production ? String(authBase.name) : `${rehearsalName}-auth`;
 const authConfigPath = join(directory, 'wrangler.auth.json');
-/** Secrets the sign-in Worker needs besides the optional HEALTHMD_* ones. Never CLOUD_MASTER_KEY. */
-const authSecrets = /** @type {string[]} */ (authBase.secrets.required);
-assert.ok(!authSecrets.includes('CLOUD_MASTER_KEY'), 'sign-in never holds CLOUD_MASTER_KEY');
+// It holds no secret: the main Worker hands each request the ones it needs (owner, 2026-12-28).
+assert.ok(!authBase.secrets, 'the sign-in Worker config names no secrets');
 
 /** @param {string[]} args @param {{config?:string|null, input?:string}} [opts] */
 function wrangler(args, opts = {}) {
@@ -297,8 +296,8 @@ function writeConfig() {
 }
 
 /** The sign-in Worker's config: wrangler.auth.jsonc with the main Worker's variables and its own
- * (or the rehearsal's) three databases. @param {{requireSecrets?: boolean}} [opts] */
-function writeAuthConfig({ requireSecrets = true } = {}) {
+ * (or the rehearsal's) three databases. */
+function writeAuthConfig() {
   const main = writeConfig();
   const config = structuredClone(authBase);
   config.name = authName;
@@ -314,15 +313,13 @@ function writeAuthConfig({ requireSecrets = true } = {}) {
       database_id,
     }));
   assert.equal(config.d1_databases.length, wanted.size, 'the sign-in databases are bound');
-  // Before the owner has put its secrets, it can go up without them: nothing can reach it yet.
-  if (!requireSecrets) delete config.secrets;
   writeFileSync(authConfigPath, JSON.stringify(config, null, 2));
   return config;
 }
 
 /** The sign-in Worker's live version, or null before its first deploy. */
 function authLive() {
-  if (!existsSync(authConfigPath)) writeAuthConfig({ requireSecrets: false });
+  if (!existsSync(authConfigPath)) writeAuthConfig();
   try {
     return liveVersion(authConfigPath).live;
   } catch {
@@ -330,44 +327,20 @@ function authLive() {
   }
 }
 
-/** Secret names the sign-in Worker still lacks (names only, never values). */
-function authSecretsMissing() {
-  writeAuthConfig({ requireSecrets: false });
-  const listed = new Set(
-    JSON.parse(wrangler(['secret', 'list', '--format', 'json'], { config: authConfigPath })).map(
-      (/** @type {{name:string}} */ s) => s.name,
-    ),
-  );
-  assert.ok(!listed.has('CLOUD_MASTER_KEY'), 'the sign-in Worker holds no CLOUD_MASTER_KEY');
-  return authSecrets.filter((name) => !listed.has(name));
+/** Secret names the sign-in Worker holds (names only, never values): none is expected. */
+function authSecretsHeld() {
+  writeAuthConfig();
+  return JSON.parse(
+    wrangler(['secret', 'list', '--format', 'json'], { config: authConfigPath }),
+  ).map((/** @type {{name:string}} */ s) => s.name);
 }
 
-/** The rehearsal's sign-in secrets: the subset of its random ones that sign-in needs. */
-function rehearsalAuthSecrets() {
-  const all = JSON.parse(readFileSync(rehearsalSecrets(), 'utf8'));
-  const path = join(directory, 'auth-secrets.json');
-  writeFileSync(
-    path,
-    JSON.stringify(Object.fromEntries(authSecrets.map((name) => [name, all[name]])), null, 2),
-    { mode: 0o600 },
-  );
-  return path;
-}
-
-/** Deploy the sign-in Worker; returns the version it replaced and the new one.
- * @param {string} secretsFile @param {string} message @param {boolean} requireSecrets */
-function deployAuth(secretsFile, message, requireSecrets) {
+/** Deploy the sign-in Worker (no secrets: they come with each request); returns the version it
+ * replaced and the new one. @param {string} message */
+function deployAuth(message) {
   const before = authLive();
-  writeAuthConfig({ requireSecrets });
-  wrangler(
-    [
-      'deploy',
-      ...(secretsFile && existsSync(secretsFile) ? ['--secrets-file', secretsFile] : []),
-      '--message',
-      message,
-    ],
-    { config: authConfigPath },
-  );
+  writeAuthConfig();
+  wrangler(['deploy', '--message', message], { config: authConfigPath });
   return { before, deployed: authLive() };
 }
 
@@ -672,17 +645,13 @@ const steps = {
   },
 
   // The sign-in Worker on its own, before the release that binds it: unreachable (no route, no
-  // workers.dev address, nothing binds it yet), so the owner can put its secrets on it.
+  // workers.dev address, nothing binds it yet).
   'auth-base': () => {
     assert.ok(authBinding, 'wrangler.jsonc binds AUTH_SERVICE');
-    return writes(`deploy ${authName} (unbound)`, () => {
-      const result = deployAuth(
-        production ? healthmdSecretsFile() : rehearsalAuthSecrets(),
-        'sign-in Worker, not bound yet',
-        false,
-      );
-      return { ...result, missing: production ? authSecretsMissing() : [] };
-    });
+    return writes(`deploy ${authName} (unbound)`, () => ({
+      ...deployAuth('sign-in Worker, not bound yet'),
+      secrets: authSecretsHeld(),
+    }));
   },
 
   'rehearsal-setup': () => {
@@ -773,15 +742,8 @@ const steps = {
     if (authBinding) {
       run.authBefore = authLive();
       save();
-      if (production) {
-        assert.ok(run.authBefore, `${authName} exists: run \`auth-base --yes\` first`);
-        const missing = authSecretsMissing();
-        assert.deepEqual(
-          missing,
-          [],
-          `STOP: the owner puts these on ${authName} first: ${missing.map((name) => `wrangler secret put ${name} --name ${authName}`).join('; ')}`,
-        );
-      }
+      // It holds no secrets: anything there (a copy made before 2026-12-28) is removed first.
+      if (run.authBefore) assert.deepEqual(authSecretsHeld(), [], `${authName} holds no secrets`);
     }
     // Read-only counts that decide two steps: stores to sweep, families to backfill.
     const cloudAccounts = count(names.directory, 'cloud_accounts');
@@ -924,11 +886,7 @@ const steps = {
       () => {
         // The sign-in Worker goes first: the main Worker's AUTH_SERVICE binding names it.
         if (authBinding) {
-          run.auth = deployAuth(
-            production ? healthmdSecretsFile() : rehearsalAuthSecrets(),
-            `sign-in ${run.before?.head?.slice(0, 7) ?? ''}`,
-            true,
-          );
+          run.auth = deployAuth(`sign-in ${run.before?.head?.slice(0, 7) ?? ''}`);
           save();
         }
         wrangler([
