@@ -5,7 +5,7 @@
 // offers no tool that deletes, disconnects, pairs a phone, changes the analytics choice or starts
 // a download of everything stored (owner, 2026-12-27), and none that works only with the myself.md
 // app: its paired phones and watches, the files it uploaded before Cloud, and the goals and notes
-// saved about them (owner, 2026-12-27).
+// saved about them (owner, 2026-12-27). Nor does it offer operator tools (owner, 2026-12-28).
 // Health.md's data is read with the myselfmd_* tools. Calling a withheld tool there answers as for
 // any unknown tool.
 
@@ -88,6 +88,10 @@ const appInformationTools = /** @type {const} */ ([
   'get_usage_analytics_preference',
 ]);
 
+/** Tools for whoever runs the service, registered only for operator accounts. A Health.md host is for
+ * its users alone, so an operator is offered the same tools there as anyone (owner, 2026-12-28). */
+const operatorTools = /** @type {const} */ (['get_product_analytics_report']);
+
 /** Tools a Health.md host doesn't offer. */
 export const healthmdWithheldTools = /** @type {const} */ ([
   'delete_account',
@@ -103,6 +107,7 @@ export const healthmdWithheldTools = /** @type {const} */ ([
   ...pairedDeviceTools,
   ...savedPlanTools,
   ...appInformationTools,
+  ...operatorTools,
 ]);
 
 /** Also withheld there, but not on ChatGPT, whose setup text is in Health.md's words
