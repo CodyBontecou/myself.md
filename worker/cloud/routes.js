@@ -20,13 +20,14 @@ import {
   splitUpload,
   transportError,
 } from '../../core/cloud-ingest.js';
-import { indexArtifact, recordIdentity } from '../../core/agent-data-records.js';
+import { indexArtifact, recordIdentity, recordValues } from '../../core/agent-data-records.js';
 import { accountOf, bucketFor, planOf, quotaFor, storeIn } from './accounts.js';
 import { accessEndedOf, accessRegained } from './access-ended.js';
 import { rememberPurchaseToken } from './purchase-recheck.js';
 import { betaUntil, purchaseCountsSql } from './beta.js';
 import { storeSweep } from './store-sweep.js';
-import { encryptArtifact, sha256Hex, unwrapDataKey } from './crypto.js';
+import { encryptArtifact, sealRecordValue, sha256Hex, unwrapDataKey } from './crypto.js';
+import { runOfOne, sealedValueLimit } from './series-index.js';
 import { digest as subjectKey } from '../tickets.js';
 import {
   PurchaseRejected,
@@ -502,19 +503,24 @@ async function ingest(request, env, timer) {
   /** @type {{state:'indexed'|'unindexable',records:number}|null} */
   let index = null;
   if (!admitted.stored) {
+    /** @type {Awaited<ReturnType<typeof unwrapDataKey>>} */
+    let key;
     try {
-      index = await stageIndex(store, manifest, parsed.app, framed.artifact);
+      key = await unwrapDataKey(
+        env.CLOUD_MASTER_KEY,
+        route.accountId,
+        Uint8Array.from(atob(admitted.wrappedKey), (char) => char.charCodeAt(0)),
+      );
+      // Small values of runs of one are sealed with the file's key (docs/cloud/series-index.md).
+      index = await stageIndex(store, manifest, parsed.app, framed.artifact, (locator, bytes) =>
+        sealRecordValue(key, route.accountId, manifest.sha256, locator, bytes),
+      );
     } catch {
       return json(rejectedReceipt('transient'), 200, timer);
     }
     timer.mark('index');
     r2Key = `acct/${route.accountId}/${manifest.owner_date}/${manifest.sha256}`;
     try {
-      const key = await unwrapDataKey(
-        env.CLOUD_MASTER_KEY,
-        route.accountId,
-        Uint8Array.from(atob(admitted.wrappedKey), (char) => char.charCodeAt(0)),
-      );
       const sealed = await encryptArtifact(key, route.accountId, manifest.sha256, framed.artifact);
       timer.mark('encrypt');
       await bucketFor(env, route.region).put(r2Key, sealed, {
@@ -549,10 +555,12 @@ async function ingest(request, env, timer) {
 }
 
 /** Index a new blob and stage its records in the store before commit. Bytes that aren't valid
- * UTF-8 or an indexable artifact are stored with no records (still readable whole).
+ * UTF-8 or an indexable artifact are stored with no records (still readable whole). A run of one
+ * whose value is small carries it sealed (`seal`), so reads of it needn't open the file.
  * @param {ReturnType<typeof storeIn>} store @param {import('../../core/cloud-ingest.js').IngestManifest} manifest
- * @param {string} app @param {Uint8Array} bytes */
-async function stageIndex(store, manifest, app, bytes) {
+ * @param {string} app @param {Uint8Array} bytes
+ * @param {(locator: string, bytes: Uint8Array) => Promise<Uint8Array>} seal */
+async function stageIndex(store, manifest, app, bytes, seal) {
   /** @type {string|null} */
   let text = null;
   try {
@@ -573,6 +581,22 @@ async function stageIndex(store, manifest, app, bytes) {
         ),
       }),
     ),
+  );
+  const values = recordValues(/** @type {string} */ (text));
+  await Promise.all(
+    staged.map(async (record) => {
+      if (!runOfOne(record.locator) || record.byte_length > sealedValueLimit) return;
+      const value = values(record.locator);
+      if (value === undefined) return;
+      Object.assign(record, {
+        sealed: await seal(
+          JSON.stringify(record.locator),
+          new TextEncoder().encode(
+            JSON.stringify({ v: value, s: record.start_time, e: record.end_time }),
+          ),
+        ),
+      });
+    }),
   );
   const unique = new Set(staged.map((record) => record.record_id)).size;
   for (let start = 0; start < staged.length; start += stageBatch)
