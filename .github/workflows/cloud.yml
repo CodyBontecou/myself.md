@@ -36,6 +36,8 @@ jobs:
         run: npm run verify:series-index
       - name: 'Sealed values: same answers as the files, deletes, backfill (Node store, synthetic data)'
         run: npm run verify:series-values
+      - name: 'Health explorer: daily numbers, a day, patterns, reviews, notes (Node store, synthetic data)'
+        run: npm run verify:health-explorer
       - name: Export account files survive chunking
         run: npm run verify:export-chunks
       - name: Deletes (budget, retries, failure cleanup)
