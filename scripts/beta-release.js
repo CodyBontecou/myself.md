@@ -134,6 +134,19 @@ const names = {
   analytics: named('myself-md-analytics'),
 };
 
+// The sign-in Worker (docs/cloud/sign-in-worker.md): on when wrangler.jsonc binds AUTH_SERVICE.
+// wrangler.auth.jsonc holds its own settings (placement, databases, required secrets); its
+// variables are the main Worker's. The rehearsal deploys its own twin and deletes it at teardown.
+const authBinding = (base.services ?? []).find(
+  (/** @type {{binding:string}} */ s) => s.binding === 'AUTH_SERVICE',
+);
+const authBase = jsonc('wrangler.auth.jsonc');
+const authName = production ? String(authBase.name) : `${rehearsalName}-auth`;
+const authConfigPath = join(directory, 'wrangler.auth.json');
+/** Secrets the sign-in Worker needs besides the optional HEALTHMD_* ones. Never CLOUD_MASTER_KEY. */
+const authSecrets = /** @type {string[]} */ (authBase.secrets.required);
+assert.ok(!authSecrets.includes('CLOUD_MASTER_KEY'), 'sign-in never holds CLOUD_MASTER_KEY');
+
 /** @param {string[]} args @param {{config?:string|null, input?:string}} [opts] */
 function wrangler(args, opts = {}) {
   const config = opts.config === undefined ? configPath : opts.config;
@@ -191,8 +204,25 @@ function databases() {
 function ensureDatabase(name, eu) {
   const known = databases().get(name);
   if (known) return known.uuid;
+  // Where production's twin runs, so a rehearsal's sign-in timings mean something (2026-12-28).
+  const location = /-identity-eu$/.test(name)
+    ? 'eeur'
+    : /-(identity|directory)$/.test(name)
+      ? 'weur'
+      : /-analytics$/.test(name)
+        ? 'enam'
+        : null;
   writes(`create D1 ${name}${eu ? ' (EU jurisdiction)' : ''}`, () =>
-    wrangler(['d1', 'create', name, ...(eu ? ['--jurisdiction', 'eu'] : [])], { config: null }),
+    wrangler(
+      [
+        'd1',
+        'create',
+        name,
+        ...(eu ? ['--jurisdiction', 'eu'] : []),
+        ...(location ? ['--location', location] : []),
+      ],
+      { config: null },
+    ),
   );
   return databases().get(name)?.uuid ?? 'not-created-yet';
 }
@@ -257,8 +287,85 @@ function writeConfig() {
   });
   if (!production)
     assert.ok(!namesProductionHost(config.vars), 'the rehearsal names no production host');
+  for (const service of config.services ?? [])
+    if (service.binding === 'AUTH_SERVICE') service.service = authName;
   writeFileSync(configPath, JSON.stringify(config, null, 2));
   return config;
+}
+
+/** The sign-in Worker's config: wrangler.auth.jsonc with the main Worker's variables and its own
+ * (or the rehearsal's) three databases. @param {{requireSecrets?: boolean}} [opts] */
+function writeAuthConfig({ requireSecrets = true } = {}) {
+  const main = writeConfig();
+  const config = structuredClone(authBase);
+  config.name = authName;
+  config.main = resolve(String(authBase.main));
+  config.alias = main.alias;
+  config.vars = main.vars;
+  const wanted = new Set(authBase.d1_databases.map((/** @type {any} */ d) => d.binding));
+  config.d1_databases = main.d1_databases
+    .filter((/** @type {any} */ d) => wanted.has(d.binding))
+    .map((/** @type {any} */ { binding, database_name, database_id }) => ({
+      binding,
+      database_name,
+      database_id,
+    }));
+  assert.equal(config.d1_databases.length, wanted.size, 'the sign-in databases are bound');
+  // Before the owner has put its secrets, it can go up without them: nothing can reach it yet.
+  if (!requireSecrets) delete config.secrets;
+  writeFileSync(authConfigPath, JSON.stringify(config, null, 2));
+  return config;
+}
+
+/** The sign-in Worker's live version, or null before its first deploy. */
+function authLive() {
+  if (!existsSync(authConfigPath)) writeAuthConfig({ requireSecrets: false });
+  try {
+    return liveVersion(authConfigPath).live;
+  } catch {
+    return null;
+  }
+}
+
+/** Secret names the sign-in Worker still lacks (names only, never values). */
+function authSecretsMissing() {
+  writeAuthConfig({ requireSecrets: false });
+  const listed = new Set(
+    JSON.parse(wrangler(['secret', 'list', '--format', 'json'], { config: authConfigPath })).map(
+      (/** @type {{name:string}} */ s) => s.name,
+    ),
+  );
+  assert.ok(!listed.has('CLOUD_MASTER_KEY'), 'the sign-in Worker holds no CLOUD_MASTER_KEY');
+  return authSecrets.filter((name) => !listed.has(name));
+}
+
+/** The rehearsal's sign-in secrets: the subset of its random ones that sign-in needs. */
+function rehearsalAuthSecrets() {
+  const all = JSON.parse(readFileSync(rehearsalSecrets(), 'utf8'));
+  const path = join(directory, 'auth-secrets.json');
+  writeFileSync(
+    path,
+    JSON.stringify(Object.fromEntries(authSecrets.map((name) => [name, all[name]])), null, 2),
+    { mode: 0o600 },
+  );
+  return path;
+}
+
+/** Deploy the sign-in Worker; returns the version it replaced and the new one.
+ * @param {string} secretsFile @param {string} message @param {boolean} requireSecrets */
+function deployAuth(secretsFile, message, requireSecrets) {
+  const before = authLive();
+  writeAuthConfig({ requireSecrets });
+  wrangler(
+    [
+      'deploy',
+      ...(secretsFile && existsSync(secretsFile) ? ['--secrets-file', secretsFile] : []),
+      '--message',
+      message,
+    ],
+    { config: authConfigPath },
+  );
+  return { before, deployed: authLive() };
 }
 
 /** Secrets for the rehearsal: random, never production's; a throwaway Apple key so the sign-in
@@ -561,6 +668,20 @@ const steps = {
     return { live: liveVersion().live };
   },
 
+  // The sign-in Worker on its own, before the release that binds it: unreachable (no route, no
+  // workers.dev address, nothing binds it yet), so the owner can put its secrets on it.
+  'auth-base': () => {
+    assert.ok(authBinding, 'wrangler.jsonc binds AUTH_SERVICE');
+    return writes(`deploy ${authName} (unbound)`, () => {
+      const result = deployAuth(
+        production ? healthmdSecretsFile() : rehearsalAuthSecrets(),
+        'sign-in Worker, not bound yet',
+        false,
+      );
+      return { ...result, missing: production ? authSecretsMissing() : [] };
+    });
+  },
+
   'rehearsal-setup': () => {
     assert.ok(!production, 'rehearsal only');
     state.ids = {};
@@ -646,6 +767,19 @@ const steps = {
         expectedLiveVersion,
         'production runs the release this runbook was checked against; STOP and tell the coordinator',
       );
+    if (authBinding) {
+      run.authBefore = authLive();
+      save();
+      if (production) {
+        assert.ok(run.authBefore, `${authName} exists: run \`auth-base --yes\` first`);
+        const missing = authSecretsMissing();
+        assert.deepEqual(
+          missing,
+          [],
+          `STOP: the owner puts these on ${authName} first: ${missing.map((name) => `wrangler secret put ${name} --name ${authName}`).join('; ')}`,
+        );
+      }
+    }
     // Read-only counts that decide two steps: stores to sweep, families to backfill.
     const cloudAccounts = count(names.directory, 'cloud_accounts');
     const familyMembers = count(names.directory, 'family_members');
@@ -785,6 +919,15 @@ const steps = {
     return writes(
       `deploy ${base.name === 'myself-md' && production ? 'myself-md' : rehearsalName}`,
       () => {
+        // The sign-in Worker goes first: the main Worker's AUTH_SERVICE binding names it.
+        if (authBinding) {
+          run.auth = deployAuth(
+            production ? healthmdSecretsFile() : rehearsalAuthSecrets(),
+            `sign-in ${run.before?.head?.slice(0, 7) ?? ''}`,
+            true,
+          );
+          save();
+        }
         wrangler([
           'deploy',
           ...(secretsFile && existsSync(secretsFile) ? ['--secrets-file', secretsFile] : []),
@@ -793,7 +936,19 @@ const steps = {
         ]);
         run.deployed = liveVersion().live;
         save();
-        return { version: run.deployed, rollbackTo: run.before?.live };
+        return {
+          version: run.deployed,
+          rollbackTo: run.before?.live,
+          ...(authBinding
+            ? {
+                signIn: {
+                  worker: authName,
+                  version: run.auth?.deployed,
+                  rollbackTo: run.auth?.before ?? null,
+                },
+              }
+            : {}),
+        };
       },
     );
   },
@@ -880,9 +1035,19 @@ export { BetaRollbackCloudStore as CloudStore };
       wrangler(['rollback', to, '--message', `${release} release revert`, '--yes']);
       const live = liveVersion().live;
       assert.equal(live, to, 'the saved version serves again');
+      // The sign-in Worker back to the version preflight saved; on its first release there is
+      // none, and the old main version doesn't bind it, so nothing reaches it.
+      let signIn = null;
+      if (authBinding && run.auth?.before) {
+        wrangler(['rollback', run.auth.before, '--message', `${release} release revert`, '--yes'], {
+          config: authConfigPath,
+        });
+        signIn = authLive();
+        assert.equal(signIn, run.auth.before, 'the sign-in Worker serves its saved version');
+      }
       // A rollback keeps the custom domains; the old version must not answer as the new host.
       const domains = release === 'hosts' ? await removeHostDomains() : [];
-      return { removed, live, domains };
+      return { removed, live, domains, signIn };
     });
   },
 
@@ -892,6 +1057,11 @@ export { BetaRollbackCloudStore as CloudStore };
     out.push(
       wrangler(['delete', '--name', rehearsalName, '--force'], { config: null }).slice(-200),
     );
+    try {
+      out.push(wrangler(['delete', '--name', authName, '--force'], { config: null }).slice(-200));
+    } catch (error) {
+      out.push(`${authName}: ${String(/** @type {Error} */ (error).message).slice(0, 200)}`);
+    }
     for (const name of [names.identity, names.people, names.directory, names.analytics])
       if (databases().has(name))
         out.push(wrangler(['d1', 'delete', name, '-y'], { config: null }).slice(-120));

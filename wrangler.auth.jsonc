@@ -1,0 +1,49 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "myself-md-auth",
+  "main": "worker/sign-in-worker.js",
+  "alias": { "node-fetch": "./worker/node-fetch.js" },
+  "account_id": "e4265f322e6380ee832b83ad45e3e8c0",
+  "compatibility_date": "2026-10-09",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "placement": { "mode": "targeted", "region": "aws:eu-central-1" },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "persist": true, "invocation_logs": false },
+  },
+  "d1_databases": [
+    {
+      "binding": "IDENTITY",
+      "database_name": "myself-md-identity",
+      "database_id": "4b6877ee-ce1a-4fab-a65e-d969fcb47f11",
+    },
+    {
+      "binding": "IDENTITY_EU",
+      "database_name": "myself-md-identity-eu",
+      "database_id": "37778640-ebcd-4466-a601-17047e7ca408",
+    },
+    {
+      "binding": "DIRECTORY",
+      "database_name": "myself-md-directory",
+      "database_id": "9b949e26-bf7e-43de-b797-9d60fbb7cde8",
+    },
+  ],
+  "secrets": {
+    "required": [
+      "IDENTITY_SECRET",
+      "GOOGLE_AUTH_CLIENT_ID",
+      "GOOGLE_AUTH_CLIENT_SECRET",
+      "GITHUB_AUTH_CLIENT_ID",
+      "GITHUB_AUTH_CLIENT_SECRET",
+      "APPLE_AUTH_CLIENT_ID",
+      "APPLE_AUTH_TEAM_ID",
+      "APPLE_AUTH_KEY_ID",
+      "APPLE_AUTH_PRIVATE_KEY",
+      "APPLE_IAP_BUNDLE_ID",
+    ],
+  },
+}

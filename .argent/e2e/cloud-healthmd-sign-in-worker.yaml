@@ -1,0 +1,77 @@
+# Health.md sign-in through the sign-in Worker (docs/cloud/sign-in-worker.md): two local Workers as
+# in production, the main one reaching sign-in only through its AUTH_SERVICE service binding. Signs
+# in as the synthetic reviewer, reloads (silent sign-in: authorize, callback, token exchange, all
+# in the sign-in Worker), checks the Me page's data, then signs out and lands on the sign-in card.
+# Prerequisites: node_modules installed; port 4319 free (CLOUD_WEB_LOCAL_PORT to change); Google Chrome.
+# The reviewer password is generated per run on this computer and passed as a script output.
+# Synthetic reviewer only; nothing leaves this computer.
+# Side effects: rebuilds dashboard/dist; a throwaway local D1 in a temp folder, removed on stop.
+version: 3
+requires:
+  platform: chromium
+steps:
+  - script:
+      path: ../scripts/cloud-web-local-start.mjs
+      timeout: 180000
+      env:
+        CLOUD_WEB_SIGN_IN_WORKER: '1'
+        CLOUD_WEB_SERIES_DELAY: '0'
+  - launch:
+      chromium:
+        path: /Applications/Google Chrome.app
+        args:
+          - --user-data-dir=/tmp/argent-e2e-cloud-web-chrome-sign-in-worker
+          - --incognito
+          - --no-first-run
+          - --no-default-browser-check
+          - --window-size=1440,1000
+          - about:blank
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard'
+  - tap:
+      role: button
+      text:
+        equals: Reviewer sign-in
+  - type:
+      into:
+        id: password
+      text: '{{output:password}}'
+  - await:
+      visible:
+        role: h2
+        text:
+          equals: Uploading from
+  - echo: Signed in through the sign-in Worker. Reload; the silent sign-in runs there too.
+  - tool: open-url
+    args:
+      url: '{{output:origin}}/dashboard'
+  - await:
+      visible:
+        role: h2
+        text:
+          equals: Uploading from
+  - await:
+      hidden:
+        id: skeleton-strands
+  - assert:
+      visible:
+        role: h2
+        text:
+          equals: Your last 30 days
+  - echo: Sign out; the sign-in Worker ends the session and sends the browser back.
+  - tap:
+      role: button
+      text:
+        equals: Sign out
+  - await:
+      visible:
+        role: h1
+        text:
+          equals: Sign in to Health.md Cloud
+  - assert:
+      hidden:
+        text: post-logout redirect was not registered
+shutdown:
+  - script:
+      path: ../scripts/cloud-web-local-stop.mjs
