@@ -76,10 +76,11 @@ const production = target === 'production';
 // aae67dcb (4bdef54: faster Health.md web load, #269), e51f563a (a219c9b: Health.md's name on the
 // consent page and MCP tools, #270), 3a2d9ca8 (05a1138: web follow-ups, #272),
 // 182a6437 (44aee12: get_cloud_apps lists missing days, #275), 5daea971 (bf903fe: sealed values
-// for daily series, backfill dry, #274); the next one starts from 5daea971.
+// for daily series, backfill dry, #274), f5d57950 (81674eb: sealed-value backfill on, #279); the
+// next one starts from f5d57950.
 const expectedLiveVersion =
   release === 'hosts'
-    ? '5daea971-f446-4e43-8fe5-8efb61db5ed5'
+    ? 'f5d57950-d734-4621-8ded-627c577b440a'
     : '3ef2aa3a-4420-4413-84be-f434ee2f8c88';
 /** Apps that join the beta now (owner, 2026-12-24): Health.md first; Whereday a week later. */
 const betaApps = new Set(String(options.apps).split(','));
