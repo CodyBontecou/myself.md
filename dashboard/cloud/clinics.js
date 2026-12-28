@@ -78,7 +78,7 @@ function DailyConnection({ connection, now }) {
         ))}
       </dl>
       <p className="m-0 text-sm text-muted-foreground">
-        Your phone sends this straight to {connection.endpoint_host}. It doesn’t pass through
+        Your phone sends this straight to {connection.endpoint_host}. It doesn’t pass through{' '}
         {brand.cloud}. Change or stop it in the Health.md app.
       </p>
       {back && (
