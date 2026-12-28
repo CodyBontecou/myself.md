@@ -19,7 +19,7 @@ import { cloudAppClientsSql } from '../server/cloud-app-clients.js';
 import { brandOf } from '../core/brands.js';
 import { chatgptDocumentation } from '../server/chatgpt-tools.js';
 import { createEmailSender } from '../server/email.js';
-import { healthmdWithheldTools } from '../server/host-tools.js';
+import { healthmdDocumentationTool, healthmdWithheldTools } from '../server/host-tools.js';
 import { noticeFor } from '../core/parental-notice.js';
 import { parseProfile } from '../core/profiles.js';
 
@@ -621,7 +621,11 @@ try {
       );
       assert.equal(apps.annotations.title, apps.title);
       if (host !== cloud) continue;
-      for (const name of [...healthmdWithheldTools, 'no_such_tool']) {
+      for (const name of [
+        ...healthmdWithheldTools,
+        ...(path === '/mcp' ? [healthmdDocumentationTool] : []),
+        'no_such_tool',
+      ]) {
         // oxlint-disable-next-line no-await-in-loop -- in order
         const called = await mcpCall(host, path, token, {
           method: 'tools/call',
@@ -632,6 +636,28 @@ try {
           { code: -32602, message: `Tool ${name} not found` },
           `${host}${path}: ${name} is unknown`,
         );
+      }
+      // Health.md's own policy, and nothing that names the other apps.
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      const policy = await mcpCall(host, path, token, {
+        method: 'tools/call',
+        params: { name: 'get_privacy_policy', arguments: {} },
+      });
+      assert.equal(
+        policy.result.structuredContent.url,
+        'https://healthmd.app/privacy-policy.html',
+        `${host}${path}: Health.md's policy`,
+      );
+      assert.doesNotMatch(JSON.stringify(policy.result), /myself\.md/);
+      assert.doesNotMatch(apps.description, /Whereday|screentime\.md/);
+      if (path === '/mcp/chatgpt') {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        const help = await mcpCall(host, path, token, {
+          method: 'tools/call',
+          params: { name: healthmdDocumentationTool, arguments: {} },
+        });
+        assert.match(help.result.content[0].text, /^# Health\.md for ChatGPT/);
+        assert.doesNotMatch(help.result.content[0].text, /myself\.md/);
       }
       // myself.md's assistants may propose where exports go.
       if (path === '/mcp') {
@@ -767,7 +793,7 @@ try {
   }
   assert.deepEqual(
     toolsOn[cloud]?.['/mcp'],
-    firstTools.filter((name) => !withheld.has(name)),
+    firstTools.filter((name) => !withheld.has(name) && name !== healthmdDocumentationTool),
     `${cloud}: myself.md's tools without the withheld ones`,
   );
   assert.deepEqual(

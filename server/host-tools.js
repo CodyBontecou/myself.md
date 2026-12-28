@@ -76,6 +76,18 @@ const savedPlanTools = /** @type {const} */ ([
   'list_screen_time_reflections',
 ]);
 
+/** Tools about the myself.md app's own plan, purchases, file format, site and analytics. */
+const appInformationTools = /** @type {const} */ ([
+  'get_cloud_storage',
+  'get_lifetime_access',
+  'get_public_dataset_catalog',
+  'get_public_visualization_catalog',
+  'list_export_schemas',
+  'read_public_blog',
+  // A Health.md host records no usage analytics.
+  'get_usage_analytics_preference',
+]);
+
 /** Tools a Health.md host doesn't offer. */
 export const healthmdWithheldTools = /** @type {const} */ ([
   'delete_account',
@@ -90,7 +102,12 @@ export const healthmdWithheldTools = /** @type {const} */ ([
   ...uploadedFileTools,
   ...pairedDeviceTools,
   ...savedPlanTools,
+  ...appInformationTools,
 ]);
+
+/** Also withheld there, but not on ChatGPT, whose setup text is in Health.md's words
+ * (chatgptDocumentation): elsewhere it answers with myself.md's documentation. */
+export const healthmdDocumentationTool = 'get_public_documentation';
 
 /** Whether a host of this brand (core/brands.js) keeps export destinations out of assistants' reach.
  * A second guard: a Health.md host doesn't offer the profile tools at all (`pairedDeviceTools`).
@@ -104,18 +121,23 @@ export const fixedDestinations = (brand) => brand !== 'myselfmd';
 const hostToolText = (text, brand) =>
   brand === 'myselfmd'
     ? text
-    : text.replace(
-        /\bmyself\.md(?= (?:Cloud|cloud|account|data|family|website)\b)/g,
-        brandOf(brand).name,
-      );
+    : text
+        // Which apps send data is in the answer; a Health.md host doesn't name the others.
+        .replace(' (Health.md, Whereday, screentime.md)', '')
+        .replace(
+          /\bmyself\.md(?= (?:Cloud|cloud|account|data|family|website)\b)/g,
+          brandOf(brand).name,
+        );
 
 /** Leave the withheld tools out of this server: each is registered as usual (so the code that
  * registers it doesn't change) and removed at once, so it isn't listed and a call to it is
  * refused as an unknown tool. The others are described in the host's words. Apply after any other registerTool wrapper (ChatGPT's).
- * @param {import('@modelcontextprotocol/server').McpServer} mcp @param {string} brand */
-export function restrictHostTools(mcp, brand) {
+ * @param {import('@modelcontextprotocol/server').McpServer} mcp @param {string} brand
+ * @param {boolean} [chatgpt] the ChatGPT connection */
+export function restrictHostTools(mcp, brand, chatgpt = false) {
   if (brand === 'myselfmd') return;
   const withheld = new Set(/** @type {readonly string[]} */ (healthmdWithheldTools));
+  if (!chatgpt) withheld.add(healthmdDocumentationTool);
   const register = mcp.registerTool.bind(mcp);
   /** @param {Parameters<typeof mcp.registerTool>[0]} name
    * @param {Parameters<typeof mcp.registerTool>[1]} configuration

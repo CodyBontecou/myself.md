@@ -111,10 +111,12 @@ ${
 /** Apply an executable tool boundary to the shared registrations, not just tools/list copy.
  * Removed registrations cannot be called through the restricted MCP server.
  * @param {import('@modelcontextprotocol/server').McpServer} mcp
- * @param {string} [documentation] chatgptDocumentation for the connection's host; myself.md's by default */
+ * @param {string} [documentation] chatgptDocumentation for the connection's host; myself.md's by default
+ * @param {boolean} [guides] whether the myself.md workflow guide can be asked for */
 export function restrictChatgptTools(
   mcp,
   documentation = chatgptDocumentation(brandOf('myselfmd').site, brandOf('myselfmd')),
+  guides = true,
 ) {
   const register = mcp.registerTool.bind(mcp);
   /** @param {Parameters<typeof mcp.registerTool>[0]} name
@@ -127,22 +129,30 @@ export function restrictChatgptTools(
             name,
             {
               title: 'Read setup and API documentation',
-              description:
-                'Read setup, privacy and usage instructions for the ChatGPT data and owner-reviewed export connection. No purchase or upgrade flows.',
-              inputSchema: z
-                .object({
-                  guide: z
-                    .literal(mcpGuide.slug)
-                    .optional()
-                    .describe(
-                      'Read the focused MCP workflow guide; omit for ChatGPT connection setup and terms.',
-                    ),
-                })
-                .strict(),
+              description: guides
+                ? 'Read setup, privacy and usage instructions for the ChatGPT data and owner-reviewed export connection. No purchase or upgrade flows.'
+                : 'Read setup, privacy and usage instructions for this ChatGPT connection.',
+              inputSchema: !guides
+                ? z.object({}).strict()
+                : z
+                    .object({
+                      guide: z
+                        .literal(mcpGuide.slug)
+                        .optional()
+                        .describe(
+                          'Read the focused MCP workflow guide; omit for ChatGPT connection setup and terms.',
+                        ),
+                    })
+                    .strict(),
               ...(configuration.annotations ? { annotations: configuration.annotations } : {}),
             },
-            async ({ guide }) => ({
-              content: [{ type: 'text', text: guide ? mcpGuide.markdown : documentation }],
+            async (input) => ({
+              content: [
+                {
+                  type: 'text',
+                  text: 'guide' in input && input.guide ? mcpGuide.markdown : documentation,
+                },
+              ],
             }),
           )
         : register(name, configuration, callback);

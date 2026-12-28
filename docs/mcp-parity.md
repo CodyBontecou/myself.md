@@ -1,3 +1,7 @@
+## Health.md host: only Health.md — 28 December 2026 (cloud branch)
+
+A Health.md host also withholds the tools about the myself.md app's own plan, purchases, file format, site and analytics: `get_cloud_storage`, `get_lifetime_access`, `get_public_dataset_catalog`, `get_public_visualization_catalog`, `list_export_schemas`, `read_public_blog` and `get_usage_analytics_preference`. `get_public_documentation` is withheld on `/mcp` and stays on `/mcp/chatgpt`, where it answers with Health.md's setup text. `get_privacy_policy` gives Health.md's own policy, terms and support address. `get_cloud_apps` reports the plan and storage. myself.md is unchanged. Source: `server/host-tools.js`; checked by `npm run verify:hosts`.
+
 ## Missing days per app — 28 December 2026 (cloud branch)
 
 `get_cloud_apps` and `GET /api/cloud/apps` return `missing_days` and `missing_dates` per app: the days with nothing stored inside its date range. Dates only, no health values. Both come from the same route; the Apps and storage page doesn't show them yet. Verified with synthetic data by `npm run verify:cloud-app-api`.
