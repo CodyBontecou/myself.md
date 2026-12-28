@@ -25,13 +25,9 @@ import { assets, brandAssets, dashboardPolicy, movedPage } from '../server/dashb
 import { readBytes } from './request.js';
 import { migrationRequest } from './import.js';
 import { digest, findTicket, registerTicket } from './tickets.js';
-import {
-  availableLogins,
-  continueProviderLogin,
-  identityRequest,
-  reviewerActive,
-} from './identity.js';
+import { availableLogins, continueProviderLogin, reviewerActive } from './identity.js';
 import { reviewerUserId } from '../server/reviewer.js';
+import { signInGate, signInRequest } from './sign-in-worker.js';
 import { cloudAppRequest } from './cloud/routes.js';
 import { cloudExportDownload, cloudStorageRequest } from './cloud/storage.js';
 import { withErrorShape } from './cloud/error-shape.js';
@@ -325,7 +321,7 @@ const worker = {
           page.headers.Location?.startsWith(`${host.issuer}/.well-known/`)
         ) {
           // RFC 8414 discovery clients may not follow metadata redirects.
-          const discovery = await identityRequest(
+          const discovery = await signInRequest(
             new Request(page.headers.Location, { headers: request.headers }),
             env,
           );
@@ -367,19 +363,10 @@ const worker = {
         return json(await migrationRequest(request, env, await boundedJson(request, 1024 * 1024)));
       }
       if (url.pathname.startsWith('/auth/')) {
-        if (
-          (!url.pathname.startsWith('/auth/realms/myselfmd/') &&
-            !url.pathname.startsWith('/auth/resources/')) ||
-          /[%\\;]/.test(url.pathname)
-        )
-          return json({ error: 'Not found.' }, 404);
-        if (
-          env.IDENTITY_ENABLED === 'freeze' &&
-          !url.pathname.endsWith('/certs') &&
-          !url.pathname.endsWith('/.well-known/openid-configuration')
-        )
-          return json({ error: 'Sign-in migration in progress. Retry shortly.' }, 503);
-        if (env.IDENTITY_ENABLED === '1') return await identityRequest(request, env);
+        const refused = signInGate(url, env);
+        if (refused) return refused;
+        // In the sign-in Worker when it's bound (worker/sign-in-worker.js), else here.
+        if (env.IDENTITY_ENABLED === '1') return await signInRequest(request, env);
         const target = new URL(url.pathname + url.search, env.AUTH_ORIGIN);
         return await fetch(new Request(target, request), { redirect: 'manual' });
       }

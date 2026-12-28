@@ -42,6 +42,7 @@
     "dashboard/docs.css",
     "dashboard/blog.css",
     "worker/index.js",
+    "worker/sign-in-worker.js",
     "worker/node-fetch.js",
     "worker/cloud-qa.js",
     "fingerprint.config.cjs",

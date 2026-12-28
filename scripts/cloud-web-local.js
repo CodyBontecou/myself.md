@@ -7,12 +7,22 @@
 //     proxy that holds /api/cloud/series and /api/cloud/daily back by the given milliseconds (production takes seconds
 //     there, so the tests can see the page while it loads). Writes {origin, password} to <file>
 //     (0600) once it answers.
+//   --sign-in-worker  sign-in runs in its own local Worker (worker/sign-in-worker.js) behind the
+//     main Worker's AUTH_SERVICE binding, as in production (docs/cloud/sign-in-worker.md).
 /* oxlint-disable no-await-in-loop -- polls until the Worker answers */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { request, createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -24,6 +34,16 @@ import { cloudAppClientsSql } from '../server/cloud-app-clients.js';
 import { hostClientsSql } from '../server/host-clients.js';
 import { reviewerEmail, reviewerUserId } from '../server/reviewer.js';
 import { firstPartyClientsSql } from './staging-clients.js';
+
+/** A .dev.vars file (0600). @param {string} path @param {Record<string, string>} values */
+const writeVars = (path, values) =>
+  writeFileSync(
+    path,
+    Object.entries(values)
+      .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
+      .join('\n'),
+    { mode: 0o600 },
+  );
 
 const secret = () => randomBytes(32).toString('base64url');
 const quote = (/** @type {string} */ value) => `'${value.replaceAll("'", "''")}'`;
@@ -41,10 +61,12 @@ const freePort = () =>
  * The staging config in local workerd (as verify-staging-two-host.js runs it): myself.md on
  * 127.0.0.1, Health.md on localhost, the synthetic reviewer as the only person, with a password
  * generated for this run. `publicPort`: the port the browser uses, when a proxy stands in front
- * (serve below); the Worker then listens on another.
- * @param {{publicPort?:number}} [options]
+ * (serve below); the Worker then listens on another. `signInWorker`: sign-in runs in a second
+ * local Worker reached through AUTH_SERVICE, with only the sign-in databases and secrets; `'down'`
+ * binds AUTH_SERVICE to a Worker that isn't running, to check that sign-in then fails closed.
+ * @param {{publicPort?:number, signInWorker?:boolean|'down'}} [options]
  */
-export async function startLocalWorker({ publicPort } = {}) {
+export async function startLocalWorker({ publicPort, signInWorker = false } = {}) {
   const port = await freePort();
   const shown = publicPort ?? port;
   const realm = '/auth/realms/myselfmd';
@@ -74,31 +96,64 @@ export async function startLocalWorker({ publicPort } = {}) {
     HOSTS: `healthmd ${second}`,
     ALLOW_HTTP_DEV: '1',
   });
+  /** @type {string[]} */
+  const extraConfigs = [];
+  if (signInWorker) {
+    config.services = [{ binding: 'AUTH_SERVICE', service: 'local-sign-in' }];
+    if (signInWorker === true) {
+      // Its own folder, so it reads only its own .dev.vars (written below).
+      const auth = JSON.parse(
+        readFileSync('wrangler.auth.jsonc', 'utf8')
+          .replace(/^\s*\/\/.*$/gm, '')
+          .replace(/,\s*([}\]])/g, '$1'),
+      );
+      const wanted = new Set(auth.d1_databases.map((/** @type {any} */ d) => d.binding));
+      const signInConfig = {
+        name: 'local-sign-in',
+        main: resolve(auth.main),
+        compatibility_date: config.compatibility_date,
+        compatibility_flags: config.compatibility_flags,
+        alias: config.alias,
+        vars: config.vars,
+        d1_databases: config.d1_databases.filter((/** @type {any} */ d) => wanted.has(d.binding)),
+      };
+      mkdirSync(join(directory, 'sign-in'));
+      const signInPath = join(directory, 'sign-in', 'wrangler.json');
+      writeFileSync(signInPath, JSON.stringify(signInConfig));
+      extraConfigs.push(signInPath);
+    }
+  }
   writeFileSync(configPath, JSON.stringify(config));
   const { privateKey } = await import('node:crypto').then((crypto) =>
     crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }),
   );
-  writeFileSync(
-    join(directory, '.dev.vars'),
-    Object.entries({
-      CLOUD_MASTER_KEY: randomBytes(32).toString('hex'),
-      CLOUD_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
-      CLOUD_READ_SECRET: secret(),
-      IDENTITY_SECRET: secret(),
-      IMPORT_SECRET: secret(),
-      STORE_SWEEP_SECRET: secret(),
-      SYNTHETIC_PASSWORD: secret(),
-      APPLE_AUTH_PRIVATE_KEY: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
-      APPLE_AUTH_TEAM_ID: 'MEASURENA0',
-      APPLE_AUTH_KEY_ID: 'MEASURENA0',
-      APPLE_AUTH_CLIENT_ID: 'measure.disabled',
-      GITHUB_AUTH_CLIENT_ID: 'measure-disabled',
-      GITHUB_AUTH_CLIENT_SECRET: 'measure-disabled',
-    })
-      .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
-      .join('\n'),
-    { mode: 0o600 },
-  );
+  const devVars = /** @type {Record<string, string>} */ ({
+    CLOUD_MASTER_KEY: randomBytes(32).toString('hex'),
+    CLOUD_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
+    CLOUD_READ_SECRET: secret(),
+    IDENTITY_SECRET: secret(),
+    IMPORT_SECRET: secret(),
+    STORE_SWEEP_SECRET: secret(),
+    SYNTHETIC_PASSWORD: secret(),
+    APPLE_AUTH_PRIVATE_KEY: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
+    APPLE_AUTH_TEAM_ID: 'MEASURENA0',
+    APPLE_AUTH_KEY_ID: 'MEASURENA0',
+    APPLE_AUTH_CLIENT_ID: 'measure.disabled',
+    GITHUB_AUTH_CLIENT_ID: 'measure-disabled',
+    GITHUB_AUTH_CLIENT_SECRET: 'measure-disabled',
+  });
+  writeVars(join(directory, '.dev.vars'), devVars);
+  // The sign-in Worker gets only the sign-in secrets, with the same values (the main Worker checks
+  // the signed login query the sign-in Worker makes, with the same IDENTITY_SECRET).
+  for (const path of extraConfigs)
+    writeVars(
+      join(path, '..', '.dev.vars'),
+      Object.fromEntries(
+        Object.entries(devVars).filter(([key]) =>
+          /^(IDENTITY_SECRET|(APPLE|GITHUB|GOOGLE)_AUTH_|SYNTHETIC_PASSWORD$)/.test(key),
+        ),
+      ),
+    );
   /** @param {string[]} args */
   const wrangler = async (args) => {
     const command = spawn(resolve('node_modules/.bin/wrangler'), args, {
@@ -168,6 +223,7 @@ export async function startLocalWorker({ publicPort } = {}) {
       String(port),
       '--config',
       configPath,
+      ...extraConfigs.flatMap((path) => ['--config', path]),
       '--persist-to',
       state,
     ],
@@ -182,11 +238,13 @@ export async function startLocalWorker({ publicPort } = {}) {
     assert.ok(attempt < 1200 && worker.exitCode === null, readFileSync(log, 'utf8').slice(-4000));
     await new Promise((done) => setTimeout(done, 100));
   }
-  // A fresh identity database: one first signing key (docs/cloud/hosts.md).
-  assert.equal(
-    (await fetch(`http://127.0.0.1:${port}${realm}/protocol/openid-connect/certs`)).status,
-    200,
-  );
+  // A fresh identity database: one first signing key (docs/cloud/hosts.md). Not with the
+  // sign-in Worker down: there, sign-in is meant to fail.
+  if (signInWorker !== 'down')
+    assert.equal(
+      (await fetch(`http://127.0.0.1:${port}${realm}/protocol/openid-connect/certs`)).status,
+      200,
+    );
   return {
     origin: second,
     port,
@@ -204,9 +262,9 @@ export async function startLocalWorker({ publicPort } = {}) {
 
 /** Serve on `port` through a proxy that keeps the Host header (the Worker tells its hosts apart
  * by it) and holds /api/cloud/series and /api/cloud/daily back by `delay` ms. @param {number} port @param {number} delay
- * @param {string} ready */
-async function serve(port, delay, ready) {
-  const worker = await startLocalWorker({ publicPort: port });
+ * @param {string} ready @param {boolean} [signInWorker] */
+async function serve(port, delay, ready, signInWorker = false) {
+  const worker = await startLocalWorker({ publicPort: port, signInWorker });
   const proxy = createHttpServer((incoming, outgoing) => {
     const forward = () => {
       const upstream = request(
@@ -250,8 +308,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       port: { type: 'string', default: '4319' },
       'delay-series': { type: 'string', default: '0' },
       ready: { type: 'string' },
+      'sign-in-worker': { type: 'boolean', default: false },
     },
   });
   assert.ok(values.ready, '--ready <file>');
-  await serve(Number(values.port), Number(values['delay-series']), values.ready);
+  await serve(
+    Number(values.port),
+    Number(values['delay-series']),
+    values.ready,
+    values['sign-in-worker'],
+  );
 }
