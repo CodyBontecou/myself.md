@@ -1057,6 +1057,9 @@ export function createApplication(
       }
 
       if (url.pathname === '/api/v1/queries' || url.pathname.startsWith('/api/v1/queries/')) {
+        // Queries the myself.md app's paired phones, as the tools a Health.md host withholds do
+        // (server/host-tools.js), and its consent page doesn't offer that.
+        if (host.brand !== 'myselfmd') throw new PairingError(404, 'Not found.');
         if (
           typeof payload.azp !== 'string' ||
           ['myselfmd-phone', 'myselfmd-dashboard'].includes(payload.azp)
@@ -1093,9 +1096,14 @@ export function createApplication(
           json(res, 405, { error: 'Method not allowed.' });
           return;
         }
-        // The same tools on every host: a Health.md host withholds them from assistants
-        // (server/host-tools.js), not from this API.
-        const server = await makeMcp(subject, payload.azp, token, payload.scope.split(' '));
+        const server = await makeMcp(
+          subject,
+          payload.azp,
+          token,
+          payload.scope.split(' '),
+          false,
+          host.origin,
+        );
         const agent = new Client({ name: 'myself-rest-adapter', version: '1.0.0' });
         const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
         try {

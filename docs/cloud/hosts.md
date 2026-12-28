@@ -192,8 +192,7 @@ everything stored, with links that work without a sign-in for a while). It also 
 `review_activity_sleep` and `read_cloud_export`, which never find Health.md's data, the 27 for its paired phones and watches, such as `query_phone_data`, `export_phone_data` and the profile tools, and the 7 for saved goals, phone-down experiments and reflections, which can't be set up or reviewed without the others. This
 replaces the earlier decision of the same day to keep `export_phone_data` and the profile tools there.
 Someone who also uses the myself.md app connects their assistant at `https://myself.md/mcp` for those.
-The withheld tools aren't listed, and a call answers as for any unknown tool. The REST query API
-(`/api/v1/queries`) still works on both hosts. myself.md keeps
+The withheld tools aren't listed, and a call answers as for any unknown tool. The REST query API (`/api/v1/queries`) queries that app's phones too, so it answers only on myself.md (404 on a Health.md host). myself.md keeps
 every tool. Tool titles and descriptions there say Health.md for the service (`hostToolText`); "open myself.md"
 still means the myself.md app, and tool names, the `myselfmd` scope and the realm path stay, so
 connected assistants keep working. The consent page says what the scopes allow in words

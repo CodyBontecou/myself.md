@@ -312,7 +312,7 @@ function requestedPermissions(query, brand) {
   const words = {
     myselfmd: [
       `Use your ${brand.cloud} data`,
-      `Read the data you store and what others share with you, and start exports you have set up.${narrow ? '' : ' It can also change export profiles and schedules, and stop or reduce sharing.'}`,
+      `Read the data you store and what others share with you.${narrow ? '' : ' It can also stop or reduce sharing.'}`,
     ],
     offline_access: ['Stay connected', 'Keep this access until you disconnect the application.'],
   };
@@ -468,9 +468,9 @@ export async function identityRequest(request, env) {
         <section class="permissions" aria-labelledby="permissions-title">
           <h2 id="permissions-title">Requested permissions</h2>
           ${requestedPermissions(url.searchParams, brand)}
-          <div class="permission-detail"><h3>Your sharing choices stay in place</h3><p>This application can receive data from profiles you have already approved for agent access, including shared cloud exports. Your existing device selections and data grants still limit what it can read.</p></div>
+          ${brand.key === 'myselfmd' ? `<div class="permission-detail"><h3>Your sharing choices stay in place</h3><p>This application can receive data from profiles you have already approved for agent access, including shared cloud exports. Your existing device selections and data grants still limit what it can read.</p></div>` : `<div class="permission-detail"><h3>It can’t share more</h3><p>This application can’t share more of your data. What others share with you is limited to what they chose.</p></div>`}
           <div class="permission-detail"><h3>AI providers may keep copies</h3><p>Your approved data can reach this application and any AI providers it uses. They use their own privacy and retention policies. Revoking access stops future reads; it cannot recall copies already received.</p></div>
-          <div class="permission-detail"><h3>Queries use your export allowance</h3><p>Agent queries count toward your export allowance.</p></div>
+          ${brand.key === 'myselfmd' ? `<div class="permission-detail"><h3>Queries use your export allowance</h3><p>Agent queries count toward your export allowance.</p></div>` : ''}
         </section>
         <p class="decision-note">Only allow access if you trust this application and its data policies. <a href="${brand.key === 'myselfmd' ? '/privacy' : escape(brand.privacy)}">Read the ${escape(brand.name)} privacy policy</a>.</p>
         <form method="post"><input type="hidden" name="oauth_query" value="${query}"><button class="primary" type="submit" name="accept" value="true">Allow access</button><button class="secondary" type="submit" name="accept" value="false">Cancel</button></form>`,

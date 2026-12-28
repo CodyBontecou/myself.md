@@ -742,22 +742,29 @@ try {
   for (const path of ['/mcp', '/mcp/chatgpt'])
     for (const name of ['get_cloud_apps', 'myselfmd_read_shared_data', 'myselfmd_daily_series'])
       assert.ok(toolsOn[cloud]?.[path]?.includes(name), `${cloud}${path} keeps ${name}`);
-  // The REST query API still answers there (a phone nobody paired: refused by the tool, not unknown).
-  const asked = await ask(cloud, '/api/v1/queries', {
-    method: 'POST',
-    token: await target.token(person, 'assistant', cloudSigner),
-    headers: { 'Idempotency-Key': 'synthetic-hosts-query' },
-    body: JSON.stringify({
-      deviceId: '00000000-0000-4000-8000-000000000000',
-      profileId: 'synthetic',
-      domain: 'health',
-      type: 'sleep',
-      start: '2026-12-01T00:00:00Z',
-      end: '2026-12-02T00:00:00Z',
-    }),
-  });
-  assert.equal(asked.status, 422, JSON.stringify(asked.value));
-  assert.doesNotMatch(JSON.stringify(asked.value), /Tool query_phone_data not found/);
+  // The REST query API reads the myself.md app's phones, so only myself.md answers it (here: a phone
+  // nobody paired, refused by the tool).
+  for (const [host, status] of /** @type {const} */ ([
+    [first, 422],
+    [cloud, 404],
+  ])) {
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    const asked = await ask(host, '/api/v1/queries', {
+      method: 'POST',
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      token: await target.token(person, 'assistant', signerOf(host)),
+      headers: { 'Idempotency-Key': 'synthetic-hosts-query' },
+      body: JSON.stringify({
+        deviceId: '00000000-0000-4000-8000-000000000000',
+        profileId: 'synthetic',
+        domain: 'health',
+        type: 'sleep',
+        start: '2026-12-01T00:00:00Z',
+        end: '2026-12-02T00:00:00Z',
+      }),
+    });
+    assert.equal(asked.status, status, `${host}: ${JSON.stringify(asked.value)}`);
+  }
   assert.deepEqual(
     toolsOn[cloud]?.['/mcp'],
     firstTools.filter((name) => !withheld.has(name)),
